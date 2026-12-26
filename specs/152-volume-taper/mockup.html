@@ -1,0 +1,200 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specs/152 · Volume fader taper — mockup</title>
+<style>
+  @font-face { font-family:Geist; font-weight:400; src:url(../../assets/fonts/Geist-Regular.ttf); }
+  @font-face { font-family:Geist; font-weight:500; src:url(../../assets/fonts/Geist-Medium.ttf); }
+  @font-face { font-family:Geist; font-weight:600; src:url(../../assets/fonts/Geist-SemiBold.ttf); }
+  /* Tokens: src/managed/Nota.App/Theme/Themes/studio-dark.json, studio-light.json */
+  :root { --BgApp:#1E1F22; --BgSunken:#17181A; --SurfaceCard:#2B2D31; --SurfaceHover:#393C41; --TextPrimary:#E8E9EB;
+    --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#757981; --Seam:#141517; --Rule:#45484E; --Accent:#FF9F1C;
+    --AccentInk:#FFB547; --AccentSoft:#4A3B28; --Well:rgba(255,255,255,.055); --MeterSafe:#6CC673; --MeterHot:#F2B53C; --Master:#A4A9B0;
+    --Track1:#7FB87A; --Track3:#5AA6C4; --Track5:#E0A84A; --Track6:#9D90C9; --Track7:#D77A8F; }
+  :root[data-theme=light] { --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --SurfaceCard:#E4E5E7; --SurfaceHover:#F7F8F9; --TextPrimary:#16171A;
+    --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TextDisabled:#797C81; --Seam:#9DA0A6; --Rule:#B3B6BB; --Accent:#EF8A0C;
+    --AccentInk:#8A4A00; --AccentSoft:#FBE3C4; --Well:rgba(0,0,0,.06); --MeterSafe:#3E9E4A; --MeterHot:#C98A12; --Master:#4F535A;
+    --Track1:#4A7F46; --Track3:#357C99; --Track5:#B8862F; --Track6:#7363A8; --Track7:#B4566B; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px 24px 40px; background:var(--BgApp); color:var(--TextPrimary); font:11px Geist,system-ui,sans-serif; font-feature-settings:"tnum"; }
+  h1 { font-size:16px; font-weight:600; margin:0 0 6px; }
+  h2 { font-size:12px; font-weight:600; margin:28px 0 4px; }
+  p { color:var(--TextSecondary); max-width:760px; line-height:1.5; margin:0 0 12px; font-size:12px; }
+  .bar { display:flex; gap:18px; flex-wrap:wrap; margin:14px 0 0; }
+  .ctl { display:flex; align-items:center; gap:8px; color:var(--TextTertiary); }
+  .seg { display:flex; padding:2px; border-radius:7px; background:var(--Well); }
+  .seg button { font:500 11px Geist,system-ui,sans-serif; border:0; border-radius:5px; background:none; color:var(--TextSecondary); padding:4px 10px; cursor:pointer; }
+  .seg button:hover { background:var(--SurfaceHover); }
+  .seg button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  button:focus-visible, .fader:focus-visible { outline:1px solid var(--TextPrimary); outline-offset:1px; }
+  .pair { display:flex; gap:32px; flex-wrap:wrap; }
+  .cap { color:var(--TextTertiary); margin:0 0 6px; font-size:11px; }
+
+  .col { width:252px; border:1px solid var(--Seam); background:var(--SurfaceCard); }
+  .card { height:54px; display:flex; border-bottom:1px solid var(--Seam); }
+  .card.foot { height:52px; }
+  .card:last-child { border-bottom:0; }
+  .spine { width:4px; }
+  .stack { flex:1; min-width:0; padding:0 0 0 12px; display:flex; flex-direction:column; justify-content:center; gap:6px; }
+  .line { height:18px; display:flex; align-items:center; gap:6px; }
+  .nm { font-size:12px; font-weight:600; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chip { width:18px; height:18px; border-radius:5px; background:var(--Well); color:var(--TextSecondary); display:grid; place-items:center; font-size:9.5px; font-weight:600; margin-left:-2px; }
+  .pick { width:66px; height:16px; border-radius:6px; background:var(--Well); color:var(--TextSecondary); font-size:10px; padding:0 5px; display:flex; align-items:center; justify-content:space-between; }
+  .pan { display:flex; align-items:center; gap:4px; color:var(--TextSecondary); font-size:10.5px; width:40px; }
+  .dbt { font-size:9px; color:var(--TextTertiary); width:30px; text-align:right; }
+  .mtr { width:8px; margin:8px 10px 8px 6px; display:flex; gap:1.5px; }
+  .mtr i { width:3px; border-radius:2px; background:linear-gradient(to top,var(--MeterSafe) var(--l),var(--Well) var(--l)); }
+
+  .fader { position:relative; height:16px; flex:1; min-width:0; border-radius:4px; background:var(--BgSunken); overflow:hidden; cursor:ew-resize; touch-action:none; user-select:none; }
+  .fader .f { position:absolute; inset:0 auto 0 0; background:color-mix(in srgb,var(--TextTertiary) 40%,var(--BgSunken)); }
+  .fader .l { position:absolute; top:0; bottom:0; width:2px; background:var(--TextSecondary); }
+  .fader .t { position:absolute; top:0; line-height:16px; font-size:10.5px; white-space:nowrap; }
+  .fader:hover .f { background:var(--AccentSoft); } .fader:hover .l, .fader.drag .l { background:var(--Accent); }
+  .fader.drag .f { background:color-mix(in srgb,var(--Accent) 45%,var(--AccentSoft)); }
+
+  .mix { display:flex; border:1px solid var(--Seam); background:var(--SurfaceCard); width:max-content; }
+  .strip { width:84px; border-right:1px solid var(--Seam); padding:8px 7px; }
+  .strip:last-child { border-right:0; }
+  .strip .nm { font-size:11px; text-align:center; display:block; }
+  .strip .db { margin:6px auto 8px; width:52px; height:18px; line-height:18px; text-align:center; border-radius:6px; background:var(--Well); font-size:10.5px; }
+  .v { height:180px; display:flex; }
+  .marks { width:16px; display:flex; flex-direction:column; justify-content:space-between; font-size:7px; color:var(--TextDisabled); text-align:right; }
+  .vf { flex:1; position:relative; cursor:ns-resize; touch-action:none; }
+  .vf .rail { position:absolute; left:50%; margin-left:-2px; width:4px; top:0; bottom:0; border-radius:2px; background:var(--BgSunken); }
+  .vf .capk { position:absolute; left:50%; margin-left:-13px; width:26px; height:14px; border-radius:4px; background:var(--SurfaceHover); border:1px solid var(--TextDisabled); }
+  .vf .capk i { position:absolute; left:3px; right:3px; top:5px; height:2px; background:var(--c); }
+  .v .mtr { margin:0; }
+
+  .scale { display:grid; grid-template-columns:128px 480px; gap:4px 16px; align-items:start; overflow-x:auto; }
+  .scale .who { font-weight:500; line-height:16px; } .scale .who small { display:block; font-size:10px; font-weight:400; color:var(--TextTertiary); line-height:1.35; }
+  .rule { position:relative; height:46px; }
+  .rule .tr { position:absolute; left:0; right:0; top:0; height:16px; border-radius:4px; background:var(--BgSunken); overflow:hidden; }
+  .rule .band { position:absolute; top:0; bottom:0; background:color-mix(in srgb,var(--TextTertiary) 40%,var(--BgSunken)); }
+  .rule .tk { position:absolute; top:0; width:1px; height:20px; background:var(--TextSecondary); }
+  .rule .tx { position:absolute; top:22px; transform:translateX(-50%); font-size:9.5px; color:var(--TextTertiary); }
+  table { border-collapse:collapse; margin-top:8px; } th,td { text-align:right; padding:4px 14px 4px 0; border-bottom:1px solid var(--Rule); font-size:11px; font-weight:400; }
+  th { color:var(--TextTertiary); } th:first-child, td:first-child { text-align:left; }
+</style>
+</head>
+<body>
+<h1>Volume fader taper</h1>
+<p>Issue #452. Today every volume fader but the compact Mixer strip's moves in linear gain, so −20 dB sits 7% from the left and everything quieter shares the last few pixels.
+The new curve gives the quiet range real travel. Drag any fader; the volumes on the left and right are the same, only the scale differs.</p>
+<div class="bar" id="bar"></div>
+
+<h2>Arrangement track headers, returns and Master</h2>
+<p>Look, size, read-out and drag stay as they are. The transport's Master fader and the Session mixer's volume bars follow the same scale. Sends stay linear in percent.</p>
+<div class="pair" id="heads"></div>
+
+<h2>Mixer</h2>
+<p id="mixnote"></p>
+<div class="pair" id="mixers"></div>
+
+<h2>Where the decibels fall</h2>
+<p>The shaded part is −40 to −10 dB, the range the issue asks to widen.</p>
+<div class="scale" id="scale"></div>
+<table id="tab"></table>
+
+<script>
+const MAX = 1.5, q = new URLSearchParams(location.search);
+const lin = db => db === -Infinity ? 0 : 10 ** (db / 20), dbOf = g => 20 * Math.log10(g), TOP = dbOf(MAX), FLOOR = -60;
+const curves = {
+  today: { name:'Today', note:'Linear gain', p:g => g / MAX, g:p => p * MAX },
+  fader: { name:'Fader curve', note:'Cube law: fine near 0 dB, runs smoothly to silence', p:g => Math.cbrt(g / MAX), g:p => p ** 3 * MAX },
+  even:  { name:'Even dB', note:'Every dB the same width, silence below −60 dB', p:g => g <= lin(FLOOR) ? 0 : (dbOf(g) - FLOOR) / (TOP - FLOOR), g:p => p <= 0 ? 0 : lin(FLOOR + p * (TOP - FLOOR)) },
+};
+const S = { curve:q.get('curve') || 'fader', mixer:q.get('mixer') || 'same', theme:q.get('theme') || 'dark', state:q.get('state') || 'rest' };
+if (!curves[S.curve] || S.curve === 'today') S.curve = 'fader';
+const opts = { curve:['New curve',{fader:'Fader curve',even:'Even dB'}], mixer:['Mixer faders',{same:'Same curve',today:'As today'}],
+  state:['First fader',{rest:'At rest',drag:'Dragged'}], theme:['Theme',{dark:'Dark',light:'Light'}] };
+const V = [['Drums','--Track5',-6],['Bass','--Track3',-12],['Pads','--Track6',-20],['Room mic','--Track1',-32],['Noise bed','--Track7',-45]].map(([n,c,d]) => ({ n, c, g:lin(d) }));
+const F = [{ n:'A Reverb', c:'--Track3', g:lin(-10) }, { n:'Master', c:'--Master', g:1 }];
+const txt = (g, sign) => g <= 1.1e-3 ? "−∞" : (d => (d > 0.04 && sign ? "+" : d < -0.04 ? "−" : "") + Math.abs(d).toFixed(1))(dbOf(g));
+const el = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
+let painters = [];
+const repaint = () => painters.forEach(f => f());
+
+function drag(node, get, set, horizontal, span) {
+  node.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    e.preventDefault(); node.setPointerCapture(e.pointerId); node.classList.add('drag');
+    let x = e.clientX, y = e.clientY, p = get();
+    const mv = m => {
+      const fine = m.shiftKey || m.ctrlKey || m.metaKey ? 10 : 1;
+      const d = horizontal ? (m.clientX - x) / node.clientWidth + (y - m.clientY) / 140 : (y - m.clientY) / span();
+      x = m.clientX; y = m.clientY; p = Math.min(1, Math.max(0, p + d / fine)); set(p); repaint();
+    };
+    const up = () => { node.classList.remove('drag'); node.removeEventListener('pointermove', mv); node.removeEventListener('lostpointercapture', up); };
+    node.addEventListener('pointermove', mv); node.addEventListener('lostpointercapture', up);
+  });
+}
+function fader(tr, c, first) {
+  const n = el('<div class="fader"><div class="f"></div><div class="l"></div><div class="t"></div></div>');
+  if (first && S.state === 'drag') n.classList.add('drag');
+  const [f, l, t] = n.children;
+  painters.push(() => {
+    const w = n.clientWidth, x = c.p(tr.g) * w;
+    f.style.width = x + 'px'; l.style.left = Math.min(w - 2, Math.max(0, x - 1)) + 'px'; t.textContent = txt(tr.g);
+    t.style.left = (t.offsetWidth + 12 <= x ? 6 : Math.min(x + 6, w - t.offsetWidth - 4)) + 'px';
+  });
+  n.addEventListener('dblclick', () => { tr.g = 1; repaint(); });
+  drag(n, () => c.p(tr.g), p => tr.g = c.g(p), true);
+  return n;
+}
+const mtr = g => `<div class="mtr" style="--l:${Math.max(0, (dbOf(g || 1e-9) - 6 + 60) / 66 * 100)}%"><i></i><i></i></div>`;
+function column(c) {
+  const col = el('<div class="col"></div>');
+  V.forEach((tr, i) => {
+    const k = el(`<div class="card"><div class="spine" style="background:var(${tr.c})"></div><div class="stack">
+      <div class="line"><span class="nm">${tr.n}</span><span class="chip">M</span><span class="chip">S</span><span class="chip"><svg width="8" height="8"><circle cx="4" cy="4" r="3.5" fill="currentColor"/></svg></span></div>
+      <div class="line vol"><span class="pan"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 3v4"/></svg>C</span>
+      <span class="pick">In None<svg width="7" height="5" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M1 1l2.5 2.5L6 1"/></svg></span></div></div>${mtr(tr.g)}</div>`);
+    k.querySelector('.vol').prepend(fader(tr, c, i === 0)); col.append(k);
+  });
+  F.forEach(tr => {
+    const k = el(`<div class="card foot"><div class="spine" style="background:var(${tr.c})"></div><div class="stack" style="padding-left:8px"><div class="line" style="height:14px"><span class="nm" style="font-size:11px">${tr.n}</span><span class="dbt"></span></div><div class="line"></div></div>${mtr(tr.g)}</div>`);
+    k.querySelectorAll('.line')[1].append(fader(tr, c)); painters.push(() => k.querySelector('.dbt').textContent = txt(tr.g)); col.append(k);
+  });
+  return col;
+}
+function mixer(c) {
+  const m = el('<div class="mix"></div>');
+  [...V, F[1]].forEach(tr => {
+    const s = el(`<div class="strip"><span class="nm">${tr.n}</span><div class="db"></div><div class="v"><div class="marks"><span>+6</span><span>0</span><span>−12</span><span>−48</span></div>
+      <div class="vf"><div class="rail"></div><div class="capk" style="--c:var(${tr.c})"><i></i></div></div>${mtr(tr.g)}</div></div>`);
+    const vf = s.querySelector('.vf'), k = s.querySelector('.capk'), span = () => vf.clientHeight - 14;
+    painters.push(() => { k.style.top = span() * (1 - c.p(tr.g)) + 'px'; s.querySelector('.db').textContent = txt(tr.g, true); });
+    vf.addEventListener('dblclick', () => { tr.g = 1; repaint(); });
+    drag(vf, () => c.p(tr.g), p => tr.g = c.g(p), false, span); m.append(s);
+  });
+  return m;
+}
+const shot = (cap, node) => { const d = el('<div></div>'); d.append(el(`<div class="cap">${cap}</div>`), node); return d; };
+function build() {
+  document.documentElement.dataset.theme = S.theme; painters = [];
+  const bar = document.getElementById('bar'); bar.replaceChildren(...Object.entries(opts).map(([k, [label, o]]) => {
+    const d = el(`<div class="ctl">${label}<div class="seg"></div></div>`);
+    Object.entries(o).forEach(([v, t]) => { const b = el(`<button class="${S[k] === v ? 'on' : ''}" aria-pressed="${S[k] === v}">${t}</button>`); b.onclick = () => { S[k] = v; build(); }; d.lastChild.append(b); });
+    return d; }));
+  const c = curves[S.curve], mc = S.mixer === 'same' ? c : curves.today;
+  document.getElementById('heads').replaceChildren(shot('Today', column(curves.today)), shot(c.name, column(c)));
+  document.getElementById('mixnote').textContent = S.mixer === 'same'
+    ? 'The Mixer’s full-size fader is linear today too. With the same curve a track’s fader stands at the same point of its travel in the Mixer and in the header; the Stereo Map’s volume axis follows. The compact strip keeps its meter scale.'
+    : 'The Mixer’s full-size fader and the Stereo Map stay linear, so a track’s fader stands at different points of its travel in the Mixer and in the header.';
+  document.getElementById('mixers').replaceChildren(shot('Today', mixer(curves.today)), shot(S.mixer === 'same' ? c.name : 'Unchanged', mixer(mc)));
+  const marks = [-40, -30, -20, -10, 0], pc = x => (x * 100).toFixed(1) + '%';
+  document.getElementById('scale').replaceChildren(...Object.values(curves).flatMap(k => [
+    el(`<div class="who">${k.name}<small>${k.note}</small></div>`),
+    el(`<div class="rule"><div class="tr"><div class="band" style="left:${pc(k.p(lin(-40)))};width:${pc(k.p(lin(-10)) - k.p(lin(-40)))}"></div></div>${marks.filter(d => k !== curves.today || d > -30 ).map(d => `<div class="tk" style="left:${pc(k.p(lin(d)))}"></div><div class="tx" style="left:${pc(k.p(lin(d)))}">${d < 0 ? '−' + -d : d}</div>`).join('')}</div>`)]));
+  document.getElementById('tab').innerHTML = '<tr><th>Position on the bar</th>' + [-40, -20, -10, -6, 0].map(d => `<th>${d < 0 ? '−' + -d : d} dB</th>`).join('') + '<th>−40 to −10 dB</th></tr>' +
+    Object.values(curves).map(k => `<tr><td>${k.name}</td>${[-40, -20, -10, -6, 0].map(d => `<td>${Math.round(k.p(lin(d)) * 100)}%</td>`).join('')}<td>${Math.round((k.p(lin(-10)) - k.p(lin(-40))) * 100)}% of travel</td></tr>`).join('');
+  repaint();
+}
+build(); document.fonts?.ready.then(repaint);
+</script>
+</body>
+</html>
