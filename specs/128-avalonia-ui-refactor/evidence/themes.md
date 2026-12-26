@@ -29,7 +29,8 @@ blanks what changed. That is one graph each on Compressor, AutoGain, Vintage, an
 Brushes are shared and change in place, so they reached every page. Corners, typefaces and text sizes are laid over
 each control, and only the controls in an open window were given new ones. A page away from its window at the time,
 such as another tab of a device card, came back with the corners, typefaces and sizes it had left with. Three of the
-route's checks fail on the base for this.
+route's checks fail on the base for this. The interface font, which came to develop later, had the same gap and is
+covered too: `NotaSkin.Reapply` itself now tells `NotaAway`, so no caller has to.
 
 ## Read, and left as it is
 
