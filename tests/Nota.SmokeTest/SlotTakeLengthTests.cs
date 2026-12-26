@@ -32,6 +32,14 @@ internal static class SlotTakeLengthTests
         foreach (var r in GlobalAndOpen()) yield return r;
         foreach (var r in SeveralSlotsAtOnce()) yield return r;
         foreach (var r in AudioSlot()) yield return r;
+        foreach (var r in FixedAtOrOverTheLoop()) yield return r;
+        foreach (var r in FixedTwiceTheLoop()) yield return r;
+        foreach (var r in FixedTwiceTheLoopWithTempoMap()) yield return r;
+        foreach (var r in FixedBeforeTheLoop()) yield return r;
+        foreach (var r in FixedLoopEnabledLate()) yield return r;
+        foreach (var r in FixedSeekPastTheLoop()) yield return r;
+        foreach (var r in FixedAcrossTempoChange()) yield return r;
+        foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
         foreach (var r in StoppedWhileWaiting()) yield return r;
         foreach (var r in StoppedEarly()) yield return r;
@@ -205,6 +213,199 @@ internal static class SlotTakeLengthTests
         bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
         yield return (recording && stopped && Near(e.Session.GetSlotLength(rec, 0), 4, 1e-9) && Same(Get(e, rec, 0), Bars(1)),
             $"an audio slot prepared for 1 bar records 1 bar and stops (rec {recording}, stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A Fixed length of a loop's length or more still stops after one loop (#1439): the audio
+    // lane's elapsed grows with the recorded frames, not with the wrapped playhead, which resets
+    // at every wrap and never reaches a length as long as the loop.
+    private static IEnumerable<(bool, string)> FixedAtOrOverTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(1)); // Fixed 1 bar = 4 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 0.0, 4.0); // the loop is exactly the take's length
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 0.5); // ~beat 1 of the loop
+        bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
+        Beats(e, 5.0); // past one full loop
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (recording && stopped && Near(e.Session.GetSlotLength(rec, 0), 4, 1e-9),
+            $"a Fixed length equal to the loop stops after one loop (rec {recording}, stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A Fixed length twice the loop still stops after its own length, not after one loop
+    // (#1439): the lane's elapsed grows with its captured frames, so the take records two
+    // loops' worth before it lands.
+    private static IEnumerable<(bool, string)> FixedTwiceTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 0.0, 4.0); // the loop is half the take's length
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 0.5); // ~beat 1 of the loop
+        bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
+        Beats(e, 4.0); // ~beat 4.5: four beats in, past the loop's length — the take runs on
+        bool stillRecording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 4.3); // ~beat 8.8: past two loops
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (recording && stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 8, 0.2),
+            $"a Fixed length twice the loop stops after its length (rec {recording}, at 4.5 {stillRecording}, at 8.8 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A looped fixed take counts the loop's own tempo repeated per pass, not a straight map run
+    // past the loop end (#1441 review): the transport replays the loop region at its tempo, so
+    // eight beats of it are four seconds at 120 — the map's slower half after beat 4 is never
+    // heard while the loop runs, and the take must not wait for it.
+    private static IEnumerable<(bool, string)> FixedTwiceTheLoopWithTempoMap()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 60)]);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 0.0, 4.0); // the loop is half the take's length
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 0.5); // ~beat 1 of the loop
+        bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
+        Beats(e, 4.0); // four beats of the loop at 120: two seconds — the take runs on
+        bool stillRecording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 4.3); // past two passes of the loop: eight beats — the take stops
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (recording && stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 8, 0.2),
+            $"a looped Fixed length stops after its length with a tempo map (rec {recording}, at 4.5 {stillRecording}, at 8.8 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A take starting before the loop counts its initial stretch on the straight map (#1441
+    // review): folding a negative elapsed back through the map's tempo change at the loop start
+    // reported four covered beats before any audio was captured — a four-beat take ended at once.
+    private static IEnumerable<(bool, string)> FixedBeforeTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(8, 60)]);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(1)); // Fixed 1 bar = 4 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 8.0, 12.0); // the loop opens where the tempo changes
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0); // from ~beat 0.5, before the loop
+        Beats(e, 1.0); // ~beat 1.5: a second and a half of playback — the take records on
+        bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
+        Beats(e, 4.0); // ~beat 6: past the stretch's four beats at 120 — the take has stopped
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (recording && stopped && Near(e.Session.GetSlotLength(rec, 0), 4, 0.3),
+            $"a take starting before the loop counts its stretch normally (rec {recording}, stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A loop switched on with the playhead already past its end plays on past it (#981): no pass
+    // ever happens, so a looped fixed take counts the straight map, not the loop's tempo (#1441
+    // review). The map halves at beat 4; the loop is 0–4, enabled at beat 6 — the take must wait
+    // for its eight beats of real playback, not six.
+    private static IEnumerable<(bool, string)> FixedLoopEnabledLate()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 60)]);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
+        e.Transport.SetCountIn(0);
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 7.5); // ~beat 6: the playhead has passed the loop's end (4)
+        e.Transport.SetLoop(true, 0.0, 4.0); // the loop takes over never — it plays on (#981)
+        Beats(e, 3.0); // ~beat 7.5: six played beats — the straight clock says seven and a half
+        bool stillRecording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 3.0); // ~beat 9: eight played beats — the take stops
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 8, 0.3),
+            $"a loop enabled past its end does not shorten a fixed take (at 7.5 recording {stillRecording}, at 9 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A seek past the loop end during a looped take keeps the beats counted before it (#1441
+    // review): the transport plays on from the seek, and the elapsed clock would re-map every
+    // frame captured during the loop passes through the straight map — the map's slower half
+    // after beat 4 is time the looping never played, so the count drops and the take runs on
+    // past its length. Greptile's example: 120 at 0, 60 at 4, 120 at 8, loop 0–4, a twelve-
+    // beat take from 0, seek to 8 after two passes — eight counted beats must stay eight.
+    private static IEnumerable<(bool, string)> FixedSeekPastTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 60), new TempoPoint(8, 120)]);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(3)); // Fixed 3 bars = 12 beats
+        e.Transport.SetCountIn(0);
+        e.Transport.SetLoop(true, 0.0, 4.0);
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 8.0); // two passes of the loop: eight beats counted (four seconds at 120)
+        e.Transport.Seek(8.0); // past the loop end: the transport plays on (#981)
+        Beats(e, 1.0); // one beat at 120: the count is nine — the take records on
+        bool stillRecording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 3.5); // three and a half played beats: the count passes twelve — the take stops
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        yield return (stillRecording && stopped && Near(e.Session.GetSlotLength(rec, 0), 12, 0.3),
+            $"a seek past the loop end keeps the counted beats (at 9 still recording {stillRecording}, at 12.5 stopped {stopped}, length {e.Session.GetSlotLength(rec, 0)})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A tempo-map change mid-take moves the stop with the map, not with the frame count (#1441
+    // review): a fixed length counts the beats its frames cover — eight beats from the press,
+    // the map halving at beat 4, the take ends at musical beat 8.5. Counting the frames at the
+    // new tempo alone would stretch the clock and stop the take two beats late.
+    private static IEnumerable<(bool, string)> FixedAcrossTempoChange()
+    {
+        using var e = Resampling(out var rec);
+        e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 60)]); // the map halves at beat 4
+        e.Session.SetSlotTakeLength(rec, 0, Bars(2)); // Fixed 2 bars = 8 beats
+        e.Transport.SetCountIn(0);
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0); // capture from the press (~beat 0.5)
+        Beats(e, 3.5);                 // ~beat 4: three and a half beats at 120 — 1.75 s of audio
+        Beats(e, 8.0);                 // 4 s at 60 = four musical beats: ~beat 8
+        Beats(e, 2.0);                 // one more second = one beat: past the take's end (beat 8.5)
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        int idx = e.Session.SlotToArrangement(rec, 0, 32.0);
+        long frames = idx >= 0 && rec.Clips.TryGetAudioClipInfo(idx, out var ci) && e.Audio.TryGetSampleInfo(ci.SampleId, out var si) ? si.Frames : -1;
+        double seconds = frames / Sr;
+        yield return (stopped && Math.Abs(seconds - 6.25) < 0.3,
+            $"a tempo-map change mid-take still ends a fixed take at its length (stopped {stopped}, {seconds:F2} s, want 6.25)");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // A retried fixed-length audio take keeps its full length: the frames captured between the
+    // retry press and the launch boundary are trimmed when the take lands, so the take must run
+    // a whole length after the boundary — not stop a length short of it.
+    private static IEnumerable<(bool, string)> FixedAudioRetry()
+    {
+        using var e = Resampling(out var rec);
+        e.Session.SetSlotTakeLength(rec, 0, Bars(1)); // Fixed 1 bar = 4 beats
+        Rolling(e);                                    // quantum 4, rolling from beat 0
+        e.Recorder.RecordSlot(rec, 0);                  // capture from the press (~beat 0.5)
+        Beats(e, 1.5);                                   // ~beat 2
+        var r = e.Recorder.RetryTake();                  // the retried take starts at beat 4
+        Beats(e, 0.01);
+        bool pending = e.Session.GetSlotState(rec, 0) == SlotState.RecordPending;
+        Beats(e, 5.4);                                   // ~beat 7.9: still recording
+        bool recording = e.Session.TryGetRecordTarget(out _, out _, out _);
+        Beats(e, 0.9);                                   // ~beat 8.8: past its length
+        bool stopped = !e.Session.TryGetRecordTarget(out _, out _, out _);
+        int idx = e.Session.SlotToArrangement(rec, 0, 32.0);
+        long frames = idx >= 0 && rec.Clips.TryGetAudioClipInfo(idx, out var ci) && e.Audio.TryGetSampleInfo(ci.SampleId, out var si) ? si.Frames : -1;
+        double beats = frames / Spb;
+        yield return (r == TakeRetryResult.Session && pending && recording && stopped && Math.Abs(beats - 4.0) < 0.2,
+            $"a retried fixed-length audio take keeps its length ({r}, pending {pending}, at 7.9 {recording}, stopped {stopped}, {beats:F2} beats, want 4)");
         e.Session.StopAll();
         e.Transport.Stop();
     }

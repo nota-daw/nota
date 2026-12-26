@@ -1,0 +1,138 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!-- specs/151 mockup: Settings → Appearance → Interface font. The pane is today's Appearance
+     page (Theme/Themes/studio-dark.json tokens); the only new row is "Interface font": a
+     dropdown on the well (22 high, corner 6, ink 1) listing the app default first, then every
+     family installed on this computer, sorted. The pick is worn live over the Geist faces —
+     the third shot shows the interface's own words in the chosen family. ?theme=dark|light. -->
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>specs/151 · Interface font — mockup</title>
+<style>
+@font-face{font-family:Geist;font-weight:400;src:url(../../assets/fonts/Geist-Regular.ttf)}
+@font-face{font-family:Geist;font-weight:500;src:url(../../assets/fonts/Geist-Medium.ttf)}
+@font-face{font-family:Geist;font-weight:600;src:url(../../assets/fonts/Geist-SemiBold.ttf)}
+/* Values copied from Theme/Themes/studio-dark.json and studio-light.json */
+:root,[data-theme=dark]{--BgApp:#1E1F22;--BgSunken:#17181A;--Panel:#26282C;--SurfaceRaised:#303237;--SurfaceHover:#393C41;
+--TextPrimary:#E8E9EB;--TextSecondary:#C0C4C9;--TextTertiary:#92969D;--Seam:#141517;--Rule:#45484E;
+--Accent:#FF9F1C;--AccentSoft:#4A3B28;--Well:rgba(255,255,255,.055);--WellTrack:rgba(255,255,255,.090)}
+[data-theme=light]{--BgApp:#C9CBCF;--BgSunken:#D6D8DB;--Panel:#E4E5E7;--SurfaceRaised:#EEEFF1;--SurfaceHover:#F7F8F9;
+--TextPrimary:#16171A;--TextSecondary:#3A3D42;--TextTertiary:#65696F;--Seam:#9DA0A6;--Rule:#B3B6BB;
+--Accent:#EF8A0C;--AccentSoft:#FBE3C4;--Well:rgba(0,0,0,.06);--WellTrack:rgba(0,0,0,.11)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--BgApp);color:var(--TextPrimary);font:400 11px/1.5 Geist,sans-serif;font-feature-settings:"tnum"}
+.strip{position:sticky;top:0;z-index:2;display:flex;gap:16px;align-items:center;padding:10px 24px;background:var(--Panel);border-bottom:1px solid var(--Seam)}
+.strip button{font:500 11px Geist,sans-serif;color:var(--TextSecondary);background:none;border:0;border-radius:5px;height:24px;padding:0 9px;cursor:pointer}
+.strip button:hover{background:var(--SurfaceHover)}
+.strip button[aria-pressed=true]{background:var(--AccentSoft);color:var(--Accent)}
+main{max-width:1080px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:14px;font-weight:600;margin:0 0 4px}
+p.note{color:var(--TextTertiary);margin:0 0 24px;max-width:88ch;line-height:1.5}
+.row{display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap}
+.shot{display:flex;flex-direction:column;gap:8px}
+.cap{color:var(--TextTertiary);font-size:10px;max-width:300px;line-height:1.5}
+.cap b{color:var(--TextSecondary);font-weight:600}
+/* Settings → Appearance pane: title + subtitle header, then label · control rows */
+.pane{width:420px;background:var(--BgApp);border:1px solid var(--Seam);padding:26px 32px 30px}
+.hdr{display:flex;gap:10px;align-items:baseline;margin-bottom:20px}
+.hdr b{font-size:16px;font-weight:600;color:var(--TextPrimary)}
+.hdr small{font-size:10px;color:var(--TextTertiary)}
+.grid{display:grid;grid-template-columns:150px 1fr;gap:0;min-height:34px;align-items:center}
+.grid .lbl{font-size:11px;color:var(--TextSecondary);padding-right:10px}
+.grid .caprow{font-size:10px;line-height:17px;color:var(--TextTertiary);grid-column:2}
+/* The combo: a dropdown on the well — 22 high, padding 8, corner 6, ink 1, chevron in ink 4 */
+.combo{position:relative;width:180px;height:22px;background:var(--Well);border-radius:6px;display:flex;align-items:center;padding:0 8px;font-size:10.5px;color:var(--TextPrimary);cursor:default}
+.combo .chev{margin-left:auto;width:0;height:0;border-left:3.5px solid transparent;border-right:3.5px solid transparent;border-top:4px solid var(--TextTertiary)}
+.combo.focus{outline:1px solid var(--Accent);outline-offset:-1px}
+/* The flyout: SurfaceRaised, seam edge, corner 6; the picked item is the soft tint */
+.menu{width:220px;background:var(--SurfaceRaised);border:1px solid var(--Seam);border-radius:6px;padding:3px;margin-top:4px}
+.mi{font-size:11px;color:var(--TextPrimary);padding:4px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi.sel{background:var(--AccentSoft);color:var(--Accent)}
+.mi.hov{background:var(--SurfaceHover)}
+</style>
+</head>
+<body>
+<div class="strip">
+  <button id="th" aria-pressed="true">Studio Dark</button>
+  <button id="tl" aria-pressed="false">Studio Light</button>
+</div>
+<main>
+<h1>Settings → Appearance → Interface font (specs/151)</h1>
+<p class="note">The pane is today's Appearance page; the new row sits under Text size like every other
+row — a 150px label beside its control. The dropdown lists the app's own face first, then every family
+installed on this computer, sorted the way the system sorts them. The pick is worn live over the Geist
+faces for the whole interface (the Scripts editor keeps its monospace); going back to the first entry
+clears it. Nothing else in the window changes.</p>
+
+<div class="row">
+  <div class="shot">
+    <div class="pane">
+      <div class="hdr"><b>Appearance</b><small>Theme, scale, text and waveforms</small></div>
+      <div class="grid"><div class="lbl">Interface scale</div>
+        <div style="display:flex;gap:2px;background:var(--Well);border-radius:7px;padding:2px;width:max-content">
+          <div style="height:20px;padding:0 8px;border-radius:5px;display:grid;place-items:center;font-size:10.5px;color:var(--TextTertiary)">75 %</div>
+          <div style="height:20px;padding:0 8px;border-radius:5px;display:grid;place-items:center;font-size:10.5px;background:var(--AccentSoft);color:var(--Accent)">100 %</div>
+          <div style="height:20px;padding:0 8px;border-radius:5px;display:grid;place-items:center;font-size:10.5px;color:var(--TextTertiary)">125 %</div>
+        </div></div>
+      <div class="grid"><div class="lbl">Text size</div>
+        <div style="display:flex;gap:2px;background:var(--Well);border-radius:7px;padding:2px;width:max-content">
+          <div style="height:20px;padding:0 8px;border-radius:5px;display:grid;place-items:center;font-size:10.5px;color:var(--TextTertiary)">Smaller</div>
+          <div style="height:20px;padding:0 8px;border-radius:5px;display:grid;place-items:center;font-size:10.5px;color:var(--TextTertiary)">Small</div>
+          <div style="height:20px;padding:0 8px;border-radius:5px;display:grid;place-items:center;font-size:10.5px;background:var(--AccentSoft);color:var(--Accent)">Regular</div>
+          <div style="height:20px;padding:0 8px;border-radius:5px;display:grid;place-items:center;font-size:10.5px;color:var(--TextTertiary)">Large</div>
+        </div></div>
+      <div class="grid"><div class="lbl">Interface font</div>
+        <div class="combo">App default (Geist)<div class="chev"></div></div></div>
+      <div class="grid"><div class="caprow">The font the interface's words are set in — any family installed on this computer. Geist is the app's own face; the Scripts editor keeps its monospace.</div></div>
+    </div>
+    <div class="cap"><b>1 · At rest.</b> The picker shows the app default; the row and its caption are
+      exactly like the rows above it — same label column, same ink.</div>
+  </div>
+
+  <div class="shot">
+    <div class="pane" style="padding-bottom:12px">
+      <div class="grid" style="min-height:0"><div class="lbl">Interface font</div>
+        <div class="combo focus">App default (Geist)<div class="chev"></div></div></div>
+      <div class="menu">
+        <div class="mi sel">App default (Geist)</div>
+        <div class="mi">Arial</div>
+        <div class="mi hov">Calibri</div>
+        <div class="mi">Cambria</div>
+        <div class="mi">Comic Sans MS</div>
+        <div class="mi">Courier New</div>
+        <div class="mi">Georgia</div>
+        <div class="mi">Segoe UI</div>
+        <div class="mi">Tahoma</div>
+        <div class="mi">Times New Roman</div>
+        <div class="mi">Trebuchet MS</div>
+        <div class="mi">Verdana</div>
+      </div>
+    </div>
+    <div class="cap"><b>2 · Open.</b> The system's families, sorted; the app default stays the first
+      entry. The picked item wears the soft tint, hover the hover grey — the combo's usual dropdown.</div>
+  </div>
+
+  <div class="shot">
+    <div class="pane" style="font-family:Georgia,serif">
+      <div class="hdr"><b>Appearance</b><small style="font-family:Georgia,serif">Theme, scale, text and waveforms</small></div>
+      <div class="grid" style="font-family:Georgia,serif"><div class="lbl" style="font-family:Georgia,serif">Interface font</div>
+        <div class="combo" style="font-family:Georgia,serif">Georgia<div class="chev"></div></div></div>
+      <div class="grid"><div class="caprow" style="font-family:Georgia,serif">The font the interface's words are set in — any family installed on this computer. Geist is the app's own face; the Scripts editor keeps its monospace.</div></div>
+    </div>
+    <div class="cap"><b>3 · Worn live.</b> The pick sets the interface's words at once — here Georgia —
+      and is saved with the other appearance settings. The control keeps its own chrome; only the
+      text wears the family.</div>
+  </div>
+</div>
+</main>
+<script>
+const q=new URLSearchParams(location.search),th=document.getElementById('th'),tl=document.getElementById('tl');
+function set(t){document.documentElement.dataset.theme=t;th.setAttribute('aria-pressed',t==='dark');tl.setAttribute('aria-pressed',t==='light');}
+th.onclick=()=>set('dark');tl.onclick=()=>set('light');
+set(q.get('theme')==='light'?'light':'dark');
+</script>
+</body>
+</html>

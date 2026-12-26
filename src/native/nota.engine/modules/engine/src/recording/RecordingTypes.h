@@ -133,6 +133,13 @@ struct CaptureLane {
     bool ownLen = false;
     bool fresh = false;
     double startBeat = std::numeric_limits<double>::quiet_NaN();
+    // The count a seek anchored, and the count the last call returned (#1441 review): a seek past
+    // the loop end during a looped take re-anchors the playhead without playing, and the elapsed
+    // clock would re-map the frames captured before it through the straight map — so the count
+    // keeps the beats already counted and adds only what plays on since. NaN until a seek anchors
+    // it; beginCaptureLayout clears it with the take.
+    mutable double lenFloor = std::numeric_limits<double>::quiet_NaN();
+    mutable double lenLast = std::numeric_limits<double>::quiet_NaN();
     std::vector<float> buf;
     std::vector<float> peaks[kPeakLevels];  // interleaved [min, max] pyramid per kPeakBlockFrames[lv] (mix)
     std::vector<float> peaksL[kPeakLevels]; // left channel pyramid (allocated when channels >= 2)
