@@ -463,6 +463,21 @@ NOTA_API double nota_tempo_mapping_convert(const NotaEngine* engine, uint64_t ha
 NOTA_API int32_t nota_tempo_mapping_points(
     const NotaEngine* engine, uint64_t handle, NotaAutomationPoint* points, int32_t cap);
 NOTA_API NotaResult nota_track_remove_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
+/* Lane ids (specs/142): an id names one lane for the life of the project and is never reused, while
+ * lane_index is its position now. lane_id returns 0 and lane_index_of -1 when there is no such lane. */
+NOTA_API int32_t nota_track_automation_lane_id(const NotaEngine* engine, int32_t track_id, int32_t lane_index);
+NOTA_API int32_t nota_track_automation_lane_index_of(const NotaEngine* engine, int32_t track_id, int32_t lane_id);
+/* Project load, no undo step: give a lane its saved id (refused when another lane has it), and set
+ * the id the next lane takes (never below one in use). */
+NOTA_API NotaResult nota_track_set_automation_lane_id(
+    NotaEngine* engine, int32_t track_id, int32_t lane_index, int32_t lane_id);
+NOTA_API int32_t nota_engine_next_automation_lane_id(const NotaEngine* engine);
+NOTA_API void nota_engine_set_next_automation_lane_id(NotaEngine* engine, int32_t next_id);
+/* A Send lane (target 5) is bound to its return's track id; lane_info's device_index is that
+ * return's position now. Project load: add (or reuse) one; -1 when the id isn't a return. The
+ * lane doesn't move the send level. lane_return is -1 for any other lane. */
+NOTA_API int32_t nota_track_add_send_automation_lane(NotaEngine* engine, int32_t track_id, int32_t return_track_id);
+NOTA_API int32_t nota_track_automation_lane_return(const NotaEngine* engine, int32_t track_id, int32_t lane_index);
 /* A lane on a device grouped into a rack (specs/044): its device_index (lane_info) is the rack's
  * address on the track (>= 0 effect, -1 instrument, -1000 - i MIDI effect) and the path names
  * the chain child: chain index and slot (>= 0 a device, -1 the chain instrument, -1000 - i the

@@ -26,7 +26,7 @@ internal sealed class ControllerWindow : NotaWindow
     {
         (_owner, _settings) = (owner, settings);
         MainWindow.ReleaseTextFocusOnOutsidePress(this);
-        AddHandler(KeyDownEvent, (_, e) => _owner.HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+        _owner.TakeKeysFrom(this);
 
         var s = settings.Current;
         Title = Loc.T("controller.title");

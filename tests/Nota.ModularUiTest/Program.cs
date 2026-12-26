@@ -103,6 +103,50 @@ if (args.Contains("--pattern-edits"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--clip-tools"))
+{
+    int ran = ClipToolChecks.Run(Check, Pump);
+    Console.WriteLine($"clip-tools: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] clip-tools ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+if (args.Contains("--session-grid"))
+{
+    int ran = SessionGridChecks.Run(Check, Pump);
+    Console.WriteLine($"session-grid: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] session-grid ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+if (args.Contains("--mixer-hosts"))
+{
+    int ran = MixerChecks.Run(Check, Pump);
+    Console.WriteLine($"mixer-hosts: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] mixer-hosts ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+if (args.Contains("--held-input"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    int ran = HeldInputChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    Console.WriteLine($"held-input: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] held-input ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+if (args.Contains("--controller-holds"))
+{
+    int ran = ControllerHoldChecks.Run(Check);
+    Console.WriteLine($"controller-holds: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] controller-holds ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+if (args.Contains("--modular-gestures"))
+{
+    int ran = ModularGestureChecks.Run(Check, Pump);
+    Console.WriteLine($"modular-gestures: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] modular-gestures ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
+
 if (args.Contains("--piano-roll-lanes"))
 {
     int ran = LaneCollapseChecks.Run(Check, Pump);
@@ -303,7 +347,17 @@ if (args.Contains("--mixer-devices"))
     return failures == 0 ? 0 : 1;
 }
 
-if (args.Contains("--assistant-turn")) return AssistantUiChecks.Run(Check);
+if (args.Contains("--external-refresh"))
+{
+    ExternalRefreshChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--assistant-turn"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    return AssistantUiChecks.Run(Check, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+}
 
 if (args.Contains("--articulation-editor"))
 {

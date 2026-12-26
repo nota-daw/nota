@@ -498,7 +498,7 @@ public partial class MainWindow
         _vm.Settings.Save();
     }
 
-    private double DevicesPanelHeight => 1 + 32 + (_deviceChain?.PreferredHeight ?? 2 * DeviceChainView.ChainInset + DeviceCardKit.CardH);
+    private double DevicesPanelHeight => 1 + 32 + (_deviceChain?.PreferredHeight ?? DeviceChainView.ChainHeight);
 
     // The chain's height changed (XL opened or closed, a track with or without an XL device
     // shown): refit the docked Devices panel while it is the one showing. It is not opened for it.
@@ -731,6 +731,7 @@ public partial class MainWindow
             }),
             HasOpenLinkedCopies = () => roll.Clips.Count > 1 && OpenLinkedSources(roll).Count > 0,
             RestoreLinkedPreview = RestorePreview,
+            PreviewClipsMoved = where => OutsideClipMoves.Reindex(previewOriginals, where),
             ForgetLinkedPreview = previewOriginals.Clear,
             PreviewLinkedClips = (changed, baseline) =>
             {
@@ -1286,39 +1287,14 @@ public partial class MainWindow
     // editors address clips by index, and a move can re-index them: a landing that carves away a
     // clip in front shifts the ones after it, and a cross-track move appends. The open editors
     // follow their clips (RetargetEditors); the move is kept so an undo / redo of exactly it
-    // takes them along (FollowMoveThroughHistory).
+    // takes them along (RefreshAfterUndoRedo).
     private void OnClipsMoved(ClipBlockMove move)
     {
-        _blockMoves.RemoveRange(_blockMovesDone, _blockMoves.Count - _blockMovesDone);   // a new step drops the redo side
-        _blockMoves.Add(move);
-        if (_blockMoves.Count > 64) _blockMoves.RemoveAt(0);
-        _blockMovesDone = _blockMoves.Count;
+        _blockMoves.Add(move, Engine.History.EditCount);
         RetargetEditors(move.Map);
     }
 
-    // Recent block moves, oldest first; the first _blockMovesDone are done, the rest undone.
-    private readonly List<ClipBlockMove> _blockMoves = new();
-    private int _blockMovesDone;
-
-    // After an undo / redo: when it took back the latest done block move (redid the earliest
-    // undone one) — the touched tracks' clips are exactly as before (after) it — the editors'
-    // indices go back (forward) with it. Any other step leaves those tracks otherwise and the
-    // editors alone.
-    private void FollowMoveThroughHistory()
-    {
-        if (_blockMovesDone > 0 && _blockMoves[_blockMovesDone - 1] is var undo
-            && ArrangementMoves.SameStarts(Timeline.ClipStartsOf(undo.StartsBefore.Keys), undo.StartsBefore))
-        {
-            _blockMovesDone--;
-            RetargetEditors(ArrangementMoves.Invert(undo.Map, undo.StartsAfter));
-        }
-        else if (_blockMovesDone < _blockMoves.Count && _blockMoves[_blockMovesDone] is var redo
-                 && ArrangementMoves.SameStarts(Timeline.ClipStartsOf(redo.StartsAfter.Keys), redo.StartsAfter))
-        {
-            _blockMovesDone++;
-            RetargetEditors(redo.Map);
-        }
-    }
+    private readonly ClipMoveHistory _blockMoves = new();
 
     // An editor whose clips kept their indices only re-reads their geometry; one whose clips
     // changed index is rebuilt on the new indices (dropping clips that no longer exist), so a
@@ -1336,10 +1312,12 @@ public partial class MainWindow
             else
             {
                 var now = open.Select(c => Where(c.TrackId, c.ClipIndex)).OfType<(int Track, int Clip)>().ToList();
+                var at = Where(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex);
+                OutsideClipMoves.CancelPreview(roll, Where);
                 if (now.Count == 0) InvalidateClipEditor();
                 else
                 {
-                    var active = Where(roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex) ?? now[0];
+                    var active = at ?? now[0];
                     bool shown = ClipEditorShown(_clipEditor);
                     BuildClipEditor(now, active.Track, active.Clip);
                     if (shown) ShowClipPanel();
@@ -1362,14 +1340,7 @@ public partial class MainWindow
                     BuildAudioClipEditor(a.Track, a.Clip);
                     if (shown) ShowAudioClipPanel();
                 }
-                else
-                {
-                    _audioEditor = null;
-                    _audioEditorTrackId = -1;
-                    _audioEditorClipIndex = -1;
-                    if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
-                    else if (shown) DetailPanel.IsVisible = false;
-                }
+                else DropAudioEditor(audio);
             }
         }
 
@@ -1397,20 +1368,24 @@ public partial class MainWindow
     private void DropDeadEditors()
     {
         if (_editorRoll is { } roll && _editorTrackId > 0) PruneDeadClips(roll);
-        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && Nota.Engine.Session.AudioClipScene(_audioEditorClipIndex) < 0
-            && !(Engine.Tracks.TryGetClipSnapshot(_audioEditorTrackId, _audioEditorClipIndex, out var ai) && ai.Kind != Nota.Engine.ClipKind.Midi))
-        {
-            bool shown = ClipEditorShown(audio);
-            _audioEditor = null;
-            _audioEditorTrackId = -1;
-            _audioEditorClipIndex = -1;
-            if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
-            else if (shown) DetailPanel.IsVisible = false;
-            SyncClipTab();
-        }
+        else if (_editorRoll is { IsSessionSlot: true } && !(Engine.Tracks.FindById(_sessionSlotTrack) is { } slot && IsMidiSlot(Engine.Session, slot, _sessionSlotScene)))
+            InvalidateClipEditor();
+        if (_audioEditor is { } audio && _audioEditorTrackId > 0 && !OutsideClipMoves.HasAudio(Engine, _audioEditorTrackId, _audioEditorClipIndex))
+            DropAudioEditor(audio);
         if (_patternView is not null && !(_patternScene < 0 ? TryGetMidiClip(_patternTrackId, _patternClipIndex, out _)
             : Engine.Tracks.FindById(_patternTrackId) is { } slotTrack && IsMidiSlot(Engine.Session, slotTrack, _patternScene)))
             InvalidatePatternView();
+    }
+
+    private void DropAudioEditor(AudioClipEditorView audio)
+    {
+        bool shown = ClipEditorShown(audio);
+        _audioEditor = null;
+        _audioEditorTrackId = -1;
+        _audioEditorClipIndex = -1;
+        if (shown && DetailFloating) SetHost(_detailWindow!.ClipHost, ClipPlaceholder());
+        else if (shown) DetailPanel.IsVisible = false;
+        SyncClipTab();
     }
 
     // Whether this editor is the one on screen (the docked detail panel, or the floating window's top pane).
@@ -1434,8 +1409,9 @@ public partial class MainWindow
                 || Engine.Tracks.FindById(_sessionSlotTrack) is not { } track) return;
             var session = Engine.Session;
             double slotLen = session.GetSlotLength(track, _sessionSlotScene);
-            _editorRoll.SetNotes(session.GetNotes(track, _sessionSlotScene),
-                slotLen > 0 ? slotLen : _editorRoll.LengthBeats, recordingRefresh);
+            var (notes, length) = (session.GetNotes(track, _sessionSlotScene), slotLen > 0 ? slotLen : _editorRoll.LengthBeats);
+            if (keepSelection && preserveView) OutsideClipMoves.ReloadSlot(_editorRoll, notes, length, TrackBrush(track.Id));
+            else _editorRoll.SetNotes(notes, length, recordingRefresh);
             return;
         }
         // Every open clip, as the engine now holds it (undo/redo, recording); clips that are

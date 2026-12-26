@@ -59,6 +59,7 @@ internal sealed class ConnectPhoneView : Border
 
     private void OnChanged() => Dispatcher.UIThread.Post(() =>
     {
+        if (!_timer.IsEnabled) return;   // closed meanwhile
         // The code rotating or a phone's latency moving only updates text; a phone coming or
         // going, or the network's addresses changing (a cable plugged in), rebuilds.
         string sig = string.Join("|", _remote.Hub.Devices.Select(d => $"{d.ConnectionId}:{d.Name}:{d.TrackId}")) + ";" + LinksSig();

@@ -33,6 +33,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Listen. Clip, Gain and Dry/wet follow. The card has S and L sizes: L shows the input with
   the gain change drawn over it, and the key's spectrum with a draggable high-pass. Includes
   16 factory presets.
+- **Interface font of your choice** (#1443). Settings → Appearance → Interface font: any font
+  family installed on this computer sets the interface's words, live and saved — over every
+  skin, like a skin's own font.family. The Scripts editor keeps its monospace; under the New
+  look the values and readouts follow the choice, under Classic they stay monospaced.
 - **On-screen controller** (#1483). A MIDI controller on the screen, for playing and shaping sound
   without hardware: the piano-keys button in the toolbar, View → Controller or the command palette
   shows it under the other panels, or in a window of its own.
@@ -42,6 +46,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - **Display and knobs**: the device's picture in the track's colour, as in Nota Remote, and eight
     knobs with its pages. Track, device and page steppers walk the project; with **Follow** on, the
     controller and Nota select together.
+  - **Pads**: sixteen of them, with the names of a drum rack's sounds.
+  - **Wheels and sustain**: the pitch wheel springs back, the mod wheel stays, **Sustain** holds the
+    notes until you press it again. All three are recorded with the notes.
+  - Knobs and wheels also turn with the arrow keys: Tab to one, Shift for fine steps, Delete for the
+    default.
   - **Transport**: position, tempo, stop, play, record, loop, metronome, tap, undo and redo.
   - It fits any size: what has no room moves into tabs, and the display always fills its glass.
   - When the screen is too low for the Mixer beside it, the Mixer folds away until there is room.
@@ -58,9 +67,72 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   the dashed **Add device** slot opens the Devices panel to add one. A footer **Devices**
   toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
   show the first audio effect (#478).
+- **An agent can name an automation lane by what it controls** (#636). The MCP tools
+  `get_automation_points`, `set_automation_points` and `remove_automation_lane` take a `laneId`, or
+  a `target` with its device and parameter ("device_param", device 0, parameter 1). The id stays
+  with the lane while other lanes, devices and returns change, and after a save and reopen;
+  `list_automation` shows it. A call that names no lane, or two different ones, is refused and
+  changes nothing.
+
+### Changed
+
+- **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
+  `laneId`. `laneIndex` still works in this release and is then removed.
+- **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older
+  versions of Nota can't open them.
+
+### Changed
+
+- **Nota Prism** (#70). Redesigned knob-first multiband dynamics on the Dynamics page:
+  per-band bypass switches, solo, inline rotary ratio and gain knobs, non-overlapping
+  threshold handles (drag the open middle window to slide both thresholds together),
+  stereo L/R output bars with input markers, crossover knobs alongside draggable
+  spectrum splits, Delta audition and a horizontal stereo output meter. Added Stereo
+  Link (0–100%), Mid/Side with Low-Side upward suppression, Feedback detection, Depth-scaled
+  output, smooth decoupled peak detection, 3-way Peak/OTT/RMS detection, sliding-window
+  lookahead, 2× oversampled soft clipping, the **OTT** preset and 16 additional mixing
+  and mastering presets (29 total). Adjust Depth, Time, Upward and Downward macros
+  without losing per-band settings.
 
 ### Fixed
 
+- The horizontal scrollbar in the device chain now sits below the device cards and their selection outlines.
+
+- **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,
+  devices they add appear in Modular, and the master volume follows. An open editor stays with its clip when
+  they remove another one, and closes with its own. A change from a phone no longer
+  rebuilds the Mixer, which could take a fader from the hand on it.
+- **The Assistant's confirmation answers to the keyboard**. Return allows and Escape denies, as intended,
+  and Tab moves between the buttons. The card takes the keyboard only from an empty message field, and a
+  Return that is still held does not allow the next action.
+- **Show me's outline goes with its control**. It stayed on top of other content after switching the
+  view, and its steps went on after opening another chat. Next and Back work from the keyboard.
+- **Held keys end when you leave Nota's window**. Switching to another app with a note key, the Session's
+  launch key or a gamepad button down left the note or the Gate clip playing, and the key's next press
+  did nothing. The same now holds for floating windows, for keys held over a plug-in's window, and for
+  switching the gamepad off.
+- **Text fields keep their letters**. A command bound to a bare letter ran while you typed in a field of
+  a floating window, or, for the command palette's key, in the Scripts editor.
+- **A Gate clip held on a controller stops when you let go** (#1247). A clip launched by a button pinned to
+  it kept playing after the button went up. A clip launched by a pinned, learned or gamepad button also
+  kept playing when the controller was unplugged or the mapping was changed while the button was down, and
+  the button's next press was lost. A learned MIDI button now lets go when any MIDI input is unplugged.
+- **A drag in Modular ends when it is cut short** (#1247). After you left the window with a node, the canvas
+  or a CV cable held, it followed the pointer without a button, and the global graph stopped showing
+  changes. The graph in its own window now also keeps moving when you minimize the main window.
+- **A Gate or Repeat clip stops when you let go of its button** (#1247). In the Session it kept playing if
+  the grid changed while the button was down, for example when a take ended or a scene was added. A
+  group's launch button now stops such clips too, as Return does.
+- **The Mixer's own window keeps its meters moving when you minimize the main window** (#1247). A Mixer that
+  cannot be seen no longer reads meters or draws the Stereo Map.
+- **A clip or scene drag in the Session ends when the grid changes** (#1247). The drop target used to stay
+  lit.
+- **A cut or copied Session clip stays the clip you took** (#1247). After a scene was inserted, moved or
+  deleted, or the clip was deleted, pasting could take or move another clip. The clipboard now follows
+  its clip, and has nothing to paste once the clip is gone or another project is open.
+- **The clip editor's tools keep to the active clip** (#1247). The envelope you picked no longer goes back
+  to Velocity when the clip reloads or another clip becomes active. A Generate tool works on the clip
+  that is active now. A drag of Start, Length or Loop ends when its clip changes or another becomes active.
 - **Step edits keep the notes that arrive meanwhile** (#1247). When a clip changed while you painted
   steps or set velocities in the Pattern tab, the next step wrote the old notes back. Notes being
   recorded now stay, and after any other change, such as Undo, the stroke ends without writing.
@@ -111,6 +183,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Nota Remote: a newly added track shows in the Arrangement's place** (#932). The phone's
   Mixer, Scenes and track steps listed a new track after the return tracks. They now follow the
   Arrangement: the regular tracks first, each group with its members, then the returns.
+- **A send envelope stays with its return** (#636). It names the return itself, not its place in
+  the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
+  to the same return. Envelopes in older projects are matched to their returns when opened.
 
 ## [0.64.1] — 2026-12-24
 
@@ -377,6 +452,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Envelope points of a trimmed clip sit over the sound they change** (#1456). In the clip editor
   the envelope was spread over the whole sample, so on a trimmed audio clip the points stood
   beside what they changed. On a looped clip they now lie over one pass, as they play.
+- The mouse wheel now scrolls an open drop-down list. Avalonia 12 sends the wheel of a
+  pop-up to the window's overlay instead of the list, so long lists — the interface font
+  picker, for one — could only be moved with their scrollbar.
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
@@ -385,6 +463,24 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   opened a stock number box that cut its text off.
 - Text and number fields across the app share one Nota look: dialogs, inspectors, rack
   names, clip properties, script forms and presets had stock ones left (#1429).
+- **A session take with a Fixed length of a loop's length or more stops after one loop** (#1439).
+  The audio lane's elapsed was measured against the wrapped playhead, so every loop wrap reset it
+  and the take never reached its length; it is measured by the recorder's own captured frames now,
+  which grow monotonically.
+- **A tempo change mid-take no longer moves a fixed-length session take's stop** (#1439). The
+  elapsed beats of a session audio lane were converted from frames at the current tempo only, so a
+  tempo change during the take stretched the clock; the captured frames are now converted through
+  the tempo map, like the arrangement clock.
+- **A looped fixed-length session take stops at its length with a tempo map** (#1441). The
+  elapsed beats were converted through the map as one straight run past the loop end — time the
+  looping transport never plays — so the stop waited for a slower section that never sounded; the
+  elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A take
+  starting before the loop counts its initial stretch on the straight map, and a loop enabled with
+  the playhead already past its end (#981, playing on) never shortens the take. A seek past the
+  loop end during the take keeps the beats counted before it: the count never drops when the
+  transport plays on. A slot
+  that joins a take mid-way also counts its fixed length from its own start on the map, not from
+  the first lane's start.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**

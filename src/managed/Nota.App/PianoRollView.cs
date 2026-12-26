@@ -1362,6 +1362,7 @@ public sealed partial class PianoRollView : UserControl
     internal Func<bool>? HasOpenLinkedCopies { get; set; }
     internal Action<List<ClipNotes>, IReadOnlyList<ClipNotes>>? PreviewLinkedClips { get; set; }
     internal Action? RestoreLinkedPreview { get; set; }
+    internal Action<Func<int, int, (int Track, int Clip)?>>? PreviewClipsMoved { get; set; }
     internal Action? ForgetLinkedPreview { get; set; }
 
     // Commit linked copies together at the end of the gesture, from a common baseline.
@@ -1440,8 +1441,7 @@ public sealed partial class PianoRollView : UserControl
         if (HasOpenLinkedCopies?.Invoke() == true) return;
         if (CommitClipsLive is not null)
         {
-            var dirty = DirtyClips(notes, owners, false);
-            if (dirty.Count > 0) CommitClipsLive(dirty);
+            if (DirtyClips(notes, owners, false) is { Count: > 0 } dirty) CommitClipsLive(dirty);
         }
         else CommitLive?.Invoke(notes);
     }

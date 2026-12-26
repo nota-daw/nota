@@ -181,7 +181,7 @@ internal static class PatternEditChecks
             r.AddPad(38);
             r.Reload();
             r.Pick(clear);
-            check(r.Thrown is null && r.Notes.Contains(Held) && !r.Notes.Contains(Other) || r.Notes.SequenceEqual([Held, Other]),
+            check(r.Thrown is null && (r.Notes.Contains(Held) && !r.Notes.Contains(Other) || r.Notes.SequenceEqual([Held, Other])),
                 $"a row's menu clears no other row after the pads change ({r})");
         }
     }

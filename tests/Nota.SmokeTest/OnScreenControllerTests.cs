@@ -6,6 +6,7 @@
 
 using System.Numerics;
 using Nota.Engine;
+using Nota.Presentation.OnScreenController;
 
 namespace Nota.SmokeTest;
 
@@ -23,6 +24,7 @@ internal static class OnScreenControllerTests
         foreach (var r in BypassedInstruments()) yield return r;
         foreach (var r in EmptyTracks()) yield return r;
         foreach (var r in Recording()) yield return r;
+        foreach (var r in Expression()) yield return r;
     }
 
     private static Nota.Engine.Engine Engine()
@@ -118,6 +120,75 @@ internal static class OnScreenControllerTests
                      && Math.Abs(notes[0].StartBeat - BeatBlocks * block) <= 2 * block && Math.Abs(notes[0].LengthBeats - BeatBlocks * block) <= 2 * block;
         yield return (right, $"on-screen controller: an armed track records the note, its time, length and velocity ({string.Join("; ", notes)})");
         yield return (heard == "65" && Clips(other) == 0, $"on-screen controller: a track that is not armed sounds and records nothing ({heard}, {Clips(other)} clips)");
+    }
+
+    // Bend, modulation and sustain are in the take, and the take plays them back (SC-008): also a
+    // wheel that is held still for a beat and then let go at once.
+    private static IEnumerable<(bool, string)> Expression()
+    {
+        using var e = Engine();
+        var t = e.Tracks.AddInstrument();
+        t.SetArmed(true);
+        const int Middle = BeatBlocks / 2;   // read in the middle of a beat, away from the moves
+        const int bend = PlayExpression.PitchWheel, mod = PlayExpression.Modulation;
+        var play = new PlayExpression(e.Midi.SendTrackController);
+        play.SetTrack(t.Id);
+        float[] Now() => [.. new[] { bend, mod, PlayExpression.Pedal }.Select(c => e.Midi.GetDeliveredController(t.Id, c)).Select(v => float.IsNaN(v) ? 0 : v)];
+        // Four bars, a hand's move on every other beat.
+        Action[] moves =
+        [
+            () => play.SetSustain(true),
+            () => { play.Touch(bend, true); Beat(1); play.SetBend(1); },
+            () => { play.SetBend(0); play.Touch(bend, false); },
+            () => { play.Touch(mod, true); Beat(1); play.SetMod(0.4); },
+            () => play.SetMod(0.8),
+            () => { play.Touch(mod, false); play.SetSustain(false); },
+            () => { play.Touch(bend, true); Beat(1); play.SetBend(-0.5); },
+            () => { play.SetBend(0); play.Touch(bend, false); },
+        ];
+        // The view repeats a held wheel on its tick, a few blocks apart.
+        void Beat(int blocks)
+        {
+            for (int done = 0; done < blocks; done += 4)
+            {
+                play.Hold();
+                Render(e, Math.Min(4, blocks - done));
+            }
+        }
+
+        var live = new List<float[]>();
+        e.Recorder.Start();
+        e.Midi.SendTrackNoteOn(t.Id, 60, 0.8f);
+        foreach (var move in moves)
+        {
+            Beat(BeatBlocks);
+            move();
+            Beat(Middle);
+            live.Add(Now());
+            Beat(BeatBlocks - Middle);
+        }
+        e.Midi.SendTrackNoteOff(t.Id, 60);
+        Render(e);
+        e.Recorder.Stop();
+        Render(e);
+
+        t.SetArmed(false);
+        play.SetMod(0);   // the take begins with it at rest
+        int[] curves = Clips(t) == 1 ? t.Clips.GetMidiControllers(0) : [];
+        var back = new List<float[]>();
+        e.Transport.Seek(0);
+        e.Transport.Play();
+        for (int move = 0; move < moves.Length; move++)
+        {
+            Render(e, BeatBlocks + Middle);
+            back.Add(Now());
+            Render(e, BeatBlocks - Middle);
+        }
+        e.Transport.Stop();
+        bool same = live.Zip(back).All(p => p.First.Zip(p.Second).All(v => Math.Abs(v.First - v.Second) < 0.02f));
+        static string Text(List<float[]> steps) => string.Join(" ", steps.Select(s => string.Join("/", s.Select(v => Math.Round(v, 2)))));
+        yield return (curves.Order().SequenceEqual([1, 64, 128]) && same,
+            $"on-screen controller: a four-bar take plays bend, modulation and sustain back as they were played ({Text(live)} → {Text(back)}, curves {string.Join(",", curves)})");
     }
 
     private static IEnumerable<(bool, string)> EffectsAndRoutes()

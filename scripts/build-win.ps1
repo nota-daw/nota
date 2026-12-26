@@ -68,6 +68,16 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --envelop
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --clip-shape
 Write-Host "==> Headless Pattern step edits (#1247)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --pattern-edits
+Write-Host "==> Headless clip editor tools and clip clipboard (#1247)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --clip-tools
+Write-Host "==> Headless Session grid launches and drags (#1247)"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --session-grid
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assistant-turn
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh
 Write-Host "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 Write-Host "==> Headless menu and palette commands"

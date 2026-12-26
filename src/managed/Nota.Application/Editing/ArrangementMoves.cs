@@ -136,6 +136,22 @@ public static class ArrangementMoves
         return back;
     }
 
+    /// <summary>Two moves, one after the other, as one. A clip neither lists stays where it is; one that
+    /// only the first left on its tracks (a carve's right piece) has no place before them.</summary>
+    public static ClipBlockMove Join(ClipBlockMove first, ClipBlockMove then)
+    {
+        var map = new Dictionary<(int, int), (int, int)?>();
+        foreach (var (from, to) in first.Map)
+            map[from] = to is { } t && then.Map.TryGetValue(t, out var on) ? on : to;
+        foreach (var (from, to) in then.Map)
+            if (!first.StartsBefore.ContainsKey(from.Track) && !first.StartsAfter.ContainsKey(from.Track)) map[from] = to;
+        var before = new Dictionary<int, IReadOnlyList<double>>(first.StartsBefore);
+        foreach (var (track, starts) in then.StartsBefore) before.TryAdd(track, starts);
+        var after = new Dictionary<int, IReadOnlyList<double>>(then.StartsAfter);
+        foreach (var (track, starts) in first.StartsAfter) after.TryAdd(track, starts);
+        return new ClipBlockMove(map, before, after);
+    }
+
     /// <summary>Whether two snapshots of track clip starts are the same.</summary>
     public static bool SameStarts(IReadOnlyDictionary<int, IReadOnlyList<double>> a, IReadOnlyDictionary<int, IReadOnlyList<double>> b)
         => a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var o) && o.Count == kv.Value.Count

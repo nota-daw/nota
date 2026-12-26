@@ -13,18 +13,18 @@ src/managed/Nota.App/ClipEditor/BeatText.cs	BeatText	044-waveform	seed	verified	
 src/managed/Nota.App/ClipEditor/ClipTempo.cs	ClipTempo	044-waveform	seed	verified	ClipTempo	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipEditor/ClipTimeMap.cs	ClipContentDomain	044-waveform	seed	verified	ClipContentDomain	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipEditor/ClipTimeMap.cs	ClipTimeMap	044-waveform	seed	verified	ClipTimeMap	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
-src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections.Mode	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections.Plan	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/RulerLabels.cs	RulerDisplay	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditor/RulerLabels.cs	RulerLabels	046-clip-tools	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections	046-clip-tools	seed	verified	PanelSections	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections.Mode	046-clip-tools	seed	verified	PanelSections	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipEditor/PanelSections.cs	PanelSections.Plan	046-clip-tools	seed	verified	PanelSections	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipEditor/RulerLabels.cs	RulerDisplay	046-clip-tools	seed	verified	RulerLabels	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipEditor/RulerLabels.cs	RulerLabels	046-clip-tools	seed	verified	RulerLabels	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
 src/managed/Nota.App/ClipEditor/WarpRemap.cs	WarpRemap	044-waveform	seed	verified	WarpRemap	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
-src/managed/Nota.App/ClipEditorKit.cs	ClipEditorKit	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditorView.References.cs	ClipEditorView	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditorView.cs	ClipEditorView	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvCanvas	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvOverlay	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvPt	046-clip-tools	seed	unreviewed	-	-	-	retired
+src/managed/Nota.App/ClipEditorKit.cs	ClipEditorKit	046-clip-tools	seed	verified	ClipEditorKit	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipEditorView.References.cs	ClipEditorView	046-clip-tools	seed	verified	ClipEditorView, ArrangementView selection	Program (--midi-editor)	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipEditorView.cs	ClipEditorView	046-clip-tools	seed	verified	ClipEditorView	ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	extracted
+src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvCanvas	046-clip-tools	seed	verified	ClipEnvelopeEditor	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvOverlay	046-clip-tools	seed	verified	ClipEditorView	ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	extracted
+src/managed/Nota.App/ClipEditorView.cs	ClipEditorView.EnvPt	046-clip-tools	seed	verified	ClipEnvelopeEditor	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retired
 src/managed/Nota.App/ClipEditor/EnvelopeRuler.cs	EnvelopeRuler	044-waveform	added	verified	EnvelopeRuler	ClipEditorTests	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipEnvelopeDrawing.cs	ClipEnvelopeDrawing	044-waveform	added	verified	ClipEnvelopeDrawing	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipEnvelopeDrawing.cs	EnvelopeFrame	044-waveform	added	verified	EnvelopeFrame	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
@@ -47,28 +47,29 @@ src/managed/Nota.App/EnvelopeKeys.cs	EnvelopeKeys	044-waveform	added	verified	En
 src/managed/Nota.App/EnvelopeMenus.cs	EnvelopeMenus	044-waveform	added	verified	EnvelopeMenus	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/EnvelopePanel.cs	EnvelopePanel	044-waveform	added	verified	EnvelopePanel	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/EnvelopePointsSection.cs	EnvelopePointsSection	044-waveform	added	verified	EnvelopePointsSection	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
-src/managed/Nota.App/ClipGeometry.cs	ClipBeatField	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipGeometry.cs	ClipGeometry	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipPanelPrefs.cs	ClipPanelKind	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipPanelPrefs.cs	ClipPanelPrefs	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipPropsView.Lilt.cs	ClipPropsView	046-clip-tools	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipPropsView.cs	ClipPropsView	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipSidePanel.cs	ClipPanelSection	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipSidePanel.cs	ClipSidePanel	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipSidePanel.cs	ClipSidePanel.SectionHost	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipStatusLine.cs	ClipStatusLine	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipToolHints.cs	ClipToolHints	046-clip-tools	added	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipToolKeys.cs	ClipToolKeys	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipToolPalette.cs	ClipToolPalette	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipToolPrefs.cs	ClipToolPrefs	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipTransfer.cs	ClipTransfer	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ClipTransfer.cs	ClipTransfer.Source	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/EditorGrids.cs	EditorGrids	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/EditorGrids.cs	EditorKind	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MainWindow.EditorKeys.cs	MainWindow	046-clip-tools	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MidiClipToolbar.cs	MidiClipToolbar	046-clip-tools	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MidiClipToolbar.cs	MidiToolbarHelp	046-clip-tools	added	unreviewed	-	-	-	-
-src/managed/Nota.App/MidiToolsView.cs	MidiToolsView	046-clip-tools	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ClipGeometry.cs	ClipBeatField	046-clip-tools	seed	verified	ClipBeatField	ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipGeometry.cs	ClipGeometry	046-clip-tools	seed	verified	ClipBeatField	ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipPanelPrefs.cs	ClipPanelKind	046-clip-tools	seed	verified	ClipPanelPrefs	LayoutChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipPanelPrefs.cs	ClipPanelPrefs	046-clip-tools	seed	verified	ClipPanelPrefs	LayoutChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipPropsView.Lilt.cs	ClipPropsView	046-clip-tools	added	verified	ClipPropsView	Program (--midi-editor)	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipPropsView.cs	ClipPropsView	046-clip-tools	seed	verified	ClipPropsView	ClipToolChecks, PianoRollViewportChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipSidePanel.cs	ClipPanelSection	046-clip-tools	seed	verified	ClipSidePanel	CommandsChecks, EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipSidePanel.cs	ClipSidePanel	046-clip-tools	seed	verified	ClipSidePanel	CommandsChecks, EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipSidePanel.cs	ClipSidePanel.SectionHost	046-clip-tools	seed	verified	ClipSidePanel	CommandsChecks, EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipStatusLine.cs	ClipStatusLine	046-clip-tools	seed	verified	ClipStatusLine	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipToolHints.cs	ClipToolHints	046-clip-tools	added	verified	ClipToolHints	EditorRegressionChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipToolKeys.cs	ClipToolKeys	046-clip-tools	seed	verified	ClipToolKeys, ToolState	ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipToolPalette.cs	ClipToolPalette	046-clip-tools	seed	verified	ClipToolPalette	ClipShapeChecks, MidiToolbarChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipToolPrefs.cs	ClipToolPrefs	046-clip-tools	seed	verified	ToolState	ClipToolsTests, ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipTransfer.cs	ClipTransfer	046-clip-tools	seed	verified	SlotClipboard	ClipToolsTests, ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	extracted
+src/managed/Nota.App/ClipTransfer.cs	ClipTransfer.Source	046-clip-tools	seed	verified	SlotClipboard	ClipToolsTests, ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/ClipTransfer.cs	ClipTransfer.SlotClip	046-clip-tools	seed	verified	SlotClipboard	ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	extracted
+src/managed/Nota.App/EditorGrids.cs	EditorGrids	046-clip-tools	seed	verified	EditorGrids	EditorRegressionChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/EditorGrids.cs	EditorKind	046-clip-tools	seed	verified	EditorGrids	EditorRegressionChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/MainWindow.EditorKeys.cs	MainWindow	046-clip-tools	seed	verified	EditorKeys	Milestone0602Tests	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	moved:src/managed/Nota.App/Input/EditorKeys.cs#EditorKeys
+src/managed/Nota.App/MidiClipToolbar.cs	MidiClipToolbar	046-clip-tools	added	verified	MidiClipToolbar	MidiToolbarChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/MidiClipToolbar.cs	MidiToolbarHelp	046-clip-tools	added	verified	MidiClipToolbar	MidiToolbarChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
+src/managed/Nota.App/MidiToolsView.cs	MidiToolsView	046-clip-tools	seed	verified	MidiToolsView	ClipToolChecks	specs/128-avalonia-ui-refactor/evidence/clip-tools.md	retained
 src/managed/Nota.App/Pattern/PatternLane.cs	IPatternLaneHost	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
 src/managed/Nota.App/Pattern/PatternLane.cs	LaneRow	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
 src/managed/Nota.App/Pattern/PatternLane.cs	PatternLane	045-pattern	seed	verified	PatternLane	PatternEditChecks	specs/128-avalonia-ui-refactor/evidence/pattern.md	retained
