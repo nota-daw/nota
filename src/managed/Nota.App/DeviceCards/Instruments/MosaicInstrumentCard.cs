@@ -215,7 +215,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             var value = new TextBlock { Text = fmt(), Foreground = TextPrimary };
             var knob = new Knob(getNorm(), 1.0) { Accent = true, ArcColor = arc, Default = def, Width = size, Height = size };
             knob.ValueChanged += v => { setNorm(v); value.Text = fmt(); Refresh(); };
-            knob.GestureEnd += () => Commit();
+            knob.GestureEnd += ValueGrab.Kept(() => Commit());
             readouts.Add(() => { if (knob.Dragging) return; double v = getNorm(); if (Math.Abs(v - knob.Value) > 1e-4) knob.Value = v; value.Text = fmt(); });
             var cell = KnobCell(label, knob, value, 52);
             cell.VerticalAlignment = VerticalAlignment.Center;
@@ -387,11 +387,11 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         var zVel = ReadField("Vel", () => Zsel() is { } z ? $"{z.VelLo}–{z.VelHi}" : "—");
         var zXf = ReadField("Xf vel", () => Zsel() is { } z && z.XVelInHi > z.XVelInLo ? NotaNum.Str(z.XVelInHi - z.XVelInLo, "0") : "—");
         var zFine = Field("Fine", NumBox(() => Zsel() is { } z ? Cents(z.Tune) : "—", d => { if (Zsel() is { } z) z.Tune = Math.Clamp(z.Tune + d, -100, 100); },
-            () => { if (Zsel() is { } z) z.Tune = 0; }, 40, Loc.T("device.mosaic.the_zones_fine_tune_drag"), () => Commit()));
+            () => { if (Zsel() is { } z) z.Tune = 0; }, 40, Loc.T("device.mosaic.the_zones_fine_tune_drag"), ValueGrab.Kept(() => Commit())));
         var zGain = Field("Gain", NumBox(() => Zsel() is { } z ? DbS(z.GainDb) : "—", d => { if (Zsel() is { } z) z.GainDb = Math.Clamp(Math.Round(z.GainDb * 10 + d) / 10.0, -48, 24); },
-            () => { if (Zsel() is { } z) z.GainDb = 0; }, 50, Loc.T("device.mosaic.the_zones_level"), () => Commit()));
+            () => { if (Zsel() is { } z) z.GainDb = 0; }, 50, Loc.T("device.mosaic.the_zones_level"), ValueGrab.Kept(() => Commit())));
         var zPan = Field("Pan", NumBox(() => Zsel() is { } z ? PanS(z.Pan) : "—", d => { if (Zsel() is { } z) z.Pan = Math.Clamp(Math.Round(z.Pan * 100 + d) / 100.0, -1, 1); },
-            () => { if (Zsel() is { } z) z.Pan = 0; }, 32, Loc.T("device.mosaic.the_zones_pan"), () => Commit()));
+            () => { if (Zsel() is { } z) z.Pan = 0; }, 32, Loc.T("device.mosaic.the_zones_pan"), ValueGrab.Kept(() => Commit())));
         int tab = ui.Tab;
         Action showTab = () => { };
         var openSample = Button(Loc.T("device.mosaic.open_in_sample"), () => { tab = 1; showTab(); }, Loc.T("device.mosaic.edit_this_zones_start_end"), enabled: () => Zsel() is not null);
@@ -628,7 +628,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         keysView.RootPicked += k => { if (Zsel() is { } z) { z.Root = k; Commit(); SetMap(); } Refresh(); };
         readouts.Add(() => keysView.Set(Zsel()?.Root ?? 60, -1, snap.Live ? snap.Note : -1, G("pitchtrack"), Zsel() is { } z ? ZoneChip(z) : ""));
         var rootBox = Field("Root", NumBox(() => Zsel() is { } z ? MosaicNames.NoteName(z.Root) : "—", d => { if (Zsel() is { } z) z.Root = Math.Clamp(z.Root + d, 0, 127); },
-            null, 40, Loc.T("device.mosaic.the_zones_root_drag_or"), () => { Commit(); SetMap(); }));
+            null, 40, Loc.T("device.mosaic.the_zones_root_drag_or"), ValueGrab.Kept(() => { Commit(); SetMap(); }, SetMap)));
         int Detected() => Zsel() is { } z ? SamplerModel.DetectRoot(prog.FileName(z.File)) : -1;
         var detectBtn = Button(Loc.T("device.mosaic.detect_from_file_name"), () => { if (Zsel() is { } z && Detected() >= 0) { z.Root = Detected(); Commit(); SetMap(); } },
             Loc.T("device.mosaic.make_the_note_in_the"), on: () => Zsel() is { } z && Detected() == z.Root, enabled: () => Detected() >= 0);
@@ -1037,7 +1037,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             string title = Loc.F("device.mosaic.group", gr.Name.Length > 0 ? gr.Name : (ui.Group + 1).ToString(NotaNum.Culture));
             Grid GSlider(string label, Func<double> get, Action<double> set, Func<string> text, bool bipolar, bool mod)
             {
-                var row = SliderRow(label, get, v => { set(v); Refresh(); }, text, out var sync, end: () => { Commit(); rebuildGroups(); }, reset: () => { set(bipolar ? 0.5 : 24.0 / 36.0); Commit(); rebuildGroups(); },
+                var row = SliderRow(label, get, v => { set(v); Refresh(); }, text, out var sync, end: ValueGrab.Kept(() => { Commit(); rebuildGroups(); }), reset: () => { set(bipolar ? 0.5 : 24.0 / 36.0); Commit(); rebuildGroups(); },
                     bipolar: bipolar, labelWidth: 46, valueWidth: 40, modulation: mod);
                 readouts.Add(sync);
                 return row;
@@ -1045,7 +1045,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             var gain = GSlider("Gain", () => (gr.GainDb + 24) / 36.0, v => gr.GainDb = Math.Round((v * 36 - 24) * 10) / 10, () => DbS(gr.GainDb), false, false);
             var tune = GSlider("Tune", () => (gr.Tune + 100) / 200.0, v => gr.Tune = Math.Round(v * 200 - 100), () => Cents(gr.Tune), true, true);
             var seq = NumBox(() => gr.SeqLen.ToString(NotaNum.Culture), d => gr.SeqLen = Math.Clamp(gr.SeqLen + d, 1, 16), () => gr.SeqLen = 1, 36,
-                Loc.T("device.mosaic.round_robin_steps_the_groups"), () => { Commit(); rebuildGroups(); });
+                Loc.T("device.mosaic.round_robin_steps_the_groups"), ValueGrab.Kept(() => { Commit(); rebuildGroups(); }));
             var seqRow = new Grid { ColumnDefinitions = new ColumnDefinitions("50,Auto") };
             seqRow.Children.Add(new TextBlock { Text = "Seq len", FontSize = NotaType.RowLabel, FontWeight = FontWeight.Medium, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(seq, 1); seqRow.Children.Add(seq);

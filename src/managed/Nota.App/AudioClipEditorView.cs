@@ -493,9 +493,10 @@ public sealed class AudioClipEditorView : UserControl
         var label = RowLabel(Loc.T("audio_clip_editor.tempo"), 44);
         _tempo = new DragNumber(120, ClipTempo.MinBpm, ClipTempo.MaxBpm, 0.5, "0.00", fontSize: NotaType.Body)
         { VerticalAlignment = VerticalAlignment.Center };
-        _tempo.GestureBegin += () => _tempoGesture = true;
-        _tempo.ValueChanged += PreviewTempo;
-        _tempo.GestureEnd += () => { _tempoGesture = false; SetTempo(_tempo.Value); };
+        bool moved = false;
+        _tempo.GestureBegin += () => (_tempoGesture, moved) = (true, false);
+        _tempo.ValueChanged += bpm => { moved = true; PreviewTempo(bpm); };
+        _tempo.GestureEnd += () => { _tempoGesture = false; if (moved && !ValueGrab.Cancelled) SetTempo(_tempo.Value); else SyncTempo(); };
         // No tempo known yet (an unwarped clip never detected): "—"; a click types one.
         _tempoUnknown = new TextBlock
         {
@@ -505,8 +506,7 @@ public sealed class AudioClipEditorView : UserControl
         };
         _tempoUnknown.PointerPressed += (_, e) =>
         {
-            _tempoUnknown.IsVisible = false;
-            _tempo.IsVisible = true;
+            (_tempoUnknown.IsVisible, _tempo.IsVisible) = (false, true);
             _tempo.Value = _engine.Transport.Bpm;
             _tempo.BeginEdit();
             e.Handled = true;
