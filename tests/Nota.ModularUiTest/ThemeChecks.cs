@@ -18,7 +18,17 @@ using Microsoft.Extensions.DependencyInjection;
 /// geometry in all four themes, and has its first colours back after the way round.</summary>
 internal static class ThemeChecks
 {
-    internal static void Run(Action<bool, string> check, Action pump)
+    internal static void Run(Action<bool, string> check, Action pump) => OnDesktop(open =>
+    {
+        Wear(NotaThemes.BuiltInOrder[0]);
+        Away(check, pump, open);
+        if (Environment.GetEnvironmentVariable("NOTA_THEME_SHOTS") is { } shots) Capture(pump, open, shots);
+        Cards(check, pump, open);
+        Main(check, pump, open);
+    });
+
+    /// <summary>Run <paramref name="work"/> as in the real app, with the list of windows the services repaint.</summary>
+    internal static void OnDesktop(Action<ICollection<Window>> work)
     {
         // The service repaints the windows of a desktop lifetime. The headless app has none.
         var field = typeof(Avalonia.Application).GetFields(BindingFlags.NonPublic | BindingFlags.Instance).First(f => f.FieldType == typeof(IApplicationLifetime));
@@ -27,11 +37,7 @@ internal static class ThemeChecks
         field.SetValue(Avalonia.Application.Current, desktop);
         try
         {
-            Wear(NotaThemes.BuiltInOrder[0]);
-            Away(check, pump, Windows(desktop));
-            if (Environment.GetEnvironmentVariable("NOTA_THEME_SHOTS") is { } shots) Capture(pump, Windows(desktop), shots);
-            Cards(check, pump, Windows(desktop));
-            Main(check, pump, Windows(desktop));
+            work(Windows(desktop));
         }
         finally
         {

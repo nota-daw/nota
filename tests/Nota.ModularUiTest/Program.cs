@@ -316,6 +316,12 @@ if (args.Contains("--themes"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--skins"))
+{
+    SkinPreviewChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--appearance"))
 {
     AppearanceChecks.Run(Check, Pump);

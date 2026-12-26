@@ -178,7 +178,6 @@ internal static class SkinPreviewRenderer
     private static (Surface, Window, Control)? Host(Surface s, SampleScene scene)
     {
         Window host;
-        Control content;
         switch (s.Name)
         {
             case "preferences":
@@ -208,13 +207,19 @@ internal static class SkinPreviewRenderer
         host.SizeToContent = s.Height > 0 ? SizeToContent.Manual : SizeToContent.Height;
         host.Width = s.Width;
         if (s.Height > 0) host.Height = s.Height;
+        try { return (s, host, Open(host, s, scene)); }
+        catch { host.Close(); throw; }   // half built, and nobody else would close it
+    }
+
+    private static Control Open(Window host, Surface s, SampleScene scene)
+    {
         host.Show();
         // macOS gives a window shown off screen no size of its own: set it once it exists.
         host.Width = s.Width;
         if (s.Height > 0) host.Height = s.Height;
-        content = host.Content as Control ?? throw new InvalidOperationException("nothing to draw");
+        var content = host.Content as Control ?? throw new InvalidOperationException("nothing to draw");
         Refresh(content, scene);
-        return (s, host, content);
+        return content;
     }
 
     private static Control? Build(Surface s, SampleScene scene) => s.Name switch
