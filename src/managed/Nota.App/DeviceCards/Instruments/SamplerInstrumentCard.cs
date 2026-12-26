@@ -621,11 +621,8 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
             Width = 20, VerticalAlignment = VerticalAlignment.Center,
         };
         voiceNum.GestureBegin += () => voiceNumDragging = true;
-        voiceNum.GestureEnd += () =>
-        {
-            voiceNumDragging = false;
-            sliceEditor.SetVoiceLimit((int)Math.Round(voiceNum.Value));
-        };
+        voiceNum.GestureEnd += () => voiceNumDragging = false;
+        voiceNum.GestureEnd += ValueGrab.Kept(() => sliceEditor.SetVoiceLimit((int)Math.Round(voiceNum.Value)));
         var voiceBox = new Border
         {
             Height = 16, CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),

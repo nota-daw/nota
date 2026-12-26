@@ -42,6 +42,7 @@ StereoMeter, GrMeter and LvLegend had no users.
 
 ## Kept as it is
 
+- Level goes on taking readings while its Meters tab is open, so Loudness then has the whole trace and no gap.
 - MeterBar and MeterFader already repaint only when something moved, and hold no subscriptions.
 - NotaGraph, SpectrumFill and Fft are stateless drawing and arithmetic.
 - The compressor's gain-reduction history has the same 60 Hz mistake. It belongs to 056.
