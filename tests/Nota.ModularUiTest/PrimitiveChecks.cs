@@ -8,9 +8,11 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Application;
+using Nota.Application.Localization;
 using Nota.Application.Samples;
 using ToggleSwitch = Nota.App.ToggleSwitch;
 
@@ -23,6 +25,98 @@ internal static class PrimitiveChecks
         Keys(check, pump);
         Colours(check, pump);
         Sleeping(check, pump);
+        Searching(check, pump);
+        Texts(check, pump);
+        Small(check, pump);
+    }
+
+    private static void Searching(Action<bool, string> check, Action pump)
+    {
+        var field = new SearchField("Search");
+        using var s = new Stage(new StackPanel { Children = { field, new TextBox { Classes = { "field" } } } }, pump);
+        int changes = 0;
+        field.Input.TextChanged += (_, _) => changes++;
+        s.Click(s.At(field.Input, 20, field.Input.Bounds.Height / 2));
+        string Ring() => field.BorderBrush is ISolidColorBrush b ? $"{b.Color}" : "none";
+        string on = Ring();
+        s.Window.KeyTextInput("a");
+        pump();
+        check(field.Input.Text == "a" && changes == 1 && on == $"{NotaPalette.Accent.Color}", $"Search: a click, then a letter, is one change ({field.Input.Text}, {changes}, ring {on})");
+        Themes(pump, () => { });
+        check(field.Input.Text == "a" && changes == 1 && field.Input.IsFocused, $"Search: a theme leaves the text and the keyboard ({field.Input.Text}, {changes}, {field.Input.IsFocused})");
+        s.Window.GetVisualDescendants().OfType<TextBox>().Last().Focus();
+        pump();
+        check(Ring() == $"{Colors.Transparent}", $"Search: its ring goes with the keyboard ({Ring()})");
+    }
+
+    // A text in XAML is the running language's, else English, else its key.
+    private static void Texts(Action<bool, string> check, Action pump)
+    {
+        const string Known = "common.cancel", Other = "common.delete", Unknown = "primitives.no_such_text";
+        string Text(string key) => (string)new TExtension(key).ProvideValue(null!);
+        string english = Text(Other);
+        var picker = new ToggleSwitch(true);
+        using var s = new Stage(picker, pump);
+        try
+        {
+            var table = TranslationTable.Parse("{\"formatVersion\":2,\"plural\":\"one_is_0_1\",\"code\":\"xx\",\"name\":\"Test\",\"strings\":{\"" + Known + "\":\"Weg\"}}", out string? error);
+            check(table is not null, $"Text: the test language loads ({error})");
+            Loc.Install(table, "xx");
+            pump();
+            check(Text(Known) == "Weg" && Text(Other) == english && Text(Unknown) == Unknown, $"Text: the language, then English, then the key ({Text(Known)}, {Text(Other)}, {Text(Unknown)})");
+            check(picker.IsOn, "Text: another language does not flip a switch");
+        }
+        finally { Loc.Install(null, UiLanguage.Default); }
+    }
+
+    private static void Small(Action<bool, string> check, Action pump)
+    {
+        check(Math.Abs(AudioMath.LinToDb(1)) < 1e-9 && Math.Abs(AudioMath.LinToDb(AudioMath.DbToLin(-12)) + 12) < 1e-9, "Decibels and back");
+        var sides = ToolbarSideToAlignmentConverter.Instance;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        check(new[] { ToolbarSide.Left, ToolbarSide.Right }.All(v => sides.ConvertBack(sides.Convert(v, typeof(HorizontalAlignment), null, culture), typeof(ToolbarSide), null, culture) is ToolbarSide back && back == v), "The toolbar's side and back");
+
+        int ticks = 0;
+        var timer = new AvaloniaPeriodicTimerFactory().Create(TimeSpan.FromMilliseconds(5), () => ticks++);
+        pump();
+        int before = ticks;
+        timer.Start();
+        // Clocks run only while the dispatcher itself waits.
+        static void Loop(int ms)
+        {
+            var frame = new DispatcherFrame();
+            _ = Task.Delay(ms).ContinueWith(_ => Dispatcher.UIThread.Post(() => frame.Continue = false));
+            Dispatcher.UIThread.PushFrame(frame);
+        }
+        for (int i = 0; i < 50 && ticks < 2; i++) Loop(20);
+        timer.Dispose();
+        int at = ticks;
+        Loop(60);
+        check(before == 0 && at >= 2 && ticks == at, $"A clock ticks from its start to its end only ({before}, {at}, {ticks})");
+
+        using var engine = new Nota.Engine.Engine();
+        engine.Audio.Stop();
+        var track = engine.Tracks.AddInstrument();
+        string derived = TrackNames.Of(engine.Tracks, track.Id);
+        track.Name = "Lead";
+        check(derived.Length > 0 && derived != "Lead" && TrackNames.Of(engine.Tracks, track.Id) == "Lead" && TrackNames.Of(engine.Tracks, 9999) == "—", $"A track without a name shows its instrument's ({derived})");
+
+        // Without a picture of the plug-in's window the backdrop is the plain section, in each theme.
+        var backdrop = new PluginPreviewBackdrop(track.Devices, 0) { Width = 60, Height = 30 };
+        var badge = new NaBadge { Kind = NaBadgeKind.Future };
+        using var s = new Stage(new StackPanel { Children = { backdrop, badge } }, pump);
+        bool plain = true;
+        Themes(pump, () =>
+        {
+            using var frame = s.Window.CaptureRenderedFrame()!;
+            using var px = frame.Lock();
+            var p = s.At(backdrop, 30, 15);
+            int rgb = System.Runtime.InteropServices.Marshal.ReadInt32(px.Address, (int)p.Y * px.RowBytes + (int)p.X * 4) & 0xFFFFFF;
+            var c = NotaPalette.DeviceSection.Color;
+            plain &= rgb == (c.R << 16 | c.G << 8 | c.B) || rgb == (c.B << 16 | c.G << 8 | c.R);
+        });
+        check(plain && !backdrop.IsHitTestVisible, "A plug-in without a picture has a plain section in every theme");
+        check(badge.Child is TextBlock { Text: "N/A" } && ToolTip.GetTip(badge) is string { Length: > 0 }, "A badge says what is missing");
     }
 
     private sealed class Stage : IDisposable
