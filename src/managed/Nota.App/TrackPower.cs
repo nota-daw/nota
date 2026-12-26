@@ -64,10 +64,20 @@ internal static class TrackPower
         return key;
     }
 
+    /// <summary>A track's colour mark: the seam grey while the track is off.</summary>
+    public static IBrush Stripe(IBrush colour, bool off) => off ? NotaPalette.Rule : colour;
+
+    /// <summary>The scrim over a Session slot, the one a deactivated clip has in the Arrangement.</summary>
+    public static void DrawVeil(DrawingContext ctx, Rect slot, bool off)
+    {
+        if (off) ctx.DrawRectangle(NotaPalette.Wash(NotaPalette.Veil, 0xB0), null, slot.Deflate(1), NotaRadius.CellValue, NotaRadius.CellValue);
+    }
+
     /// <summary>Gives a header, strip or column the off look, by colour alone, and keeps it after a
     /// press on one of its keys. Its controls stay usable; the view rebuilds it when the track is on.</summary>
-    public static void DimWhenShown(Control root)
+    public static void DimWhenShown(Control root, bool off)
     {
+        if (!off) return;
         void Dim()
         {
             Inactive.Set(root, true, interactive: true);

@@ -162,20 +162,22 @@ std::shared_ptr<LoadTicket> PluginLoader::request(
         return t;
     }
     // The next service() hands it to the worker: a plug-in made on a track that is off is held
-    // before then, so not even its binary is loaded (specs/153).
+    // before then, so not even its binary is loaded (specs/153). Behind a load that never came
+    // back there is nothing to wait for.
     t->started_ = Clock::now();
+    if (workerStuck()) fail(*t, LoadReason::RestartRequired);
     return t;
 }
 
 void PluginLoader::enqueueUnlessStuck(const std::shared_ptr<LoadTicket>& t) {
-    bool stuck = false;
-    {
-        const std::lock_guard<std::mutex> lock(state_->mx);
-        stuck = state_->stuck;
-    }
-    if (stuck) fail(*t, LoadReason::RestartRequired);
+    if (workerStuck()) fail(*t, LoadReason::RestartRequired);
     else
         enqueue(t);
+}
+
+bool PluginLoader::workerStuck() const {
+    const std::lock_guard<std::mutex> lock(state_->mx);
+    return state_->stuck;
 }
 
 void PluginLoader::hold(const std::shared_ptr<LoadTicket>& t) {

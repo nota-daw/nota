@@ -456,7 +456,7 @@ public partial class MainWindow
         if (_vm is null) return;
         if (Timeline.ToggleSelectedClipsActive()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.toggled_clip_s"); }
         else if (_trackHeadersFocused && Timeline.SelectedTrackIds().Count > 0)
-            _vm.StatusText = Timeline.ToggleSelectedTracksActive() switch
+            _vm.StatusText = Timeline.Activity.Toggle(Timeline.SelectedTrackIds()) switch
             {
                 true => Loc.T("track_power.activated"),
                 false => Loc.T("track_power.deactivated"),

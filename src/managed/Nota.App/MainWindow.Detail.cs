@@ -64,90 +64,15 @@ public partial class MainWindow
     private void RenderDetailChip()
     {
         int trackId = _chipTrackId;
-        string name = ChipTrackName(trackId);
-        string summary = ChipSummary(trackId);
-        var track = Engine.Tracks.FindById(trackId);
-        bool off = track?.IsOff == true;
-        string note = !off ? "" : TrackPower.OffWithGroup(track!) ? Loc.T("track_power.off_with_group") : Loc.T("track_power.off");
-        string key = string.Concat(note, "\n", name, "\n" + summary + "\n" + (TrackOrMaster(trackId)?.ColorIndex ?? -1).ToString(NotaNum.Culture));
-        if (key == _chipKey) return;
-        _chipKey = key;
-
-        var dot = new Rectangle { Width = 8, Height = 8, RadiusX = 2, RadiusY = 2, Fill = off ? NotaPalette.Rule : TrackBrush(trackId), VerticalAlignment = VerticalAlignment.Center };
-        var nameText = new TextBlock { Text = name, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
-        var sumText = new TextBlock { Text = summary, Classes = { "Caption" }, VerticalAlignment = VerticalAlignment.Center };
-        DetailChipHost.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { dot, nameText, sumText } };
-        if (off != _chainOff)   // undo, or another view, switched it
-        {
-            UpdateFreezeButton(trackId);
-            ApplyFrozenChainDim(trackId);
-        }
-        _chainOff = off;
-        if (!off) return;
-        sumText.Text = note;
-        var activate = new Button { Content = Loc.T("track_power.activate_short"), Height = 22, Padding = new Thickness(9, 0), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-        activate.Click += (_, _) => Timeline.ToggleTracksActive(new[] { trackId });
-        ((StackPanel)DetailChipHost.Content).Children.Add(activate);
+        if (TrackChip.Render(Engine.Tracks, Engine.Audio, trackId, ref _chipKey, () => Timeline.Activity.Toggle([trackId])) is not { } chip) return;
+        DetailChipHost.Content = chip;
+        bool off = Engine.Tracks.FindById(trackId)?.IsOff == true;
+        if (off == _chainOff) return;
+        _chainOff = off;   // undo, or another view, switched it
+        UpdateFreezeButton(trackId);
+        ApplyFrozenChainDim(trackId);
     }
     private bool _chainOff;
-
-    private bool ChipTrackInfo(int trackId, out Nota.Engine.TrackSnapshot info)
-    {
-        if (Engine.Tracks.FindById(trackId) is { } track && track.TryGetSnapshot(out info)) return true;
-        info = default;
-        return false;
-    }
-
-    private string ChipTrackName(int trackId)
-    {
-        if (trackId == Engine.Tracks.Master.Id) return Engine.Tracks.Master.Name is { Length: > 0 } m ? m : Loc.T("common.master");
-        string stored = Engine.Tracks.FindById(trackId)?.Name ?? "";
-        if (stored.Length > 0) return stored;
-        ChipTrackInfo(trackId, out var ti);
-        return ti.Kind == Nota.Engine.TrackKind.Return ? Loc.F("common.return_n", Engine.Tracks.GetReturnIndex(trackId) + 1)
-             : ti.Kind == Nota.Engine.TrackKind.Group ? Loc.F("main.detail.group", trackId)
-             : (ti.Kind == Nota.Engine.TrackKind.Instrument ? Loc.T("main.detail.inst") : Loc.T("main.detail.audio")) + trackId;
-    }
-
-    // "· instrument · MIDI from Inst 1 · PDC 2.7 ms" / "· audio · In Ext · Monitor In · PDC 0.0 ms".
-    private string ChipSummary(int trackId)
-    {
-        var parts = new List<string>();
-        if (trackId == Engine.Tracks.Master.Id) parts.Add("master");
-        else if (ChipTrackInfo(trackId, out var ti))
-        {
-            if (ti.Kind == Nota.Engine.TrackKind.Return) parts.Add("return");
-            else if (ti.Kind == Nota.Engine.TrackKind.Group) parts.Add("group");
-            else if (ti.Kind == Nota.Engine.TrackKind.Instrument)
-            {
-                parts.Add("instrument");
-                var sources = Engine.Tracks.FindById(trackId)?.GetMidiSources() ?? [];
-                if (sources.Length > 0) parts.Add(Loc.T("main.detail.midi_from") + string.Join(", ", sources.Select(src =>
-                    ChipTrackInfo(src, out _) ? ChipTrackName(src) : Loc.T("common.removed_track"))));
-            }
-            else
-            {
-                parts.Add("audio");
-                var engine = Engine;
-                var input = RecordInputPick.Of(engine.Tracks, trackId);
-                string source = input.Source switch
-                {
-                    0 => RecordInputPick.ShortLabel(engine.Audio, input.Input),
-                    -1 => Loc.T("common.master"),
-                    _ => ChipTrackName(input.Source),
-                };
-                parts.Add(Loc.T("main.detail.in") + source);
-                // A Master source stays silent while monitored (it would feed back).
-                if (input.Source != -1 && engine.Tracks.FindById(trackId)?.Monitor == true)
-                    parts.Add(Loc.T("main.detail.monitor_in"));
-            }
-        }
-        double sr = Engine.Audio.SampleRate;
-        int lat = TrackOrMaster(trackId)?.Devices.LatencySamples ?? 0;
-        double ms = sr > 0 ? lat / sr * 1000.0 : 0;
-        parts.Add(string.Format(NotaNum.Culture, Loc.T("main.detail.pdc_ms"), ms));
-        return "· " + string.Join(" · ", parts);
-    }
 
     // --- bottom detail panel (M4.1-D) --------------------------------------
 
@@ -871,7 +796,7 @@ public partial class MainWindow
             },
             ClipNameOf = (t, c) => Timeline.ClipDisplayName(t, c)
                 ?? (engine.Tracks.FindById(t)?.Clips.GetName(c) is { Length: > 0 } name ? name
-                    : ChipTrackInfo(t, out var info) ? TrackNames.Of(engine.Tracks, info) : Loc.F("main.detail.track_clip", t)),
+                    : TrackChip.Info(engine.Tracks, t, out var info) ? TrackNames.Of(engine.Tracks, info) : Loc.F("main.detail.track_clip", t)),
             Bpm = () => engine.Transport.Bpm,   // the ruler's time display (#275)
             // The ruler moves the transport (#50): editor beat → arrangement beat.
             Seek = local =>

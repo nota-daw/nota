@@ -32,6 +32,7 @@ internal static class TrackActivityTests
         yield return (!e.Tracks.SetActive([ret.Id], false) && !ret.IsOff, "a return can't be switched off");
         yield return (!e.Tracks.SetActive([e.Tracks.Master.Id], false) && !e.Tracks.SetActive([99999], false) && !e.Tracks.SetActive([], false),
             "nor the Master, an unknown track or nothing");
+        e.Tracks.SetActive([group.Id], true);   // an armed track that is off records nothing
         b.SetArmed(true);
         e.Recorder.Start();
         yield return (e.Recorder.IsRecording && !e.Tracks.SetActive([a.Id], false) && a.IsActive, "no track goes off while recording");

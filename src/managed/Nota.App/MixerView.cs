@@ -389,9 +389,9 @@ public sealed partial class MixerView : UserControl
         var c = ArrangementView.TrackBrush(colorIdx);
         var e = new StripEntry { Id = ti.Id, Depth = depth, Parent = parent, IsGroup = ti.Kind == TrackKind.Group, ColorIndex = colorIdx, Name = TrackNames.Of(_tracks, ti) };
         e.Off = _tracks.FindById(ti.Id)?.IsOff == true;
-        IBrush top = e.Off ? NotaPalette.Rule : c;
+        var top = TrackPower.Stripe(c, e.Off);
         var body = _compact ? CompactStrip(ti, top, returns, e) : Strip(ti, top, returns, e);
-        if (e.Off) TrackPower.DimWhenShown(body);
+        TrackPower.DimWhenShown(body, e.Off);
         // The selection outline sits over the strip's content, so selecting never resizes it.
         e.Outline = new Border { BorderBrush = NotaPalette.Accent, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Group, IsHitTestVisible = false, IsVisible = false };
         var inner = (Control)body.Child!;
@@ -929,13 +929,14 @@ public sealed partial class MixerView : UserControl
         var line = new DockPanel { Margin = new Thickness(pad, 0, pad, 0), LastChildFill = true };
         if (group is not null)
         {
-            var fold = FoldKey(group, name);
+            var fold = new MixerFoldKey(name, () => _fold?.Toggle(group.Id));
+            group.PaintFold = fold.Paint;
             DockPanel.SetDock(fold, Dock.Left);
             line.Children.Add(fold);
             var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0) };
-            group.SoloDot = Dot(NotaPalette.Solo, Loc.T("mixer.a_hidden_track_is_soloed"));
-            group.ArmDot = Dot(NotaPalette.Record, Loc.T("mixer.a_hidden_track_is_armed"));
-            group.ClipDot = Dot(NotaPalette.Danger, Loc.T("mixer.a_hidden_track_clipped_click"));
+            group.SoloDot = MixerStripParts.Dot(NotaPalette.Solo, Loc.T("mixer.a_hidden_track_is_soloed"));
+            group.ArmDot = MixerStripParts.Dot(NotaPalette.Record, Loc.T("mixer.a_hidden_track_is_armed"));
+            group.ClipDot = MixerStripParts.Dot(NotaPalette.Danger, Loc.T("mixer.a_hidden_track_clipped_click"));
             group.ClipDot.PointerPressed += (_, e) => { e.Handled = true; _clipLatched.Remove(group.Id); group.ClipDot.IsVisible = false; };
             dots.Children.Add(group.SoloDot); dots.Children.Add(group.ArmDot); dots.Children.Add(group.ClipDot);
             DockPanel.SetDock(dots, Dock.Right);
@@ -946,7 +947,6 @@ public sealed partial class MixerView : UserControl
             var power = TrackPower.CreateKey(name, 14, () =>
             {
                 if (TrackPower.Toggle(_tracks, [offTrack]) is null) return;
-                _engine.ServicePluginLoads();
                 Refresh();
                 TrackActivityChanged?.Invoke();
             });
@@ -957,38 +957,6 @@ public sealed partial class MixerView : UserControl
         Grid.SetRow(line, 1);
         grid.Children.Add(line);
         return new Border { Height = 24, Background = bg, BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };
-    }
-
-    // A group's fold triangle: the Arrangement's disclosure glyph; click, Space or Enter folds the
-    // group in both views (GroupFold). View state — no undo step.
-    private Control FoldKey(StripEntry group, string name)
-    {
-        var glyph = new Glyph(GlyphKind.ChevronDown, 8) { Foreground = TextSecondary };
-        var key = new Border
-        {
-            Width = 12, Height = 14, Margin = new Thickness(0, 0, 3, 0), Background = Brushes.Transparent, Focusable = true,
-            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = glyph,
-        };
-        void Toggle() { if (_fold is { } f) f.Toggle(group.Id); }
-        key.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(key).Properties.IsLeftButtonPressed) return; e.Handled = true; Toggle(); };
-        key.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { e.Handled = true; Toggle(); } };
-        group.PaintFold = folded =>
-        {
-            glyph.Kind = folded ? GlyphKind.ChevronRight : GlyphKind.ChevronDown;
-            string tip = folded ? Loc.F("mixer.unfold_group", name) : Loc.F("mixer.fold_group", name);
-            ToolTip.SetTip(key, tip);
-            Avalonia.Automation.AutomationProperties.SetName(key, tip);
-        };
-        group.PaintFold(false);
-        return key;
-    }
-
-    private static Border Dot(IBrush fill, string tip)
-    {
-        const double size = 6;
-        var d = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = fill, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-        ToolTip.SetTip(d, tip);
-        return d;
     }
 
     private Control IoRow(string io1, string io2) => new Border

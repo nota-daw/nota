@@ -207,9 +207,6 @@ public sealed partial class DeviceChainView : UserControl
     public void Refresh() { if (_trackId > 0) Rebuild(); }
     public int TrackId => _trackId;
 
-    /// <summary>The whole chain is out of use (a frozen track, or one that is off): its cards stay grey as they follow the engine.</summary>
-    internal bool IsDimmed { get; set; }
-
     private bool IsInstrumentTrack(int trackId)
         => _tracks.FindById(trackId) is { } track && track.TryGetSnapshot(out var ti) && ti.Kind == Nota.Engine.TrackKind.Instrument;
 

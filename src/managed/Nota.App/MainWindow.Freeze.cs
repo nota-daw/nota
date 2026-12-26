@@ -77,16 +77,21 @@ public partial class MainWindow
         // Undim only what this dimmed: a pass over a chain that was never dimmed would wipe
         // the off look its own cards keep (a bypassed device, an oscillator switched off).
         if (!dim && !_chainDimmed) return;
-        _chainDimmed = _deviceChain.IsDimmed = dim;
+        _chainDimmed = dim;
         Inactive.Set(_deviceChain, dim);
         // The undim pass also lifts the off looks the cards keep for themselves; rebuilding
         // the cards gives each its own state back.
         if (!dim) _deviceChain.Refresh();
         // New cards have no content of their own until they are laid out: dim that too.
         else Avalonia.Threading.Dispatcher.UIThread.Post(
-            () => { if (_chainDimmed && _deviceChain is not null) Inactive.Set(_deviceChain, true); }, Avalonia.Threading.DispatcherPriority.Loaded);
+            KeepChainDim, Avalonia.Threading.DispatcherPriority.Loaded);
     }
     private bool _chainDimmed;
+
+    private void KeepChainDim()
+    {
+        if (_chainDimmed && _deviceChain is not null) Inactive.Set(_deviceChain, true);
+    }
 
     private void EnsureFreezeMenu()
     {

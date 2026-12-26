@@ -143,7 +143,7 @@ public sealed partial class SessionView
         else foot.Children.Add(new Border { Width = stopW, Height = stopH });
         c.Mixer = BuildMixer(c);
         foot.Children.Add(c.Mixer.Root);
-        if (c.Off) TrackPower.DimWhenShown(foot);
+        TrackPower.DimWhenShown(foot, c.Off);
         _footerRow.Children.Add(foot);
     }
 
@@ -249,7 +249,7 @@ public sealed partial class SessionView
             BorderThickness = new Thickness(1);
             ClipToBounds = true;
 
-            var stripe = new Border { Height = 3, VerticalAlignment = VerticalAlignment.Top, Background = c.Kind == ColKind.Master ? NotaPalette.Master : c.Off ? NotaPalette.Rule : c.Brush };
+            var stripe = new Border { Height = 3, VerticalAlignment = VerticalAlignment.Top, Background = c.Kind == ColKind.Master ? NotaPalette.Master : TrackPower.Stripe(c.Brush, c.Off) };
             var name = new TextBlock
             {
                 Text = c.Name, HorizontalAlignment = HorizontalAlignment.Left, FontSize = 11, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
@@ -302,8 +302,8 @@ public sealed partial class SessionView
                 var power = TrackPower.CreateKey(c.Name, 14, () => o.ToggleTrackActive(c.TrackId));
                 DockPanel.SetDock(power, Dock.Left);
                 top.Children.Add(power);
-                TrackPower.DimWhenShown(this);
             }
+            TrackPower.DimWhenShown(this, c.Off);
             top.Children.Add(name);
 
             var kind = new TextBlock { Text = c.KindLabel, FontSize = 8.5, FontWeight = FontWeight.Medium, Foreground = NotaPalette.TextMuted, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -468,6 +468,11 @@ public sealed partial class SessionView
 
         // The take's own slot, or another slot recording along with it (specs/086).
         private bool Recording => _o.SlotRecording(_c.TrackId, _scene);
+
+        // What a press there does; on a track that is off, neither (specs/153).
+        private bool Launches(Point p) => _filled && !_c.Off && LaunchZone.Contains(p);
+        private bool Records(Point p) => !_filled && !_c.Off && !Recording && CentreZone.Contains(p);
+
         private int _lastState = -1;
         private bool _lastArmed, _lastDrag;
 
@@ -529,13 +534,13 @@ public sealed partial class SessionView
                 _o.CancelSlotLaunch(_c.TrackId, _scene);   // #480: Alt+click withdraws a queued launch
                 return;
             }
-            if (_filled && !_c.Off && LaunchZone.Contains(p))
+            if (Launches(p))
             {
                 _o.LaunchSlotHere(_c.TrackId, _scene);
                 _o.Launches.Press(e, [_c.TrackId], _scene);   // a Gate / Repeat clip stops when the button lets go
                 return;
             }
-            if (!_filled && !_c.Off && !Recording && CentreZone.Contains(p))
+            if (Records(p))
             {
                 if (_o._armed.Contains(_c.TrackId)) { engine.Recorder.RecordSlot(track, _scene); _o.Refresh(); }
                 else if (_stopButton) { engine.Session.StopSlot(track); _o.UpdateStates(); }
@@ -665,8 +670,7 @@ public sealed partial class SessionView
                 double x = area.X + Math.Clamp(frac, 0, 1) * area.Width;
                 ctx.DrawLine(PlayheadPen, new Point(Math.Round(x) + 0.5, area.Y - 2), new Point(Math.Round(x) + 0.5, area.Bottom + 2));
             }
-            // Off with its track: the scrim a deactivated clip has in the Arrangement.
-            if (_c.Off) ctx.DrawRectangle(NotaPalette.Wash(NotaPalette.Veil, 0xB0), null, r.Deflate(1), NotaRadius.CellValue, NotaRadius.CellValue);
+            TrackPower.DrawVeil(ctx, r, _c.Off);
             if (selected) DrawSelection(ctx, r);
         }
 
@@ -693,7 +697,7 @@ public sealed partial class SessionView
                 }
                 return;
             }
-            DrawPeaks(ctx, area, _peaks, _peakCount, _brush);
+            SessionSlotPreview.DrawPeaks(ctx, area, _peaks, _peakCount, _brush);
         }
 
         private void RenderRecording(DrawingContext ctx, Rect r)
@@ -715,7 +719,7 @@ public sealed partial class SessionView
             {
                 var buf = new float[44 * 2];
                 int n = engine.Recorder.ReadAudioRecordPeaks(track, buf, 44);
-                DrawPeaks(ctx, new Rect(7, 25, r.Width - 14, r.Height - 31), buf, n, NotaPalette.DangerBright);
+                SessionSlotPreview.DrawPeaks(ctx, new Rect(7, 25, r.Width - 14, r.Height - 31), buf, n, NotaPalette.DangerBright);
             }
             else DrawRecordingNotes(ctx, new Rect(7, 25, r.Width - 14, r.Height - 31), track);
         }
@@ -757,21 +761,6 @@ public sealed partial class SessionView
                 if (now >= h.StartBeat) Bar(h.Pitch, h.StartBeat, now - h.StartBeat, prog);
                 else { Bar(h.Pitch, h.StartBeat, len - h.StartBeat, prog); Bar(h.Pitch, 0, now, prog); }   // wrapped
             }
-        }
-    }
-
-    // Waveform preview: one bar per peak bucket, centred, scaled to the loudest bucket.
-    private static void DrawPeaks(DrawingContext ctx, Rect area, float[]? peaks, int count, IBrush ink)
-    {
-        if (peaks is null || count <= 0) return;
-        float max = 1e-6f;
-        for (int i = 0; i < count; i++) max = Math.Max(max, Math.Max(Math.Abs(peaks[i * 2]), Math.Abs(peaks[i * 2 + 1])));
-        double step = area.Width / count, bw = Math.Max(1, step * 0.62);
-        for (int i = 0; i < count; i++)
-        {
-            double a = Math.Max(Math.Abs(peaks[i * 2]), Math.Abs(peaks[i * 2 + 1])) / max;
-            double h = Math.Max(1, a * area.Height);
-            ctx.DrawRectangle(ink, null, new Rect(area.X + i * step, area.Y + (area.Height - h) / 2, bw, h), NotaSkin.MapRadius(0.5), NotaSkin.MapRadius(0.5));
         }
     }
 
@@ -1141,7 +1130,6 @@ public sealed partial class SessionView
     private void ToggleTrackActive(int trackId)
     {
         if (TrackPower.Toggle(_tracks, [trackId]) is null) return;
-        _engine.ServicePluginLoads();
         Refresh();
         ArrangementChanged?.Invoke();
         TrackActivityChanged?.Invoke();

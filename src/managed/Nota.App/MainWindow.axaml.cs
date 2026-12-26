@@ -365,6 +365,7 @@ public partial class MainWindow : Window
             // Detail contents update wherever they're shown — docked panel or the floating
             // Devices/Clip window — so key off IsEffectivelyVisible, not the docked panel.
             if (_deviceChain is { IsEffectivelyVisible: true }) _deviceChain.RefreshSynthLive(() => ShowDevices(-1, takeOverPanel: false)); // synth graphs follow automation
+            KeepChainDim();                                            // what the cards just painted over
             if (_audioEditor is { IsEffectivelyVisible: true } && _playheadFrameOwner is null)
                 _audioEditor.OnPlayhead(beats, vm.Engine.Transport.IsPlaying);       // live clip playback cursor
             // Piano-roll playback cursor: map the global beat to clip-local time for the
@@ -574,7 +575,7 @@ public partial class MainWindow : Window
         _session.ArrangementChanged += () => Timeline.Refresh();      // M5-6
         // specs/153: the cards show the state, and the chain dims, whichever view switched a track.
         _session.TrackActivityChanged += () => ReloadDeviceChain(keepSelection: true);
-        Timeline.TrackActivityChanged += () => ReloadDeviceChain(keepSelection: true);
+        Timeline.Activity.Changed += () => ReloadDeviceChain(keepSelection: true);
         _session.Status += msg => vm.StatusText = msg;
         // Session context menus add tracks through the same path as the arrangement's.
         _session.AddTrackRequested += (kind, anchor) => { if (kind == NewTrackKind.Return) OnAddReturnClicked(this, new RoutedEventArgs()); else AddTrack(kind, anchor); };

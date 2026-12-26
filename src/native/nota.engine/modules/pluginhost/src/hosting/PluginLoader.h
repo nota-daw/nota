@@ -112,6 +112,7 @@ class PluginLoader {
     ~PluginLoader();
 
     void enqueue(const std::shared_ptr<LoadTicket>& t);
+    bool workerStuck() const; // a binary load never came back; only a restart helps
     void enqueueUnlessStuck(const std::shared_ptr<LoadTicket>& t);
     void fail(LoadTicket& t, LoadReason reason, std::string arg = {});
     std::vector<std::shared_ptr<LoadTicket>> poisonLocked();

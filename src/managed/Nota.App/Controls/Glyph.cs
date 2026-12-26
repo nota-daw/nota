@@ -675,28 +675,18 @@ internal sealed class Glyph : Control
         }
     }
 
-    private static void Fill(DrawingContext ctx, IBrush ink, params Point[] pts)
-    {
-        var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(pts[0], true);
-            for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
-            c.EndFigure(true);
-        }
-        ctx.DrawGeometry(ink, null, g);
-    }
+    private static void Fill(DrawingContext ctx, IBrush ink, params Point[] pts) => ctx.DrawGeometry(ink, null, Figure(pts, closed: true));
 
-    private static void Stroke(DrawingContext ctx, IPen pen, params Point[] pts)
+    private static void Stroke(DrawingContext ctx, IPen pen, params Point[] pts) => ctx.DrawGeometry(null, pen, Figure(pts, closed: false));
+
+    private static StreamGeometry Figure(Point[] pts, bool closed)
     {
         var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(pts[0], false);
-            for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
-            c.EndFigure(false);
-        }
-        ctx.DrawGeometry(null, pen, g);
+        using var c = g.Open();
+        c.BeginFigure(pts[0], closed);
+        for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
+        c.EndFigure(closed);
+        return g;
     }
 
     /// <summary>An existing caption followed by a drawn chevron whose ink follows the text's

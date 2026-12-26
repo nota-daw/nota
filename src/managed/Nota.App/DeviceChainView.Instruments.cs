@@ -213,7 +213,6 @@ public sealed partial class DeviceChainView
     {
         if (CurrentDevices is null) { if (_trackId > 0) trackGone?.Invoke(); return; }
         _refresh.Tick();
-        if (IsDimmed) Inactive.Set(this, true);   // what the cards just painted over
     }
 
 }

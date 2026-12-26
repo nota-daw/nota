@@ -120,12 +120,12 @@ internal static class TrackActivityChecks
         Zero();
 
         // ---- a mixed selection, then a group
-        timeline.ToggleTracksActive([hats.Id]);
-        check(timeline.ToggleTracksActive([hats.Id, voice.Id]) == false && hats.IsOff && voice.IsOff, "a mixed selection goes off first");
-        check(timeline.ToggleTracksActive([hats.Id, voice.Id]) == true && !hats.IsOff && !voice.IsOff, "then all of it comes back");
+        timeline.Activity.Toggle([hats.Id]);
+        check(timeline.Activity.Toggle([hats.Id, voice.Id]) == false && hats.IsOff && voice.IsOff, "a mixed selection goes off first");
+        check(timeline.Activity.Toggle([hats.Id, voice.Id]) == true && !hats.IsOff && !voice.IsOff, "then all of it comes back");
         voice.TryGetSnapshot(out var v);
         check(v.IsMuted, "mute is left alone");
-        timeline.ToggleTracksActive([drums.Id]);
+        timeline.Activity.Toggle([drums.Id]);
         pump();
         check(kick.IsOff && kick.IsActive && Power(Card(kick)) is not null && Power(Card(drums)) is not null, "a group switches its members with it");
         check(Card(keys).Bounds.Height == Card(voice).Bounds.Height, "nothing changes size");
@@ -148,7 +148,7 @@ internal static class TrackActivityChecks
         check(session.GetVisualDescendants().OfType<Glyph>().Count(g => g.Kind == GlyphKind.Power) == 3, "and Session on their columns");
         check(session.GetVisualDescendants().OfType<MiniFader>().Any(f => f.IsDim) && session.GetVisualDescendants().OfType<MiniFader>().Any(f => !f.IsDim),
             "with their mixer rows greyed, the others not");
-        timeline.ToggleTracksActive([keys.Id]);
+        timeline.Activity.Toggle([keys.Id]);
         typeof(SessionView).GetMethod("LaunchSlotHere", Flags)!.Invoke(session, [keys.Id, 0, 1f]);
         check(engine.Session.GetPlayingSlot(keys) < 0, "a slot on a track that is off isn't launched");
         Call("SetView", Enum.Parse(typeof(MainWindow).GetMethod("SetView", Flags)!.GetParameters()[0].ParameterType, "Arrangement"));
