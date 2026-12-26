@@ -369,6 +369,7 @@ int32_t AutomationOps::addPluginAutomationLane(int32_t trackId, int32_t deviceIn
     }
     auto nt = rt_.cloneTrack(*old);
     TrackLane lane;
+    lane.id = rt_.nextLaneId_++;
     lane.target = AutomationTarget::PluginParam;
     lane.deviceIndex = deviceIndex;
     lane.paramId = id;
@@ -432,6 +433,7 @@ int32_t AutomationOps::addNestedAutomationLane(int32_t trackId, int32_t target, 
             (tgt == AutomationTarget::PluginParam ? l.paramId == lane.paramId : l.paramIndex == paramIndex))
             return static_cast<int32_t>(i);
     }
+    lane.id = rt_.nextLaneId_++;
     auto nt = rt_.cloneTrack(*old);
     nt->automation.write().push_back(std::move(lane));
     const int32_t index = static_cast<int32_t>(nt->automation.size()) - 1;
