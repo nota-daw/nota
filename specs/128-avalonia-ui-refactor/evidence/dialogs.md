@@ -29,7 +29,8 @@ Each failed on the base.
   an export. It now does what Cancel does, where there is one, and the window stays until the work has stopped.
 - A pointer that went straight onto a key of a menu row (a track's height or colour, for one) picked the key that was chosen
   before: the menu selects the row after the pointer has entered the key, and that moved the cursor back.
-- A click on the caption of such a row picked the key the pointer had passed last. It picks nothing now.
+- A click on the caption of such a row picked the key the pointer had passed last. A pointer that
+  came straight onto the caption picked the chosen one, or the first where none was (found in review). It picks nothing now.
 
 ## Read, and left as it is
 
