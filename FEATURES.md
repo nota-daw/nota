@@ -2123,7 +2123,11 @@ audio effects after it keep running and keep their settings; saved with the proj
   interface (every window, menu, tooltip and dialog; text stays sharp), applied live and
   remembered (also from the transport bar's ⋯ menu); timeline, piano roll and audio editor zoom work on top of it. **Text size** —
   Smaller / Default / Larger / Largest steps every text by −1 to +2 pt without changing the
-  layout (device cards keep theirs), live and remembered. **Waveform** —
+  layout (device cards keep theirs), live and remembered. **Interface font** — any font family
+  installed on this computer sets the interface's words: a picker beside **Text size**, the
+  app's Geist first. It wears over every skin's own typeface, live and remembered; under the
+  New look the values and readouts follow the choice, under Classic they stay monospaced, and
+  the Scripts editor keeps its monospace. **Waveform** —
   **Smooth** (default), **Solid** or **Bars** for audio clips on the lanes. **Phrase
   lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Menu bar** (Windows / Linux) — Hidden (default;
   the ☰ key gives the menu) or Shown.
