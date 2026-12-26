@@ -16,6 +16,8 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.Application.Editing;
+using Nota.Application;
+using Nota.Application.Mosaic;
 using Nota.Engine;
 using Nota.Presentation;
 
@@ -92,6 +94,8 @@ internal static class ValueControlChecks
         }
         Undo(check, pump);
         BarReset(check, pump);
+        ClipTempo(check, pump);
+        Programs(check, pump);
         NearCentre(check, pump);
         KeyboardGone(check, pump);
         Recorded(check, pump);
@@ -111,7 +115,7 @@ internal static class ValueControlChecks
         {
             (Probe, _pump) = (probe, pump);
             probe.Control.HorizontalAlignment = HorizontalAlignment.Left;
-            Panel = new StackPanel { Margin = new Thickness(60), Children = { probe.Control, new TextBox { Width = 80 } } };
+            Panel = new StackPanel { Margin = new Thickness(60), Children = { probe.Control, new TextBox { Width = 80, Classes = { "field" } } } };
             Window = new Window { Width = 360, Height = 360, Content = Panel };
             Window.KeyDown += (_, e) => Keys.Add(e.Key);
             Window.Show();
@@ -312,6 +316,23 @@ internal static class ValueControlChecks
             check(during != was && Lane() == was && gone, $"Esc keeps an edit made during the drag ({was} -> {during} -> {Lane()}, clip gone {gone})");
             check(engine.History.Undo() && other.Clips.TryGetSnapshot(0, out _) && Lane() == was, $"and Undo takes that edit back alone ({Lane()})");
 
+            // Going round a loop, a controller writes over its points: as many as before, and no edit counted.
+            int looped = other.Automation.Add(AutomationTarget.Pan, -1, -1);
+            other.Automation.SetPoints(looped, [new(0, 0.2f), new(4, 0.2f)]);
+            var written = new AutomationPoint[] { new(0, 0.8f), new(4, 0.8f) };
+            engine.History.Clear();
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            during = Lane();
+            engine.History.Suspend();
+            other.Automation.SetPoints(looped, written);
+            engine.History.Resume();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(during != was && Lane() == was && other.Automation.GetPoints(looped).SequenceEqual(written),
+                $"Esc keeps what a controller wrote over its own points ({string.Join(" ", other.Automation.GetPoints(looped).Select(p => p.Value))})");
+            other.Automation.Remove(looped);
+
             // A knob on a controller keeps writing its own lane, begun before the drag.
             engine.History.Clear();
             engine.Automation.BeginWrite(other, AutomationTarget.Pan, -1, -1, "", latch: true);
@@ -434,6 +455,116 @@ internal static class ValueControlChecks
         typeof(MainWindow).GetField("_closeConfirmed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(window, true);
         window.Close();
         pump();
+    }
+
+    // The clip's tempo is written on release. A click and a drag taken back write nothing.
+    private static void ClipTempo(Action<bool, string> check, Action pump)
+    {
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        string wav = Path.Combine(Path.GetTempPath(), "nota-tempo-" + Guid.NewGuid().ToString("N") + ".wav");
+        EditorRegressionChecks.WriteTone(wav);
+        try
+        {
+            using var engine = new Engine();
+            engine.Audio.Stop();
+            var track = engine.Tracks.AddAudio();
+            int clip = track.Clips.AddAudio(wav, 0);
+            int edits = 0;
+            var editor = new AudioClipEditorView(engine, track, clip, NotaPalette.Accent, () => edits++);
+            // As after Detect tempo and Warp off.
+            typeof(AudioClipEditorView).GetField("_detectedBpm", Private)!.SetValue(editor, 100.0);
+            typeof(AudioClipEditorView).GetMethod("SyncTempo", Private)!.Invoke(editor, null);
+            var tempo = (DragNumber)typeof(AudioClipEditorView).GetField("_tempo", Private)!.GetValue(editor)!;
+            var window = new Window { Width = 1300, Height = 1000, Content = editor };
+            window.Show();
+            pump();
+            tempo.BringIntoView();
+            pump();
+            bool Warped() => (bool)typeof(AudioClipEditorView).GetField("_warpEnabled", Private)!.GetValue(editor)!;
+            string State() => $"warp {Warped()}, {edits} edits, {tempo.Value:0.##} BPM";
+            var at = tempo.TranslatePoint(new Point(tempo.Bounds.Width / 2, tempo.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+            pump();
+            check(!Warped() && edits == 0, $"clip tempo: a click leaves Warp off ({State()})");
+            Thread.Sleep(600);   // not a double click
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseMove(at - new Vector(0, 30), RawInputModifiers.LeftMouseButton);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.MouseUp(at, MouseButton.Left);
+            pump();
+            check(!Warped() && edits == 0 && tempo.Value == 100, $"clip tempo: so does a drag that Esc took back ({State()})");
+            Thread.Sleep(600);
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseMove(at - new Vector(0, 30), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(at, MouseButton.Left);
+            pump();
+            check(Warped() && edits == 1, $"clip tempo: one that is kept turns it on ({State()})");
+            window.Close();
+            pump();
+        }
+        finally { File.Delete(wav); }
+    }
+
+    // The sampler's slicing and Mosaic's zones are written on release too. A drag taken back leaves the program,
+    // with its hand-made cuts, and the undo history alone.
+    private static void Programs(Action<bool, string> check, Action pump)
+    {
+        string wav = Path.Combine(Path.GetTempPath(), "nota-slices-" + Guid.NewGuid().ToString("N") + ".wav");
+        EditorRegressionChecks.WriteTone(wav);
+        try
+        {
+            foreach (var (name, tab) in new[] { ("Sampler", 0), ("Mosaic", 0), ("Mosaic", 1), ("Mosaic", 2), ("Mosaic", 3) })
+            {
+                using var engine = new Engine();
+                engine.Audio.Stop();
+                Track track;
+                if (name == "Sampler")
+                {
+                    track = engine.Tracks.AddSampler(wav, 60, false);
+                    track.SetInstrumentStateUndoable(new SamplerSliceProgram { Enabled = true, Bpm = 120, Cuts = [new(2400, true)] }.Encode());
+                }
+                else
+                {
+                    track = engine.Tracks.AddInstrument(InstrumentKind.Mosaic);
+                    track.SetMosaicProgram(MosaicProgram.Single(wav, 60, "One zone").Serialize());
+                    SpinWait.SpinUntil(() => track.TryGetMosaicStatus(out var status) && status.State == 2, 5000);
+                    var ui = MosaicInstrumentCard.Ui(track.Id);
+                    (ui.Tab, ui.Zone) = (tab, 0);
+                }
+                var ticks = new List<Action>();
+                var context = new DeviceCardContext(track.Id, ticks.Add, () => { }, (_, _, _, _) => { }, v => ticks.Add(v),
+                    _ => { }, () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { },
+                    targetTrack: track, tracks: engine.Tracks, audio: engine.Audio, history: engine.History,
+                    midi: engine.Midi, transport: engine.Transport, samples: new Nota.Application.Samples.SampleProvenance(engine.Tracks));
+                var body = new InstrumentCardFactory().Resolve(track.Devices.InstrumentKind, true).Build(context);
+                var window = new Window { Width = 900, Height = 260, Content = body };
+                window.Show();
+                pump();
+                foreach (var tick in ticks) tick();
+                pump();
+                var faults = new List<string>();
+                int tried = 0;
+                foreach (var c in body.GetVisualDescendants().OfType<Control>().Where(c => (c is Knob or DragNumber) && c.IsEffectivelyVisible && c.IsEffectivelyEnabled).ToList())
+                {
+                    var at = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
+                    ulong edits = engine.History.EditCount;
+                    window.MouseDown(at, MouseButton.Left);
+                    window.MouseMove(at - new Vector(0, 25), RawInputModifiers.LeftMouseButton);
+                    window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                    window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                    window.MouseUp(at, MouseButton.Left);
+                    pump(); Thread.Sleep(30); pump();
+                    tried++;
+                    if (engine.History.EditCount != edits) faults.Add($"{c.GetType().Name} {tried} ({(c is Knob k ? k.Value : ((DragNumber)c).Value):0.##})");
+                }
+                window.Close();
+                pump();
+                check(tried > 0 && faults.Count == 0, $"{name}{(name == "Mosaic" ? $" tab {tab}" : "")}: Esc during a drag writes nothing ({tried} controls; {string.Join(", ", faults)})");
+            }
+        }
+        finally { File.Delete(wav); }
     }
 
     // The bar's default is set after its constructor ran: the menu must still know it.
