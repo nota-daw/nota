@@ -102,7 +102,7 @@ fader that shows it, down to silence.
 ## Assumptions
 
 - Horizontal dragging, the issue's first half, was done in #1311.
-- The Cue level uses the Mixer's full-size fader, so it takes the same scale as the strips beside it.
+- The Cue level takes the same scale as the strips beside it (agreed 2026-12-26).
 - A controller or automation value means the same level as before; only the drawn position differs.
 
 ## Nota Compliance Checklist
