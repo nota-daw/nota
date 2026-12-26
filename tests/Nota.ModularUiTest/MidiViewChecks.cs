@@ -34,12 +34,13 @@ internal static class MidiViewChecks
         private readonly Engine _engine;
         private readonly Action _pump;
         private readonly Func<DeviceCardContext, Control> _build;
+        private readonly Func<EffectRack?>? _nested;
         private readonly List<Action> _ticks = [];
         private bool _again;
 
-        public Card(Engine engine, Track track, Action pump, Func<DeviceCardContext, Control> build)
+        public Card(Engine engine, Track track, Action pump, Func<DeviceCardContext, Control> build, Func<EffectRack?>? nested = null)
         {
-            (_engine, Track, _pump, _build) = (engine, track, pump, build);
+            (_engine, Track, _pump, _build, _nested) = (engine, track, pump, build, nested);
             Build();
             Window.Show();
             pump();
@@ -51,7 +52,7 @@ internal static class MidiViewChecks
             _again = false;
             _ticks.Clear();
             Body = _build(new DeviceCardContext(Track.Id, _ticks.Add, () => { }, (_, _, _, _) => { }, _ => { }, _ => { }, () => 0, _ => { },
-                _ticks.Add, () => { }, () => _again = true, _ => { }, () => { }, targetTrack: Track, tracks: _engine.Tracks, midi: _engine.Midi,
+                _ticks.Add, () => { }, () => _again = true, _ => { }, () => { }, targetTrack: Track, nestedDrumRack: _nested?.Invoke(), tracks: _engine.Tracks, midi: _engine.Midi,
                 transport: _engine.Transport, audio: _engine.Audio, mixer: _engine.Mixer, history: _engine.History));
             Window.Content = new Border { Width = 700, Height = 240, Margin = new Thickness(20), Child = Body };
         }
@@ -347,5 +348,19 @@ internal static class MidiViewChecks
             pump();
             check(Bank(one) > before && Bank(other) == before, $"Drum Rack: a bank picked on one stays off the other ({Bank(one)}, {Bank(other)}; was {before})");
         }
+
+        // Two of them in the chains of one rack: the second moves up when the first is removed.
+        engine.Reset();
+        var host = engine.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
+        while (host.Rack.ChainCount > 0 && host.Rack.RemoveChain(0)) { }
+        host.Rack.AddChain((int)InstrumentKind.DrumRack);
+        host.Rack.AddChain((int)InstrumentKind.DrumRack);
+        Card Inside(int chain) => new(engine, host, pump, ctx => new RackCardView(ctx).BuildDrumRackBody(out _), () => host.Rack.GetNestedDrumRack(chain));
+        int plain, picked, moved;
+        using (var second = Inside(1)) plain = Bank(second);
+        using (var first = Inside(0)) { first.Click("C3"); first.Build(); pump(); picked = Bank(first); }
+        bool removed = host.Rack.RemoveChain(0);
+        using (var second = Inside(0)) moved = Bank(second);
+        check(removed && picked > plain && moved == plain, $"Drum Rack: in a rack's chain it keeps its own bank when the one before it is removed ({plain}, {picked}, {moved}; {removed})");
     }
 }
