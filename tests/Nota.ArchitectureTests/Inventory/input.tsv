@@ -15,6 +15,7 @@ src/managed/Nota.App/Controllers/ControllerService.cs	ControllerService.Hardware
 src/managed/Nota.App/Controllers/ControllerService.cs	ControllerStage	050-controllers	seed	verified	ControllerService, HeldButtons	ControllerHoldChecks, ControllerTests	specs/128-avalonia-ui-refactor/evidence/controllers.md	extracted
 src/managed/Nota.App/Controllers/ControllerSetupWindow.cs	ControllerSetupWindow	050-controllers	seed	verified	ControllerSetupWindow	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/Controllers/DevicePageEditor.cs	DevicePageEditor	050-controllers	seed	verified	DevicePageEditor	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
+src/managed/Nota.App/Controllers/GamepadEdges.cs	GamepadEdges	050-controllers	added	verified	GamepadEdges	ControllerHoldChecks	specs/128-avalonia-ui-refactor/evidence/controllers.md	extracted
 src/managed/Nota.App/Controllers/MiniLabFeedback.cs	MiniLabFeedback	050-controllers	added	verified	MiniLabFeedback	ModularUiTest (MiniLab)	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/Controllers/ProtocolSurface.cs	ProtocolSurface	050-controllers	seed	verified	ProtocolSurface	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/Controllers/SetupFunctions.cs	SetupFunction	050-controllers	seed	verified	SetupFunctions	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
