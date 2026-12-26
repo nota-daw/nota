@@ -12,7 +12,7 @@ Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use
 - [x] T004 [US1] Isolate repeated waveform projections. Start at `src/managed/Nota.App/Controls/AuroraTableView.cs`.
 - [x] T005 [US1] Preserve instrument-specific hit regions. Start at `src/managed/Nota.App/Controls/VoltMatrix.cs`.
 - [x] T006 [US1] Replay both cases and verify all 19 assigned seed paths plus replacements in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. For each decision record its owner, test ID, observed result and retained-code rationale where applicable.
-- [ ] T007 [US1] Compare candidate traces for instrument visual feedback against the recorded base in `specs/128-avalonia-ui-refactor/evidence/synth-views.md`. Investigate regressions and rerun before submission.
+- [x] T007 [US1] Compare candidate traces for instrument visual feedback against the recorded base in `specs/128-avalonia-ui-refactor/evidence/synth-views.md`. Investigate regressions and rerun before submission.
 
 ## Phase 2 · Review
 
