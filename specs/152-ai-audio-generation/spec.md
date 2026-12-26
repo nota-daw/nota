@@ -1,0 +1,248 @@
+# Feature Specification: Generate audio
+
+**Feature Branch**: `feat/ai-audio-generation`
+
+**Created**: 2026-12-26
+
+**Status**: Draft
+
+**Input**: Issue [#1527](https://github.com/nota-daw/nota/issues/1527) "Generate loops, melodies and vocals from a description, fitted to the project's grid, tempo and key".
+
+**Mockup**: [`mockup.html`](mockup.html): the Generate audio panel in the main window, with its first-use, ready, generating, results and error states for Loop, Melody and Vocal, in Studio Dark and Studio Light. Agreed on 2026-12-26; the Sound kind it first showed was then removed, because sound effects are outside the issue's scope.
+
+## Nota Context *(fill in — drives plan and tasks)*
+
+**Feature area** *(pick the main one)*:
+
+- [ ] Engine (C++, `src/native/nota.engine`) — real-time audio rules apply, see `ARCHITECTURE.md` AR table
+- [x] Managed app (C#, `src/managed/*`) — domain, application, infrastructure, presentation
+- [x] UI (Avalonia, `src/managed/Nota.App`) — follow `DESIGN.md` (Studio)
+- [ ] Plugin hosting (`pluginhost/`) — the only place JUCE is allowed
+- [x] Build / packaging / CI (`scripts/`, `.github/`) — see `BUILD.md` *(the generator is a new download for each platform)*
+- [ ] Docs only
+
+**Nota docs to keep in mind** *(links relative to `specs/<slug>/`, where this file lands)*:
+[`ARCHITECTURE.md`](../../ARCHITECTURE.md) (AR rules),
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md) (licensing, dependency policy, PR
+expectations), [`BUILD.md`](../../BUILD.md), [`DESIGN.md`](../../DESIGN.md),
+[`FEATURES.md`](../../FEATURES.md).
+
+**Where things stand today**: Nota already downloads AI models on demand and runs them on the
+computer (Separate Stems, Convert to MIDI), warps audio clips to the grid with editable
+markers, detects a sample's tempo and key, and stores a project key. Nothing creates new
+audio: a sample made in another service has to be downloaded, cut, warped and transposed by
+hand.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Generate a loop that sits on the grid (Priority: P1)
+
+I'm writing drum and bass at 174 BPM and need a break. I open Generate audio, choose Loop,
+type "jungle break, chopped amen, dusty and fast", pick 4 bars and press Generate. A clip of
+exactly 4 bars appears at my chosen place, already in time with the other tracks.
+
+**Why this priority**: the automatic fit to length and grid is the point of the feature, and
+a loop shows it without vocals or keys.
+
+**Independent Test**: in a 174 BPM project generate a 4-bar loop at bar 5 and play it with the
+metronome; the clip runs from bar 5 to bar 9, repeats without a gap and its hits follow the
+beat with no manual edit.
+
+**Acceptance Scenarios**:
+
+1. **Given** the model is installed and the project is at 174 BPM in 4/4, **When** I generate a 4-bar loop at bar 5, **Then** a warped audio clip from bar 5 to bar 9 appears, its first downbeat on bar 5.
+2. **Given** a range is selected on an audio track, **When** I choose Selection as the length, **Then** the result fills that range on that track.
+3. **Given** the model's output is slower, faster, or at half or double the requested tempo, **When** the result is placed, **Then** it plays at the project tempo and still has the chosen number of bars.
+4. **Given** a generated clip, **When** I open it in the clip editor, **Then** its warp markers, mode, tempo and pitch can be edited like those of any audio clip.
+5. **Given** a generated clip, **When** I change the project tempo, **Then** the clip follows it.
+6. **Given** a generated clip was just placed, **When** I press Undo once, **Then** the clip, and a track made for it, are gone.
+
+---
+
+### User Story 2 - Install the model on first use (Priority: P1)
+
+I open the panel for the first time. It says that the audio is made on my computer, shows the
+model choices with their download size and what each needs, and what my computer has. I
+download one and start generating.
+
+**Why this priority**: nothing can be generated without it, and the download is several
+gigabytes, so the choice must be informed.
+
+**Independent Test**: on a clean profile open the panel, install a model, generate a loop
+with the network off, then remove the model in Settings.
+
+**Acceptance Scenarios**:
+
+1. **Given** no model is installed, **When** I open the panel, **Then** I see each choice's download size and hardware need, and nothing downloads until I press Download.
+2. **Given** a download is running, **When** I cancel it, **Then** it stops and no partial model counts as installed.
+3. **Given** the model is installed and the computer is offline, **When** I generate, **Then** it works.
+4. **Given** the computer is below what a choice needs, **When** I look at that choice, **Then** the panel says so before I download.
+
+---
+
+### User Story 3 - Audition variations and choose one (Priority: P2)
+
+The first result is close, but not it. I listen to the other three in time with my track and
+put the third in place of the first.
+
+**Why this priority**: generated results vary, so choosing between several is how a usable
+one is found.
+
+**Independent Test**: generate four variations with the project playing, audition each, replace
+the placed one, and drag another to a Session slot.
+
+**Acceptance Scenarios**:
+
+1. **Given** four variations and the project playing, **When** I play one in the panel, **Then** it is heard at the project tempo, aligned to the bar.
+2. **Given** variation 1 is placed, **When** I press Replace on variation 3, **Then** variation 3 takes its position and length, in one undo step.
+3. **Given** a list of variations, **When** I drag one to a track or Session slot, **Then** a clip with the same fit appears there.
+4. **Given** I close the panel or restart Nota, **When** I open Generated in the browser's Files tab, **Then** the variations are still there.
+
+---
+
+### User Story 4 - Generate a melody in the project key (Priority: P2)
+
+My project is in A minor. I ask for a warm analog arpeggio and get one that fits the chords.
+
+**Why this priority**: it extends the first story to pitched material; without the key the
+result often cannot be used.
+
+**Independent Test**: set the project key to A minor, generate a melody and check the
+detected key of the placed clip.
+
+**Acceptance Scenarios**:
+
+1. **Given** the project key is A minor, **When** I generate a melody, **Then** A minor is requested and the clip is in A minor or its relative major.
+2. **Given** a result is confidently detected in another key of the same mode, **When** it is placed, **Then** it is transposed the shorter way, and the panel shows the detected key and the shift.
+3. **Given** the key cannot be detected with confidence or only the mode differs, **When** the result is placed, **Then** it is not transposed and the panel says what was heard.
+4. **Given** no project key is set, **When** I generate a melody, **Then** the model chooses the key and nothing is transposed.
+
+---
+
+### User Story 5 - Generate a vocal from my lyrics (Priority: P3)
+
+I paste a verse and a chorus, choose English, describe a breathy voice and leave Voice only
+on. I get an a cappella in my tempo and key.
+
+**Why this priority**: valuable, but it depends on every earlier story and adds the least
+certain step, removing the backing.
+
+**Independent Test**: generate a 16-bar vocal from two lines of lyrics with Voice only on, and
+listen to it alone and with the project.
+
+**Acceptance Scenarios**:
+
+1. **Given** lyrics, a language and a description, **When** I generate a vocal, **Then** the voice sings those lyrics in the project's tempo and key.
+2. **Given** Voice only is on, **When** the result arrives, **Then** it holds the voice without the backing.
+3. **Given** Voice only is off, **When** the result arrives, **Then** it holds the voice with its backing.
+4. **Given** Voice only needs a further model that is not installed, **When** I turn it on, **Then** I am told its size and asked before it downloads.
+5. **Given** the lyrics are too long for the chosen length, **When** I am about to generate, **Then** the panel warns me and suggests a longer length.
+
+---
+
+### User Story 6 - Let an AI assistant generate audio (Priority: P3)
+
+I ask the assistant connected to Nota for a 4-bar break at bar 9, and it appears there.
+
+**Why this priority**: Nota's other AI features are available over MCP, but the feature is
+complete for a person without it.
+
+**Independent Test**: call the generation tool from an MCP client and compare the clip with one
+made in the panel from the same settings.
+
+**Acceptance Scenarios**:
+
+1. **Given** the model is installed, **When** an assistant asks for a loop with a description, length and position, **Then** the clip is placed with the same fit as in the panel.
+2. **Given** the model is not installed, **When** an assistant asks, **Then** it is told how the user can install it, and nothing downloads.
+
+---
+
+### Edge Cases
+
+- **The chosen length is shorter than the model can make**: a longer piece is generated and the best run of whole bars is cut from it.
+- **No beat can be found in a result**: it is cut to length from its first sound at the requested tempo and marked as not aligned.
+- **The target range already holds clips, or the selected track cannot hold audio**: the result goes to a new audio track; existing clips are never overwritten.
+- **The user edits, moves or deletes the target while generating**: the result goes to the place chosen at the start, on a new track if that one is gone or occupied.
+- **The project tempo changes while generating**: the clip still fills the chosen bars at the new tempo.
+- **The project has a Tempo lane or another time signature**: length is counted in the project's bars at the target position, and the clip follows the tempo map.
+- **The project is closed while generating**: the user is asked whether to cancel.
+- **The graphics card runs out of memory, or the generator crashes**: the panel explains it and offers the smaller model; the project, playback and unsaved work are untouched.
+- **The disk is full**: generation stops with a clear message and leaves no partial files.
+- **A second generation is started while one is running**: not possible; Generate becomes Cancel.
+- **An empty description**: Generate is unavailable.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Panel and input**
+
+- **FR-001**: Users MUST be able to open and close a Generate audio panel on the right of the main window from a toolbar button and a bindable shortcut.
+- **FR-002**: The panel MUST offer three kinds: Loop, Melody and Vocal, each with a free-text description.
+- **FR-003**: Vocal MUST also offer lyrics with section marks, a language, and a Voice only switch that is on by default.
+- **FR-004**: Length MUST be chosen in bars (1, 2, 4, 8 for Loop and Melody; 8, 16, 32 for Vocal) or taken from the Arrangement selection, with the resulting seconds and position shown.
+- **FR-005**: Tempo and key MUST default to the project's, each with an override. Loop MUST request no key by default.
+- **FR-006**: Users MUST be able to ask for 1, 2 or 4 variations.
+
+**Automatic fit**
+
+- **FR-007**: Every result MUST be cut to exactly the chosen number of bars, starting on a downbeat.
+- **FR-008**: Every result MUST be warped to the project's grid with ordinary, editable warp markers, in a warp mode suited to its kind.
+- **FR-009**: The system MUST check a result's actual tempo rather than trust the request, and correct half- and double-time readings.
+- **FR-010**: For Melody and Vocal the system MUST check the result's key and transpose it to the chosen key only when the detection is confident and the mode matches.
+- **FR-011**: The panel MUST show for each variation what was heard and what was changed.
+- **FR-012**: A loop MUST repeat without a click or gap at its boundary.
+
+**Results**
+
+- **FR-013**: When generation finishes, the first variation MUST be placed at the target as one undo step; a placeholder with progress MUST mark the target until then.
+- **FR-014**: Users MUST be able to audition variations in time with the project, replace the placed one, and drag any to a track or Session slot.
+- **FR-015**: Results MUST be kept as audio files in a Generated folder shown in the browser's Files tab, with their description, settings and seed.
+- **FR-016**: A project using generated audio MUST reopen with it on a computer that has no model installed.
+
+**Running**
+
+- **FR-017**: Generation MUST run on the user's computer; descriptions, lyrics and audio MUST NOT leave it.
+- **FR-018**: Models MUST be optional downloads that state size, hardware need and license beforehand, are verified, and can be removed in Settings → Downloads → AI models.
+- **FR-019**: Generation MUST show progress by step, be cancellable at any time, and leave the rest of Nota usable, including playback and editing.
+- **FR-020**: A generator failure MUST NOT stop audio, close Nota or change the project.
+- **FR-021**: Errors MUST say what happened and what the user can do next.
+- **FR-022**: Loop, Melody and Vocal generation MUST be available over MCP with the same fit; MCP MUST NOT be able to download models.
+
+### Key Entities
+
+- **Generation request**: kind, description, lyrics and language, length in bars, tempo, key, number of variations, target track and position.
+- **Variation**: one generated audio file with its seed, detected tempo and key, the corrections made, and whether it is placed.
+- **Generator model**: a downloadable choice with its size, hardware need, license and installed state.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: With a model installed, a user goes from opening the panel to a loop playing in time in under 2 minutes on a computer that meets the Standard choice's stated need.
+- **SC-002**: In a fixed set of 40 loop descriptions across 90–180 BPM, 100% of placed clips have exactly the chosen number of bars, and at least 90% have their downbeats within 15 ms of the bar lines with no manual edit.
+- **SC-003**: In a fixed set of 40 melody descriptions, at least 80% of placed clips are in the chosen key or its relative.
+- **SC-004**: In a listening test on the loop set, at least one of four variations is judged usable for at least 70% of the descriptions.
+- **SC-005**: Playing a typical project during generation causes no audible dropouts on a computer that meets the stated need.
+- **SC-006**: No request, lyric or audio is sent over the network during generation.
+
+## Assumptions
+
+- **Quality is unproven.** No model has been run for this spec. Before the plan is approved, a trial on a computer with a graphics card generates breaks, melodies and vocals and measures SC-002 to SC-004; if they are missed by a wide margin, the scope or the model changes first.
+- **Candidate model**: ACE-Step 1.5 (MIT code and weights), which takes tempo, key, length and lyrics. The final choice belongs to the plan.
+- **Sizes and hardware needs in the mockup are provisional** (about 3.3 GB and 5.6 GB to download) until the trial.
+- A computer without a supported graphics card may still generate, with a warning that it will be slow; the trial decides whether this is worth offering.
+- Voice only builds on Nota's existing stem separation; faint traces of the backing are acceptable.
+- The user is responsible for the rights to lyrics they enter and for how they use the results.
+- Out of scope: sound effects and one-shots, editable MIDI parts ([#1220](https://github.com/nota-daw/nota/issues/1220)), 6-stem separation ([#1219](https://github.com/nota-daw/nota/issues/1219)), cloning or training a voice, extending or repainting existing audio, and cloud generation.
+
+## Nota Compliance Checklist *(review before implementation; re-check in tasks.md)*
+
+- [ ] Every new source file will carry the AGPL-3.0-only SPDX header (two lines, see CONTRIBUTING.md)
+- [ ] New dependencies (the generator and its models): license checked, AGPL-compatible, `LICENSES/third-party.md` rows planned
+- [ ] Audio-thread impact considered: no alloc / lock / I/O on the audio thread (AR-6), command queue for data in (AR-4), immutable snapshots for structural edits (AR-5)
+- [ ] Managed/native crossings go through the pure C ABI in `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` only (AR-7); JUCE confined to `modules/pluginhost/` and `modules/pluginscanner/src/backends/juce/` (`0` dynamic exports)
+- [ ] Engine readability & architecture gates (when touching native code): `PUBLIC include/` vs `PRIVATE src/` isolation (`test_headers_compile`), `< 180`-line self-contained `Engine::*` headers, split `> 400`-line devices / no `> 1,000`-line monoliths, `*_mac.mm` for ObjC++, strict C++20 (`NOTA_STRICT_WARNINGS_AS_ERRORS=ON`, `dev-asan`), clean `.clangd`, and mandatory `clang-format -i` on all modified C/C++/ObjC++ files before finishing
+- [ ] Smoke-test impact assessed: engine behaviour change → extend `tests/Nota.SmokeTest`
+- [ ] User-visible change → `CHANGELOG.md` `[Unreleased]` entry planned (and FEATURES.md / user docs via the nota-features / nota-docs skills when working with an agent that has them)
+- [ ] UI change → follows `DESIGN.md` (Studio design language)

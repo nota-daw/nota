@@ -1,0 +1,426 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+#
+# The model trial of specs/152: runs a fixed set of descriptions through ACE-Step 1.5 the way
+# Nota would (acestep.cpp in a process of its own), measures how well the results fit a grid
+# and a key, and makes a page for judging them by ear. See README.md for the steps.
+
+import argparse
+import hashlib
+import html
+import json
+import platform
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import fit
+
+HERE = Path(__file__).resolve().parent
+REPO = "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/"
+FILES = {
+    "vae-BF16.gguf": (337420928, "0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8"),
+    "Qwen3-Embedding-0.6B-Q8_0.gguf": (784144960, "972f23255e46adfe744a0eb9a0039f3c63988f65753b0968d776e8b27168c321"),
+    "acestep-5Hz-lm-0.6B-Q8_0.gguf": (709846656, "bdaf9e292d4470f31c19cafeaca1b74936a114667e3a85e5d33b65247e9908ec"),
+    "acestep-5Hz-lm-1.7B-Q8_0.gguf": (1975837568, "726f99a82f050b32ebc5c5e36acaa9d7acd06bfe5e579a62b00e0d0d6d0b7ec6"),
+    "acestep-v15-turbo-Q4_K_M.gguf": (1445710272, "55b4d8514850f3d0f82536f37e99673aaf48df802b5ae5b153eea32a2e2daa5e"),
+    "acestep-v15-turbo-Q8_0.gguf": (2549528000, "288f708a61cfc241013a98a62f98ba331f83fe34d0d3559acdd9b0f6a2f7cd6b"),
+}
+SHARED = ["vae-BF16.gguf", "Qwen3-Embedding-0.6B-Q8_0.gguf"]
+PRESETS = {
+    "compact": {"lm": "acestep-5Hz-lm-0.6B-Q8_0.gguf", "dit": "acestep-v15-turbo-Q4_K_M.gguf"},
+    "standard": {"lm": "acestep-5Hz-lm-1.7B-Q8_0.gguf", "dit": "acestep-v15-turbo-Q8_0.gguf"},
+}
+VARIATIONS = {"loop": 4, "melody": 2, "vocal": 2}
+AROUND = {
+    "loop": "{}, drum loop, solo drums and percussion, no bass, no melody, instrumental",
+    "melody": "{}, solo instrument, no drums, instrumental",
+    "vocal": "{}",
+}
+
+
+class TrialError(Exception):
+    pass
+
+
+def preset_files(name):
+    return SHARED + list(PRESETS[name].values())
+
+
+# ---- Models -------------------------------------------------------------------------------
+
+
+def checksum(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while block := f.read(1 << 22):
+            h.update(block)
+    return h.hexdigest()
+
+
+def download(args):
+    args.models.mkdir(parents=True, exist_ok=True)
+    todo = [f for f in preset_files(args.preset) if not (args.models / f).exists()]
+    need = sum(FILES[f][0] for f in todo)
+    print(f"{len(todo)} files to download, {need / 1e9:.1f} GB, from huggingface.co/Serveurperso/ACE-Step-1.5-GGUF")
+    if shutil.disk_usage(args.models).free < need * 1.05:
+        raise TrialError("Not enough free disk space for the models.")
+    for name in todo:
+        size, sha = FILES[name]
+        part = args.models / (name + ".part")
+        have = part.stat().st_size if part.exists() else 0
+        if have < size:
+            req = urllib.request.Request(REPO + name, headers={"Range": f"bytes={have}-"} if have else {})
+            with urllib.request.urlopen(req, timeout=60) as r, open(part, "ab" if r.status == 206 else "wb") as f:
+                have = have if r.status == 206 else 0
+                while block := r.read(1 << 22):
+                    f.write(block)
+                    have += len(block)
+                    print(f"\r{name}  {100 * have / size:5.1f} %", end="", flush=True)
+        print(f"\r{name}  checking")
+        if part.stat().st_size != size or checksum(part) != sha:
+            part.unlink()
+            raise TrialError(f"{name} did not match its checksum and was removed. Run the command again.")
+        part.rename(args.models / name)
+    print("Models are ready.")
+
+
+# ---- The generator ------------------------------------------------------------------------
+
+
+class Server:
+    """acestep.cpp's server, on this computer only, with its log kept beside the results."""
+
+    def __init__(self, exe, models, log, port, extra):
+        self.url = f"http://127.0.0.1:{port}"
+        self.log_path = log
+        self.log = open(log, "wb")
+        cmd = [str(exe), "--models", str(models), "--host", "127.0.0.1", "--port", str(port), *extra]
+        self.proc = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT, cwd=Path(exe).parent)
+
+    def call(self, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.url + path, data, {"Content-Type": "application/json"} if data else {})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            raise TrialError(f"The generator refused {path}: {e.read()[:300].decode(errors='replace')}") from e
+        except OSError as e:
+            self.check()
+            raise TrialError(f"The generator did not answer: {e}") from e
+
+    def check(self):
+        try:
+            code = self.proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            return
+        raise TrialError(f"The generator stopped (exit code {code}). Its last lines:\n{self.tail()}")
+
+    def tail(self):
+        self.log.flush()
+        return "\n".join(self.log_path.read_text(errors="replace").splitlines()[-15:])
+
+    def ready(self, seconds=60):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.check()
+            try:
+                with urllib.request.urlopen(self.url + "/health", timeout=2):
+                    return
+            except OSError:
+                time.sleep(0.3)
+        raise TrialError(f"The generator did not start within {seconds} s.\n{self.tail()}")
+
+    def job(self, path, body, limit):
+        begin = time.monotonic()
+        job = json.loads(self.call(path, body))["id"]
+        while True:
+            status = json.loads(self.call(f"/job?id={job}"))["status"]
+            if status == "done":
+                return self.call(f"/job?id={job}&result=1"), time.monotonic() - begin
+            if status != "running":
+                raise TrialError(f"{path} {status}. The generator's last lines:\n{self.tail()}")
+            if time.monotonic() - begin > limit:
+                self.call(f"/job?id={job}&cancel=1", {})
+                raise TrialError(f"{path} took longer than {limit} s and was cancelled (--limit changes this).")
+            time.sleep(0.25)
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        self.log.close()
+
+
+def audio_part(body):
+    """The WAV out of the server's multipart answer (an audio part, then a latent part)."""
+    start = body.find(b"\r\n\r\n") + 4
+    if body[start : start + 4] != b"RIFF":
+        raise TrialError("The generator answered without audio.")
+    # RIFF states its own length, so binary samples that look like a boundary do not matter.
+    return body[start : start + 8 + int.from_bytes(body[start + 4 : start + 8], "little")]
+
+
+def request(kind, p, preset, seed):
+    """At least 12 s and 4 spare bars, so there is something to choose the cut from: the model
+    makes 10 s or more, and 4 bars at 174 BPM are only 5.5 s."""
+    bar = 4 * 60 / p["bpm"]
+    seconds = max(12.0, (p["bars"] + 4) * bar)
+    return {
+        "caption": AROUND[kind].format(p["text"]),
+        "lyrics": p.get("lyrics", "[Instrumental]"),
+        "bpm": p["bpm"], "duration": round(seconds, 2), "keyscale": p.get("key", ""), "timesignature": "4",
+        "vocal_language": p.get("language", "unknown"),
+        "use_cot_caption": False,
+        "seed": seed, "lm_seed": seed,
+        "lm_model": PRESETS[preset]["lm"], "synth_model": PRESETS[preset]["dit"],
+        "output_format": "wav16",
+    }
+
+
+def check_codes(req):
+    """Catches a GPU backend that runs but computes garbage (acestep.cpp issues 130 and 137)."""
+    codes = [int(c) for c in req.get("audio_codes", "").split(",") if c.strip()]
+    expect = 5 * req.get("duration", 0)
+    if len(codes) < 0.8 * expect or any(not 0 <= c < 64000 for c in codes) or len(set(codes)) < 8:
+        raise TrialError(
+            f"The language model wrote {len(codes)} audio codes where about {expect:.0f} were expected, or invalid ones.\n"
+            "This is a known fault on some graphics backends. On a Mac add --server-arg=--clamp-fp16; "
+            "with Vulkan try --preset compact, or a CUDA build on an NVIDIA card."
+        )
+
+
+# ---- Machine ------------------------------------------------------------------------------
+
+
+def nvidia(field):
+    try:
+        out = subprocess.run(["nvidia-smi", f"--query-gpu={field}", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip().splitlines()[0] if out.returncode == 0 else None
+    except (OSError, IndexError, subprocess.TimeoutExpired):
+        return None
+
+
+class MemoryWatch(threading.Thread):
+    """Peak graphics memory in use, all programs together (NVIDIA only)."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.peak, self.stop = 0, threading.Event()
+
+    def run(self):
+        while not self.stop.wait(1):
+            used = nvidia("memory.used")
+            if used is None:
+                return
+            self.peak = max(self.peak, int(used))
+
+
+# ---- Run ----------------------------------------------------------------------------------
+
+
+def run(args):
+    missing = [f for f in preset_files(args.preset) if not (args.models / f).exists()]
+    if missing:
+        raise TrialError(f"Missing models: {', '.join(missing)}. Run: python trial.py download --preset {args.preset}")
+    if not args.server.is_file():
+        raise TrialError(f"No generator at {args.server}. See README.md, step 2.")
+    prompts = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
+    work = []
+    for kind in args.kinds:
+        chosen = prompts[kind][:1] if args.quick else prompts[kind]
+        for i, p in enumerate(chosen):
+            for v in range(1 if args.quick else VARIATIONS[kind]):
+                work.append((kind, i, v, p))
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    results_path = out / "results.json"
+    data = json.loads(results_path.read_text(encoding="utf-8")) if results_path.exists() else {"items": {}}
+    if data.get("preset", args.preset) != args.preset:
+        raise TrialError(f"{out} holds a {data['preset']} run. Choose another --out.")
+    data |= {"preset": args.preset, "system": f"{platform.system()} {platform.machine()}",
+             "gpu": nvidia("name") or args.gpu or "not reported", "server_args": args.server_arg}
+    left = [w for w in work if f"{w[0]}-{w[1] + 1:02}-{w[2] + 1}" not in data["items"]]
+    print(f"{len(left)} of {len(work)} pieces to make. Results: {out}")
+    if not left:
+        return report(args)
+    watch = MemoryWatch()
+    watch.start()
+    server = Server(args.server, args.models, out / "server.log", args.port, args.server_arg)
+    begin = time.monotonic()
+    try:
+        server.ready()
+        for n, (kind, i, v, p) in enumerate(left):
+            name = f"{kind}-{i + 1:02}-{v + 1}"
+            req = request(kind, p, args.preset, 1000 * (i + 1) + v)
+            body, lm_s = server.job("/lm", req, args.limit)
+            filled = json.loads(body)[0]
+            check_codes(filled)
+            # The server may leave out fields that hold their default: ours go under its answer.
+            body, synth_s = server.job("/synth", req | filled | {"output_format": "wav16"}, args.limit)
+            (out / f"{name}.wav").write_bytes(audio_part(body))
+            item = {"kind": kind, "prompt": i, "variation": v, "text": p["text"], "lyrics": p.get("lyrics"),
+                    "bpm": p["bpm"], "bars": p["bars"], "key_wanted": p.get("key"),
+                    "lm_s": round(lm_s, 1), "synth_s": round(synth_s, 1)}
+            measure(out, name, item)
+            data["items"][name] = item
+            data["peak_vram_mb"] = max(data.get("peak_vram_mb") or 0, watch.peak) or None
+            results_path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+            pace = (time.monotonic() - begin) / (n + 1)
+            print(f"{n + 1}/{len(left)} {name}: {lm_s + synth_s:.0f} s, heard {item.get('heard_bpm', '-')} BPM, "
+                  f"{item.get('key', '-')}. About {pace * (len(left) - n - 1) / 60:.0f} min left", flush=True)
+    finally:
+        server.close()
+        watch.stop.set()
+    report(args)
+
+
+def measure(out, name, item):
+    x, sr = fit.read_wav(out / f"{name}.wav")
+    item |= fit.analyse(x, sr, item["bpm"], item["bars"], item["key_wanted"])
+    if item["fit"]:
+        fit.write_wav(out / f"{name}.loop.wav", fit.cut_loop(x, sr, item), sr)
+        fit.write_wav(out / f"{name}.click.wav", fit.cut_loop(x, sr, item, click=True), sr)
+
+
+# ---- Report -------------------------------------------------------------------------------
+
+
+def share(items, field):
+    return f"{100 * sum(bool(i.get(field)) for i in items) / len(items):.0f} %" if items else "no data"
+
+
+def report(args):
+    path = args.out / "results.json"
+    if not path.exists():
+        raise TrialError(f"No results in {args.out}.")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    items = data["items"]
+    loops = [i for i in items.values() if i["kind"] == "loop"]
+    pitched = [i for i in items.values() if i["kind"] == "melody"]
+    times = sorted(i["lm_s"] + i["synth_s"] for i in items.values())
+    ratings_path = args.out / "ratings.json"
+    ratings = json.loads(ratings_path.read_text(encoding="utf-8")) if ratings_path.exists() else {}
+    lines = [
+        f"Model set: {data['preset']}; graphics card: {data['gpu']}; peak graphics memory: "
+        + (f"{data['peak_vram_mb']} MB" if data.get("peak_vram_mb") else "not measured"),
+        f"Pieces: {len(items)}; time for one: median {times[len(times) // 2]:.0f} s, longest {times[-1]:.0f} s",
+        f"Loops with every measured bar line within 15 ms (SC-002, aim 90 %): {share(loops, 'aligned')}",
+        f"Loops near the requested tempo: {share(loops, 'tempo_ok')}; too few hits on bar lines to judge: "
+        f"{sum(1 for i in loops if i['fit'] and not i.get('measurable'))}",
+        f"Melodies in the requested key or its relative (SC-003, aim 80 %): {share(pitched, 'key_ok')}",
+        f"Pieces with a silent half: {sum(1 for i in items.values() if i['silent'])}",
+    ]
+    for kind, title in (("loop", "Loop descriptions with a usable variation (SC-004, aim 70 %)"),
+                        ("melody", "Melody descriptions with a usable variation"),
+                        ("vocal", "Vocal descriptions with a usable variation")):
+        groups = {}
+        for name, i in items.items():
+            if i["kind"] == kind:
+                groups.setdefault(i["prompt"], []).append(ratings.get(name))
+        full = [g for g in groups.values() if "yes" in g or None not in g]
+        if full:
+            lines.append(f"{title}: {100 * sum('yes' in g for g in full) / len(full):.0f} % of {len(full)} rated, {len(groups)} in all")
+        elif groups:
+            lines.append(f"{title}: not rated yet")
+    (args.out / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    page(args.out, items, lines)
+    print("\n" + "\n".join(lines))
+    print(f"\nListen and rate: {args.out / 'report.html'}")
+
+
+def page(out, items, lines):
+    groups = {}
+    for name, i in items.items():
+        groups.setdefault((i["kind"], i["prompt"]), []).append((name, i))
+    body = []
+    for (kind, _), members in groups.items():
+        first = members[0][1]
+        wanted = f", {first['key_wanted']}" if first.get("key_wanted") else ""
+        body.append(f"<section><h2>{html.escape(first['text'])}</h2><p>{kind.capitalize()}, {first['bars']} bars, {first['bpm']} BPM{wanted}</p>")
+        if first.get("lyrics"):
+            body.append(f"<pre>{html.escape(first['lyrics'])}</pre>")
+        for name, i in members:
+            players = "".join(
+                f'<label>{label}<audio controls preload="none" src="{name}{ext}"></audio></label>'
+                for label, ext in ([("Cut, played twice", ".loop.wav"), ("With a click", ".click.wav")] if i["fit"] else []) + [("As generated", ".wav")])
+            errors = ", ".join("no hit" if e is None else f"{e:g}" for e in i.get("bar_errors_ms", []))
+            body.append(
+                f'<div class="v" data-n="{name}"><b>Variation {i["variation"] + 1}</b><div class="p">{players}</div>'
+                '<div class="r"><button data-r="yes">Usable</button><button data-r="no">Not usable</button></div>'
+                f"<details><summary>Measurements</summary>Heard {i.get('heard_bpm', 'no')} BPM, fitted {i.get('fitted_bpm', 'no')} BPM; "
+                f"key {i.get('key', 'not found')}; bar lines off by, ms: {errors or 'not measured'}</details></div>")
+        body.append("</section>")
+    text = PAGE.replace("@SUMMARY@", "".join(f"<li>{html.escape(s)}</li>" for s in lines)).replace("@BODY@", "\n".join(body))
+    (out / "report.html").write_text(text.replace("@ID@", json.dumps(out.name)), encoding="utf-8")
+
+
+PAGE = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Generate audio: model trial</title>
+<style>
+body{margin:0 auto;max-width:900px;padding:24px;background:#1E1F22;color:#E8E9EB;font:14px/1.5 system-ui,sans-serif}
+h1{font-size:20px}h2{font-size:15px;margin:0}section{background:#26282C;border-radius:9px;padding:16px;margin:16px 0}
+p,pre,details{color:#A4A9B0;margin:4px 0 8px}pre{font:inherit;white-space:pre-wrap}
+.v{border-top:1px solid #45484E;padding:12px 0}.p{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0}
+label{display:grid;gap:4px;color:#C0C4C9}audio{width:270px;height:36px}
+button{font:inherit;color:#E8E9EB;background:#393C41;border:0;border-radius:7px;padding:6px 12px;margin-right:6px;cursor:pointer}
+button.on{background:#4A3B28;color:#FFB547}
+.bar{position:sticky;top:0;background:#1E1F22;padding:12px 0;display:flex;gap:16px;align-items:center}
+</style>
+<h1>Generate audio: model trial</h1>
+<p>Judge by ear first: would you put this in a track, perhaps after an edit? The measurements are folded away so they do not sway you.</p>
+<div class="bar"><button id="save">Save ratings</button><span id="n"></span></div>
+@BODY@
+<section><details><summary>Measured results</summary><ul>@SUMMARY@</ul></details></section>
+<script>
+const K="nota-trial-"+@ID@,R=JSON.parse(localStorage.getItem(K)||"{}"),V=[...document.querySelectorAll(".v")];
+function show(){for(const v of V)for(const b of v.querySelectorAll("[data-r]"))b.classList.toggle("on",R[v.dataset.n]===b.dataset.r);
+ document.getElementById("n").textContent=V.filter(v=>R[v.dataset.n]).length+" of "+V.length+" rated"}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-r]");if(b){R[b.closest(".v").dataset.n]=b.dataset.r;localStorage.setItem(K,JSON.stringify(R));show()}});
+document.addEventListener("play",e=>{for(const a of document.querySelectorAll("audio"))if(a!==e.target)a.pause()},true);
+document.getElementById("save").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(R,null,1)],{type:"application/json"}));a.download="ratings.json";a.click()};
+show();
+</script></html>
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Trial of the audio model for specs/152.")
+    sub = ap.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--preset", choices=PRESETS, default="standard")
+    common.add_argument("--models", type=lambda s: Path(s).resolve(), default=HERE / "models")
+    common.add_argument("--out", type=lambda s: Path(s).resolve())
+    sub.add_parser("download", parents=[common], help="get and verify the model files")
+    r = sub.add_parser("run", parents=[common], help="generate, measure and make the report; resumes a stopped run")
+    r.add_argument("--server", type=lambda s: Path(s).resolve(), required=True, help="the built ace-server program")
+    r.add_argument("--quick", action="store_true", help="one piece of each kind, to check that everything works")
+    r.add_argument("--kinds", nargs="+", choices=VARIATIONS, default=list(VARIATIONS))
+    r.add_argument("--port", type=int, default=8791)
+    r.add_argument("--limit", type=int, default=600, help="seconds allowed for one step of one piece")
+    r.add_argument("--gpu", help="the graphics card's name, when it is not an NVIDIA one")
+    r.add_argument("--server-arg", action="append", default=[], help="passed to ace-server, e.g. --server-arg=--clamp-fp16")
+    sub.add_parser("report", parents=[common], help="make the report again, with ratings.json from the page")
+    args = ap.parse_args()
+    args.out = args.out or HERE / "runs" / (args.preset + ("-quick" if getattr(args, "quick", False) else ""))
+    try:
+        {"download": download, "run": run, "report": report}[args.command](args)
+    except TrialError as e:
+        sys.exit(f"\n{e}")
+    except KeyboardInterrupt:
+        sys.exit("\nStopped. Run the same command to continue.")
+
+
+if __name__ == "__main__":
+    main()

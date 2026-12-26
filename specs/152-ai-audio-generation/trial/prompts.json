@@ -1,0 +1,42 @@
+{
+  "loop": [
+    {"bpm": 174, "bars": 4, "text": "jungle break, chopped amen, dusty and fast, ghost snares"},
+    {"bpm": 174, "bars": 2, "text": "clean modern drum and bass two-step, tight snare, crisp hats"},
+    {"bpm": 170, "bars": 4, "text": "liquid drum and bass break, soft brushed snare, shakers"},
+    {"bpm": 160, "bars": 4, "text": "footwork drum loop, fast toms, sparse claps, 808 kick"},
+    {"bpm": 150, "bars": 4, "text": "hard techno drums, distorted kick, metallic hats"},
+    {"bpm": 145, "bars": 4, "text": "trap drums, rolling hi-hats, deep 808 kick, sharp clap"},
+    {"bpm": 140, "bars": 4, "text": "dubstep half-time drums, huge snare, sparse kick"},
+    {"bpm": 132, "bars": 4, "text": "UK garage two-step drums, shuffled hats, wooden rim shots"},
+    {"bpm": 128, "bars": 4, "text": "driving techno loop, round kick, open hat off the beat"},
+    {"bpm": 124, "bars": 4, "text": "house drums, four on the floor, claps on two and four, tambourine"},
+    {"bpm": 120, "bars": 2, "text": "disco drum loop, live kit, open hats, congas"},
+    {"bpm": 110, "bars": 4, "text": "afrobeat percussion loop, congas, shekere, talking drum"},
+    {"bpm": 104, "bars": 4, "text": "funk drum break, dry live kit, ghost notes on the snare"},
+    {"bpm": 98, "bars": 4, "text": "reggaeton dembow drums, punchy snare, light percussion"},
+    {"bpm": 92, "bars": 4, "text": "boom bap hip hop drums, dusty vinyl, swung hats"},
+    {"bpm": 90, "bars": 8, "text": "trip hop drums, slow heavy kick, crackling break"}
+  ],
+  "melody": [
+    {"bpm": 174, "bars": 4, "key": "A minor", "text": "warm analog synth arpeggio, wide and hopeful, soft attack"},
+    {"bpm": 174, "bars": 8, "key": "F minor", "text": "dark atmospheric pad chords, slow movement"},
+    {"bpm": 140, "bars": 4, "key": "C# minor", "text": "plucked synth melody, melancholic, short delay"},
+    {"bpm": 128, "bars": 4, "key": "G minor", "text": "acid synth line, squelchy resonance"},
+    {"bpm": 126, "bars": 4, "key": "D minor", "text": "deep house electric piano chords, warm and swung"},
+    {"bpm": 120, "bars": 4, "key": "C major", "text": "bright piano riff, uplifting, simple"},
+    {"bpm": 118, "bars": 4, "key": "E minor", "text": "retro synthwave lead melody, detuned saw"},
+    {"bpm": 110, "bars": 4, "key": "A major", "text": "clean funk guitar riff, muted strums"},
+    {"bpm": 100, "bars": 4, "key": "D major", "text": "acoustic guitar fingerpicking, gentle"},
+    {"bpm": 92, "bars": 4, "key": "B minor", "text": "jazzy hip hop piano chords, dusty"},
+    {"bpm": 90, "bars": 4, "key": "G major", "text": "music box melody, dreamy"},
+    {"bpm": 90, "bars": 4, "key": "F major", "text": "string quartet phrase, warm and slow"}
+  ],
+  "vocal": [
+    {"bpm": 174, "bars": 16, "key": "A minor", "language": "en", "text": "breathy female voice, intimate, liquid drum and bass", "lyrics": "[Verse]\nCity lights are falling slow\nHold me where the rivers go\n[Chorus]\nStay until the morning"},
+    {"bpm": 128, "bars": 16, "key": "G minor", "language": "en", "text": "powerful male house vocal, soulful", "lyrics": "[Chorus]\nLift me up into the light\nWe are never going home tonight"},
+    {"bpm": 92, "bars": 8, "key": "B minor", "language": "en", "text": "male rapper, relaxed flow, boom bap", "lyrics": "[Verse]\nPaper on the window and the kettle on low\nCounting every corner of the places I know\nWrote it on a napkin with the ink running thin\nEvery door I closed let another one in"},
+    {"bpm": 120, "bars": 8, "key": "C major", "language": "en", "text": "bright female pop vocal, catchy", "lyrics": "[Chorus]\nRun with me, run with me\nOver every summer sea"},
+    {"bpm": 174, "bars": 16, "key": "A minor", "language": "ru", "text": "soft female voice, airy, liquid drum and bass", "lyrics": "[Verse]\nТихо гаснут огни за окном\nЯ останусь с тобой под дождём\n[Chorus]\nНе уходи до утра"},
+    {"bpm": 100, "bars": 8, "key": "D minor", "language": "ru", "text": "male voice, melancholic indie pop", "lyrics": "[Verse]\nСнег ложится на пустые дома\nМы забыли, как звучит тишина"}
+  ]
+}
