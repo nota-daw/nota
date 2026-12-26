@@ -168,6 +168,7 @@ internal static class SynthViewChecks
             if (!held || (!loose && during == was)) { card.Window.MouseUp(from + new Vector(24, -16), MouseButton.Left); pump(); card.Esc(); engine.History.Undo(); continue; }
             card.Esc();
             string after = card.Sound();
+            CardStage.Frame(card.Window);   // drawn before the card's next tick
             card.Window.MouseMove(from + new Vector(40, 12), RawInputModifiers.LeftMouseButton); pump();
             string later = card.Sound();
             card.Window.MouseUp(from + new Vector(40, 12), MouseButton.Left); pump();
@@ -178,6 +179,8 @@ internal static class SynthViewChecks
             engine.History.Undo();
             check(!undone && card.Sound() == was, $"{who}: and Undo has nothing of it to take back ({undone}, {Changes(was, card.Sound())})");
             card.Tick();
+            string? stale = CardStage.Stale(card.Window, pump);
+            check(stale is null, $"{who}: and the picture goes back with it (stale at {stale})");
             // The right button is for the menu: it drags nothing.
             was = card.Sound();   // a failed Esc above is not this check's
             card.Window.MouseDown(from, MouseButton.Right); pump();

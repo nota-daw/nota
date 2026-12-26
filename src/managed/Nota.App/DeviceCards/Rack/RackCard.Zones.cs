@@ -59,7 +59,8 @@ internal sealed partial class RackCardView
             ToolTip.SetTip(bar, follows
                 ? Loc.T("device.rack.zones.the_selector_follows_the_input")
                 : Loc.T("device.rack.zones.drag_to_choose_which_chains"));
-            RcDragged(bar, (lo, _) => a.SetSelector(lo / 127f));
+            var place = new RackSelectorDrag(a);
+            RcDragged(bar, (lo, _) => place.Move(lo), place.End);
             bar.ContextRequested += (_, e) => { e.Handled = true; RcSelectorMenu(bar); };
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{RcZoneNameWidth},*{(vel ? $",{RcVelWidth}" : "")}"), ColumnSpacing = 8, Height = 14 };
             row.Children.Add(RcText("Selector", NotaPalette.TextSecondary, NotaType.KnobLabel));

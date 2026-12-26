@@ -176,7 +176,7 @@ internal sealed class PrismSpectrum : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
     private void Ended()
     {
-        int d = _drag; _drag = -1; InvalidateVisual(); DragEnded?.Invoke(d);
+        int d = _drag; _drag = -1; _last.Forget(); InvalidateVisual(); DragEnded?.Invoke(d);
     }
 
     private void DrawBandsAndGrid(DrawingContext ctx, double w, double h)
