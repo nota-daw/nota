@@ -160,7 +160,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         Control Chips(string id, string[] names, float[]? values = null, double fs = 7, Func<bool>? dim = null)
         {
             var vals = values ?? BuildValues(names.Length);
-            var seg = DeviceCardKit.Segments(names, () => DeviceCardKit.NearestExact(G(id), vals), iv => { SetP(id, vals[iv]); Refresh(); }, out var sync, dim: dim, padX: 4, fontSize: fs);
+            var seg = DeviceCardKit.Segments(names, () => PickedCell.NearestExact(G(id), vals), iv => { SetP(id, vals[iv]); Refresh(); }, out var sync, dim: dim, padX: 4, fontSize: fs);
             cur.Add(sync);
             if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;
@@ -687,40 +687,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
         Control MatrixView()
         {
             var m = new ConsortPatchMatrix();
-            string? gest = null;
-            // A new cable and its depth are one undo step, and Esc leaves none.
-            bool creating = false;
-            m.GestureBegin += (s, d) =>
-            {
-                int k = FindCable(s, d);
-                creating = k < 0;
-                if (creating) edit.Instrument?.History.BeginGroup();
-                else { gest = AmtId(k); Begin(gest); }
-            };
-            m.GestureEnd += (s, d) =>
-            {
-                if (gest != null) End(gest);
-                if (creating) edit.Instrument?.History.EndGroup();
-                (gest, creating) = (null, false);
-            };
-            m.DepthChanged += (s, d, v) =>
-            {
-                int k = FindCable(s, d);
-                if (k < 0) { if (AddCable(s, d, v)) { k = FindCable(s, d); if (k >= 0) { gest = AmtId(k); Begin(gest); } } return; }
-                Raw(AmtId(k), 0.5f + v / 2); Refresh();
-            };
-            m.Removed += (s, d) =>
-            {
-                if (creating)
-                {
-                    creating = false;
-                    if (gest != null) End(gest);   // the depth drawn so far belongs to the step that is taken back
-                    gest = null;
-                    if (edit.Instrument?.History.CancelGroup() == true) { Refresh(); return; }
-                }
-                int k = FindCable(s, d);
-                if (k >= 0) RemoveSlot(k);
-            };
+            new ConsortCableDrag(edit.Instrument?.History, FindCable, (s, d, v) => AddCable(s, d, v), RemoveSlot, AmtId, Begin, End, Raw, Refresh).Attach(m);
             m.HeaderClicked += (isRow, i, rect) =>
             {
                 var f = new MenuFlyout();

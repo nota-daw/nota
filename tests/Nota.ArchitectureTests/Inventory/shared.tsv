@@ -358,6 +358,10 @@ src/managed/Nota.Presentation/ViewModels/BulkObservableCollection.cs	BulkObserva
 src/managed/Nota.Presentation/Devices/RecentReadings.cs	RecentReadings	055-meters	added	verified	RecentReadings	MetersTests, --meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retained
 src/managed/Nota.App/Controls/CutoffGraph.cs	CutoffGraph	057-synth-views	added	verified	CutoffGraph	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/DrawnFrom.cs	DrawnFrom	057-synth-views	added	verified	DrawnFrom	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/DrawnFrom.cs	DrawnFrom.Reading	057-synth-views	added	verified	DrawnFrom	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/Controls/PickedCell.cs	PickedCell	057-synth-views	added	verified	PickedCell	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/DeviceCards/Instruments/ConsortCableDrag.cs	ConsortCableDrag	057-synth-views	added	verified	ConsortCableDrag	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
+src/managed/Nota.App/DeviceCards/Instruments/HeldPair.cs	HeldPair	057-synth-views	added	verified	HeldPair	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/LivePreview.cs	LivePreview	057-synth-views	added	verified	LivePreview	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/RouteDrag.cs	RouteDrag	057-synth-views	added	verified	RouteDrag	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/StrokeIcon.cs	StrokeIcon	057-synth-views	added	verified	StrokeIcon	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted

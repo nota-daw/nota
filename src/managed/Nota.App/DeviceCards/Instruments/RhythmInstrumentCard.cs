@@ -404,16 +404,17 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         voiceHeadRow.Children.Add(voiceHead);
         Grid.SetColumn(voiceTools, 1); voiceHeadRow.Children.Add(voiceTools);
 
+        // Two values one hand moves.
+        (Action Begin, Action End, Action PutBack) Hold(string a, string b) => HeldPair.Of(a, b, G, SetP, Begin, End, Refresh);
+
         Control graph;
         if (sampleMode)
         {
             var sv = new RhythmSampleView { Width = GraphW };
             if (ctx.Audio is { } a && a.TryGetSampleInfo(sid, out var si)) sv.SetSamples(a.ReadSample(sid), si.Channels);
             sv.LoadRequested = () => LoadSample(sv, sel);
-            float foundStart = 0, foundLength = 0;
-            sv.PutBack = () => { SetP(P("start"), foundStart); SetP(P("length"), foundLength); Refresh(); };
-            sv.DragBegin = _ => { (foundStart, foundLength) = (G(P("start")), G(P("length"))); Begin(P("start")); Begin(P("length")); };
-            sv.DragEnd = _ => { End(P("start")); End(P("length")); };
+            var hold = Hold(P("start"), P("length"));
+            (sv.DragBegin, sv.DragEnd, sv.PutBack) = (_ => hold.Begin(), _ => hold.End(), hold.PutBack);
             sv.Dragged = (which, f) =>
             {
                 float st = G(P("start")), en = (float)RM.RegionEnd(st, G(P("length")));
@@ -446,10 +447,7 @@ internal sealed class RhythmInstrumentCard : IInstrumentCard
         else
         {
             var hv = new RhythmHitView { Width = GraphW };
-            float foundDecay = 0, foundTune = 0;
-            hv.PutBack = () => { SetP(P("decay"), foundDecay); SetP(P("tune"), foundTune); Refresh(); };
-            hv.DragBegin = () => { (foundDecay, foundTune) = (G(P("decay")), G(P("tune"))); Begin(P("decay")); Begin(P("tune")); };
-            hv.DragEnd = () => { End(P("decay")); End(P("tune")); };
+            (hv.DragBegin, hv.DragEnd, hv.PutBack) = Hold(P("decay"), P("tune"));
             hv.Dragged = (dx, dy) => { SetP(P("decay"), G(P("decay")) + (float)(dx * 1.2)); SetP(P("tune"), G(P("tune")) + (float)(dy * 1.2)); Refresh(); };
             readouts.Add(() =>
             {

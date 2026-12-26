@@ -227,7 +227,7 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
                 {
                     bool on = i == cur;
                     cells[i].Background = on ? NotaPalette.AccentSoft : Brushes.Transparent;
-                    DeviceCardKit.Lift(cells[i], on);
+                    PickedCell.Lift(cells[i], on);
                     icons[i].Stroke = on ? AccentBright : TextTertiary;
                 }
             }
@@ -626,7 +626,7 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
         var tabPanel = SectionBox(tabGrid);
 
         // ---- rail · Global ----------------------------------------------------
-        var bendChips = Segments(BendNames, () => NearestExact(G("bendrange"), BendStops),
+        var bendChips = Segments(BendNames, () => PickedCell.NearestExact(G("bendrange"), BendStops),
             iv => { SetP("bendrange", BendStops[iv]); Refresh(); }, out var bendSync);
         readouts.Add(bendSync);
         if (I("bendrange") is var bri and >= 0) edit.BindLearn(bendChips, bri, "Bend Range");

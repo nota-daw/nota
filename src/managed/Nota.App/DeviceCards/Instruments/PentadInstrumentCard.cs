@@ -139,7 +139,7 @@ internal sealed class PentadInstrumentCard : IInstrumentCard
         Control Chips(string id, string[] names, float[]? values = null, List<Action>? into = null, double fs = 7)
         {
             var vals = values ?? BuildValues(names.Length);
-            var seg = DeviceCardKit.Segments(names, () => DeviceCardKit.NearestExact(G(id), vals), iv => { SetP(id, vals[iv]); Refresh(); }, out var sync);
+            var seg = DeviceCardKit.Segments(names, () => PickedCell.NearestExact(G(id), vals), iv => { SetP(id, vals[iv]); Refresh(); }, out var sync);
             (into ?? readouts).Add(sync);
             if (I(id) is var pi and >= 0) edit.BindLearn(seg, pi, id);
             return seg;

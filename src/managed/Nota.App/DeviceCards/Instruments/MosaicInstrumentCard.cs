@@ -114,8 +114,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
     public Control Build(DeviceCardContext ctx)
     {
         var edit = ctx.EditInstrument();
-        int track = ctx.TrackId;
-        long project = edit.Place.Project;
+        var (track, project) = (ctx.TrackId, edit.Place.Project);
         var ui = Ui(project, track);
         int pc = edit.Count;
         var idx = new Dictionary<string, int>();
