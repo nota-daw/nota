@@ -24,6 +24,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Nota Transient** shapes the attack and the sustain of a sound without a threshold, so it
+  behaves the same at any level (#670). Attack and Sustain go from −100 to +100 %; Speed,
+  Rise and Release set how the detector follows each hit, and Lookahead delays the sound by
+  20 ms (with delay compensation) so the attack boost or cut is in on the hit's first sample.
+  Focus shapes the full band, only the lows or only the highs around Split. Another track
+  can drive the detector through its sidechain, with a 12 / 24 dB high-pass on the key and
+  Listen. Clip, Gain and Dry/wet follow. The card has S and L sizes: L shows the input with
+  the gain change drawn over it, and the key's spectrum with a draggable high-pass. Includes
+  16 factory presets.
 - **Interface font of your choice** (#1443). Settings → Appearance → Interface font: any font
   family installed on this computer sets the interface's words, live and saved — over every
   skin, like a skin's own font.family. The Scripts editor keeps its monospace; under the New
