@@ -249,7 +249,7 @@ internal sealed class KeysTremView : Control
     }
 
     /// <summary>Draws it again when the tremolo moved or its shape changed.</summary>
-    public void Refresh() { if (_preview.Moved() || _drawn.Changed()) InvalidateVisual(); }
+    public void Refresh() { if (_preview.Moved(this) || _drawn.Changed()) InvalidateVisual(); }
 
     public override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
 

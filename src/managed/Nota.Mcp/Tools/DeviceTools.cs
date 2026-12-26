@@ -31,7 +31,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         (6, "Nota Valve"), (7, "Auto Filter"), (8, "Nota Vintage"), (9, "Nota Orbit"), (10, "Auto Shift"),
         (11, "Beat Repeat"), (12, "Crush"), (13, "Dynamic EQ-8"), (14, "Ceiling"), (15, "Strata"),
         (16, "Nota EQ-3"), (17, "Forge"), (18, "Nota Level"), (19, "Nota Shutter"), (20, "Nota Chamber"), (21, "Nota Prism"),
-        (22, "Nota Lens"), (23, "Nota Flanger"), (24, "Nota Phaser"), (25, "Nota Chorus"), (26, "Nota Vocoder"), (27, "Nota Color"), (29, "Nota Fusion"), (30, "Nota Shifter"),
+        (22, "Nota Lens"), (23, "Nota Flanger"), (24, "Nota Phaser"), (25, "Nota Chorus"), (26, "Nota Vocoder"), (27, "Nota Color"), (29, "Nota Fusion"), (30, "Nota Shifter"), (31, "Nota Transient"),
     };
 
     public sealed record DeviceKind(int Kind, string Name);
@@ -528,6 +528,60 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
             R1(V(15)), R1(V(16)), R1(V(17)), Math.Round(V(7), 2), win, (int)V(8), (int)V(9), (int)V(12), pts.ToArray(), V(10),
             new[] { "Off", "Volume", "Map" }[Math.Clamp((int)Math.Round(V(pat + 4)), 0, 2)], (int)V(pat + 1) + 1, (int)V(pat + 5),
             Math.Round(V(pat), 3), Math.Round(V(pat + 3), 3));
+    });
+
+    public sealed record TransientPoint(double Ms, double GainDb, double InputDb);
+    public sealed record TransientReading(string Summary, string Live, double AttackGainDb, double SustainGainDb, double GainDb,
+        double MostBoostDb, double MostCutDb, double InputDb, double OutputDb, double KeyDb, bool ExternalKey, int KeySourceTrackId,
+        bool Clipping, string Focus, double SampleRate, TransientPoint[] History);
+
+    [ProfileRead(ProfileFamily.Audio, 31, "nota-transient"), Description(
+        "Read what a Nota Transient (built-in effect kind 31 — transient shaper) is doing right now: the attack and sustain parts "
+        + "of the gain it applies now and their sum (dB, + = louder), the most it raised and lowered the signal over the last "
+        + "second, the input, output and key levels (dBFS, −120 = silence; the key after its high-pass), whether an external "
+        + "sidechain drives it and the source track, whether Clip is shaving peaks, the Focus (Full / Low / High), and the gain "
+        + "over the last second in 20 steps (ms before now, gain dB, input peak dB). Levels move only while audio plays through "
+        + "the track. Its raw parameters are in units: Attack / Sustain −100..100 %, Speed 1..50 ms, Release 20..1000 ms, Focus "
+        + "0 / 1 / 2 = Full / Low / High, Split 60..8000 Hz, Key HP 20 (off)..2000 Hz, Key Slope 0 / 1 = 12 / 24 dB/oct, Gain "
+        + "±18 dB, Clip 0 / 1, Dry/Wet 0..100 %, Rise 0..20 ms (how long the attack boost or cut takes to come in; 0 = instant), "
+        + "Lookahead 0 / 1 (delays the sound 20 ms, reported as latency, so the attack ramp is in on each hit's first sample). "
+        + "Route a key with set_device_sidechain.")]
+    public Task<TransientReading> ReadTransient(int trackId, int deviceIndex) => Read(() =>
+    {
+        const int tele = 10, envN = 2048, recent = 1000, steps = 20;
+        var sc = new float[tele + 4 * envN];
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
+        float V(int i) => n > i ? sc[i] : 0f;
+        static double R1(double v) => Math.Round(v, 1);
+        static double Db(double lin) => lin > 1e-6 ? Math.Round(20 * Math.Log10(lin), 1) : -120;
+        double boost = 0, cut = 0;
+        var pts = new List<TransientPoint>();
+        if (n >= sc.Length)
+        {
+            int max = tele, min = tele + envN, atk = tele + 2 * envN, sus = tele + 3 * envN;
+            for (int k = envN - recent; k < envN; k++)
+            {
+                double g = sc[atk + k] + sc[sus + k];
+                boost = Math.Max(boost, g);
+                cut = Math.Min(cut, g);
+            }
+            for (int s = 0; s < steps; s++)
+            {
+                int a = envN - recent + s * recent / steps, b = envN - recent + (s + 1) * recent / steps;
+                double g = 0, pk = 0;
+                for (int k = a; k < b; k++)
+                {
+                    double v = sc[atk + k] + sc[sus + k];
+                    if (Math.Abs(v) > Math.Abs(g)) g = v;
+                    pk = Math.Max(pk, Math.Max(Math.Abs(sc[max + k]), Math.Abs(sc[min + k])));
+                }
+                pts.Add(new TransientPoint(envN - b, R1(g), Db(pk)));
+            }
+        }
+        string focus = new[] { "Full", "Low", "High" }[Math.Clamp((int)Math.Round(GetParam(trackId, deviceIndex, 4)), 0, 2)];
+        return new TransientReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1), R1(V(0)), R1(V(1)), R1(V(2)),
+            R1(boost), R1(cut), Db(V(3)), Db(V(4)), Db(V(5)), V(7) > 0.5f,
+            Devices(trackId)?.GetAudioEffectSidechainSource(deviceIndex) ?? -1, V(9) > 0.5f, focus, V(6), pts.ToArray());
     });
 
     public sealed record PitchPoint(double Ms, double DetectedMidi, double OutputMidi, double MidiTarget);

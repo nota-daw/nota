@@ -19,7 +19,7 @@ internal static class PickedCell
         return Math.Abs(values[best] - v) < 0.02f ? best : -1;
     }
 
-    private static readonly AttachedProperty<bool> LiftedProperty = AvaloniaProperty.RegisterAttached<Border, bool>("Lifted", typeof(PickedCell));
+    private static readonly AttachedProperty<bool> LiftedProperty = AvaloniaProperty.RegisterAttached<Border, bool>(nameof(Lift), typeof(PickedCell));
 
     public static void Lift(Border cell, bool picked)
     {

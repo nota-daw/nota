@@ -1,0 +1,415 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/151 · Nota Transient — mockup</title>
+<style>
+  @font-face { font-family:"Geist"; src:url("../../assets/fonts/Geist-Regular.ttf") format("truetype"); font-weight:400; }
+  @font-face { font-family:"Geist"; src:url("../../assets/fonts/Geist-Medium.ttf") format("truetype"); font-weight:500; }
+  @font-face { font-family:"Geist"; src:url("../../assets/fonts/Geist-SemiBold.ttf") format("truetype"); font-weight:600; }
+
+  /* Studio Dark (src/managed/Nota.App/Theme/Themes/studio-dark.json) */
+  :root {
+    --BgApp:#1E1F22; --BgSunken:#17181A; --SurfaceCard:#2B2D31; --SurfaceInset:#232427;
+    --SurfaceRaised:#303237; --SurfaceHover:#393C41; --Seam:#141517; --Rule:#45484E; --GraphBorder:#45484E;
+    --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#757981;
+    --TextOnAccent:#17181A; --VizInk:#D6D8DC; --VizGrid:#2E2F32;
+    --Accent:#FF9F1C; --AccentPicked:#FFB547; --AccentSoft:#4A3B28; --BorderBrass:#BF7D22;
+    --CardShadow:0 2px 2px rgba(0,0,0,.45);
+    --GrooveShadow:inset 0 1px 2px rgba(0,0,0,.45);
+  }
+  /* Studio Light (src/managed/Nota.App/Theme/Themes/studio-light.json); picked text is AccentPale there */
+  [data-theme="light"] {
+    --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --SurfaceCard:#E4E5E7; --SurfaceInset:#DCDEE0;
+    --SurfaceRaised:#EEEFF1; --SurfaceHover:#F7F8F9; --Seam:#9DA0A6; --Rule:#B3B6BB; --GraphBorder:#B3B6BB;
+    --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TextDisabled:#797C81;
+    --TextOnAccent:#17181A; --VizInk:#252629; --VizGrid:#C0C3C6;
+    --Accent:#EF8A0C; --AccentPicked:#8A4A00; --AccentSoft:#FBE3C4; --BorderBrass:#ECA54E;
+    --CardShadow:0 2px 2px rgba(0,0,0,.18);
+    --GrooveShadow:inset 0 1px 2px rgba(0,0,0,.15);
+  }
+
+  * { box-sizing:border-box; }
+  body {
+    margin:0; padding:20px 24px 32px; background:var(--BgApp); color:var(--TextPrimary);
+    font:11px/1.35 "Geist", system-ui, sans-serif; font-variant-numeric:tabular-nums;
+  }
+  .toolbar {
+    display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:18px;
+    padding-bottom:12px; border-bottom:1px solid var(--Seam);
+  }
+  .toolbar h1 { font-size:13px; font-weight:600; margin:0 8px 0 0; }
+  .pill-group {
+    display:inline-flex; background:var(--BgSunken); padding:2px; border-radius:7px;
+    box-shadow:var(--GrooveShadow); gap:2px;
+  }
+  .pill-group button {
+    border:0; background:transparent; color:var(--TextTertiary); font:500 10px "Geist", sans-serif;
+    padding:4px 9px; border-radius:5px; cursor:pointer;
+  }
+  .pill-group button.on { background:var(--AccentSoft); color:var(--AccentPicked); }
+
+  .stage { display:flex; gap:24px; align-items:flex-start; flex-wrap:wrap; }
+  .card-wrap { display:flex; flex-direction:column; gap:6px; }
+  .caption { font-size:10px; color:var(--TextTertiary); }
+  .notes { margin-top:22px; max-width:990px; color:var(--TextSecondary); font-size:11px; }
+  .notes li { margin:3px 0; }
+
+  /* Device card shell: 700 x 260 (L), 260 x 260 (S) */
+  .card {
+    height:260px; background:var(--SurfaceCard); border:1px solid var(--Seam); border-radius:9px;
+    box-shadow:var(--CardShadow); display:flex; flex-direction:column; overflow:hidden;
+  }
+  .card.L { width:700px; }
+  .card.S { width:260px; }
+
+  .card-head {
+    height:22px; flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;
+    border-bottom:1px solid var(--Seam);
+  }
+  .dev-name { font-size:12px; font-weight:600; }
+  .preset {
+    display:flex; align-items:center; gap:4px; height:16px; padding:0 5px; border-radius:6px;
+    background:var(--SurfaceHover); font-size:9.5px; color:var(--TextPrimary); min-width:0;
+  }
+  .preset .arrow { color:var(--TextTertiary); }
+  .type-tag { font-size:9.5px; color:var(--TextTertiary); }
+  .spacer { flex:1; }
+  .size-btn {
+    font-size:8.5px; color:var(--TextSecondary); background:var(--BgSunken); border-radius:4px;
+    padding:1px 5px; box-shadow:var(--GrooveShadow);
+  }
+
+  .card-body { flex:1; display:flex; padding:5px; gap:5px; min-height:0; }
+  .section {
+    background:var(--SurfaceInset); border:1px solid var(--Seam); border-radius:7px;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  .centre { flex:1; min-width:0; }
+  .right { width:186px; flex:none; }
+
+  .sec-head {
+    height:20px; flex:none; display:flex; align-items:center; justify-content:space-between;
+    padding:0 7px; border-bottom:1px solid var(--Seam); font-size:9px; color:var(--TextSecondary);
+  }
+  .sec-tabs { height:20px; flex:none; display:flex; align-items:stretch; border-bottom:1px solid var(--Seam); }
+  .sec-tab {
+    padding:0 9px; font-size:9px; display:flex; align-items:center; cursor:pointer;
+    color:var(--TextTertiary); border-bottom:2px solid transparent;
+  }
+  .sec-tab.on { color:var(--TextPrimary); font-weight:600; background:var(--SurfaceRaised); border-bottom-color:var(--Accent); }
+  .tab-live { margin-left:auto; padding:0 8px; display:flex; align-items:center; gap:8px; font-size:8.5px; color:var(--TextTertiary); }
+  .tab-live b { font-weight:500; color:var(--TextPrimary); }
+
+  .seg {
+    display:inline-flex; background:var(--BgSunken); padding:1px; border-radius:5px;
+    box-shadow:var(--GrooveShadow); gap:1px;
+  }
+  .seg span { font-size:8px; padding:1px 6px; border-radius:4px; color:var(--TextTertiary); cursor:pointer; }
+  .seg span.on { background:var(--AccentSoft); color:var(--AccentPicked); font-weight:500; }
+
+  .sw { display:inline-flex; align-items:center; gap:5px; font-size:8.5px; color:var(--TextSecondary); cursor:pointer; }
+  .sw-track {
+    width:18px; height:10px; border-radius:3px; background:var(--BgSunken); position:relative;
+    box-shadow:var(--GrooveShadow);
+  }
+  .sw-track.on { background:var(--Accent); }
+  .sw-track i { position:absolute; top:1px; left:1px; width:8px; height:8px; border-radius:2px; background:var(--TextSecondary); }
+  .sw-track.on i { left:9px; background:var(--TextOnAccent); }
+
+  .rows { display:flex; flex-direction:column; gap:7px; padding:6px 7px; }
+  .rule { height:1px; background:var(--Rule); flex:none; }
+  .bar-row { display:grid; grid-template-columns:40px 1fr 34px; align-items:center; gap:5px; }
+  .bar-lbl { font-size:8.5px; color:var(--TextTertiary); white-space:nowrap; }
+  .bar-track { height:9px; border-radius:4px; background:var(--BgSunken); box-shadow:var(--GrooveShadow); position:relative; overflow:hidden; }
+  .bar-fill { position:absolute; top:0; bottom:0; left:0; background:var(--AccentSoft); border-right:3px solid var(--Accent); }
+  .bar-val { font-size:8.5px; color:var(--TextPrimary); text-align:right; }
+  .seg-row { display:grid; grid-template-columns:40px 1fr; align-items:center; gap:5px; }
+  .dropdown {
+    height:16px; border-radius:6px; background:var(--SurfaceHover); padding:0 6px;
+    display:flex; align-items:center; justify-content:space-between; font-size:8.5px; color:var(--TextPrimary);
+  }
+  .readout {
+    margin:0 7px; border-radius:6px; background:var(--BgSunken); box-shadow:var(--GrooveShadow);
+    padding:2px 6px; display:grid; grid-template-columns:auto 1fr auto 1fr; column-gap:4px; font-size:8.5px;
+  }
+  .readout span:nth-child(odd) { color:var(--TextTertiary); }
+  .readout span:nth-child(even) { text-align:right; }
+  .readout span { white-space:nowrap; }
+  .readout span:nth-child(2) { margin-right:8px; }
+
+  .knob-cell { display:flex; flex-direction:column; align-items:center; width:58px; }
+  .knob-val { font-size:8.5px; color:var(--TextPrimary); line-height:11px; margin-top:1px; }
+  .knob-lbl { font-size:8px; color:var(--TextTertiary); line-height:10px; }
+
+  .graph-area { flex:1; display:flex; gap:6px; padding:6px; min-height:0; }
+  .graph {
+    flex:1; min-width:0; border-radius:6px; background:var(--BgSunken); border:1px solid var(--GraphBorder);
+    position:relative; overflow:hidden;
+  }
+  .graph svg { position:absolute; inset:0; width:100%; height:100%; }
+  .graph .empty {
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:10px; color:var(--TextTertiary);
+  }
+  .knob-col { width:58px; flex:none; display:flex; flex-direction:column; justify-content:center; gap:10px; }
+
+  .output-foot {
+    margin-top:auto; border-top:1px solid var(--Rule); margin-left:7px; margin-right:7px; padding:4px 0 4px;
+    display:flex; flex-direction:column; gap:2px;
+  }
+  .out-head { display:flex; justify-content:space-between; align-items:center; font-size:8.5px; color:var(--TextSecondary); }
+  .out-knobs { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:end; justify-items:center; }
+
+  .s-body { flex:1; display:flex; flex-direction:column; padding:6px; gap:6px; min-height:0; }
+  .s-body .graph { flex:1; }
+  .s-knobs { display:grid; grid-template-columns:repeat(4, 1fr); justify-items:center; align-items:end; }
+
+  /* Bypassed: the unavailable look, layout kept */
+  .card.off, .card.off * { color:var(--TextDisabled) !important; }
+  .card.off .bar-fill { background:var(--BgSunken); border-right-color:var(--TextDisabled); }
+  .card.off .seg span.on { background:var(--SurfaceRaised); }
+  .card.off .sw-track.on { background:var(--TextDisabled); }
+  .card.off .sec-tab.on { border-bottom-color:var(--TextDisabled); }
+  .inactive, .inactive * { color:var(--TextDisabled) !important; }
+  .inactive .bar-fill { background:var(--BgSunken); border-right-color:var(--TextDisabled); }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <h1>specs/151 · Nota Transient</h1>
+  <div class="pill-group" data-key="theme"><button data-v="dark">Studio Dark</button><button data-v="light">Studio Light</button></div>
+  <div class="pill-group" data-key="tab"><button data-v="shape">Shape tab</button><button data-v="key">Key tab</button></div>
+  <div class="pill-group" data-key="shape"><button data-v="punch">Punchier</button><button data-v="soft">Softer</button></div>
+  <div class="pill-group" data-key="focus"><button data-v="full">Focus full</button><button data-v="low">Low</button><button data-v="high">High</button></div>
+  <div class="pill-group" data-key="clip"><button data-v="off">Clip off</button><button data-v="on">Clip on</button></div>
+  <div class="pill-group" data-key="signal"><button data-v="playing">Playing</button><button data-v="silent">No input</button></div>
+  <div class="pill-group" data-key="power"><button data-v="on">On</button><button data-v="off">Bypassed</button></div>
+</div>
+
+<div class="stage">
+  <div class="card-wrap">
+    <div class="caption">L · 700 × 260 — graph with Attack / Sustain beside it; right panel follows the tab; output at its foot</div>
+    <div class="card L" id="card-l"></div>
+  </div>
+  <div class="card-wrap">
+    <div class="caption">S · 260 × 260 — graph and the four main knobs</div>
+    <div class="card S" id="card-s"></div>
+  </div>
+</div>
+
+<ul class="notes">
+  <li><b>Shape</b> (main tab): the input as it passes (grey) with the gain change drawn over it (orange line, dB on the right, 0 dB dashed). Dragging up/down on the graph near an onset sets Attack, in the tail sets Sustain (tooltip says so; ⌥-click types a value).</li>
+  <li><b>Key</b>: the detector's input spectrum with the key high-pass drawn as a curve; drag its point for the frequency. Listen plays the key.</li>
+  <li>Live line in the tab bar: the gain change now, on the attack and on the sustain. Read-out box: the largest boost and cut over the last second.</li>
+  <li>Focus Low / High splits the signal at Split and shapes only that band; Full greys Split out. Clip is a soft clipper after Gain.</li>
+  <li>Level-independent: no threshold anywhere. No latency unless Lookahead is on, so no latency figure in the header.</li>
+  <li>Rise (0–20 ms) sets how long the attack boost or cut takes to come in; 0 is instant. Lookahead delays the sound by 20 ms (reported as latency, so the track stays in time) and ramps the attack change in over Rise before each hit, so it is in on the hit's first sample; its tooltip says exactly that.</li>
+</ul>
+
+<script>
+const state = { theme:'dark', tab:'shape', shape:'punch', focus:'full', clip:'off', signal:'playing', power:'on' };
+const qs = new URLSearchParams(location.search);
+for (const k of Object.keys(state)) if (qs.get(k)) state[k] = qs.get(k);
+
+const MINUS = '\u2212', THIN = '\u2009';
+const db = v => (v > 0 ? '+' : v < 0 ? MINUS : '') + Math.abs(v).toFixed(1) + THIN + 'dB';
+const pct = v => (v > 0 ? '+' : v < 0 ? MINUS : '') + Math.abs(v) + THIN + '%';
+
+function knobSvg(size, norm, bipolar, dim) {
+  const r = size / 2 - 3, cx = size / 2, cy = size / 2;
+  const start = 135 * Math.PI / 180, span = 270 * Math.PI / 180;
+  const ang = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const arc = (a0, a1) => {
+    if (a1 < a0) [a0, a1] = [a1, a0];
+    const [x0, y0] = ang(a0), [x1, y1] = ang(a1);
+    return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  };
+  const v = start + norm * span, ref = bipolar ? start + span / 2 : start;
+  const [px, py] = ang(v);
+  const ink = dim ? 'var(--TextDisabled)' : 'var(--Accent)';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <circle cx="${cx}" cy="${cy}" r="${r - 3}" fill="var(--SurfaceRaised)" stroke="var(--Seam)"/>
+    <path d="${arc(start, start + span)}" fill="none" stroke="var(--BgSunken)" stroke-width="2.5" stroke-linecap="round"/>
+    ${Math.abs(v - ref) > 0.02 ? `<path d="${arc(ref, v)}" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>` : ''}
+    <line x1="${cx}" y1="${cy}" x2="${(cx + (px - cx) * .65).toFixed(1)}" y2="${(cy + (py - cy) * .65).toFixed(1)}" stroke="${dim ? 'var(--TextDisabled)' : 'var(--TextPrimary)'}" stroke-width="1.6" stroke-linecap="round"/>
+  </svg>`;
+}
+const knob = (label, val, size, norm, bipolar = false, dim = false) =>
+  `<div class="knob-cell">${knobSvg(size, norm, bipolar, dim)}<div class="knob-val">${val}</div><div class="knob-lbl">${label}</div></div>`;
+const bar = (label, val, p, cls = '') =>
+  `<div class="bar-row ${cls}"><div class="bar-lbl">${label}</div><div class="bar-track"><div class="bar-fill" style="width:${p}%"></div></div><div class="bar-val">${val}</div></div>`;
+const sw = (label, on, key) => `<span class="sw" data-toggle="${key || ''}"><span class="sw-track ${on ? 'on' : ''}"><i></i></span>${label}</span>`;
+const seg = (opts, on, key) => `<div class="seg">${opts.map(([v, t]) => `<span class="${v === on ? 'on' : ''}" data-set="${key}" data-v="${v}">${t}</span>`).join('')}</div>`;
+const chevron = `<svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`;
+
+/* Shape graph: a drum loop (kick, hat, snare, hat ...) and the gain the shaper applies. */
+function shapeSvg(w, h, compact) {
+  const atk = state.shape === 'punch' ? 6 : -5, sus = state.shape === 'punch' ? -4 : 5;
+  const off = state.power === 'off';
+  const hits = [[0.03, 1, 0.16], [0.155, .35, .04], [0.28, .85, .1], [0.405, .35, .04],
+                [0.53, 1, 0.16], [0.655, .35, .04], [0.78, .85, .1], [0.905, .35, .04]];
+  const pad = 6, rightAxis = compact ? 18 : 26, gw = w - pad - rightAxis, mid = h / 2;
+  const wave = [], gain = [];
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - .5;
+  const N = Math.round(gw * 1.5);
+  for (let i = 0; i <= N; i++) {
+    const t = i / N; let a = 0, g = 0;
+    for (const [t0, amp, dec] of hits) {
+      const dt = t - t0; if (dt < 0) continue;
+      const env = amp * Math.exp(-dt / dec) * (1 - Math.exp(-dt / .002));
+      a += env * (amp > .5 ? Math.sin(dt * 700 * (1 + 4 * Math.exp(-dt / .01))) : rnd() * 1.6);
+      const fast = Math.exp(-dt / .025) * (1 - Math.exp(-dt / .002));
+      const slow = (1 - Math.exp(-dt / .03)) * Math.exp(-dt / (dec * 2.2));
+      g += amp * (atk * fast + sus * slow);
+    }
+    const x = pad + gw * t;
+    wave.push(`${x.toFixed(1)},${(mid - a * (mid - 8) * .9).toFixed(1)}`);
+    gain.push(`${x.toFixed(1)},${(mid - Math.max(-12, Math.min(12, g)) / 12 * (mid - 8)).toFixed(1)}`);
+  }
+  const yDb = d => mid - d / 12 * (mid - 8);
+  const ax = pad + gw + 4;
+  const labels = (compact ? [12, 0, -12] : [12, 6, 0, -6, -12]).map(d =>
+    `<text x="${ax}" y="${(yDb(d) + 2.5).toFixed(1)}" fill="var(--TextTertiary)" font-size="7.5" font-family="Geist">${d > 0 ? '+' + d : d < 0 ? MINUS + -d : '0'}</text>`).join('');
+  const grid = [6, -6].map(d => `<line x1="${pad}" x2="${pad + gw}" y1="${yDb(d)}" y2="${yDb(d)}" stroke="var(--VizGrid)"/>`).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    ${grid}
+    <polyline points="${wave.join(' ')}" fill="none" stroke="var(--TextTertiary)" stroke-width=".8"/>
+    <line x1="${pad}" x2="${pad + gw}" y1="${mid}" y2="${mid}" stroke="var(--GraphBorder)" stroke-dasharray="3 3"/>
+    <polyline points="${gain.join(' ')}" fill="none" stroke="${off ? 'var(--TextDisabled)' : 'var(--Accent)'}" stroke-width="1.6" stroke-linejoin="round"/>
+    ${labels}
+  </svg>`;
+}
+
+/* Key graph: key spectrum and the high-pass curve with its handle. */
+function keySvg(w, h) {
+  const pad = 6, gw = w - pad * 2, top = 8, bot = h - 16;
+  const fx = f => pad + gw * Math.log10(f / 20) / 3;
+  const fc = 120, spec = [], hp = [];
+  for (let i = 0; i <= 200; i++) {
+    const f = 20 * Math.pow(1000, i / 200);
+    const s = -18 - 14 * Math.log10(f / 60) ** 2 * .35 + 6 * Math.exp(-((Math.log10(f) - 1.8) ** 2) / .02) + 5 * Math.exp(-((Math.log10(f) - 3.6) ** 2) / .08);
+    const r = f / fc, att = 10 * Math.log10(r ** 4 / (1 + r ** 4));
+    const y = d => top + (bot - top) * Math.min(1, Math.max(0, -d / 48));
+    spec.push(`${fx(f).toFixed(1)},${y(s + att).toFixed(1)}`);
+    hp.push(`${fx(f).toFixed(1)},${(top + (bot - top) * Math.min(1, -att / 48)).toFixed(1)}`);
+  }
+  const ticks = [[100, '100'], [1000, '1' + THIN + 'k'], [10000, '10' + THIN + 'k']].map(([f, t]) =>
+    `<line x1="${fx(f)}" x2="${fx(f)}" y1="${top}" y2="${bot}" stroke="var(--VizGrid)"/><text x="${fx(f) + 2}" y="${h - 5}" fill="var(--TextTertiary)" font-size="7.5" font-family="Geist">${t}</text>`).join('');
+  const hx = fx(fc), hy = top + (bot - top) * (3 / 48);
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    ${ticks}
+    <polyline points="${spec.join(' ')}" fill="none" stroke="var(--VizInk)" stroke-width="1"/>
+    <polyline points="${hp.join(' ')}" fill="none" stroke="var(--TextSecondary)" stroke-width="1.4"/>
+    <circle cx="${hx}" cy="${hy}" r="4" fill="var(--Accent)" stroke="var(--SurfaceInset)" stroke-width="1.5"/>
+    <text x="${hx + 7}" y="${hy + 3}" fill="var(--TextPrimary)" font-size="8" font-family="Geist">120${THIN}Hz</text>
+  </svg>`;
+}
+
+function render() {
+  document.documentElement.dataset.theme = state.theme;
+  const punch = state.shape === 'punch';
+  const atk = punch ? 60 : -50, sus = punch ? -40 : 50;
+  const off = state.power === 'off', silent = state.signal === 'silent';
+  const liveA = silent || off ? 0 : (punch ? 4.8 : -4.1), liveS = silent || off ? 0 : (punch ? -3.1 : 3.6);
+  const peakUp = silent || off ? '—' : db(punch ? 7.2 : 4.4), peakDown = silent || off ? '—' : db(punch ? -5.0 : -6.3);
+
+  const graphL = state.tab === 'shape'
+    ? (silent ? '<div class="empty">No input</div>' : shapeSvg(430, 186, false))
+    : (silent ? '<div class="empty">No input</div>' : keySvg(486, 186));
+
+  const centre = state.tab === 'shape' ? `
+      <div class="graph-area">
+        <div class="graph">${graphL}</div>
+        <div class="knob-col">
+          ${knob('Attack', pct(atk), 34, (atk + 100) / 200, true, off)}
+          ${knob('Sustain', pct(sus), 34, (sus + 100) / 200, true, off)}
+        </div>
+      </div>` : `
+      <div class="graph-area"><div class="graph">${graphL}</div></div>`;
+
+  const right = state.tab === 'shape' ? `
+      <div class="sec-head"><span>Detector</span>${sw('Lookahead', false)}</div>
+      <div class="rows">
+        ${bar('Speed', '10' + THIN + 'ms', 30)}
+        ${bar('Rise', '0.0' + THIN + 'ms', 0)}
+        ${bar('Release', '150' + THIN + 'ms', 45)}
+        <div class="seg-row"><div class="bar-lbl">Focus</div>${seg([['full', 'Full'], ['low', 'Low'], ['high', 'High']], state.focus, 'focus')}</div>
+        ${bar('Split', '250' + THIN + 'Hz', 38, state.focus === 'full' ? 'inactive' : '')}
+      </div>
+      <div class="readout"><span>Most boost</span><span>${peakUp}</span><span>Most cut</span><span>${peakDown}</span></div>` : `
+      <div class="sec-head"><span>Key</span>${sw('Listen', false)}</div>
+      <div class="rows">
+        <div class="seg-row"><div class="bar-lbl">Source</div><div class="dropdown"><span>This track</span>${chevron}</div></div>
+        <div class="rule"></div>
+        ${bar('High-pass', '120' + THIN + 'Hz', 34)}
+        <div class="seg-row"><div class="bar-lbl">Slope</div>${seg([['12', '12' + THIN + 'dB'], ['24', '24' + THIN + 'dB']], '24', 'slope')}</div>
+      </div>`;
+
+  const L = document.getElementById('card-l');
+  L.className = 'card L' + (off ? ' off' : '');
+  L.innerHTML = `
+    <div class="card-head">
+      <span class="dev-name">Nota Transient</span>
+      <span class="preset"><span class="arrow">${chevron.replace('M6 9l6 6 6-6', 'M15 6l-6 6 6 6')}</span>${punch ? 'Punchy kick' : 'Less room'}${chevron}<span class="arrow">${chevron.replace('M6 9l6 6 6-6', 'M9 6l6 6-6 6')}</span></span>
+      <span class="spacer"></span>
+      <span class="type-tag">Transient shaper</span>
+      <span class="size-btn">S</span>
+      ${sw('', !off, 'power')}
+    </div>
+    <div class="card-body">
+      <div class="section centre">
+        <div class="sec-tabs">
+          <div class="sec-tab ${state.tab === 'shape' ? 'on' : ''}" data-tab="shape">Shape</div>
+          <div class="sec-tab ${state.tab === 'key' ? 'on' : ''}" data-tab="key">Key</div>
+          <div class="tab-live">Attack <b>${db(liveA)}</b> Sustain <b>${db(liveS)}</b></div>
+        </div>
+        ${centre}
+      </div>
+      <div class="section right">
+        ${right}
+        <div class="output-foot">
+          <div class="out-knobs">
+            <div style="align-self:center">${sw('Clip', state.clip === 'on', 'clip')}</div>
+            ${knob('Dry/wet', '100' + THIN + '%', 44, 1, false, off)}
+            ${knob('Gain', '0.0' + THIN + 'dB', 34, .5, true, off)}
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  const S = document.getElementById('card-s');
+  S.className = 'card S' + (off ? ' off' : '');
+  S.innerHTML = `
+    <div class="card-head">
+      <span class="dev-name">Nota Transient</span>
+      <span class="spacer"></span>
+      <span class="size-btn">L</span>
+      ${sw('', !off, 'power')}
+    </div>
+    <div class="s-body">
+      <div class="graph">${silent ? '<div class="empty">No input</div>' : shapeSvg(246, 150, true)}</div>
+      <div class="s-knobs">
+        ${knob('Attack', pct(atk), 34, (atk + 100) / 200, true, off)}
+        ${knob('Sustain', pct(sus), 34, (sus + 100) / 200, true, off)}
+        ${knob('Gain', '0.0' + THIN + 'dB', 34, .5, true, off)}
+        ${knob('Dry/wet', '100' + THIN + '%', 34, 1, false, off)}
+      </div>
+    </div>`;
+
+  document.querySelectorAll('.sec-tab').forEach(el => el.onclick = () => set('tab', el.dataset.tab));
+  document.querySelectorAll('[data-set]').forEach(el => el.onclick = () => set(el.dataset.set, el.dataset.v));
+  document.querySelectorAll('[data-toggle="clip"]').forEach(el => el.onclick = () => set('clip', state.clip === 'on' ? 'off' : 'on'));
+  document.querySelectorAll('[data-toggle="power"]').forEach(el => el.onclick = () => set('power', state.power === 'on' ? 'off' : 'on'));
+  document.querySelectorAll('.pill-group').forEach(g =>
+    g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === state[g.dataset.key])));
+}
+function set(k, v) { if (k in state) { state[k] = v; render(); } }
+document.querySelectorAll('.pill-group').forEach(g =>
+  g.querySelectorAll('button').forEach(b => b.onclick = () => set(g.dataset.key, b.dataset.v)));
+render();
+</script>
+</body>
+</html>

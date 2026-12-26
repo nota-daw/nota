@@ -29,7 +29,8 @@ on a graph or a number box of an effect is taken back by Esc. Units, colours and
 - Esc did nothing during a drag on any of the 34 graphs that have a handle: the value stayed, and so did the undo
   step. On nine of them the next drag did nothing either, because the first had not ended.
 - 51 of 59 card views at rest were drawn on every tick, and 17 of 19 cards were still drawn without their device.
-- Prism lost its open tab when the chain was rebuilt.
+- Prism kept its open tab by its place in the chain: moved to another place it lost the tab, and the next project
+  opened on it.
 - In Prism the switch of the lower zone, which a drag turns on, was not part of the drag.
 
 Three were found by reading. A drag of a cursor or the trigger level in Lens wrote one undo step per movement, and

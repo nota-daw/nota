@@ -40,6 +40,7 @@ internal static class NotaSkin
 {
     private static SkinGeometry _geometry = SkinGeometry.Default;
     private static FontFamily? _family;
+    private static FontFamily? _userFamily;
     private static bool _ownValues;   // the skin names its own values face (font.values), installed
     private static bool _installed;
 
@@ -48,6 +49,10 @@ internal static class NotaSkin
 
     /// <summary>The worn skin's typeface, when it names one that is installed; otherwise null (Geist).</summary>
     public static FontFamily? Family => _family;
+
+    /// <summary>The user's interface font (Settings → Appearance), when one is picked and installed;
+    /// otherwise null. Worn over every Geist-based words face, above a skin's own.</summary>
+    public static FontFamily? UserFamily => _userFamily;
 
     /// <summary>A radius step as the worn skin draws it.</summary>
     public static double Radius(RadiusStep step) => _geometry.RadiusOf(step);
@@ -59,13 +64,15 @@ internal static class NotaSkin
         : new CornerRadius(MapRadius(r.TopLeft), MapRadius(r.TopRight), MapRadius(r.BottomRight), MapRadius(r.BottomLeft));
 
     /// <summary>The values role (written as Geist Mono, spec 091) becomes the look's values face;
-    /// then Geist (by URI, by name, or as the app's default family) becomes the skin's typeface.</summary>
+    /// then Geist (by URI, by name, or as the app's default family) becomes the skin's typeface —
+    /// or the user's interface font (Settings → Appearance), which wears over both.</summary>
     public static FontFamily MapFamily(FontFamily family)
     {
         if (IsValues(family)) family = NotaFonts.MeasureFamily;
         // A values face the skin chose itself stays, even when it is Geist and the skin's words
         // face is something else.
         if (_ownValues && ReferenceEquals(family, NotaFonts.MeasureFamily)) return family;
+        if (_userFamily is not null && IsGeist(family)) return _userFamily;
         return _family is not null && IsGeist(family) ? _family : family;
     }
 
@@ -183,6 +190,18 @@ internal static class NotaSkin
         old?.Dispose();
         if (handle is null) { mine?.Remove(bit); return; }
         (mine ??= Overlays.GetValue(o, _ => new Dictionary<int, IDisposable>()))[bit] = handle;
+    }
+
+    /// <summary>Wear the user's interface font (Settings → Appearance) by family name: an empty or
+    /// uninstalled name reads as null (the app's own Geist). Returns whether the worn face changed;
+    /// the caller re-coerces (<see cref="Reapply"/>) and repaints.</summary>
+    public static bool SetUserFont(string? name)
+    {
+        var family = !string.IsNullOrEmpty(name) && NotaThemes.IsFontInstalled(name!) ? new FontFamily(name!) : null;
+        bool changed = (family?.Name ?? "") != (_userFamily?.Name ?? "");
+        if (changed) NotaFonts.TouchFaces();
+        _userFamily = family;
+        return changed;
     }
 
     /// <summary>Wear <paramref name="geometry"/>. Returns whether anything a control shows changed;

@@ -192,6 +192,9 @@ public sealed partial class PreferencesWindow : NotaWindow
         Grid.SetColumn(column, 1);
         grid.Children.Add(column);
         SetBody(grid);
+        // The wheel of an open drop-down list never reaches it (Avalonia 12 sends it to the
+        // light-dismiss overlay): catch it at the window and scroll the open list ourselves.
+        PopupWheelScroll.Attach(this);
 
         // A running download outlives the window (DownloadJobs); only stop listening to it.
         var downloads = Nota.Presentation.Preferences.DownloadSubscription.Listen(Jobs, RenderStoreLists, UpdateDock);
@@ -1271,6 +1274,55 @@ public sealed partial class PreferencesWindow : NotaWindow
         return new Border { Classes = { "segmented" }, HorizontalAlignment = HorizontalAlignment.Left, Child = strip };
     }
 
+    // The interface font (Settings → Appearance): any family installed on this computer, worn live
+    // over the app's Geist faces through the settings' Changed event; the first choice is the app's
+    // own. The Scripts editor keeps its monospace (NotaFonts.CodeFamily), and a skin's own values
+    // face is left to the skin — exactly like a skin's font.family, only for every skin.
+    private static Control FontPicker()
+    {
+        var settings = App.Services.GetRequiredService<ISettingsService>();
+        var combo = Combo(180);
+        combo.Items.Add(Loc.T("preferences.ui_font_default"));
+        foreach (var name in NotaThemes.SystemFontNames()) combo.Items.Add(name);
+        // Follow copies the setting into the picker; that copy must not save back. A saved
+        // family this computer has not installed reads as the default (idx 0) — without the
+        // guard, opening the pane would erase the saved choice for good.
+        bool syncing = false;
+        void Follow()
+        {
+            // Save() can run on a background thread (the Assistant learns a model's tool support
+            // from Task.Run), so the picker update goes through the UI thread like every other
+            // cross-thread notification here. The setting is read — and its index looked up —
+            // inside the callback, on the UI thread: an update queued from a background thread
+            // must apply the setting as it stands when the callback runs, not the value captured
+            // before the queue, or a save racing a user pick would put the picker back on the
+            // old font while the saved choice has moved on.
+            void Apply()
+            {
+                string want = settings.Current.UiFont;
+                int idx = 0;
+                if (want.Length != 0)
+                    for (int i = 1; i < combo.Items.Count; i++)
+                        if (string.Equals(combo.Items[i] as string, want, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
+                syncing = true;
+                try { combo.SelectedIndex = idx; } finally { syncing = false; }
+            }
+            if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Apply();
+            else Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
+        }
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (syncing) return;
+            string name = combo.SelectedIndex > 0 ? combo.Items[combo.SelectedIndex] as string ?? "" : "";
+            if (settings.Current.UiFont == name) return;
+            settings.Current.UiFont = name;
+            settings.Save();
+        };
+        combo.AttachedToVisualTree += (_, _) => { settings.Changed += Follow; Follow(); };
+        combo.DetachedFromVisualTree += (_, _) => settings.Changed -= Follow;
+        return combo;
+    }
+
     // Smaller … Largest: a step in points on every text (spec 038). Applies live and is saved.
     private static string TextSizeName(int step) => step switch
     {
@@ -1326,7 +1378,9 @@ public sealed partial class PreferencesWindow : NotaWindow
             Row(Loc.T("preferences.interface_scale"), ScalePicker()),
             Row("", Caption(Loc.T("preferences.makes_the_whole_interface_larger"))),
             Row(Loc.T("preferences.text_size"), TextSizePicker()),
-            Row("", Caption(Loc.T("preferences.text_size_caption")))));
+            Row("", Caption(Loc.T("preferences.text_size_caption"))),
+            Row(Loc.T("preferences.ui_font"), FontPicker()),
+            Row("", Caption(Loc.T("preferences.ui_font_caption")))));
 
     // ---- Shortcuts --------------------------------------------------------
 
