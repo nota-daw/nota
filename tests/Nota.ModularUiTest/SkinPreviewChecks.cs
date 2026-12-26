@@ -147,5 +147,13 @@ internal static class SkinPreviewChecks
         pump();
         check(pictures.ContainsKey("menu") && !pictures.ContainsKey("dialog"), $"a part that fails is left out, the rest are drawn ({string.Join(", ", pictures.Keys)})");
         check(opened.Count == 2 && opened.All(closed.Contains), $"and every window is closed ({closed.Count} of {opened.Count})");
+
+        int listening = Listening();
+        Shown(() => pictures = Render("studio-light", Look.New, ["arrangement"]), w =>
+        {
+            if (w.Content is ArrangementView) throw new InvalidOperationException("cannot be drawn");
+        });
+        pump();
+        check(!pictures.ContainsKey("arrangement") && Listening() == listening, $"and an arrangement that fails listens to nothing any more ({listening} -> {Listening()})");
     }
 }
