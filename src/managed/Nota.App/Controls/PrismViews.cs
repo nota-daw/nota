@@ -52,6 +52,8 @@ internal static class PrismInk
 // ---------------------------------------------------------------------------------------------
 internal sealed class PrismSpectrum : Control, IValueHandles
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private const int FftN = 2048, Bins = FftN / 2;
     private const double TopDb = -6, BottomDb = -96;
     private static readonly IBrush InFill = PrismInk.Alpha(((ISolidColorBrush)NotaPalette.TextPrimary).Color, 0x12);
@@ -72,6 +74,7 @@ internal sealed class PrismSpectrum : Control, IValueHandles
 
     public PrismSpectrum(EffectCardEditing edit)
     {
+        _grab = new ValueGrab(this, Ended);
         _edit = edit;
         for (int i = 0; i < FftN; i++) _hann[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftN - 1));
         Array.Fill(_inDb, -120); Array.Fill(_outDb, -120);
@@ -90,7 +93,7 @@ internal sealed class PrismSpectrum : Control, IValueHandles
     {
         if (!IsEffectivelyVisible) return;
         Analyze(0, _inDb); Analyze(1, _outDb);
-        InvalidateVisual();
+        if (_last.Start().Add(_inDb).Add(_outDb).Add(_bandDyn).Add(_sr).Add(_xl).Add(_xh).Add(_bands).Add(_sel).Add(Compact).Changed) InvalidateVisual();
     }
 
     private void Analyze(int layer, double[] db)
@@ -104,7 +107,7 @@ internal sealed class PrismSpectrum : Control, IValueHandles
         {
             double mag = Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]);
             double d = 20 * Math.Log10(mag / refMag + 1e-9);
-            db[k] = d > db[k] ? d : Math.Max(d, db[k] - 2.5);
+            db[k] = d > db[k] ? d : Math.Max(Math.Max(d, -120), db[k] - 2.5);
         }
     }
 
@@ -157,8 +160,10 @@ internal sealed class PrismSpectrum : Control, IValueHandles
             }
             else
             {
+                if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+                InvalidateVisual();
                 _drag = h; _dragStartX = p.X; _dragStartV = h == 0 ? _xl : _xh;
-                DragStarted?.Invoke(h); e.Pointer.Capture(this);
+                DragStarted?.Invoke(h);
             }
             e.Handled = true; InvalidateVisual();
             return;
@@ -168,18 +173,10 @@ internal sealed class PrismSpectrum : Control, IValueHandles
         BandClicked?.Invoke(band);
         e.Handled = true;
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (_drag < 0) return;
-        int d = _drag; _drag = -1; e.Pointer.Capture(null); DragEnded?.Invoke(d); InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag >= 0) { int d = _drag; _drag = -1; DragEnded?.Invoke(d); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        int d = _drag; _drag = -1; _last.Forget(); InvalidateVisual(); DragEnded?.Invoke(d);
     }
 
     private void DrawBandsAndGrid(DrawingContext ctx, double w, double h)
@@ -315,6 +312,8 @@ internal sealed class PrismSpectrum : Control, IValueHandles
 // ---------------------------------------------------------------------------------------------
 internal sealed class PrismTransfer : Control, IValueHandles
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private const double Lo = -80;   // axes span −80 … 0 dB
     private double _thrA = -18, _slopeA = 0.5, _thrB = -40, _slopeB = 0.4, _floor = 24, _knee = 6, _level = -120;
     private bool _below;
@@ -326,12 +325,12 @@ internal sealed class PrismTransfer : Control, IValueHandles
     public event Action<int>? DragEnded;
     public event Action<int>? ResetRequested;
 
-    public PrismTransfer() { ClipToBounds = true; }
+    public PrismTransfer() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; }
 
     public void Set(int band, double thrA, double slopeA, bool below, double thrB, double slopeB, double floor, double knee, double level)
     {
         _band = band; _thrA = thrA; _slopeA = slopeA; _below = below; _thrB = thrB; _slopeB = slopeB; _floor = floor; _knee = knee; _level = level;
-        InvalidateVisual();
+        if (_last.Start().Add(band).Add(thrA).Add(slopeA).Add(below).Add(thrB).Add(slopeB).Add(floor).Add(knee).Add(level).Changed) InvalidateVisual();
     }
 
     private static double Knee(double u, double w)
@@ -371,8 +370,10 @@ internal sealed class PrismTransfer : Control, IValueHandles
         int hdl = Hit(e.GetPosition(this));
         if (hdl == 0) return;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(hdl); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _drag = hdl; _start = e.GetPosition(this);
-        DragStarted?.Invoke(hdl); e.Pointer.Capture(this); e.Handled = true;
+        DragStarted?.Invoke(hdl);
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -382,17 +383,10 @@ internal sealed class PrismTransfer : Control, IValueHandles
         int h = Hit(p);
         if (h != _hover) { _hover = h; Cursor = h > 0 ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default; InvalidateVisual(); }
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (_drag == 0) return;
-        int d = _drag; _drag = 0; e.Pointer.Capture(null); DragEnded?.Invoke(d);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag != 0) { int d = _drag; _drag = 0; DragEnded?.Invoke(d); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        int d = _drag; _drag = 0; InvalidateVisual(); DragEnded?.Invoke(d);
     }
 
     public override void Render(DrawingContext ctx)
@@ -445,6 +439,7 @@ internal sealed class PrismTransfer : Control, IValueHandles
 // ---------------------------------------------------------------------------------------------
 internal sealed class PrismEnvTrace : Control
 {
+    private readonly LastInputs _last = new();
     private float[] _in = Array.Empty<float>(), _det = Array.Empty<float>();
     private int _n, _band = 1;
     private double _thrA = -18, _thrB = -40;
@@ -455,7 +450,8 @@ internal sealed class PrismEnvTrace : Control
     public void Set(float[] input, float[] det, int n, int band, double thrA, bool below, double thrB)
     {
         _in = input; _det = det; _n = n; _band = band; _thrA = thrA; _below = below; _thrB = thrB;
-        InvalidateVisual();
+        if (_last.Start().Add(_in.AsSpan(0, Math.Min(n, _in.Length))).Add(_det.AsSpan(0, Math.Min(n, _det.Length))).Add(n)
+            .Add(band).Add(thrA).Add(below).Add(thrB).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
@@ -527,6 +523,7 @@ internal sealed class PrismEnvTrace : Control
 // ---------------------------------------------------------------------------------------------
 internal sealed class PrismGrMeter : Control
 {
+    private readonly LastInputs _last = new();
     private const double Scale = 12;   // full height = 12 dB
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private double _gr, _boost, _hold, _holdT;
@@ -542,7 +539,7 @@ internal sealed class PrismGrMeter : Control
         double now = Clock.Elapsed.TotalSeconds;
         if (_gr >= _hold) { _hold = _gr; _holdT = now; }
         else if (now - _holdT > 1.5) _hold = Math.Max(_gr, _hold - 0.2);
-        InvalidateVisual();
+        if (_last.Start().Add(_gr).Add(_boost).Add(_hold).Add(_peakHold).Add(Soloed).Add(Band).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
@@ -568,6 +565,8 @@ internal sealed class PrismGrMeter : Control
 // ---------------------------------------------------------------------------------------------
 internal sealed class PrismDynamicsPlot : Control, IValueHandles
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private double _loPos = 0.5, _hiPos = 0.775, _loSlope, _hiSlope;
     private double _inLDb = -120, _inRDb = -120, _wetLDb = -120, _wetRDb = -120;
     private bool _belowOn, _active = true, _bypassed, _audible = true, _dragLocked;
@@ -582,7 +581,7 @@ internal sealed class PrismDynamicsPlot : Control, IValueHandles
     public event Action<int>? DragEnded;
     public event Action<int>? ResetRequested;
 
-    public PrismDynamicsPlot() { ClipToBounds = true; }
+    public PrismDynamicsPlot() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; }
 
     public void Set(double loPos, double hiPos, bool belowOn, double loEffSlope, double hiEffSlope,
         double inLDb, double inRDb, double wetLDb, double wetRDb, bool active, bool audible, bool bypassed = false)
@@ -600,7 +599,8 @@ internal sealed class PrismDynamicsPlot : Control, IValueHandles
         _bypassed = bypassed;
         _audible = audible;
         IsHitTestVisible = active;
-        InvalidateVisual();
+        if (_last.Start().Add(_loPos).Add(_hiPos).Add(belowOn).Add(loEffSlope).Add(hiEffSlope).Add(inLDb).Add(inRDb).Add(wetLDb)
+            .Add(wetRDb).Add(active).Add(audible).Add(bypassed).Changed) InvalidateVisual();
     }
 
     private double X(double frac) => frac * Bounds.Width;
@@ -643,6 +643,8 @@ internal sealed class PrismDynamicsPlot : Control, IValueHandles
             e.Handled = true;
             return;
         }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _dragField = field;
         _dragLocked = field is not (PrismDynamics.BelowThresh or PrismDynamics.AboveThresh);
         _start = e.GetPosition(this);
@@ -658,7 +660,6 @@ internal sealed class PrismDynamicsPlot : Control, IValueHandles
         {
             DragStarted?.Invoke(field);
         }
-        e.Pointer.Capture(this);
         e.Handled = true;
         InvalidateVisual();
     }
@@ -735,18 +736,10 @@ internal sealed class PrismDynamicsPlot : Control, IValueHandles
         InvalidateVisual();
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (_dragField < 0) return;
-        e.Pointer.Capture(null);
         EndCurrentDrag();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_dragField >= 0) EndCurrentDrag();
-        base.OnPointerCaptureLost(e);
     }
 
     private void DrawRegion(DrawingContext ctx, double w, double h, bool left, double tFrac)
@@ -890,6 +883,7 @@ internal sealed class PrismDynamicsPlot : Control, IValueHandles
 // ---------------------------------------------------------------------------------------------
 internal sealed class PrismGainChangeBar : Control
 {
+    private readonly LastInputs _last = new();
     private const double ScaleDb = 36.0;
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private double _dynDb, _holdDb, _holdT;
@@ -909,7 +903,7 @@ internal sealed class PrismGainChangeBar : Control
             if (Math.Abs(_dynDb) >= Math.Abs(_holdDb)) { _holdDb = _dynDb; _holdT = now; }
             else if (now - _holdT > 1.5) _holdDb = Math.Abs(_dynDb) > Math.Abs(_holdDb) * 0.9 ? _dynDb : _holdDb * 0.9;
         }
-        InvalidateVisual();
+        if (_last.Start().Add(_dynDb).Add(_holdDb).Add(_peakHold).Add(_active).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)

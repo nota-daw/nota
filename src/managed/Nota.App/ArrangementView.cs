@@ -309,7 +309,7 @@ public sealed partial class ArrangementView : UserControl
         _viewport = new TimelineViewport(new Axis(this));
         _playheadViewport = new PlayheadViewport(this);
         _footerRows.Rebuild(1, static _ => DefaultFooterRowHeight);   // the master row, before a project is attached
-        EditorGrids.Shared.Changed += k => { if (k == EditorKind.Arrangement) Redraw(); };
+        EditorGrids.Shared.WhileShown(this, EditorKind.Arrangement, Redraw);
         _fold.Changed += OnFoldChanged;   // the default fold; MainWindow swaps in the shared one (specs/070)
         _ruler = new RulerControl(this) { Height = RulerH };
         _overview = new OverviewControl(this);
