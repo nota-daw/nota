@@ -188,15 +188,31 @@ def request(kind, p, preset, seed):
 
 
 def check_codes(req):
-    """Catches a GPU backend that runs but computes garbage (acestep.cpp issues 130 and 137)."""
+    """Catches a GPU backend that runs but computes garbage (acestep.cpp issues 130 and 137), and
+    mends the odd code outside the 64000 the decoder knows, which the language model can pick on
+    any backend (its pull request 149), by holding the code before it. Returns how many."""
     codes = [int(c) for c in req.get("audio_codes", "").split(",") if c.strip()]
     expect = 5 * req.get("duration", 0)
-    if len(codes) < 0.8 * expect or any(not 0 <= c < 64000 for c in codes) or len(set(codes)) < 8:
+    bad = sum(not 0 <= c < 64000 for c in codes)
+    problem = None
+    if len(codes) < 0.8 * expect:
+        problem = f"wrote {len(codes)} audio codes where about {expect:.0f} were expected"
+    elif bad > 0.05 * len(codes):
+        problem = f"wrote {bad} invalid audio codes out of {len(codes)}"
+    elif len(set(codes)) < 8:
+        problem = f"repeated {len(set(codes))} audio codes over and over"
+    if problem:
         raise TrialError(
-            f"The language model wrote {len(codes)} audio codes where about {expect:.0f} were expected, or invalid ones.\n"
-            "This is a known fault on some graphics backends. On a Mac add --server-arg=--clamp-fp16; "
+            f"The language model {problem}.\n"
+            "Some graphics backends are known to compute wrongly. On a Mac add --server-arg=--clamp-fp16; "
             "with Vulkan try --preset compact, or a CUDA build on an NVIDIA card."
         )
+    if bad:
+        held = next(c for c in codes if 0 <= c < 64000)
+        for i, c in enumerate(codes):
+            held = codes[i] = c if 0 <= c < 64000 else held
+        req["audio_codes"] = ",".join(map(str, codes))
+    return bad
 
 
 # ---- Machine ------------------------------------------------------------------------------
@@ -265,12 +281,12 @@ def run(args):
             req = request(kind, p, args.preset, 1000 * (i + 1) + v)
             body, lm_s = server.job("/lm", req, args.limit)
             filled = json.loads(body)[0]
-            check_codes(filled)
+            mended = check_codes(filled)
             # The server may leave out fields that hold their default: ours go under its answer.
             body, synth_s = server.job("/synth", req | filled | {"output_format": "wav16"}, args.limit)
             (out / f"{name}.wav").write_bytes(audio_part(body))
             item = {"kind": kind, "prompt": i, "variation": v, "text": p["text"], "lyrics": p.get("lyrics"),
-                    "bpm": p["bpm"], "bars": p["bars"], "key_wanted": p.get("key"),
+                    "bpm": p["bpm"], "bars": p["bars"], "key_wanted": p.get("key"), "mended_codes": mended,
                     "lm_s": round(lm_s, 1), "synth_s": round(synth_s, 1)}
             measure(out, name, item)
             data["items"][name] = item
@@ -306,6 +322,12 @@ def report(args):
         raise TrialError(f"No results in {args.out}.")
     data = json.loads(path.read_text(encoding="utf-8"))
     items = data["items"]
+    old = [n for n, i in items.items() if i.get("fit_version") != fit.VERSION and (args.out / f"{n}.wav").exists()]
+    if old:
+        print(f"Measuring {len(old)} earlier pieces again")
+        for n in old:
+            measure(args.out, n, items[n])
+        path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     loops = [i for i in items.values() if i["kind"] == "loop"]
     pitched = [i for i in items.values() if i["kind"] == "melody"]
     times = sorted(i["lm_s"] + i["synth_s"] for i in items.values())
@@ -319,7 +341,8 @@ def report(args):
         f"Loops near the requested tempo: {share(loops, 'tempo_ok')}; too few hits on bar lines to judge: "
         f"{sum(1 for i in loops if i['fit'] and not i.get('measurable'))}",
         f"Melodies in the requested key or its relative (SC-003, aim 80 %): {share(pitched, 'key_ok')}",
-        f"Pieces with a silent half: {sum(1 for i in items.values() if i['silent'])}",
+        f"Pieces with a silent half: {sum(1 for i in items.values() if i['silent'])}; "
+        f"with an invalid code mended: {sum(1 for i in items.values() if i.get('mended_codes'))}",
     ]
     for kind, title in (("loop", "Loop descriptions with a usable variation (SC-004, aim 70 %)"),
                         ("melody", "Melody descriptions with a usable variation"),

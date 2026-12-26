@@ -11,6 +11,8 @@ import wave
 import numpy as np
 
 HOP_S = 0.005
+# Raise when a measurement changes: older results are then measured again from their audio.
+VERSION = 2
 NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
 MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
@@ -54,7 +56,10 @@ def _comb(env, bpms):
     x = (env - env.mean()) * np.hanning(len(env))
     out = np.zeros(len(bpms))
     for k in (1, 2, 4):
-        out += np.abs(np.exp(-2j * np.pi * k * np.outer(bpms / 60, t)) @ x)
+        # Summed by hand, not with @: Apple's Accelerate warns, and may answer wrongly, on a
+        # complex matrix times a vector.
+        angle = 2 * np.pi * k * np.outer(bpms / 60, t)
+        out += np.hypot((np.cos(angle) * x).sum(1), (np.sin(angle) * x).sum(1))
     return out / (np.abs(x).sum() + 1e-9)
 
 
@@ -180,7 +185,7 @@ def analyse(x, sr, bpm, bars, want_key=None):
     mono = x.mean(1)
     half = len(mono) // 2
     level = [float(np.sqrt((p**2).mean() + 1e-12)) for p in (mono[:half], mono[half:])]
-    out = {"peak": float(np.abs(x).max()), "silent": min(level) < 0.003}
+    out = {"fit_version": VERSION, "peak": float(np.abs(x).max()), "silent": min(level) < 0.003}
     if max(level) < 0.003:
         out["fit"] = False
         return out

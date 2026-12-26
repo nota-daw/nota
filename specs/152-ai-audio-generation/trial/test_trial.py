@@ -139,10 +139,10 @@ def stand_in(port, broken):
                 assert name.endswith(".gguf"), name
             if self.path == "/lm":
                 count = 0 if broken else int(5 * req["duration"])
-                codes = ",".join(str((i * 7919) % 64000) for i in range(count))
+                codes = ",".join(str(64130 if i == 9 else (i * 7919) % 64000) for i in range(count))
                 out = json.dumps([{"caption": req["caption"], "audio_codes": codes, "duration": req["duration"]}]).encode()
             else:
-                assert req["audio_codes"] and req["output_format"] == "wav16"
+                assert max(map(int, req["audio_codes"].split(","))) < 64000 and req["output_format"] == "wav16"
                 if req["keyscale"]:
                     x = chords(req["bpm"], req["duration"], [(57, 3), (62, 3), (64, 3), (57, 3)])
                 else:
@@ -191,10 +191,27 @@ class Run(unittest.TestCase):
             self.assertTrue(data["items"]["melody-01-1"]["key_ok"])
             self.assertIn("loop-01-1.loop.wav", (out / "report.html").read_text(encoding="utf-8"))
             before = (out / "loop-01-1.wav").stat().st_mtime_ns
+            self.assertEqual(data["items"]["vocal-01-1"]["mended_codes"], 1)
+            data["items"]["loop-01-1"] |= {"fit_version": 1, "aligned": False}
+            (out / "results.json").write_text(json.dumps(data))
             (out / "ratings.json").write_text('{"loop-01-1": "yes"}')
             self.go(d, "--quick")
             self.assertEqual(before, (out / "loop-01-1.wav").stat().st_mtime_ns)
+            again = json.loads((out / "results.json").read_text(encoding="utf-8"))
+            self.assertTrue(again["items"]["loop-01-1"]["aligned"])
             self.assertIn("100 % of 1 rated", (out / "summary.txt").read_text(encoding="utf-8"))
+
+    def test_codes(self):
+        import trial
+
+        good = [(i * 7919) % 64000 for i in range(138)]
+        req = {"duration": 27.59, "audio_codes": ",".join(map(str, [64223, *good[1:50], 64130, *good[51:130]]))}
+        self.assertEqual(trial.check_codes(req), 2)
+        self.assertEqual(req["audio_codes"].split(",")[50], str(good[49]))
+        self.assertEqual(req["audio_codes"].split(",")[0], str(good[1]))
+        for codes in (good[:60], [65000] * 20 + good[20:], [5] * 138):
+            with self.assertRaises(trial.TrialError):
+                trial.check_codes({"duration": 27.59, "audio_codes": ",".join(map(str, codes))})
 
     def test_a_backend_that_computes_garbage_is_caught(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as e:

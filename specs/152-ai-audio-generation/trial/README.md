@@ -17,6 +17,17 @@ Nothing is sent anywhere: after the downloads it works offline.
 
 ## 1. Models
 
+Make a virtual environment first; inside it the command is `python` on every system. On a Mac
+or Linux (`python3 --version` must say 3.10 or newer):
+
+```
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+On Windows: `py -m venv .venv`, then `.venv\Scripts\activate`. Activate it again in each new
+terminal window.
+
 ```
 python -m pip install numpy
 python trial.py download --preset standard
@@ -37,7 +48,8 @@ cmake --build build --config Release -j 8 --target ace-server
 ```
 
 `-DGGML_CUDA=ON` is for NVIDIA and needs the CUDA Toolkit. For AMD or Intel use
-`-DGGML_VULKAN=ON` with the Vulkan SDK. On a Mac leave the option out.
+`-DGGML_VULKAN=ON` with the Vulkan SDK. On a Mac leave the option out;
+the tools come from `xcode-select --install` and `brew install cmake`.
 
 The program is `build/Release/ace-server.exe` on Windows, `build/ace-server` elsewhere.
 
