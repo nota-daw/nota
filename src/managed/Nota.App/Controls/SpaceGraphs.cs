@@ -88,7 +88,12 @@ internal sealed class WetSpectrum
     private readonly double[] _re = new double[N], _im = new double[N], _win = new double[N], _db = new double[N / 2];
     private double[] _shown = Array.Empty<double>();
     private readonly double _winSum;
+    private double _fedAt = double.NegativeInfinity;
     public bool Live { get; private set; }
+
+    // Rise at once, fall by the time gone by: the same however often the card refreshes, and what was
+    // left from before the graph was hidden is gone when it shows again.
+    private const double FallDb = 36, SilentFallDb = 180;   // a second
 
     public WetSpectrum()
     {
@@ -98,20 +103,22 @@ internal sealed class WetSpectrum
         Array.Fill(_db, -120);
     }
 
-    /// <summary>Analyse the latest wet samples (at <paramref name="off"/> in the scope).</summary>
-    public void Feed(float[] scope, int off)
+    /// <summary>Analyse the latest wet samples (at <paramref name="off"/> in the scope), read at
+    /// <paramref name="now"/> seconds.</summary>
+    public void Feed(float[] scope, int off, double now)
     {
+        double since = Math.Max(0, now - _fedAt);
+        _fedAt = now;
         double e = 0;
         for (int i = 0; i < N; i++) { double v = scope[off + i]; e += v * v; _re[i] = v * _win[i]; _im[i] = 0; }
         Live = e > 1e-9;
-        if (!Live) { for (int k = 0; k < N / 2; k++) _db[k] = Math.Max(-120, _db[k] - 6); return; }
+        if (!Live) { for (int k = 0; k < N / 2; k++) _db[k] = Math.Max(-120, _db[k] - SilentFallDb * since); return; }
         Fft.Transform(_re, _im);
         for (int k = 0; k < N / 2; k++)
         {
             double mag = Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]) * 2 / _winSum;
             double db = mag > 1e-7 ? 20 * Math.Log10(mag) : -140;
-            // Rise at once, fall at about 40 dB a second at the card's refresh rate.
-            _db[k] = db > _db[k] ? db : Math.Max(db, _db[k] - 1.2);
+            _db[k] = Math.Max(db, _db[k] - FallDb * since);
         }
     }
 
@@ -149,6 +156,7 @@ internal abstract class CutHandleGraph : Control, IValueHandles
 {
     protected double LowHz = 20, HighHz = 20000;
     protected bool LowOn = true, HighOn = true;
+    private readonly ValueGrab _grab;
     private int _drag, _hover;   // 0 none, 1 low, 2 high
 
     public double LowLo { get; init; } = 20;
@@ -156,17 +164,26 @@ internal abstract class CutHandleGraph : Control, IValueHandles
     public double HighLo { get; init; } = 1000;
     public double HighHi { get; init; } = 20000;
 
+    /// <summary>A handle's normalised value as its owner holds it, which Esc goes back to exactly.</summary>
+    public Func<int, double>? Value { get; init; }
     public event Action<int, double>? Changed;   // handle (0 low / 1 high), new normalised value
     public event Action<int>? GestureBegin;
     public event Action<int>? GestureEnd;
     public event Action<int>? Reset;
-    public bool Dragging => _drag != 0;
+    public bool Dragging => _grab.Held;
 
     protected CutHandleGraph()
     {
         ClipToBounds = true;
         MinHeight = 40;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
+        _grab = new ValueGrab(this, () =>
+        {
+            int handle = _drag - 1;
+            _drag = 0;
+            InvalidateVisual();
+            GestureEnd?.Invoke(handle);
+        });
     }
 
     // The left inset leaves the scale labels clear of the plot and the low-cut handle.
@@ -191,27 +208,32 @@ internal abstract class CutHandleGraph : Control, IValueHandles
     {
         var (x0, x1, _, _) = Geo();
         if (x1 <= x0 || _drag == 0) return;
-        double hz = SpaceDraw.HzAt(e.GetPosition(this).X, x0, x1);
-        double norm = _drag == 1
-            ? Math.Log(Math.Clamp(hz, LowLo, LowHi) / LowLo) / Math.Log(LowHi / LowLo)
-            : Math.Log(Math.Clamp(hz, HighLo, HighHi) / HighLo) / Math.Log(HighHi / HighLo);
-        Changed?.Invoke(_drag - 1, Math.Clamp(norm, 0, 1));
+        Changed?.Invoke(_drag - 1, Norm(_drag, SpaceDraw.HzAt(e.GetPosition(this).X, x0, x1)));
     }
+
+    private double Norm(int handle, double hz) => Math.Clamp(handle == 1
+        ? Math.Log(Math.Clamp(hz, LowLo, LowHi) / LowLo) / Math.Log(LowHi / LowLo)
+        : Math.Log(Math.Clamp(hz, HighLo, HighHi) / HighLo) / Math.Log(HighHi / HighLo), 0, 1);
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         int h = Nearest(e.GetPosition(this).X);
         // A reset takes no drag; the press's implicit capture goes too, or the next click
         // anywhere would still come here.
-        if (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) { Reset?.Invoke(h - 1); e.Pointer.Capture(null); e.Handled = true; return; }
-        _drag = h; GestureBegin?.Invoke(h - 1); e.Pointer.Capture(this); Apply(e); e.Handled = true;
+        if (!_grab.Held && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0))
+        {
+            Reset?.Invoke(h - 1); e.Pointer.Capture(null); e.Handled = true;
+            return;
+        }
+        double start = Value?.Invoke(h - 1) ?? Norm(h, h == 1 ? LowHz : HighHz);
+        if (!_grab.Take(e, () => Changed?.Invoke(h - 1, start))) return;
+        _drag = h; GestureBegin?.Invoke(h - 1); Apply(e);
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_drag != 0) { Apply(e); return; }
+        if (_grab.Held) { Apply(e); return; }
         int h = Nearest(e.GetPosition(this).X);
         if (h != _hover) { _hover = h; InvalidateVisual(); }
     }
@@ -220,14 +242,7 @@ internal abstract class CutHandleGraph : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (ReferenceEquals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
-        if (_drag == 0) return;
-        GestureEnd?.Invoke(_drag - 1); _drag = 0; InvalidateVisual();
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag != 0) { GestureEnd?.Invoke(_drag - 1); _drag = 0; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     /// <summary>Shade what each cut removes and draw its handle (a line, a node at <paramref name="nodeY"/>).</summary>
@@ -264,6 +279,9 @@ internal sealed class ReverbToneView : CutHandleGraph
     private int _algo;
     private bool _freeze, _specLive;
 
+    /// <summary>The time in seconds, for the spectrum's fall.</summary>
+    internal Func<double> Now { get; init; } = () => Environment.TickCount64 / 1000.0;
+
     public ReverbToneView() { LowLo = 20; LowHi = 1000; HighLo = 1000; HighHi = 20000; }
 
     public void Set(double rt60, double damp, double sizeNorm, int algo, bool freeze, double lowHz, double highHz, bool lowOn,
@@ -273,7 +291,7 @@ internal sealed class ReverbToneView : CutHandleGraph
         LowHz = lowHz; HighHz = highHz; LowOn = lowOn; HighOn = true;
         _sr = sampleRate > 1000 ? sampleRate : 48000;
         _specLive = has && scope.Length >= specOff + SpaceDraw.SpecN;
-        if (_specLive) _spec.Feed(scope, specOff);
+        if (_specLive) _spec.Feed(scope, specOff, Now());
         InvalidateVisual();
     }
 

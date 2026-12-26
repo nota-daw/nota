@@ -205,11 +205,12 @@ internal sealed class ReverbDeviceBody : IDeviceBody
         // ======================================================================
         // The decay across frequency — the Tone · Mod tab's graph
         // ======================================================================
-        var tone = new ReverbToneView();
-        tone.Changed += (hd, v) => { Raw(hd == 0 ? LowCut : HighCut, (float)v); SyncTone(); };
-        tone.GestureBegin += hd => Begin(hd == 0 ? LowCut : HighCut);
-        tone.GestureEnd += hd => End(hd == 0 ? LowCut : HighCut);
-        tone.Reset += hd => { Reset(hd == 0 ? LowCut : HighCut); SyncTone(); };
+        static int Cut(int handle) => handle == 0 ? LowCut : HighCut;
+        var tone = new ReverbToneView { Value = hd => P(Cut(hd)) };
+        tone.Changed += (hd, v) => { Raw(Cut(hd), (float)v); SyncTone(); };
+        tone.GestureBegin += hd => Begin(Cut(hd));
+        tone.GestureEnd += hd => End(Cut(hd));
+        tone.Reset += hd => { Reset(Cut(hd)); SyncTone(); };
         ToolTip.SetTip(tone, MenuKit.Keys(Loc.T("device.reverb.decay_by_frequency_how_long")));
         ValueEntry.AttachHandles(tone, [edit.Field(LowCut, Loc.T("device.reverb.low_cut"), v => Hz(LowHz(v)), SyncTone)],
             [edit.Field(HighCut, Loc.T("device.reverb.high_cut"), v => Hz(HighHz(v)), SyncTone)]);
