@@ -151,6 +151,8 @@ internal static class PaletteTests
         yield return (quant.Items.Count > 0 && quant.Items.All(h => h.Item.Kind == PaletteKind.Action), "'>quant' finds only actions (CP-7)");
         var warm = search.Run("#warm", Devices);
         yield return (warm.Items.Count > 0 && warm.Items.All(h => h.Item.Kind == PaletteKind.Preset), "'#warm' finds only presets");
+        yield return (search.Run("ott", Devices, flat: true).Items.Take(3).Any(h => h.Item.Id == "p:factory:prism/OTT"),
+            "'ott' finds the Prism preset even with a plug-in named OTT installed");
         yield return (search.Run("~lfo", Devices with { Origin = PaletteOrigin.Arrangement }).Items.Count == 0
                       && search.Run("~lfo", Devices with { Origin = PaletteOrigin.Modular }).Items.Count > 0,
             "Modular nodes are offered only from Modular");
