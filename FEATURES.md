@@ -2232,7 +2232,9 @@ Coverage:
   and split; read and write a clip's controller curves (sustain, wheels, any CC).
 - **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter, a
   MIDI controller with `target: "midi_cc"`), read and write points — on the master too (tempo, pan, master device parameters;
-  `set_master_pan` sets its pan). A send is not a lane target. `list_automation` marks
+  `set_master_pan` sets its pan). A lane is named by its id, which stays the same for the life of
+  the project, or by its target with the device and parameter. A send is not a lane target.
+  `list_automation` marks
   lanes a hand move has overridden; `reenable_automation` gives one lane or all back.
 - **MIDI effects** and engine status.
 - **Themes and skins**: `list_themes`, `get_theme` (the file, as a template),
