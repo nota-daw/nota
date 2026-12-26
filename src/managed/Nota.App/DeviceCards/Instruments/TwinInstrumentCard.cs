@@ -589,12 +589,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             if (gestOther is not null) parameters.End(gestOther);
             gestId = gestOther = null;
         }
-        matrix.GestureEnd += (s, d) =>
-        {
-            EndDepths();
-            if (creating) instrument.History.EndGroup();
-            creating = false;
-        };
+        matrix.GestureEnd += (_, _) => { EndDepths(); if (creating) instrument.History.EndGroup(); creating = false; };
         matrix.DepthChanged += (s, d, v) =>
         {
             int k = Slot(s, d);
