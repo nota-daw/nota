@@ -16,7 +16,7 @@ A window that is open while the theme changes looks like one that is built in th
 ## Cases
 
 1. **All four themes keep the same geometry and controls.** Each instrument, audio effect and MIDI effect card, the
-   Instrument Rack, and the three views of the main window are open while the theme goes through all four. The type
+   two instrument racks, and the three views of the main window are open while the theme goes through all four. The type
    and the bounds of everything on show stay the same.
 2. **Switching back restores colors without stale brushes.** In each theme the open card or window is compared,
    pixel by pixel, with one built in that theme. Back in the first theme it is compared with its first picture.

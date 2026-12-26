@@ -154,18 +154,19 @@ internal static class ThemeChecks
             byte[] first = Still(CardStage.Frame(card.Window), moving);
             string shape = Shape(card.Window);
             var faults = new List<string>();
-            foreach (string theme in NotaThemes.BuiltInOrder.Skip(1).Append(home))
+            byte[] Worn(string theme)
             {
                 Wear(theme);
                 pump();
-                byte[] live = Still(CardStage.Frame(card.Window), moving);
                 if (Shape(card.Window) != shape) faults.Add($"{theme}: another geometry");
-                if (theme == home)
-                {
-                    if (CardStage.Differs(first, live, 780) is { } left) faults.Add($"back in {theme}: {left}");
-                    continue;
-                }
-                card.Build(); pump(); card.Tick(); card.Tick();
+                return Still(CardStage.Frame(card.Window), moving);
+            }
+            // The same open card all the way round, and only then those built in each theme.
+            var worn = NotaThemes.BuiltInOrder.Skip(1).Select(theme => (theme, Worn(theme))).ToList();
+            if (CardStage.Differs(first, Worn(home), 780) is { } left) faults.Add($"back in {home}: {left}");
+            foreach (var (theme, live) in worn)
+            {
+                Wear(theme); card.Build(); pump(); card.Tick(); card.Tick();
                 if (CardStage.Differs(Still(CardStage.Frame(card.Window), moving), live, 780) is { } where) faults.Add($"{theme}: {where}");
                 Wear(home); card.Build(); pump(); card.Tick(); card.Tick();
             }
@@ -295,7 +296,12 @@ internal static class ThemeChecks
             track.Rack.AddChain(0); track.Rack.AddChain(0);
             return new CardStage(engine, track, pump, ctx => new RackCardView(ctx).BuildInstrumentRackBody(out _));
         });
-        for (int kind = 0; kind <= 30; kind++)
+        yield return ("Drum Rack", (engine, pump) =>
+        {
+            var track = engine.Tracks.AddInstrument(InstrumentKind.DrumRack);
+            return new CardStage(engine, track, pump, ctx => new RackCardView(ctx).BuildDrumRackBody(out _));
+        });
+        for (int kind = 0; kind <= 31; kind++)
         {
             int k = kind;
             if (k is 5 or 28) continue;   // the effect rack and custom devices have no body of their own here
