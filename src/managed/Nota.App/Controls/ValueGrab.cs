@@ -59,6 +59,13 @@ internal sealed class ValueGrab
     /// or a tool.</summary>
     public static bool ByHand => _pointing && _current is not null;
 
+    /// <summary>While an owner is told that its hold ended: whether by a cancel, so there is nothing to write.</summary>
+    public static bool Cancelled { get; private set; }
+
+    /// <summary>What an owner that writes on release does when a drag ends: <paramref name="write"/>, but not after a
+    /// cancel. Then <paramref name="takenBack"/> drops what it showed meanwhile.</summary>
+    public static Action Kept(Action write, Action? takenBack = null) => () => (Cancelled ? takenBack : write)?.Invoke();
+
     /// <summary>Take hold for a left press. <paramref name="restore"/> puts the value back as this press
     /// found it. False when there is nothing to start: another button, or already held.</summary>
     public bool Take(PointerPressedEventArgs e, Action restore)
@@ -82,8 +89,9 @@ internal sealed class ValueGrab
         (_pointer, _restore) = (null, null);
         if (_current == this) _current = null;
         if (ReferenceEquals(pointer.Captured, _owner)) pointer.Capture(null);
+        Cancelled = cancelled;
         try { _ended(); }
-        finally { Ended?.Invoke(cancelled); }
+        finally { Cancelled = false; Ended?.Invoke(cancelled); }
     }
 
     /// <summary>End the hold with the value it started from. False when nothing was held.</summary>

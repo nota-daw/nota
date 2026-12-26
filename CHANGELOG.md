@@ -73,7 +73,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Knobs, faders and value bars** (#1247). **Esc** during a drag puts the value back and lets go, with no
   undo step left, and takes back the automation the drag recorded. A pan knob, a number field or a value bar no longer moves under the right mouse button, a
   right press during a drag no longer leaves its undo step open, a knob that disappears under the hand ends
-  its undo step and automation, and a value bar's menu offers **Reset to default** again.
+  its undo step and automation, and a value bar's menu offers **Reset to default** again. A click on an audio
+  clip's tempo no longer switches **Warp** on.
 - **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,
   devices they add appear in Modular, and the master volume follows. An open editor stays with its clip when
   they remove another one, and closes with its own. A change from a phone no longer
