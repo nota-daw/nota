@@ -55,6 +55,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   toggle hides it (it also auto-hides first when the Mixer is short), and compact strips
   show the first audio effect (#478).
 
+### Changed
+
+- **Nota Prism** (#70). Redesigned knob-first multiband dynamics on the Dynamics page:
+  per-band bypass switches, solo, inline rotary ratio and gain knobs, non-overlapping
+  threshold handles (drag the open middle window to slide both thresholds together),
+  stereo L/R output bars with input markers, crossover knobs alongside draggable
+  spectrum splits, Delta audition and a horizontal stereo output meter. Added Stereo
+  Link (0–100%), Mid/Side with Low-Side upward suppression, Feedback detection, Depth-scaled
+  output, smooth decoupled peak detection, 3-way Peak/OTT/RMS detection, sliding-window
+  lookahead, 2× oversampled soft clipping, the **OTT** preset and 16 additional mixing
+  and mastering presets (29 total). Adjust Depth, Time, Upward and Downward macros
+  without losing per-band settings.
+
 ### Fixed
 
 - **Knobs, faders and value bars** (#1247). **Esc** during a drag puts the value back and lets go, with no
