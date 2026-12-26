@@ -343,23 +343,24 @@ internal sealed class AutoGainDeviceBody : IDeviceBody
             Background = Sunken, CornerRadius = NotaRadius.Field, Padding = new Thickness(3, 0), VerticalAlignment = VerticalAlignment.Center,
             Cursor = new Cursor(StandardCursorType.SizeNorthSouth), Child = ceilTxt,
         };
-        bool cd = false; double cy0 = 0, cv0 = 0;
+        double cy0 = 0, cv0 = 0;
+        var ceilGrab = new ValueGrab(ceilBox, () => End(Ceiling));
         ceilBox.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(ceilBox).Properties.IsLeftButtonPressed) return;
             if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { Reset(Ceiling); RefreshAll(); e.Handled = true; return; }
-            cd = true; cy0 = e.GetPosition(ceilBox).Y; cv0 = P(Ceiling); Begin(Ceiling); e.Pointer.Capture(ceilBox); e.Handled = true;
+            if (!ceilGrab.Take(e, () => { })) return;   // EffectCardEditing puts the value back
+            cy0 = e.GetPosition(ceilBox).Y; cv0 = P(Ceiling); Begin(Ceiling);
         };
         ceilBox.PointerMoved += (_, e) =>
         {
-            if (!cd) return;
+            if (!ceilGrab.Held) return;
             bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
             double v = cv0 + (cy0 - e.GetPosition(ceilBox).Y) / 140.0 * (fine ? 0.1 : 1);
             Raw(Ceiling, Math.Round(Math.Clamp(v, 0, 1) * 60) / 60);   // 0.1 dB steps
             RefreshAll();
         };
-        ceilBox.PointerReleased += (_, e) => { if (cd) { cd = false; End(Ceiling); e.Pointer.Capture(null); } };
-        ceilBox.PointerCaptureLost += (_, _) => { if (cd) { cd = false; End(Ceiling); } };
+        ceilBox.PointerReleased += (_, _) => ceilGrab.LetGo();
         Learn(ceilBox, Ceiling);
         ToolTip.SetTip(ceilBox, MenuKit.Keys(Loc.T("device.auto_gain.ceiling_6_0_dbtp_drag")));
         ValueEntry.Attach(ceilBox, edit.Field(Ceiling, "Ceiling", v => NotaNum.F($"{CeilingDb(v):0.0;−0.0;0.0}\u2009dBTP"), RefreshAll), ceilTxt);

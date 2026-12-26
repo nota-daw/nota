@@ -270,6 +270,7 @@ internal abstract class CutHandleGraph : Control, IValueHandles
 /// cut, double-click it to reset.</summary>
 internal sealed class ReverbToneView : CutHandleGraph
 {
+    private readonly LastInputs _last = new();
     // Mirrors Reverb.h: comb tuning (mean), the algorithm scale, the size range.
     private const double MeanComb = 1378.0, MaxSize = 1.6;
     private static readonly double[] AlgoScale = { 1.0, 0.62, 0.82, 0.9 };
@@ -292,7 +293,8 @@ internal sealed class ReverbToneView : CutHandleGraph
         _sr = sampleRate > 1000 ? sampleRate : 48000;
         _specLive = has && scope.Length >= specOff + SpaceDraw.SpecN;
         if (_specLive) _spec.Feed(scope, specOff, Now());
-        InvalidateVisual();
+        if (_last.Start().Add(rt60).Add(damp).Add(sizeNorm).Add(_algo).Add(freeze).Add(lowHz).Add(highHz).Add(lowOn).Add(_sr)
+            .Add(_specLive).Add(_spec.Live).Changed || _specLive && _spec.Live) InvalidateVisual();
     }
 
     /// <summary>RT60 at <paramref name="hz"/>: the comb loop loses 60 dB in RT60 at DC; the damping

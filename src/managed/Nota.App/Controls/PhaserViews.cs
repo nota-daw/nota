@@ -16,6 +16,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -90,6 +91,8 @@ internal static class PhaserMath
 
 internal sealed class PhaserResponseView : Control
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private double _fcL = 800, _fcR = 800, _mix = 0.5, _fb = 0.4, _sr = 48000;
     private int _stages = 4;
     private bool _on = true, _drag;
@@ -103,12 +106,12 @@ internal sealed class PhaserResponseView : Control
     public event Action<double, double>? Changed;
     public event Action? ResetRequested;
 
-    public PhaserResponseView() { ClipToBounds = true; MinHeight = 40; Cursor = new Cursor(StandardCursorType.SizeAll); }
+    public PhaserResponseView() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; MinHeight = 40; Cursor = new Cursor(StandardCursorType.SizeAll); }
 
     public void Set(double fcL, double fcR, int stages, double mix, double fb, double sr, bool on)
     {
         _fcL = fcL; _fcR = fcR; _stages = stages; _mix = mix; _fb = fb; _sr = sr > 0 ? sr : 48000; _on = on;
-        InvalidateVisual();
+        if (_last.Start().Add(fcL).Add(fcR).Add(stages).Add(mix).Add(fb).Add(_sr).Add(on).Changed) InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -116,9 +119,11 @@ internal sealed class PhaserResponseView : Control
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         var v = Value?.Invoke() ?? (0.602, 0.711);
         _c0 = v.Center; _f0 = v.Feedback; _start = e.GetPosition(this); _drag = true;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -133,18 +138,10 @@ internal sealed class PhaserResponseView : Control
         double f = Math.Clamp(_f0 - (p.Y - _start.Y) * k / Math.Max(60, Bounds.Height), 0, 1);
         Changed?.Invoke(c, f);
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null); GestureEnd?.Invoke(); InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _drag = false; InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     public override void Render(DrawingContext ctx)
@@ -215,6 +212,7 @@ internal sealed class PhaserResponseView : Control
 
 internal sealed class PhaserSweepView : Control
 {
+    private readonly LastInputs _last = new();
     private readonly StereoLfoTrace _trace;
     private double _center = 800, _fcL = 800, _fcR = 800, _periodMs = 2500;
     private bool _on = true;
@@ -233,7 +231,7 @@ internal sealed class PhaserSweepView : Control
         _fcR = right;
         _periodMs = periodMs;
         _on = on;
-        InvalidateVisual();
+        if (_trace.AddTo(_last.Start().Add(_center).Add(_fcL).Add(_fcR).Add(_periodMs).Add(_on)).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
@@ -248,7 +246,6 @@ internal sealed class PhaserSweepView : Control
 
         if (_on)
         {
-            _trace.Refresh();
             _trace.Draw(ctx, true, NotaGraph.SecondaryPen(NotaPalette.TextTertiary, 1.2), X, Y);
             _trace.Draw(ctx, false, NotaGraph.SecondaryPen(NotaPalette.VizInk, 1.4), X, Y);
         }

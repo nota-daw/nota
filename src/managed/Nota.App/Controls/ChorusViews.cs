@@ -14,6 +14,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -53,6 +54,8 @@ internal static class ChorusMath
 
 internal sealed class ChorusVoicesView : Control
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private const int Samples = 257;
     private readonly Func<bool, float[], int> _read;
     private readonly float[] _trace = new float[Samples * 3];
@@ -60,6 +63,7 @@ internal sealed class ChorusVoicesView : Control
     private double _baseMs = 8, _centsRange = 4, _head, _periodMs = 1250;
     private bool _on = true, _cents, _drag;
     private double _y0, _a0;
+    private int _voices;
 
     /// <summary>Amount (normalized 0..1) at the start of a drag.</summary>
     public Func<double>? Value { get; set; }
@@ -70,6 +74,7 @@ internal sealed class ChorusVoicesView : Control
 
     public ChorusVoicesView(Func<bool, float[], int> read)
     {
+        _grab = new ValueGrab(this, Ended);
         _read = read;
         ClipToBounds = true;
         MinHeight = 40;
@@ -85,7 +90,9 @@ internal sealed class ChorusVoicesView : Control
         _cents = cents;
         _on = on;
         live.CopyTo(_live, 0);
-        InvalidateVisual();
+        _voices = _read(_cents, _trace);
+        if (_last.Start().Add(_baseMs).Add(_centsRange).Add(_head).Add(_periodMs).Add(_cents).Add(_on).Add(_live).Add(_voices)
+            .Add(_trace).Changed) InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -93,8 +100,10 @@ internal sealed class ChorusVoicesView : Control
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _a0 = Value?.Invoke() ?? 0.4; _y0 = e.GetPosition(this).Y; _drag = true;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -104,18 +113,10 @@ internal sealed class ChorusVoicesView : Control
         double k = fine ? 0.2 : 1;
         Changed?.Invoke(Math.Clamp(_a0 - (e.GetPosition(this).Y - _y0) * k / Math.Max(60, Bounds.Height), 0, 1));
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null); GestureEnd?.Invoke();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
+        _drag = false; InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     public override void Render(DrawingContext ctx)
@@ -155,7 +156,7 @@ internal sealed class ChorusVoicesView : Control
 
     private void DrawVoices(DrawingContext ctx, Func<double, double> x, Func<double, double> y)
     {
-        int voices = _read(_cents, _trace);
+        int voices = _voices;
         if (voices == 0) return;
         // The last voice first, so V1 / L reads on top where they cross.
         for (int voice = voices - 1; voice >= 0; voice--)
@@ -185,6 +186,7 @@ internal sealed class ChorusVoicesView : Control
 
 internal sealed class ChorusFieldView : Control
 {
+    private readonly LastInputs _last = new();
     private int _mode;
     private double _width = 100, _cR = 4;
     private double[] _cents = new double[3];
@@ -196,7 +198,7 @@ internal sealed class ChorusFieldView : Control
     {
         _mode = mode; _width = widthPct; _cR = centsRange; _on = on;
         for (int i = 0; i < 3; i++) _cents[i] = i < centsNow.Length ? centsNow[i] : 0;
-        InvalidateVisual();
+        if (_last.Start().Add(_mode).Add(_width).Add(_cR).Add(_on).Add(_cents).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)

@@ -22,6 +22,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -102,10 +103,17 @@ internal sealed class LensData
 
     public void ClearWaterfall() { Array.Clear(Wf); WfHead = 0; WfFilled = 0; }
 
+    private float[]? _glowed;
+
     public void PushGhost(double maxAgeSec, int maxTraces)
     {
-        var copy = new float[TraceN];
-        Array.Copy(Trace, copy, TraceN);
+        // A trace that has not moved leaves no afterglow: it would lie under itself.
+        if (Ghosts.Count > 0 ? Trace.AsSpan().SequenceEqual(Ghosts[0].Pts) : _glowed is not null && Trace.AsSpan().SequenceEqual(_glowed))
+        {
+            Ghosts.RemoveAll(g => g.Age > maxAgeSec);
+            return;
+        }
+        var copy = _glowed = Trace.AsSpan().ToArray();
         Ghosts.Insert(0, (copy, 0));
         while (Ghosts.Count > Math.Max(1, maxTraces)) Ghosts.RemoveAt(Ghosts.Count - 1);
         for (int i = Ghosts.Count - 1; i >= 0; i--)
@@ -181,7 +189,13 @@ internal sealed class LensSpectrumView : Control
 
     public LensSpectrumView(LensData d) { _d = d; ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Cross); }
 
-    public void Tick() => InvalidateVisual();
+    private readonly LastInputs _last = new();
+
+    public void Tick()
+    {
+        _last.Start().Add(_d.Spec).Add(_d.Peak).Add(_d.PeakOn).Add(_d.SampleRate).Add(_d.TopDb).Add(_d.RangeDb).Add(_d.LogFreq).Add(_d.NoteGrid).Add(_d.Bright);
+        if (_last.Changed) InvalidateVisual();
+    }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -313,13 +327,25 @@ internal sealed class LensScopeView : Control
 
     private readonly LensData _d;
     private int _drag;   // 0 none · 1 trigger level · 2 cursor A · 3 cursor B
+    private readonly ValueGrab _grab;
 
     public event Action<double>? TrigLevelChanged;   // −1..1
     public event Action<int, double>? CursorChanged; // (0=A / 1=B, 0..1)
+    public event Action<int>? GestureBegin, GestureEnd;   // 0 trigger level · 1 cursor A · 2 cursor B
 
-    public LensScopeView(LensData d) { _d = d; ClipToBounds = true; }
+    public LensScopeView(LensData d) { _grab = new ValueGrab(this, () => { int handle = _drag - 1; _drag = 0; InvalidateVisual(); GestureEnd?.Invoke(handle); }); _d = d; ClipToBounds = true; }
 
-    public void Tick() => InvalidateVisual();
+    private readonly LastInputs _last = new();
+
+    public void Tick()
+    {
+        _last.Start().Add(_d.Trace).Add(_d.VoltDiv).Add(_d.TimeDivSec).Add(_d.Held).Add(_d.TrigLevel).Add(_d.TrigRising).Add(_d.TrigOk).Add(_d.Bright)
+            .Add(_d.CursorsOn).Add(_d.CursorA).Add(_d.CursorB).Add(_d.SyncOn).Add(_d.KeyOn).Add(_d.Stacked).Add(_d.KeyGain).Add(_d.KeyName);
+        if (_d.SyncOn) _last.Add(_d.Sync);
+        if (_d.KeyOn) _last.Add(_d.KeyTrace);
+        foreach (var (_, age) in _d.Ghosts) _last.Add(age);
+        if (_last.Changed) InvalidateVisual();
+    }
 
     // A lane is the band of the graph one trace uses: the whole height, or with the key
     // Stacked, the top half (main) or the bottom half (key).
@@ -336,22 +362,21 @@ internal sealed class LensScopeView : Control
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || _d.SyncOn) return;   // synced: no trigger or cursors
         var p = e.GetPosition(this);
         double w = Bounds.Width, h = Bounds.Height;
-        _drag = 0;
+        int hit = 0;
         if (_d.CursorsOn)
         {
-            if (Math.Abs(p.X - _d.CursorA * w) < 6) _drag = 2;
-            else if (Math.Abs(p.X - _d.CursorB * w) < 6) _drag = 3;
+            if (Math.Abs(p.X - _d.CursorA * w) < 6) hit = 2;
+            else if (Math.Abs(p.X - _d.CursorB * w) < 6) hit = 3;
         }
-        if (_drag == 0 && Math.Abs(p.Y - YOf(_d.TrigLevel, h)) < 8) _drag = 1;
-        if (_drag == 0) return;
-        e.Pointer.Capture(this); e.Handled = true;
+        if (hit == 0 && Math.Abs(p.Y - YOf(_d.TrigLevel, h)) < 8) hit = 1;
+        if (hit == 0) return;
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the value back
+        _drag = hit;
+        GestureBegin?.Invoke(hit - 1);
         Apply(p);
     }
     protected override void OnPointerMoved(PointerEventArgs e) { if (_drag != 0) Apply(e.GetPosition(this)); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) { _drag = 0; e.Pointer.Capture(null); }
-
-    // Capture taken away mid-drag (the window deactivates): end the drag.
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (_drag != 0) { _drag = 0; InvalidateVisual(); } base.OnPointerCaptureLost(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     private void Apply(Point p)
     {
@@ -634,7 +659,13 @@ internal sealed class LensWaterfallView : Control
             PixelFormat.Bgra8888, AlphaFormat.Premul);
     }
 
-    public void Tick() => InvalidateVisual();
+    private readonly LastInputs _last = new();
+
+    public void Tick()
+    {
+        _last.Start().Add(_d.WfHead).Add(_d.WfFilled).Add(_d.WfSpanSec).Add(_d.SampleRate).Add(_d.LogFreq).Add(_d.NoteGrid);
+        if (_last.Changed) InvalidateVisual();
+    }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {

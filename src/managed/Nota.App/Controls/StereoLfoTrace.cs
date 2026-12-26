@@ -5,6 +5,7 @@ using System;
 using Avalonia;
 using Avalonia.Media;
 using Nota.Engine;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -17,6 +18,14 @@ internal sealed class StereoLfoTrace(Func<float[], float[], StereoLfoPreview> re
     public float Phase => _preview.Count > 0 ? _preview.Phase : -1;
 
     public void Refresh() => _preview = read(_left, _right);
+
+    /// <summary>Reads the shape again and adds it to what its graph draws.</summary>
+    public LastInputs AddTo(LastInputs inputs)
+    {
+        Refresh();
+        int count = Math.Clamp(_preview.Count, 0, _left.Length);
+        return inputs.Add(Phase).Add(_left.AsSpan(0, count)).Add(_right.AsSpan(0, count));
+    }
 
     public void Draw(DrawingContext ctx, bool right, IPen pen, Func<double, double> x, Func<double, double> y)
     {

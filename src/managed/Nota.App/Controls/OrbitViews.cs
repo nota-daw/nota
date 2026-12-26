@@ -14,6 +14,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -35,6 +36,8 @@ internal static class OrbitMath
 
 internal sealed class OrbitGainView : Control
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private readonly StereoLfoTrace _trace;
     private double _floor = 0.3, _gl = 1, _gr = 1, _periodMs = 690;
     private bool _on = true, _drag;
@@ -51,6 +54,7 @@ internal sealed class OrbitGainView : Control
 
     public OrbitGainView(StereoLfoTrace trace)
     {
+        _grab = new ValueGrab(this, Ended);
         _trace = trace;
         ClipToBounds = true;
         MinHeight = 40;
@@ -64,7 +68,7 @@ internal sealed class OrbitGainView : Control
         _gr = gr;
         _periodMs = periodMs;
         _on = on;
-        InvalidateVisual();
+        if (_trace.AddTo(_last.Start().Add(_floor).Add(_gl).Add(_gr).Add(_periodMs).Add(_on)).Changed) InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -72,9 +76,11 @@ internal sealed class OrbitGainView : Control
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         var v = Value?.Invoke() ?? (0.7, 0.5);
         _a0 = v.Amount; _p0 = v.Phase; _start = e.GetPosition(this); _drag = true;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -89,18 +95,10 @@ internal sealed class OrbitGainView : Control
         double ph = Math.Clamp(_p0 + (p.X - _start.X) * k / Math.Max(120, Bounds.Width), 0, 1);
         Changed?.Invoke(a, ph);
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null); GestureEnd?.Invoke(); InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _drag = false; InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     public override void Render(DrawingContext ctx)
@@ -126,7 +124,6 @@ internal sealed class OrbitGainView : Control
         // R first so L reads on top where they meet (tremolo).
         if (_on)
         {
-            _trace.Refresh();
             _trace.Draw(ctx, true, NotaGraph.SecondaryPen(NotaPalette.TextTertiary, 1.6), X, Y);
             _trace.Draw(ctx, false, NotaGraph.SecondaryPen(NotaPalette.VizInk, 1.6), X, Y);
         }

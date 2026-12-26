@@ -263,39 +263,15 @@ internal static class SynthViewChecks
                     for (int p = from; p < Math.Min(from + step, card.Edit.Count); p++)
                         if (p != card.Edit.ViewIndex) card.Edit.Set(p, card.Edit.Get(p) > 0.5f ? 0.2f : 0.8f);
                     card.Tick(); card.Tick();
-                    byte[] ticked = Frame(card.Window);
+                    byte[] ticked = CardStage.Frame(card.Window);
                     foreach (var v in card.Window.GetVisualDescendants()) v.InvalidateVisual();
                     pump();
-                    if (Differs(ticked, Frame(card.Window), (int)card.Window.Width) is { } where) stale.Add($"{tab}:{card.Edit.Id(from)}{(one ? "" : "…")} at {where}");
+                    if (CardStage.Differs(ticked, CardStage.Frame(card.Window), (int)card.Window.Width) is { } where) stale.Add($"{tab}:{card.Edit.Id(from)}{(one ? "" : "…")} at {where}");
                     frames++;
                 }
             }
             check(stale.Count == 0 && frames > 0, $"{kind}: after a change its card shows what a full redraw would ({frames} frames; not {string.Join(", ", stale.Take(12))})");
         }
-    }
-
-    // An edge drawn in two parts may be a shade off; what is stale is off by far more.
-    private static string? Differs(byte[] a, byte[] b, int width)
-    {
-        const int Shade = 40;   // and more than a corner's pixels
-        int count = 0, x0 = int.MaxValue, y0 = int.MaxValue, x1 = 0, y1 = 0;
-        for (int i = 0; i < a.Length; i++)
-        {
-            if (Math.Abs(a[i] - b[i]) <= Shade) continue;
-            int x = i / 4 % width, y = i / 4 / width;
-            (x0, y0, x1, y1) = (Math.Min(x0, x), Math.Min(y0, y), Math.Max(x1, x), Math.Max(y1, y));
-            count++;
-        }
-        return count > 20 ? $"{x0},{y0}-{x1},{y1} ({count})" : null;
-    }
-
-    private static byte[] Frame(Window window)
-    {
-        using var frame = window.CaptureRenderedFrame()!;
-        using var pixels = frame.Lock();
-        var bytes = new byte[pixels.RowBytes * pixels.Size.Height];
-        System.Runtime.InteropServices.Marshal.Copy(pixels.Address, bytes, 0, bytes.Length);
-        return bytes;
     }
 
     private static string Name(Visual v) => v switch

@@ -15,6 +15,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -47,6 +48,7 @@ internal static class ForgeMath
 
 internal sealed class FgTransferView : ShDragView
 {
+    private readonly LastInputs _last = new();
     public const int HAmount = 0;
     private readonly float[] _main = new float[ForgeMath.kPts], _mod = new float[ForgeMath.kPts];
     private readonly float[][] _stage = { new float[ForgeMath.kPts], new float[ForgeMath.kPts], new float[ForgeMath.kPts] };
@@ -72,7 +74,8 @@ internal sealed class FgTransferView : ShDragView
         }
         for (int s = 0; s < 3; s++) _on[s] = on[s];
         _sel = sel; _single = single; _active = active; _hasMod = hasMod; _label = label;
-        InvalidateVisual();
+        if (_last.Start().Add(_valid).Add(_main).Add(_mod).Add(_stage[0]).Add(_stage[1]).Add(_stage[2]).Add(_signal).Add(_in)
+            .Add(_on[0]).Add(_on[1]).Add(_on[2]).Add(_sel).Add(_single).Add(_active).Add(_hasMod).Add(_label).Changed) InvalidateVisual();
     }
 
     protected override int Hit(Point p) => HAmount;
@@ -154,6 +157,7 @@ internal sealed class FgTransferView : ShDragView
 
 internal sealed class FgHarmonicsView : Control
 {
+    private readonly LastInputs _last = new();
     private readonly float[] _db = new float[ForgeMath.kHarm];
     private string _label = "";
     private bool _valid;
@@ -165,7 +169,7 @@ internal sealed class FgHarmonicsView : Control
         _valid = n >= ForgeMath.kCurveOff;
         if (_valid) Array.Copy(sc, ForgeMath.kHarmOff + set * ForgeMath.kHarm, _db, 0, ForgeMath.kHarm);
         _label = label;
-        InvalidateVisual();
+        if (_last.Start().Add(_valid).Add(_db).Add(_label).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)

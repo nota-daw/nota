@@ -23,6 +23,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -80,6 +81,8 @@ internal static class ChamberInk
 // double-click resets both. Drop an audio file (Finder or the browser) to load it.
 internal sealed class ChamberIrView : Control, IValueHandles
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private const double Pad = 8, AxisRow = 13;
     private float[] _l = Array.Empty<float>(), _r = Array.Empty<float>();
     private double _sec, _start, _end = 1, _attackSec, _size = 1;
@@ -96,6 +99,7 @@ internal sealed class ChamberIrView : Control, IValueHandles
 
     public ChamberIrView()
     {
+        _grab = new ValueGrab(this, Ended);
         ClipToBounds = true;
         MinHeight = 60;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
@@ -118,7 +122,7 @@ internal sealed class ChamberIrView : Control, IValueHandles
     {
         _sec = seconds; _attackSec = attackSec; _size = Math.Max(0.25, size); _reverse = reverse; _building = building; _empty = emptyText;
         if (_drag == 0) { _start = start; _end = end; }
-        InvalidateVisual();
+        if (_last.Start().Add(_sec).Add(_start).Add(_end).Add(_attackSec).Add(_size).Add(_reverse).Add(_building).Add(_empty).Changed) InvalidateVisual();
     }
 
     private Rect Plot => new(Pad, NotaGraph.PlotTop, Math.Max(1, Bounds.Width - 2 * Pad), Math.Max(1, Bounds.Height - NotaGraph.PlotTop - AxisRow - 2));
@@ -148,8 +152,10 @@ internal sealed class ChamberIrView : Control, IValueHandles
             DragEnded?.Invoke(1); DragEnded?.Invoke(2);
             InvalidateVisual(); e.Handled = true; return;
         }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _drag = Nearest(e.GetPosition(this).X);
-        DragStarted?.Invoke(_drag); e.Pointer.Capture(this); Apply(e); e.Handled = true;
+        DragStarted?.Invoke(_drag); Apply(e); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -159,10 +165,11 @@ internal sealed class ChamberIrView : Control, IValueHandles
         if (h != _hot) { _hot = h; InvalidateVisual(); }
     }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); if (_hot != 0) { _hot = 0; InvalidateVisual(); } }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { base.OnPointerReleased(e); if (_drag != 0) { int d = _drag; _drag = 0; e.Pointer.Capture(null); InvalidateVisual(); DragEnded?.Invoke(d); } }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { if (_drag != 0) { int d = _drag; _drag = 0; InvalidateVisual(); DragEnded?.Invoke(d); } base.OnPointerCaptureLost(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
+    {
+        int d = _drag; _drag = 0; InvalidateVisual(); DragEnded?.Invoke(d);
+    }
 
     // The peak of both channels at a source position (0..1).
     private double PeakAt(double f)
@@ -306,6 +313,8 @@ internal sealed class ChamberIrView : Control, IValueHandles
 // Double-click a handle to reset it. Frozen, the curve is a held line under an accent frame.
 internal sealed class ChamberDecayGraph : Control, IValueHandles
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private const double Left = 34, AxisRow = 13, FLo = 20, FHi = 20000, LowEdge = 250;
     private double _rtL = 3, _rtM = 3, _rtH = 1.5, _damp = 4500, _ymax = 4;
     private bool _freeze;
@@ -318,7 +327,7 @@ internal sealed class ChamberDecayGraph : Control, IValueHandles
     public event Action<int>? Reset;
     public bool Dragging => _drag >= 0;
 
-    public ChamberDecayGraph() { ClipToBounds = true; MinHeight = 60; Cursor = new Cursor(StandardCursorType.SizeNorthSouth); }
+    public ChamberDecayGraph() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; MinHeight = 60; Cursor = new Cursor(StandardCursorType.SizeNorthSouth); }
 
     public void Set(double rtLow, double rtMid, double rtHigh, double dampHz, bool freeze)
     {
@@ -328,7 +337,7 @@ internal sealed class ChamberDecayGraph : Control, IValueHandles
             _rtL = rtLow; _rtM = rtMid; _rtH = rtHigh; _damp = dampHz;
             _ymax = ChamberInk.Axis(_ymax, Math.Max(_rtL, Math.Max(_rtM, _rtH)));   // steady axis
         }
-        InvalidateVisual();
+        if (_last.Start().Add(_rtL).Add(_rtM).Add(_rtH).Add(_damp).Add(_ymax).Add(_freeze).Changed) InvalidateVisual();
     }
 
     // ---- geometry ------------------------------------------------------------------
@@ -373,7 +382,9 @@ internal sealed class ChamberDecayGraph : Control, IValueHandles
         var p = e.GetPosition(this);
         int h = Nearest(p);
         if (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) { Reset?.Invoke(h); e.Handled = true; return; }
-        _drag = h; DragStarted?.Invoke(h); e.Pointer.Capture(this); Apply(p); e.Handled = true;
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
+        _drag = h; DragStarted?.Invoke(h); Apply(p); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -389,10 +400,11 @@ internal sealed class ChamberDecayGraph : Control, IValueHandles
         }
     }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); if (_hot >= 0) { _hot = -1; InvalidateVisual(); } }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { base.OnPointerReleased(e); if (_drag >= 0) { int b = _drag; _drag = -1; e.Pointer.Capture(null); InvalidateVisual(); DragEnded?.Invoke(b); } }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { if (_drag >= 0) { int b = _drag; _drag = -1; InvalidateVisual(); DragEnded?.Invoke(b); } base.OnPointerCaptureLost(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
+    {
+        int d = _drag; _drag = -1; InvalidateVisual(); DragEnded?.Invoke(d);
+    }
 
     private void Apply(Point p)
     {
@@ -522,6 +534,8 @@ internal sealed class ChamberDecayGraph : Control, IValueHandles
 // to its end of the axis is off. Double-click a handle to reset it.
 internal sealed class ChamberEqCurve : FilterGraphBase, IValueHandles
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private double _lc, _lg = 0.5, _hs = 0.5, _hc = 1;
     private int _drag = -1, _hot = -1;
     private const double Sr = 48000;
@@ -532,7 +546,7 @@ internal sealed class ChamberEqCurve : FilterGraphBase, IValueHandles
     public event Action<int>? Reset;
     public int DraggingHandle => _drag;
 
-    public ChamberEqCurve() { MinHeight = 60; ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); }
+    public ChamberEqCurve() { _grab = new ValueGrab(this, Ended); MinHeight = 60; ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); }
 
     protected override (double Lo, double Hi) Span => (20.0, 20000.0);
     protected override (double Top, double Bottom) DbSpan => (18.0, -30.0);
@@ -549,7 +563,7 @@ internal sealed class ChamberEqCurve : FilterGraphBase, IValueHandles
     }
 
     public void Set(double lowCut, double lowGain, double highShelf, double highCut)
-    { if (_drag >= 0) return; _lc = lowCut; _lg = lowGain; _hs = highShelf; _hc = highCut; InvalidateVisual(); }
+    { if (_drag >= 0) return; _lc = lowCut; _lg = lowGain; _hs = highShelf; _hc = highCut; if (_last.Start().Add(_lc).Add(_lg).Add(_hs).Add(_hc).Changed) InvalidateVisual(); }
 
     public static double LowCutHz(double v) => 20 * Math.Pow(100, Math.Clamp(v, 0, 1));
     public static double HighCutHz(double v) => 1000 * Math.Pow(20, Math.Clamp(v, 0, 1));
@@ -568,8 +582,10 @@ internal sealed class ChamberEqCurve : FilterGraphBase, IValueHandles
         var p = e.GetPosition(this);
         int h = Nearest(p);
         if (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) { Reset?.Invoke(h); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _drag = h; Dragging = true;
-        DragStarted?.Invoke(h); e.Pointer.Capture(this); Apply(p); e.Handled = true;
+        DragStarted?.Invoke(h); Apply(p); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -590,10 +606,11 @@ internal sealed class ChamberEqCurve : FilterGraphBase, IValueHandles
         else { _hc = p.X >= r.Right - 3 ? 1 : Math.Clamp(Math.Log(hz / 1000) / Math.Log(20), 0, 1); _hs = gn; Changed?.Invoke(1, _hc, _hs); }
         InvalidateVisual();
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { base.OnPointerReleased(e); if (_drag >= 0) { int d = _drag; _drag = -1; Dragging = false; InvalidateVisual(); e.Pointer.Capture(null); DragEnded?.Invoke(d); } }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { if (_drag >= 0) { int d = _drag; _drag = -1; Dragging = false; InvalidateVisual(); DragEnded?.Invoke(d); } base.OnPointerCaptureLost(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
+    {
+        int d = _drag; _drag = -1; Dragging = false; InvalidateVisual(); DragEnded?.Invoke(d);
+    }
 
     // |H| (dB) of the four stages at f.
     private double Db(double f)

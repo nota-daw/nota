@@ -20,11 +20,14 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
 internal sealed class ReverbTailView : Control, IValueHandles
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private const double DbFloor = -72, PreMaxMs = 200, RtLo = 0.2, RtHi = 12;
     private static readonly double[] Windows = { 0.5, 1, 2, 3, 4, 6, 8, 12, 16 };
     private const double Left = 30, AxisRow = 14, TopPad = 26;
@@ -52,6 +55,7 @@ internal sealed class ReverbTailView : Control, IValueHandles
 
     public ReverbTailView()
     {
+        _grab = new ValueGrab(this, Ended);
         ClipToBounds = true;
         MinHeight = 60;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
@@ -70,7 +74,7 @@ internal sealed class ReverbTailView : Control, IValueHandles
             _win = Windows[^1];
             foreach (var wv in Windows) if (wv >= need) { _win = wv; break; }
         }
-        InvalidateVisual();
+        if (_last.Start().Add(_rt60).Add(_rtHigh).Add(_freeze).Add(_preMs).Add(_win).Add(_erMs).Add(_erGain).Changed) InvalidateVisual();
     }
 
     /// <summary>Feed the level history (at <paramref name="off"/> in the scope; <paramref name="has"/>
@@ -138,9 +142,10 @@ internal sealed class ReverbTailView : Control, IValueHandles
         var p = e.GetPosition(this);
         int target = Nearest(p);
         if (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) { Reset?.Invoke(target - 1); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _drag = target;
         GestureBegin?.Invoke(target - 1);
-        e.Pointer.Capture(this);
         Apply(p);
         e.Handled = true;
     }
@@ -153,17 +158,10 @@ internal sealed class ReverbTailView : Control, IValueHandles
         if (h != _hover) { _hover = h; InvalidateVisual(); }
     }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); if (_hover != 0) { _hover = 0; InvalidateVisual(); } }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (_drag == 0) return;
-        GestureEnd?.Invoke(_drag - 1); _drag = 0; e.Pointer.Capture(null); InvalidateVisual();
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag != 0) { GestureEnd?.Invoke(_drag - 1); _drag = 0; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        int target = _drag; _drag = 0; InvalidateVisual(); GestureEnd?.Invoke(target - 1);
     }
 
     private void Apply(Point p)

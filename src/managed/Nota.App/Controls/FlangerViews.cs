@@ -18,6 +18,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -75,6 +76,8 @@ internal static class FlangerMath
 
 internal sealed class FlangerCombView : Control
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private double _tauL = 2.5, _tauR = 2.5, _mix = 0.5, _fb = 0.7;
     private bool _on = true, _drag;
     private Point _start;
@@ -87,12 +90,12 @@ internal sealed class FlangerCombView : Control
     public event Action<double, double>? Changed;
     public event Action? ResetRequested;
 
-    public FlangerCombView() { ClipToBounds = true; MinHeight = 40; Cursor = new Cursor(StandardCursorType.SizeAll); }
+    public FlangerCombView() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; MinHeight = 40; Cursor = new Cursor(StandardCursorType.SizeAll); }
 
     public void Set(double tauL, double tauR, double mix, double fb, bool on)
     {
         _tauL = tauL; _tauR = tauR; _mix = mix; _fb = fb; _on = on;
-        InvalidateVisual();
+        if (_last.Start().Add(tauL).Add(tauR).Add(mix).Add(fb).Add(on).Changed) InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -100,9 +103,11 @@ internal sealed class FlangerCombView : Control
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         var v = Value?.Invoke() ?? (0.735, 0.868);
         _d0 = v.Delay; _f0 = v.Feedback; _start = e.GetPosition(this); _drag = true;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -117,18 +122,10 @@ internal sealed class FlangerCombView : Control
         double f = Math.Clamp(_f0 - (p.Y - _start.Y) * k / Math.Max(60, Bounds.Height), 0, 1);
         Changed?.Invoke(d, f);
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null); GestureEnd?.Invoke(); InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _drag = false; InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     public override void Render(DrawingContext ctx)
@@ -208,6 +205,7 @@ internal sealed class FlangerCombView : Control
 
 internal sealed class FlangerSweepView : Control
 {
+    private readonly LastInputs _last = new();
     private readonly StereoLfoTrace _trace;
     private double _base = 2.5, _tauL = 2.5, _tauR = 2.5, _periodMs = 5000;
     private bool _on = true;
@@ -226,7 +224,7 @@ internal sealed class FlangerSweepView : Control
         _tauR = right;
         _periodMs = periodMs;
         _on = on;
-        InvalidateVisual();
+        if (_trace.AddTo(_last.Start().Add(_base).Add(_tauL).Add(_tauR).Add(_periodMs).Add(_on)).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
@@ -242,7 +240,6 @@ internal sealed class FlangerSweepView : Control
 
         if (_on)
         {
-            _trace.Refresh();
             _trace.Draw(ctx, true, NotaGraph.SecondaryPen(NotaPalette.TextTertiary, 1.2), X, Y);
             _trace.Draw(ctx, false, NotaGraph.SecondaryPen(NotaPalette.VizInk, 1.4), X, Y);
         }

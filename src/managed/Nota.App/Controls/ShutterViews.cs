@@ -25,6 +25,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -32,6 +33,7 @@ namespace Nota.App;
 /// and what value a drag gives it.</summary>
 internal abstract class ShDragView : Control, IValueHandles
 {
+    private readonly ValueGrab _grab;
     private int _drag = -1;
     private Point _start;
     private double _v0;
@@ -45,7 +47,7 @@ internal abstract class ShDragView : Control, IValueHandles
     public bool Dragging => _drag >= 0;
     protected int Active => _drag;
 
-    protected ShDragView() { ClipToBounds = true; MinHeight = 36; }
+    protected ShDragView() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; MinHeight = 36; }
 
     /// <summary>The handle under <paramref name="p"/>, or −1.</summary>
     protected abstract int Hit(Point p);
@@ -59,8 +61,10 @@ internal abstract class ShDragView : Control, IValueHandles
         int hdl = Hit(e.GetPosition(this));
         if (hdl < 0) return;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(hdl); InvalidateVisual(); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _drag = hdl; _start = e.GetPosition(this); _v0 = Value?.Invoke(hdl) ?? 0;
-        GestureBegin?.Invoke(hdl); e.Pointer.Capture(this); e.Handled = true;
+        GestureBegin?.Invoke(hdl);
         Move(e.GetPosition(this));
     }
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -70,19 +74,12 @@ internal abstract class ShDragView : Control, IValueHandles
         if (_drag >= 0) { Move(p); return; }
         Cursor = Hit(p) is var h && h >= 0 ? new Cursor(CursorFor(h)) : Cursor.Default;
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (_drag < 0) return;
-        int h = _drag; _drag = -1; e.Pointer.Capture(null); GestureEnd?.Invoke(h); InvalidateVisual();
+        int h = _drag; _drag = -1; InvalidateVisual(); GestureEnd?.Invoke(h);
     }
 
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag >= 0) { int h = _drag; _drag = -1; GestureEnd?.Invoke(h); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
     protected virtual StandardCursorType CursorFor(int handle) => StandardCursorType.SizeNorthSouth;
 
     // Typed entry: the handles are the drag handles; the box opens by the one last pointed at.
@@ -113,6 +110,7 @@ internal abstract class ShDragView : Control, IValueHandles
 
 internal sealed class ShSignalView : ShDragView
 {
+    private readonly LastInputs _last = new();
     public const int HThreshold = 0, HReturn = 1;
     private const double DbTop = 0, DbBot = -72;
     private float[] _in = Array.Empty<float>(), _gate = Array.Empty<float>();
@@ -131,7 +129,7 @@ internal sealed class ShSignalView : ShDragView
         _closing = -1;
         for (int i = n - 1; i > 0; i--)
             if (_gate[i] < 0.5f && _gate[i - 1] >= 0.5f) { _closing = i; break; }
-        InvalidateVisual();
+        if (_last.Start().Add(_in).Add(_gate).Add(thrDb).Add(retDb).Add(duck).Add(window).Changed) InvalidateVisual();
     }
 
     private (double top, double bot) Band() => (NotaGraph.PlotTop, Bounds.Height - NotaGraph.PlotFloor);
@@ -206,6 +204,7 @@ internal sealed class ShSignalView : ShDragView
 
 internal sealed class ShEnvelopeView : ShDragView
 {
+    private readonly LastInputs _last = new();
     public const int HAttack = 0, HHold = 1, HRelease = 2, HFloor = 3;
     private double _atk = 1, _hold = 15, _rel = 120, _floor, _span = 250;
     private int _shape = 1;
@@ -226,7 +225,8 @@ internal sealed class ShEnvelopeView : ShDragView
             _span = Spans[^1];
             foreach (double s in Spans) if (s >= need) { _span = s; break; }
         }
-        InvalidateVisual();
+        if (_last.Start().Add(atkMs).Add(holdMs).Add(relMs).Add(floorLin).Add(shape).Add(duck).Add(retrig).Add(floorText)
+            .Add(atkText).Add(holdText).Add(relText).Add(_span).Changed) InvalidateVisual();
     }
 
     private double Top => 20;   // the open level sits just under the title; the window is short
@@ -336,6 +336,7 @@ internal sealed class ShEnvelopeView : ShDragView
 
 internal sealed class ShKeyView : ShDragView
 {
+    private readonly LastInputs _last = new();
     public const int HHp = 0, HLp = 1;
     private const double FMin = 20, FMax = 20000, DbRange = 36;
     private double _hpHz = 80, _lpHz = 2500;
@@ -350,7 +351,7 @@ internal sealed class ShKeyView : ShDragView
         if (_gate.Length != n) _gate = new float[n];
         if (n > 0 && gateAt + n <= src.Length) Array.Copy(src, gateAt, _gate, 0, n);
         _n = n;
-        InvalidateVisual();
+        if (_last.Start().Add(hpHz).Add(lpHz).Add(filterOn).Add(_gate).Add(legend).Changed) InvalidateVisual();
     }
 
     private double X(double f) => Math.Log(f / FMin) / Math.Log(FMax / FMin) * Bounds.Width;
@@ -435,6 +436,8 @@ internal sealed class ShKeyView : ShDragView
 
 internal sealed class ShPatternView : Control
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     public const int ToolDraw = 0, ToolLine = 1, ToolErase = 2, ToolFlip = 3;
     private float[] _steps = new float[16];
     private int _levels = 8, _cur = -1;
@@ -455,7 +458,7 @@ internal sealed class ShPatternView : Control
     public event Action<float[]>? StepsChanged;
     public bool Dragging => _drag;
 
-    public ShPatternView() { ClipToBounds = true; MinHeight = 40; Cursor = new Cursor(StandardCursorType.Cross); }
+    public ShPatternView() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; MinHeight = 40; Cursor = new Cursor(StandardCursorType.Cross); }
 
     /// <summary>Steps 0..1, levels, the step / phase playing now (−1 = none), smooth 0..1 (½ step at 1),
     /// swing in steps, depth, Map (the second grey), active (pattern on), the curve's label.</summary>
@@ -466,7 +469,8 @@ internal sealed class ShPatternView : Control
         Array.Copy(steps, _steps, Math.Min(n, steps.Length));
         _levels = Math.Max(1, levels); _cur = cur; _phase = phase; _smooth = smooth; _swing = swing; _depth = depth;
         _map = map; _active = active; _label = label;
-        InvalidateVisual();
+        if (_last.Start().Add(_steps).Add(_levels).Add(cur).Add(phase).Add(smooth).Add(swing).Add(depth).Add(map).Add(active)
+            .Add(label).Changed) InvalidateVisual();
     }
 
     private float Q(double v) => (float)(Math.Round(Math.Clamp(v, 0, 1) * _levels) / _levels);
@@ -481,12 +485,13 @@ internal sealed class ShPatternView : Control
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _base = (float[])_steps.Clone();
         (_c0, _v0) = At(e.GetPosition(this));
         _flipTo = _base[_c0] > 0 ? 0f : 1f;
         _drag = true;
         GestureBegin?.Invoke();
-        e.Pointer.Capture(this); e.Handled = true;
         Apply(e.GetPosition(this));
     }
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -494,17 +499,10 @@ internal sealed class ShPatternView : Control
         base.OnPointerMoved(e);
         if (_drag) Apply(e.GetPosition(this));
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null); GestureEnd?.Invoke(); InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _drag = false; InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     private void Apply(Point p)

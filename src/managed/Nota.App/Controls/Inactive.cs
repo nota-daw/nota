@@ -50,13 +50,13 @@ internal static class Inactive
                 Swap(g, Glyph.ForegroundProperty, inactive, NotaPalette.TextDisabled);
                 break;
             case Knob k:
-                k.IsDim = inactive;
+                if (Dims(k, k.IsDim, inactive)) k.IsDim = inactive;
                 break;
             case SliderTrack st:
-                st.IsDim = inactive;
+                if (Dims(st, st.IsDim, inactive)) st.IsDim = inactive;
                 break;
             case SwitchTrack sw:
-                sw.IsDim = inactive;
+                if (Dims(sw, sw.IsDim, inactive)) sw.IsDim = inactive;
                 break;
             case Border b:
                 if (inactive ? IsBrass(b.Background) : true) Swap(b, Border.BackgroundProperty, inactive, NotaPalette.BorderStrong, onlyIf: IsBrass);
@@ -67,6 +67,17 @@ internal static class Inactive
                 Swap(sh, Shape.StrokeProperty, inactive, NotaPalette.BorderStrong, onlyIf: IsBrass);
                 break;
         }
+    }
+
+    private static readonly ConditionalWeakTable<AvaloniaObject, object> Dimmed = new();
+
+    // A control that its card dims for a reason of its own stays dim when the rest wakes up.
+    private static bool Dims(AvaloniaObject control, bool dim, bool inactive)
+    {
+        if (!inactive) return Dimmed.Remove(control);
+        if (dim) return false;
+        Dimmed.AddOrUpdate(control, control);
+        return true;
     }
 
     private static void Swap(AvaloniaObject o, AvaloniaProperty p, bool inactive, object dim, System.Func<object?, bool>? onlyIf = null)
