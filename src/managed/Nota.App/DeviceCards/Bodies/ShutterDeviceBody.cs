@@ -431,14 +431,13 @@ internal sealed class ShutterDeviceBody : IDeviceBody
                 Height = 18, Background = Sunken, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Cell,
                 ClipToBounds = true, Cursor = new Cursor(StandardCursorType.SizeWestEast), Child = grid,
             };
-            ValueGrab? grab = null;
-            grab = new ValueGrab(host, () => { End(p); Paint(); RefreshAll(); });
+            var grab = new ValueGrab(host, () => { End(p); RefreshAll(); });
             void Paint()
             {
                 double v = P(p);
                 fill.Width = Math.Max(0, grid.Bounds.Width * v);
                 tb.Text = fmt(P(p));
-                host.BorderBrush = grab is { Held: true } ? Brass : v > 0.004 ? NotaPalette.BorderStrong : BorderDef;
+                host.BorderBrush = grab.Held ? Brass : v > 0.004 ? NotaPalette.BorderStrong : BorderDef;
                 tb.Foreground = v > 0.004 ? TextPrimary : TextSecondary;
             }
             void SetX(double x) { Raw(p, x / Math.Max(1, grid.Bounds.Width)); Paint(); RefreshAll(); }
