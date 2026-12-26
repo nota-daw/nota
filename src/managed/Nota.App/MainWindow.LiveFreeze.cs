@@ -75,7 +75,7 @@ public partial class MainWindow
         // A frozen (in-place) track or a return/group can't be live-frozen either.
         LiveFreezeBtn.IsVisible = plainFreezable;
         LiveFreezeBtn.IsEnabled = Engine.Tracks.FindById(trackId)?.IsOff != true;
-        LiveFreezeIcon.Foreground = LiveFreezeLabel.Foreground = LiveFreezeBtn.IsEnabled ? NotaPalette.TextSecondary : NotaPalette.TextDisabled;
+        PaintHeaderKey(LiveFreezeIcon, LiveFreezeLabel, LiveFreezeBtn.IsEnabled);
 
         bool editing = link is { State: LinkState.Editing };
         EditBtn.IsVisible = link is not null && !editing;

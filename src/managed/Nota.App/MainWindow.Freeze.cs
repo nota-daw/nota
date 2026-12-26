@@ -56,11 +56,13 @@ public partial class MainWindow
 
         bool frozen = Engine.Tracks.FindById(trackId)?.IsFrozen ?? false;
         FreezeLabel.Text = frozen ? Loc.T("main.freeze.frozen") : Loc.T("common.freeze");
-        IBrush idle = FreezeBtn.IsEnabled ? NotaPalette.TextSecondary : NotaPalette.TextDisabled;
-        FreezeIcon.Foreground = frozen ? IceBrush : idle;
-        FreezeLabel.Foreground = frozen ? IceBrush : idle;
+        PaintHeaderKey(FreezeIcon, FreezeLabel, FreezeBtn.IsEnabled);
+        if (frozen) FreezeIcon.Foreground = FreezeLabel.Foreground = IceBrush;
         EnsureFreezeMenu();
     }
+
+    private static void PaintHeaderKey(Glyph icon, TextBlock label, bool enabled)
+        => icon.Foreground = label.Foreground = enabled ? NotaPalette.TextSecondary : NotaPalette.TextDisabled;
 
     // Dim the device chain while frozen — its instrument/devices are inactive until unfreeze.
     private void ApplyFrozenChainDim(int trackId)

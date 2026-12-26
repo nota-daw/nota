@@ -1295,7 +1295,7 @@
     "FLOW|Nota.App:Nota.App.MainWindow.ArrangementGeometry(Nota.App.PianoRollView, System.Func<bool>)|": 22,
     "FLOW|Nota.App:Nota.App.MainWindow.BindCommands()|": 33,
     "FLOW|Nota.App:Nota.App.MainWindow.BuildClipEditor(System.Collections.Generic.IReadOnlyList<(int TrackId, int ClipIndex)>, int, int)|": 66,
-    "FLOW|Nota.App:Nota.App.MainWindow.HandleKeyDown(Avalonia.Input.KeyEventArgs)|": 89,
+    "FLOW|Nota.App:Nota.App.MainWindow.HandleKeyDown(Avalonia.Input.KeyEventArgs)|": 88,
     "FLOW|Nota.App:Nota.App.MainWindow.OnClipGeometryChanged(int, int)|": 24,
     "FLOW|Nota.App:Nota.App.MainWindow.OnDataContextChanged(object?, System.EventArgs)|": 68,
     "FLOW|Nota.App:Nota.App.MainWindow.OnGlobalTransportKey(object?, Avalonia.Input.KeyEventArgs)|": 22,

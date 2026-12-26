@@ -1,4 +1,5 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/ArrangementView.Activity.cs	ArrangementView	041-timeline	added	verified	TrackPower	TrackActivityChecks	specs/153-deactivate-tracks/plan.md	extracted
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView	040-automation	seed	verified	LaneHold	AutomationLaneChecks	specs/128-avalonia-ui-refactor/evidence/automation.md	extracted
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.AutoEditor	040-automation	seed	verified	LaneHold	AutomationLaneChecks	specs/128-avalonia-ui-refactor/evidence/automation.md	extracted
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.IAutoRows	040-automation	seed	retained	ArrangementView.IAutoRows	-	specs/128-avalonia-ui-refactor/evidence/automation.md	retained
