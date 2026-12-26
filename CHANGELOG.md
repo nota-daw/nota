@@ -71,7 +71,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Fixed
 
 - **Level's loudness graph and Reverb's tail** (#1247). The graph marked **−8 s** shows eight seconds, not
-  sixteen, and a stretch it was hidden for is a gap. The tail's spectrum falls at one speed however often it is
+  sixteen, and a stretch it took no readings in, because the card was out of sight, is a gap. The tail's spectrum falls at one speed however often it is
   drawn, and is current when it is shown again. **Esc** during a drag of a handle on these graphs puts it back.
 - **Knobs, faders and value bars** (#1247). **Esc** during a drag puts the value back and lets go, with no
   undo step left, and takes back the automation the drag recorded. A pan knob, a number field or a value bar no longer moves under the right mouse button, a
