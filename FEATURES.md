@@ -1489,13 +1489,22 @@ audio effects after it keep running and keep their settings; saved with the proj
   Damping line) / EQ · Mod (the tail EQ on the shared filter graph) / Mix (a clickable
   signal-flow diagram) views with their knobs beside them and a right panel that follows them
   over Dry, Dry/Wet and Output.
-- **Nota Prism** (21) — in two sizes (L 700 / S 260, S·L toggle; S is the spectrum over Amount, Dry/wet, Output) — three-band dynamics (multiband compressor / expander): Linkwitz-Riley
-  crossovers dragged on a live input/output spectrum, 3 / 2 / 1-band modes; per band a
-  compressor above one threshold (ratio to ∞:1, knee) and an expander or upward compressor
-  below another (limited by Floor), each with its own attack/release (auto release above), plus
-  band gain and solo. Amount scales every ratio; Peak/RMS detection, lookahead (PDC), a
-  band-split external sidechain with Listen, auto makeup, Mix, output gain and a −0.3 dBFS soft
-  clip. Transfer curve with drag handles, detector-envelope trace, per-band GR meters.
+- **Nota Prism** (21) — multiband dynamics in two sizes (L 700 / S 260). The Dynamics
+  page pairs draggable Linkwitz-Riley crossovers and crossover knobs above High, Mid and
+  Low rows with per-band bypass switches, solo, inline rotary ratio and gain knobs,
+  non-overlapping threshold handles (plus middle-window dual-threshold drag), paired
+  stereo L/R (or M/S) output bars with input markers, gain-change meters and Delta
+  audition. One, two or three bands. Each compresses above a threshold (up to ∞:1) and
+  expands or lifts quiet sounds below another, with a knee, a gain limit and separate
+  attack and release times. Band detail, Time and Spectrum show the transfer curve,
+  detector envelope and full spectrum with live band-activity tints. Depth, Time, Upward
+  and Downward macros, input trim, Dry/wet, output gain with optional Depth scaling,
+  horizontal stereo output meter, auto makeup and 2× oversampled −0.3 dBFS soft
+  clipping. Smooth decoupled Peak/OTT/RMS detection, auto release, sliding-window
+  lookahead (PDC), Stereo Link (0–100%), Mid/Side with Low-Side upward suppression,
+  Feedback mode, and band-split external sidechain with Listen. 29 factory presets
+  including **OTT**, **Upward Squash**, and mixing/mastering presets for buses, vocals,
+  drums, bass, guitars, synths and keys.
 - **Nota Lens** (22) — in three sizes (L 700 / S 260 / XL, S·L·XL toggle; S is the spectrum over Smooth, Decay, Tilt, Floor) — analyzer: spectrum, triggered oscilloscope and waterfall in one card,
   passing the audio through untouched. *Spectrum*: FFT 512–16384, Hann / Blackman-Harris /
   flat-top window, frame averaging, fractional-octave smoothing, fall time, pink tilt, peak
