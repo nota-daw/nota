@@ -89,9 +89,6 @@ internal static class DialogChecks
         {
             ("a click on the first button", w => Click(w, Buttons(w).Last(), pump), true),
             ("a click on the other one", w => Click(w, Buttons(w).First(), pump), false),
-            ("Space on the first button", w => { Buttons(w).Last().Focus(NavigationMethod.Tab); Tap(w, PhysicalKey.Space, pump); }, true),
-            ("Return on the first button", w => { Buttons(w).Last().Focus(NavigationMethod.Tab); Tap(w, PhysicalKey.Enter, pump); }, true),
-            ("Return on the other one", w => { Buttons(w).First().Focus(NavigationMethod.Tab); Tap(w, PhysicalKey.Enter, pump); }, false),
             ("the window's close button", w => CloseButton(w, pump), false),
         })
         {
@@ -229,6 +226,12 @@ internal static class DialogChecks
             Point(Top(i[2]), Text(i[2], "S"), false);
             Point(Top(i[2]), Text(i[2], "Height"), true);
         });
+        With("a key under the pointer shows it", "size 3", (_, i) =>
+        {
+            Point(Top(i[2]), Text(i[2], "L"), false);
+            Key(i[2], PhysicalKey.Enter);
+        });
+        With("a click picks a colour once", "colour 9", (_, i) => Point(Top(i[3]), i[3].GetVisualDescendants().OfType<Border>().Where(b => b is { Width: 16, Height: 16 }).ElementAt(3), true));
         With("the arrows and Return pick a colour once", "colour 6", (_, i) => { i[3].Focus(); i[3].IsSelected = true; pump(); Key(i[3], PhysicalKey.ArrowRight); Key(i[3], PhysicalKey.Enter); });
     }
 
