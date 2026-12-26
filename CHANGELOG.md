@@ -70,6 +70,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,
+  devices they add appear in Modular, and the master volume follows. An open editor stays with its clip when
+  they remove another one, and closes with its own. A change from a phone no longer
+  rebuilds the Mixer, which could take a fader from the hand on it.
 - **The Assistant's confirmation answers to the keyboard**. Return allows and Escape denies, as intended,
   and Tab moves between the buttons. The card takes the keyboard only from an empty message field, and a
   Return that is still held does not allow the next action.

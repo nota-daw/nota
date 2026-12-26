@@ -100,6 +100,7 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assistant-turn
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh
 echo "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 echo "==> Headless menu and palette commands"
