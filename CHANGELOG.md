@@ -70,6 +70,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Esc takes back a drag on an EQ or filter graph** (#1247). It now works on the nodes of the EQs and the
+  handles of the filter, compressor and Vocoder graphs, and with automation recording on it also takes back
+  every value the drag recorded. The compressor's gain-reduction graph now shows the four seconds it is
+  marked with. It showed about eight, and joined the time it was hidden for.
 - **Level's loudness graph and Reverb's tail** (#1247). The graph marked **−8 s** shows eight seconds, not
   sixteen, and a stretch it was hidden for is a gap. The tail's spectrum falls at one speed however often it is
   drawn, and is current when it is shown again. **Esc** during a drag of a handle on these graphs puts it back.

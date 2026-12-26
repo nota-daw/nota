@@ -10,20 +10,20 @@ src/managed/Nota.App/Controls/AuroraLfoStrip.cs	AuroraLfoStrip	057-synth-views	s
 src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView.Layout	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/AuroraTableView.cs	AuroraTableView.Preview	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AutoFilterCurve.cs	AutoFilterCurve	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AutoFilterViews.cs	AfEnvView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AutoFilterViews.cs	AfLfoView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AutoFilterViews.cs	AfWindowBase	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AutoShiftViews.cs	AsHistView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AutoShiftViews.cs	AsPill	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/AutoShiftViews.cs	AsTraceView	056-curves	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/AutoFilterCurve.cs	AutoFilterCurve	056-curves	seed	verified	AutoFilterCurve, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/AutoFilterViews.cs	AfEnvView	056-curves	seed	verified	AfWindowBase	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/AutoFilterViews.cs	AfLfoView	056-curves	seed	verified	AfLfoView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/AutoFilterViews.cs	AfWindowBase	056-curves	seed	verified	AfWindowBase, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/AutoShiftViews.cs	AsHistView	056-curves	seed	verified	AsHistView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/AutoShiftViews.cs	AsPill	056-curves	seed	verified	AsPill	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/AutoShiftViews.cs	AsTraceView	056-curves	seed	verified	AsTraceView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Controls/BeatRepeatViews.cs	BrFilterView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/BeatRepeatViews.cs	BrSlicesView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/BeatRepeatViews.cs	BrTimelineView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/BrandMark.cs	BrandMark	063-primitives	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CeilingViews.cs	CeLevelView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CeilingViews.cs	CeLoudnessView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CeilingViews.cs	CeReductionView	056-curves	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/CeilingViews.cs	CeLevelView	056-curves	seed	verified	CeLevelView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/CeilingViews.cs	CeLoudnessView	056-curves	seed	verified	CeLoudnessView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/CeilingViews.cs	CeReductionView	056-curves	seed	verified	CeReductionView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Controls/ChamberViews.cs	ChamberDecayGraph	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ChamberViews.cs	ChamberEqCurve	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ChamberViews.cs	ChamberEqCurve.Biquad	059-effect-views	seed	unreviewed	-	-	-	-
@@ -40,12 +40,12 @@ src/managed/Nota.App/Controls/ColourPicker.cs	ColourPicker	063-primitives	seed	u
 src/managed/Nota.App/Controls/ColourPicker.cs	ColourPicker.HueStrip	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ColourPicker.cs	ColourPicker.SpectrumArea	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ColourPicker.cs	ColourPicker.Surface	063-primitives	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CompViews.cs	CompDraw	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CompViews.cs	CompGrHistoryView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CompViews.cs	CompKeyView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CompViews.cs	CompMotionView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CompViews.cs	CompTransferView	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CompViz.cs	CompViz	056-curves	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/CompViews.cs	CompDraw	056-curves	seed	verified	CompDraw	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/CompViews.cs	CompGrHistoryView	056-curves	seed	verified	CompGrHistoryView, RecentReadings	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/CompViews.cs	CompKeyView	056-curves	seed	verified	CompKeyView, LogAxis, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/CompViews.cs	CompMotionView	056-curves	seed	verified	CompMotionView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/CompViews.cs	CompTransferView	056-curves	seed	verified	CompTransferView, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/CompViz.cs	CompViz	056-curves	seed	verified	CompViz	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Controls/ConsortViews.cs	ConsortCable	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ConsortViews.cs	ConsortDelayView	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/ConsortViews.cs	ConsortFilterCurve	057-synth-views	seed	unreviewed	-	-	-	-
@@ -72,27 +72,28 @@ src/managed/Nota.App/Controls/DelayViews.cs	DelayTaps	059-effect-views	seed	unre
 src/managed/Nota.App/Controls/DeviceFaders.cs	LvGainFader	054-values	seed	verified	LvGainFader, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/DeviceFaders.cs	UprightBar	054-values	seed	verified	UprightBar	--device-tabs	specs/128-avalonia-ui-refactor/evidence/values.md	retained
 src/managed/Nota.App/Controls/DragNumber.cs	DragNumber	054-values	seed	verified	DragNumber, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
-src/managed/Nota.App/Controls/DynamicEqCurve.cs	DynEq	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/DynamicEqCurve.cs	DynamicEqCurve	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Fader	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Graph	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Math	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Eq8MatchHelper.cs	Eq8MatchBank	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Eq8MatchHelper.cs	Eq8MatchHelper	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Eq8MatchHelper.cs	Eq8MatchState	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Eq8Views.cs	Eq8	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/Eq8Views.cs	Eq8Curve	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/EqBottomDock.cs	EqBodyChrome	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/EqBottomDock.cs	EqBottomDock	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/EqProCore.cs	EqActions	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/EqProCore.cs	EqGraphOverlay	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/EqProCore.cs	EqMath	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/EqProCore.cs	EqMath.Bq	056-curves	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/DynamicEqCurve.cs	DynEq	056-curves	seed	verified	DynEq	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/DynamicEqCurve.cs	DynamicEqCurve	056-curves	seed	verified	DynamicEqCurve, EqBandDrag, ParamHold	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Fader	056-curves	seed	verified	Eq3Fader, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Graph	056-curves	seed	verified	Eq3Graph, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/Eq3Views.cs	Eq3Math	056-curves	seed	verified	Eq3Math, LogAxis	CurvesTests	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/Eq8MatchHelper.cs	Eq8MatchBank	056-curves	seed	verified	Eq8MatchBank	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/Eq8MatchHelper.cs	Eq8MatchHelper	056-curves	seed	verified	Eq8MatchHelper	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/Eq8MatchHelper.cs	Eq8MatchState	056-curves	seed	verified	Eq8MatchState	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/Eq8Views.cs	Eq8	056-curves	seed	verified	Eq8	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/Eq8Views.cs	Eq8Curve	056-curves	seed	verified	Eq8Curve, EqBandDrag, ParamHold	--curves, --value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/EqBandDrag.cs	EqBandDrag	056-curves	added	verified	EqBandDrag	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/EqBottomDock.cs	EqBodyChrome	056-curves	seed	verified	EqBodyChrome	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/EqBottomDock.cs	EqBottomDock	056-curves	seed	verified	EqBottomDock	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/EqProCore.cs	EqActions	056-curves	seed	verified	EqActions	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/EqProCore.cs	EqGraphOverlay	056-curves	seed	verified	EqGraphOverlay	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/EqProCore.cs	EqMath	056-curves	seed	verified	EqMath, LogAxis	--curves, CurvesTests	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/EqProCore.cs	EqMath.Bq	056-curves	seed	verified	EqMath	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Controls/Fft.cs	Fft	055-meters	seed	verified	Fft	-	specs/128-avalonia-ui-refactor/evidence/meters.md	retained
-src/managed/Nota.App/Controls/FilterGraphBase.cs	FilterAxis	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/FilterGraphBase.cs	FilterAxis.Pill	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/FilterGraphBase.cs	FilterGraphBase	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/FilterGraphBase.cs	FilterSpectrum	056-curves	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/FilterGraphBase.cs	FilterAxis	056-curves	seed	verified	FilterAxis	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/FilterGraphBase.cs	FilterAxis.Pill	056-curves	seed	verified	FilterAxis	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Controls/FilterGraphBase.cs	FilterGraphBase	056-curves	seed	verified	FilterGraphBase, LogAxis	CurvesTests	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
+src/managed/Nota.App/Controls/FilterGraphBase.cs	FilterSpectrum	056-curves	seed	verified	FilterSpectrum	read, unchanged	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Controls/FlangerViews.cs	FlangerBar	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/FlangerViews.cs	FlangerCombView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/FlangerViews.cs	FlangerMath	059-effect-views	seed	unreviewed	-	-	-	-
@@ -158,6 +159,7 @@ src/managed/Nota.App/Controls/OrbitViews.cs	OrbitPanBar	059-effect-views	seed	un
 src/managed/Nota.App/Controls/PadWave.cs	PadWave	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PanBar.cs	PanBar	054-values	seed	verified	PanBar, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/Controls/PanKnob.cs	PanKnob	054-values	seed	verified	PanKnob, ValueGrab	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
+src/managed/Nota.App/Controls/ParamHold.cs	ParamHold	056-curves	added	verified	ParamHold	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.App/Controls/ParamPickerPanel.cs	ParamPickerPanel	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PendulumViews.cs	PendulumBallList	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/PendulumViews.cs	PendulumBarView	057-synth-views	seed	unreviewed	-	-	-	-
@@ -258,12 +260,12 @@ src/managed/Nota.App/Controls/VintageViews.cs	VtCurveView	059-effect-views	seed	
 src/managed/Nota.App/Controls/VintageViews.cs	VtHarmView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VintageViews.cs	VtWearView	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VintageViews.cs	VtWindowBase	059-effect-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/VocoderGraph.cs	VocoderGraph	056-curves	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/VocoderGraph.cs	VocoderGraph	056-curves	seed	verified	VocoderGraph, LogAxis, ValueGrab	--value-controls	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.App/Controls/VoltEnv.cs	EnvTimeScale	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VoltEnv.cs	IEnvParams	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VoltEnv.cs	TrackEnvParams	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/VoltEnv.cs	VoltEnv	057-synth-views	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/VoltFilter.cs	VoltFilter	056-curves	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/Controls/VoltFilter.cs	VoltFilter	056-curves	seed	verified	VoltFilter, ValueGrab	--curves	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.App/Controls/VoltMatrix.cs	VoltMatrix	057-synth-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Controls/WaveIcon.cs	WaveIcon	059-effect-views	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Converters/ToolbarSideToAlignmentConverter.cs	ToolbarSideToAlignmentConverter	063-primitives	seed	unreviewed	-	-	-	-
@@ -310,18 +312,18 @@ src/managed/Nota.App/Theme/NotaTheme.axaml	markup	060-themes	seed	unreviewed	-	-
 src/managed/Nota.App/Theme/NotaThemeService.cs	NotaThemeService	060-themes	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Theme/NotaUiScale.cs	NotaUiScale	060-themes	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/Theme/NotaUiScale.cs	NotaUiScale.Entry	060-themes	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Bundle	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Ctx	056-curves	seed	unreviewed	-	-	-	retired
-src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Frame	056-curves	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Mulberry32	056-curves	seed	unreviewed	-	-	-	moved:src/managed/Nota.App/Theme/SplashArt/SplashRandom.cs#SplashRandom
-src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.ReleaseSeed	056-curves	seed	unreviewed	-	-	-	retired
+src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer	056-curves	seed	verified	SplashArtComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Bundle	056-curves	seed	verified	SplashArtComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Ctx	056-curves	seed	verified	SplashArtComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retired
+src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Frame	056-curves	seed	verified	SplashArtComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.Mulberry32	056-curves	seed	verified	SplashRandom	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	moved:src/managed/Nota.App/Theme/SplashArt/SplashRandom.cs#SplashRandom
+src/managed/Nota.App/Theme/SplashArt/SplashArtComposer.cs	SplashArtComposer.ReleaseSeed	056-curves	seed	verified	SplashArtComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retired
 src/managed/Nota.App/Theme/SplashArt/SplashArtView.cs	SplashArtView	061-skins	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashGround.cs	SplashGround	056-curves	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashGround.cs	SplashWash	056-curves	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashHolidayComposer.cs	SplashHolidayComposer	056-curves	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashHolidayComposer.cs	SplashHolidayComposer.Canvas	056-curves	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Theme/SplashArt/SplashRandom.cs	SplashRandom	056-curves	added	unreviewed	-	-	-	-
+src/managed/Nota.App/Theme/SplashArt/SplashGround.cs	SplashGround	056-curves	added	verified	SplashGround	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Theme/SplashArt/SplashGround.cs	SplashWash	056-curves	added	verified	SplashWash	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Theme/SplashArt/SplashHolidayComposer.cs	SplashHolidayComposer	056-curves	added	verified	SplashHolidayComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Theme/SplashArt/SplashHolidayComposer.cs	SplashHolidayComposer.Canvas	056-curves	added	verified	SplashHolidayComposer	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
+src/managed/Nota.App/Theme/SplashArt/SplashRandom.cs	SplashRandom	056-curves	added	verified	SplashRandom	SplashChecks	specs/128-avalonia-ui-refactor/evidence/curves.md	retained
 src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	CirclePrim	061-skins	seed	unreviewed	-	-	-	retired
 src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	ColorRef	061-skins	seed	unreviewed	-	-	-	retired
 src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	EqList	061-skins	seed	unreviewed	-	-	-	-
@@ -351,5 +353,6 @@ src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	SplashTokens	061-skins	seed	
 src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	SplashWash	061-skins	seed	unreviewed	-	-	-	moved:src/managed/Nota.App/Theme/SplashArt/SplashGround.cs#SplashWash
 src/managed/Nota.App/TitleCenterPanel.cs	TitleCenterPanel	062-dialogs	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/TrackNames.cs	TrackNames	063-primitives	seed	unreviewed	-	-	-	-
+src/managed/Nota.Presentation/Devices/LogAxis.cs	LogAxis	056-curves	added	verified	LogAxis	CurvesTests	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
 src/managed/Nota.Presentation/ViewModels/BulkObservableCollection.cs	BulkObservableCollection	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Devices/RecentReadings.cs	RecentReadings	055-meters	added	verified	RecentReadings	MetersTests, --meters	specs/128-avalonia-ui-refactor/evidence/meters.md	retained

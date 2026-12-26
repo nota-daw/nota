@@ -190,7 +190,7 @@ internal static class CurveChecks
         check($"{r.Shown(1)}, {r.Shown(2)}" == was, $"{name}: and Undo has nothing of it to take back ({r.Shown(1)}, {r.Shown(2)})");
     }
 
-    // A second button during a drag opened an undo step that nothing closed.
+    // A second button during a drag leaves no undo step open.
     private static void OtherButton(string name, int kind, int perBand, Action<bool, string> check, Action pump)
     {
         foreach (var button in new[] { MouseButton.Middle, MouseButton.Right })
