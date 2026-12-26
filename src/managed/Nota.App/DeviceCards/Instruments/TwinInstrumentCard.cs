@@ -583,12 +583,16 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             if (creating) instrument.History.BeginGroup();
             else { gestId = $"{Part}{sideKey}.m{k}amt"; parameters.Begin(gestId); }
         };
-        matrix.GestureEnd += (s, d) =>
+        void EndDepths()
         {
             if (gestId is not null) parameters.End(gestId);
             if (gestOther is not null) parameters.End(gestOther);
-            if (creating) instrument.History.EndGroup();
             gestId = gestOther = null;
+        }
+        matrix.GestureEnd += (s, d) =>
+        {
+            EndDepths();
+            if (creating) instrument.History.EndGroup();
             creating = false;
         };
         matrix.DepthChanged += (s, d, v) =>
@@ -615,6 +619,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
             if (creating)   // Esc on a new route: no undo step is left either
             {
                 creating = false;
+                EndDepths();   // the depth drawn so far belongs to the step that is taken back
                 if (instrument.History.CancelGroup()) { Refresh(); return; }
             }
             int k = Slot(s, d);
