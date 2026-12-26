@@ -75,7 +75,11 @@ void SessionOps::finalizeSessionRecord(bool relaunch) {
             slots.emplace_back(rt_.recordSessionTrackId_, rt_.recordSessionScene_);
         rt_.recorder().stopAudioRecording();
         if (relaunch)
-            for (auto [tid, sc] : slots) launchSlot(tid, sc);
+            for (auto [tid, sc] : slots)
+                // The finished take loops at once: its own end is the loop point. Going through
+                // launchSlot would queue the launch for the launch quantum (#480) — the take
+                // would die for up to a quantum before its loop starts. quantOverride 0 = now.
+                if (auto trk = rt_.findTrackAuthoring(tid)) launchSlotImpl(*trk, sc, 1.0f, false, 0, 0.0);
     }
     // Notes still queued go into the take first (a note-off since the last poll()), so a take with
     // notes is never taken for an empty one when it lands (#481). Then the take's last controller

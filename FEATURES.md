@@ -128,7 +128,7 @@ plug-ins, groups and returns sleep until they have something to play.
   - **Show playhead** (P, View menu, or the arrow the ruler shows when it is off screen) —
     scrolls the arrangement to the playhead without moving it.
   - **Launch quantize** (Q): None … 1/16 … 4 Bars — applied when launching slots and
-    scenes in Session.
+    scenes in Session, and when a Session audio take starts recording.
   - **Position**: clicking the readout toggles bars ↔ time (mm:ss.ms).
   - **DSP meter**: the share of each audio buffer the engine needs; its tooltip adds the
     CPU used by the whole Nota process, in the system monitor's scale.

@@ -334,6 +334,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **A session audio take follows the same timing rules as a MIDI slot's launch** (#1440). With a
+  launch quantum set, pressing record waits for the next quantum boundary — the slot shows its
+  recording wait while it does — and a take that auto-stops at its Fixed length relaunches at once
+  to loop, instead of waiting up to a quantum for its boundary.
 - **New launch screens drawn in thin lines**: every release now opens with a bundle of fine
   lines on a soft gradient, in the style of the wave in the About window. There are eight kinds,
   from a twisting ribbon to a filter sweep, and the version picks one with its shape and colours.

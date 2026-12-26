@@ -340,8 +340,8 @@ internal static class SlotTakeLengthTests
         using var e = Resampling(out var rec);
         e.Session.SetSlotTakeLength(rec, 0, Bars(4));
         Rolling(e);
-        e.Recorder.RecordSlot(rec, 0);
-        Beats(e, 9.0);
+        e.Recorder.RecordSlot(rec, 0);               // waits for beat 4, as a MIDI take does
+        Beats(e, 3.5 + 9.0);                         // 9 beats in
         e.Recorder.StopSessionRecording();
         Beats(e, 0.05);
         double len = e.Session.GetSlotLength(rec, 0);
