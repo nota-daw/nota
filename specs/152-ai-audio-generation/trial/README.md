@@ -14,6 +14,8 @@ Nothing is sent anywhere: after the downloads it works offline.
 |---|---|---|
 | `--preset compact` | 3.3 GB | 6–8 GB |
 | `--preset standard` | 5.6 GB | 12 GB or more |
+| `--preset sft` | 5.6 GB, 2.5 GB beside standard | 12 GB or more |
+| `--preset large` | 7.1 GB, 6.0 GB beside the others | not known; the most |
 
 ## 1. Models
 
@@ -73,6 +75,29 @@ Known faults of the generator, which the trial catches:
   workaround.
 
 A piece whose language model loops is tried three times, then counted as failed.
+
+## Compare setups
+
+When the first pieces miss the style, find out whether a stronger model set helps before running
+all 100. This makes a jungle loop and a liquid drum and bass vocal, worded in different ways, twice
+on each setup:
+
+```
+python trial.py download --preset all
+python trial.py compare --server PATH_TO/ace-server
+```
+
+| Setup | What differs |
+|---|---|
+| `compact`, `standard`, `large` | the model set |
+| `sft` | 50 careful steps in place of 8 quick ones, so slower |
+| `sft-expanded` | the language model first rewrites the description |
+| `sft-direct` | no language model: the music model reads the description itself |
+
+That is 60 pieces. A setup whose models are not downloaded is left out, and one that does not fit
+in memory is skipped; `--setups standard sft` picks some. The same command continues a stopped
+run. In `runs/compare/report.html` the setup that made a piece shows only after you rate it, and
+the count by setup after you rate them all.
 
 ## 4. Listen
 

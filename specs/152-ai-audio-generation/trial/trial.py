@@ -28,6 +28,9 @@ FILES = {
     "Qwen3-Embedding-0.6B-Q8_0.gguf": (784144960, "972f23255e46adfe744a0eb9a0039f3c63988f65753b0968d776e8b27168c321"),
     "acestep-5Hz-lm-0.6B-Q8_0.gguf": (709846656, "bdaf9e292d4470f31c19cafeaca1b74936a114667e3a85e5d33b65247e9908ec"),
     "acestep-5Hz-lm-1.7B-Q8_0.gguf": (1975837568, "726f99a82f050b32ebc5c5e36acaa9d7acd06bfe5e579a62b00e0d0d6d0b7ec6"),
+    "acestep-5Hz-lm-4B-Q5_K_M.gguf": (3025965984, "938ed7067c8897f66acf4c3a86fc1fa8113d5cd1a5f13e6edec2e03207514e2d"),
+    "acestep-v15-sft-Q8_0.gguf": (2549527936, "17f1984e48aaab27b3eb8ccbf0b754a6656e677884c60ea7003845cfc0059b70"),
+    "acestep-v15-xl-sft-Q4_K_M.gguf": (2989922656, "fa144d3ea8a892a11a43753070e40bb2105c5bfddb57c99d542fda22297bb1b5"),
     "acestep-v15-turbo-Q4_K_M.gguf": (1445710272, "55b4d8514850f3d0f82536f37e99673aaf48df802b5ae5b153eea32a2e2daa5e"),
     "acestep-v15-turbo-Q8_0.gguf": (2549528000, "288f708a61cfc241013a98a62f98ba331f83fe34d0d3559acdd9b0f6a2f7cd6b"),
 }
@@ -35,6 +38,17 @@ SHARED = ["vae-BF16.gguf", "Qwen3-Embedding-0.6B-Q8_0.gguf"]
 PRESETS = {
     "compact": {"lm": "acestep-5Hz-lm-0.6B-Q8_0.gguf", "dit": "acestep-v15-turbo-Q4_K_M.gguf"},
     "standard": {"lm": "acestep-5Hz-lm-1.7B-Q8_0.gguf", "dit": "acestep-v15-turbo-Q8_0.gguf"},
+    "sft": {"lm": "acestep-5Hz-lm-1.7B-Q8_0.gguf", "dit": "acestep-v15-sft-Q8_0.gguf"},
+    "large": {"lm": "acestep-5Hz-lm-4B-Q5_K_M.gguf", "dit": "acestep-v15-xl-sft-Q4_K_M.gguf"},
+}
+# What `compare` tries: a model set, and how the description reaches the music model.
+SETUPS = {
+    "compact": {"preset": "compact", "about": "0.6B language model, turbo (8 steps)"},
+    "standard": {"preset": "standard", "about": "1.7B language model, turbo (8 steps)"},
+    "sft": {"preset": "sft", "about": "1.7B language model, sft (50 steps)"},
+    "sft-expanded": {"preset": "sft", "expand": True, "about": "as sft, the description rewritten by the language model"},
+    "sft-direct": {"preset": "sft", "direct": True, "about": "sft from the description alone, no language model"},
+    "large": {"preset": "large", "about": "4B language model, xl-sft (50 steps)"},
 }
 VARIATIONS = {"loop": 4, "melody": 2, "vocal": 2}
 AROUND = {
@@ -53,6 +67,8 @@ class BadCodes(TrialError):
 
 
 def preset_files(name):
+    if name == "all":
+        return list(FILES)
     return SHARED + list(PRESETS[name].values())
 
 
@@ -180,7 +196,7 @@ def request(kind, p, preset, seed):
     bar = 4 * 60 / p["bpm"]
     seconds = max(12.0, (p["bars"] + 4) * bar)
     return {
-        "caption": AROUND[kind].format(p["text"]),
+        "caption": p.get("caption") or AROUND[kind].format(p["text"]),
         "lyrics": p.get("lyrics", "[Instrumental]"),
         "bpm": p["bpm"], "duration": round(seconds, 2), "keyscale": p.get("key", ""), "timesignature": "4",
         "vocal_language": p.get("language", "unknown"),
@@ -334,6 +350,105 @@ def measure(out, name, item):
         fit.write_wav(out / f"{name}.click.wav", fit.cut_loop(x, sr, item, click=True), sr)
 
 
+# ---- Compare ------------------------------------------------------------------------------
+
+
+def compare(args):
+    """The same few descriptions on every setup whose models are here."""
+    if not args.server.is_file():
+        raise TrialError(f"No generator at {args.server}. See README.md, step 2.")
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "results.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"compare": True, "items": {}}
+    if not data.get("compare"):
+        raise TrialError(f"{out} holds another kind of run. Choose another --out.")
+    if data["items"] and data["server_args"] != args.server_arg:
+        raise TrialError(f"{out} holds a run with other --server-arg settings. Choose another --out.")
+    data |= {"system": f"{platform.system()} {platform.machine()}", "server_args": args.server_arg, "stopped": {}}
+    prompts = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))["compare"]
+    work = {}
+    for setup in args.setups:
+        preset = SETUPS[setup]["preset"]
+        if any(not (args.models / f).exists() for f in preset_files(preset)):
+            print(f"Leaving out {setup}: its models are not here. To add it: python trial.py download --preset {preset}")
+            continue
+        names = [(f"{p['id']}-{setup}-{v + 1}", i, v, p) for i, p in enumerate(prompts) for v in range(2)]
+        work[setup] = [w for w in names if w[0] not in data["items"]]
+    if not work:
+        raise TrialError("No setup has its models. Run: python trial.py download --preset standard")
+    total, done = sum(map(len, work.values())), 0
+    print(f"{total} pieces to make on {len(work)} setups. Results: {out}")
+    for setup, left in work.items():
+        if not left:
+            continue
+        print(f"\n{setup}: {SETUPS[setup]['about']}", flush=True)
+        # A server of its own, so a setup too big for this computer does not stop the others.
+        server = Server(args.server, args.models, out / f"server-{setup}.log", args.port, args.server_arg)
+        try:
+            server.ready()
+            for name, i, v, p in left:
+                item = one(server, out, name, SETUPS[setup], p, 1000 * (i + 1) + v, args.limit)
+                data["items"][name] = {"kind": p["kind"], "prompt": i, "variation": v, "setup": setup} | item
+                path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+                done += 1
+                print(f"{done}/{total} {name}: " + (f"failed. {item['failed']}" if "failed" in item
+                      else f"{item['lm_s'] + item['synth_s']:.0f} s"), flush=True)
+        except TrialError as e:
+            data["stopped"][setup] = str(e)
+            print(f"{setup} stopped, going on without it. {e}", flush=True)
+        finally:
+            server.close()
+    path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    compare_report(out, data)
+
+
+def one(server, out, name, setup, p, seed, limit):
+    req = request(p["kind"], p, setup["preset"], seed)
+    lm_s, attempts, extra = 0.0, 0, {}
+    if not setup.get("direct"):
+        if setup.get("expand"):
+            # The language model rewrites the description only while it has a field to fill.
+            req |= {"use_cot_caption": True, "timesignature": ""}
+        filled, mended, lm_s, attempts, problem = compose(server, req, limit)
+        if filled is None:
+            return {"failed": problem}
+        filled.pop("distinct_codes")
+        extra = {"mended_codes": mended}
+        req |= filled | {"output_format": "wav16"}
+    body, synth_s = server.job("/synth", req, limit)
+    (out / f"{name}.wav").write_bytes(audio_part(body))
+    item = {"text": p["title"], "caption": req["caption"], "lyrics": p.get("lyrics"), "bpm": p["bpm"], "bars": p["bars"],
+            "key_wanted": p.get("key"), "attempts": attempts, "lm_s": round(lm_s, 1), "synth_s": round(synth_s, 1)} | extra
+    measure(out, name, item)
+    return item
+
+
+def compare_report(out, data):
+    items = {n: i for n, i in data["items"].items() if "failed" not in i}
+    if not items:
+        raise TrialError("No piece could be made. " + " ".join(data["stopped"].values()))
+    ratings_path = out / "ratings.json"
+    ratings = json.loads(ratings_path.read_text(encoding="utf-8")) if ratings_path.exists() else {}
+    lines = []
+    for setup, about in SETUPS.items():
+        tried = {n: i for n, i in data["items"].items() if i["setup"] == setup}
+        made = [i for i in tried.values() if "failed" not in i]
+        if made:
+            times = sorted(i["lm_s"] + i["synth_s"] for i in made)
+            rated = [ratings[n] for n in tried if n in ratings]
+            lines.append(f"{setup} ({about['about']}): " + (f"usable {rated.count('yes')} of {len(rated)} rated" if rated else "not rated yet")
+                         + f"; median {times[len(times) // 2]:.0f} s; failed {len(tried) - len(made)}")
+        elif tried or setup in data["stopped"]:
+            lines.append(f"{setup}: made nothing")
+    (out / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # The page hides which setup made a piece until it is rated, so their order must not tell.
+    blind = dict(sorted(items.items(), key=lambda x: (x[1]["prompt"], hashlib.sha256(x[0].encode()).digest())))
+    page(out, blind, lines)
+    print("\n" + "\n".join(lines))
+    print(f"\nListen and rate: {out / 'report.html'}")
+
+
 # ---- Report -------------------------------------------------------------------------------
 
 
@@ -346,6 +461,8 @@ def report(args):
     if not path.exists():
         raise TrialError(f"No results in {args.out}.")
     data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("compare"):
+        return compare_report(args.out, data)
     everything = data["items"]
     items = {n: i for n, i in everything.items() if "failed" not in i}
     if not items:
@@ -403,16 +520,17 @@ def page(out, items, lines):
         body.append(f"<section><h2>{html.escape(first['text'])}</h2><p>{kind.capitalize()}, {first['bars']} bars, {first['bpm']} BPM{wanted}</p>")
         if first.get("lyrics"):
             body.append(f"<pre>{html.escape(first['lyrics'])}</pre>")
-        for name, i in members:
+        for n, (name, i) in enumerate(members):
             players = "".join(
                 f'<label>{label}<audio controls preload="none" src="{name}{ext}"></audio></label>'
                 for label, ext in ([("Cut, played twice", ".loop.wav"), ("With a click", ".click.wav")] if i["fit"] else []) + [("As generated", ".wav")])
             errors = ", ".join("no hit" if e is None else f"{e:g}" for e in i.get("bar_errors_ms", []))
             body.append(
-                f'<div class="v" data-n="{name}"><b>Variation {i["variation"] + 1}</b><div class="p">{players}</div>'
+                f'<div class="v" data-n="{name}" data-s="{i.get("setup", "")}"><b>Variation {n + 1 if "setup" in i else i["variation"] + 1}</b> <span class="who"></span><div class="p">{players}</div>'
                 '<div class="r"><button data-r="yes">Usable</button><button data-r="no">Not usable</button></div>'
                 f"<details><summary>Measurements</summary>Heard {i.get('heard_bpm', 'no')} BPM, fitted {i.get('fitted_bpm', 'no')} BPM; "
-                f"key {i.get('key', 'not found')}; bar lines off by, ms: {errors or 'not measured'}</details></div>")
+                f"key {i.get('key', 'not found')}; bar lines off by, ms: {errors or 'not measured'}"
+                + (f"<br>Description used: {html.escape(i['caption'])}" if i.get("caption") else "") + "</details></div>")
         body.append("</section>")
     text = PAGE.replace("@SUMMARY@", "".join(f"<li>{html.escape(s)}</li>" for s in lines)).replace("@BODY@", "\n".join(body))
     (out / "report.html").write_text(text.replace("@ID@", json.dumps(out.name)), encoding="utf-8")
@@ -429,17 +547,23 @@ p,pre,details{color:#A4A9B0;margin:4px 0 8px}pre{font:inherit;white-space:pre-wr
 label{display:grid;gap:4px;color:#C0C4C9}audio{width:270px;height:36px}
 button{font:inherit;color:#E8E9EB;background:#393C41;border:0;border-radius:7px;padding:6px 12px;margin-right:6px;cursor:pointer}
 button.on{background:#4A3B28;color:#FFB547}
+.who{color:#A4A9B0}table{border-spacing:16px 4px;margin-left:-16px}td,th{text-align:left}
 .bar{position:sticky;top:0;background:#1E1F22;padding:12px 0;display:flex;gap:16px;align-items:center}
 </style>
 <h1>Generate audio: model trial</h1>
 <p>Judge by ear first: would you put this in a track, perhaps after an edit? The measurements are folded away so they do not sway you.</p>
 <div class="bar"><button id="save">Save ratings</button><span id="n"></span></div>
 @BODY@
+<section id="tally" hidden></section>
 <section><details><summary>Measured results</summary><ul>@SUMMARY@</ul></details></section>
 <script>
 const K="nota-trial-"+@ID@,R=JSON.parse(localStorage.getItem(K)||"{}"),V=[...document.querySelectorAll(".v")];
 function show(){for(const v of V)for(const b of v.querySelectorAll("[data-r]"))b.classList.toggle("on",R[v.dataset.n]===b.dataset.r);
- document.getElementById("n").textContent=V.filter(v=>R[v.dataset.n]).length+" of "+V.length+" rated"}
+ document.getElementById("n").textContent=V.filter(v=>R[v.dataset.n]).length+" of "+V.length+" rated";
+ const S={},T=document.getElementById("tally");
+ for(const v of V)if(v.dataset.s){const r=R[v.dataset.n],s=S[v.dataset.s]??={yes:0,no:0};if(r)s[r]++;v.querySelector(".who").textContent=r?v.dataset.s:""}
+ T.hidden=!Object.keys(S).length||V.some(v=>!R[v.dataset.n]);
+ T.innerHTML="<h2>Usable, by setup</h2><table>"+Object.entries(S).sort((a,b)=>b[1].yes-a[1].yes).map(([k,s])=>"<tr><td>"+k+"<td>"+s.yes+" of "+(s.yes+s.no)).join("")+"</table>"}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-r]");if(b){R[b.closest(".v").dataset.n]=b.dataset.r;localStorage.setItem(K,JSON.stringify(R));show()}});
 document.addEventListener("play",e=>{for(const a of document.querySelectorAll("audio"))if(a!==e.target)a.pause()},true);
 document.getElementById("save").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(R,null,1)],{type:"application/json"}));a.download="ratings.json";a.click()};
@@ -451,24 +575,34 @@ show();
 def main():
     ap = argparse.ArgumentParser(description="Trial of the audio model for specs/152.")
     sub = ap.add_subparsers(dest="command", required=True)
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--preset", choices=PRESETS, default="standard")
-    common.add_argument("--models", type=lambda s: Path(s).resolve(), default=HERE / "models")
-    common.add_argument("--out", type=lambda s: Path(s).resolve())
-    sub.add_parser("download", parents=[common], help="get and verify the model files")
-    r = sub.add_parser("run", parents=[common], help="generate, measure and make the report; resumes a stopped run")
-    r.add_argument("--server", type=lambda s: Path(s).resolve(), required=True, help="the built ace-server program")
+    folder = lambda s: Path(s).resolve()  # noqa: E731
+    models = argparse.ArgumentParser(add_help=False)
+    models.add_argument("--models", type=folder, default=HERE / "models")
+    preset = argparse.ArgumentParser(add_help=False)
+    preset.add_argument("--preset", choices=PRESETS, default="standard")
+    results = argparse.ArgumentParser(add_help=False)
+    results.add_argument("--out", type=folder)
+    making = argparse.ArgumentParser(add_help=False)
+    making.add_argument("--server", type=folder, required=True, help="the built ace-server program")
+    making.add_argument("--port", type=int, default=8791)
+    making.add_argument("--limit", type=int, default=600, help="seconds allowed for one step of one piece")
+    making.add_argument("--server-arg", action="append", default=[], help="passed to ace-server, e.g. --server-arg=--device --server-arg=CPU")
+    d = sub.add_parser("download", parents=[models], help="get and verify the model files")
+    d.add_argument("--preset", choices=[*PRESETS, "all"], default="standard")
+    r = sub.add_parser("run", parents=[models, preset, results, making], help="generate, measure and make the report; resumes a stopped run")
     r.add_argument("--quick", action="store_true", help="one piece of each kind, to check that everything works")
     r.add_argument("--kinds", nargs="+", choices=VARIATIONS, default=list(VARIATIONS))
-    r.add_argument("--port", type=int, default=8791)
-    r.add_argument("--limit", type=int, default=600, help="seconds allowed for one step of one piece")
     r.add_argument("--gpu", help="the graphics card's name, when it is not an NVIDIA one")
-    r.add_argument("--server-arg", action="append", default=[], help="passed to ace-server, e.g. --server-arg=--device --server-arg=CPU")
-    sub.add_parser("report", parents=[common], help="make the report again, with ratings.json from the page")
+    c = sub.add_parser("compare", parents=[models, results, making], help="the same jungle and vocal descriptions on several setups")
+    c.add_argument("--setups", nargs="+", choices=SETUPS, default=list(SETUPS))
+    sub.add_parser("report", parents=[preset, results], help="make the report again, with ratings.json from the page")
     args = ap.parse_args()
-    args.out = args.out or HERE / "runs" / (args.preset + ("-quick" if getattr(args, "quick", False) else ""))
+    if args.command == "compare":
+        args.out = args.out or HERE / "runs" / "compare"
+    elif args.command != "download":
+        args.out = args.out or HERE / "runs" / (args.preset + ("-quick" if getattr(args, "quick", False) else ""))
     try:
-        {"download": download, "run": run, "report": report}[args.command](args)
+        {"download": download, "run": run, "compare": compare, "report": report}[args.command](args)
     except TrialError as e:
         sys.exit(f"\n{e}")
     except KeyboardInterrupt:

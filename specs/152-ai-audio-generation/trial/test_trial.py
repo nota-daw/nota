@@ -8,6 +8,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -137,14 +138,20 @@ def stand_in(port, broken):
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             for name in (req["lm_model"], req["synth_model"]):
                 assert name.endswith(".gguf"), name
+            if "4B" in req["lm_model"]:
+                os._exit(9)  # as when a model does not fit in memory
             if self.path == "/lm":
+                # A rewrite happens only when a field is left to fill.
+                assert req["use_cot_caption"] == (not req["timesignature"])
+                caption = "Rewritten: " * req["use_cot_caption"] + req["caption"]
                 # The melody loops on its first seed, as a small language model does.
                 loops = broken or ("solo instrument" in req["caption"] and req["lm_seed"] < 100000)
                 count = int(5 * req["duration"])
                 codes = ",".join(str(i % 5 if loops else 64130 if i == 9 else (i * 7919) % 64000) for i in range(count))
-                out = json.dumps([{"caption": req["caption"], "audio_codes": codes, "duration": req["duration"]}]).encode()
+                out = json.dumps([{"caption": caption, "audio_codes": codes, "duration": req["duration"]}]).encode()
             else:
-                assert max(map(int, req["audio_codes"].split(","))) < 64000 and req["output_format"] == "wav16"
+                assert req["output_format"] == "wav16"
+                assert "audio_codes" not in req or max(map(int, req["audio_codes"].split(","))) < 64000
                 if req["keyscale"]:
                     x = chords(req["bpm"], req["duration"], [(57, 3), (62, 3), (64, 3), (57, 3)])
                 else:
@@ -160,13 +167,14 @@ def stand_in(port, broken):
 
 
 class Run(unittest.TestCase):
-    def go(self, folder, *extra, broken=False, port=8797):
+    def go(self, folder, *extra, broken=False, port=8797, command=("run", "--preset", "compact"), presets=("compact",)):
         import trial
 
         models = Path(folder) / "models"
         models.mkdir(exist_ok=True)
-        for f in trial.preset_files("compact"):
-            (models / f).touch()
+        for preset in presets:
+            for f in trial.preset_files(preset):
+                (models / f).touch()
         real = subprocess.Popen
 
         def popen(cmd, **kw):
@@ -178,7 +186,7 @@ class Run(unittest.TestCase):
             exe = getattr(sys, "_base_executable", sys.executable)
             return real([exe, __file__, "--stand-in", cmd[cmd.index("--port") + 1], str(int(broken))], env=env, **kw)
 
-        argv = ["trial.py", "run", "--preset", "compact", "--models", str(models), "--server", __file__,
+        argv = ["trial.py", *command, "--models", str(models), "--server", __file__,
                 "--out", str(Path(folder) / "out"), "--port", str(port), *extra]
         with mock.patch.object(trial.subprocess, "Popen", popen), mock.patch.object(sys, "argv", argv):
             trial.main()
@@ -218,6 +226,33 @@ class Run(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 self.go(d, "--quick", "--server-arg=--clamp-fp16", port=8796)
             self.assertIn("other --server-arg", str(e.exception))
+
+    def test_compare(self):
+        import trial
+
+        def go(d, *extra, **kw):
+            return self.go(d, *extra, command=("compare",), port=8795, **kw)
+
+        with tempfile.TemporaryDirectory() as d:
+            out = go(d, "--setups", "compact", "sft-expanded", "sft-direct", "large", "standard", presets=("compact", "sft", "large"))
+            data = json.loads((out / "results.json").read_text(encoding="utf-8"))
+            items = data["items"]
+            # Five descriptions, two seeds; standard has no models, large does not fit.
+            self.assertEqual({i["setup"] for i in items.values()}, {"compact", "sft-expanded", "sft-direct"})
+            self.assertEqual(len(items), 30)
+            self.assertIn("exit code 9", data["stopped"]["large"])
+            self.assertTrue(items["jungle-sft-expanded-1"]["caption"].startswith("Rewritten: jungle break"))
+            self.assertEqual(items["jungle-sft-direct-1"]["attempts"], 0)
+            self.assertEqual(items["jungle-compact-1"]["caption"], trial.AROUND["loop"].format("jungle break, chopped amen, dusty and fast, ghost snares"))
+            before = (out / "jungle-compact-1.wav").stat().st_mtime_ns
+            (out / "ratings.json").write_text('{"jungle-compact-1": "no", "vocal-compact-2": "yes"}')
+            go(d, "--setups", "compact")
+            self.assertEqual(before, (out / "jungle-compact-1.wav").stat().st_mtime_ns)
+            summary = (out / "summary.txt").read_text(encoding="utf-8")
+            self.assertIn("usable 1 of 2 rated", summary)
+            self.assertIn('data-s="sft-direct"', (out / "report.html").read_text(encoding="utf-8"))
+            if keep := os.environ.get("KEEP_COMPARE"):
+                shutil.copytree(out, keep, dirs_exist_ok=True)
 
     def test_codes(self):
         import trial

@@ -38,5 +38,20 @@
     {"bpm": 120, "bars": 8, "key": "C major", "language": "en", "text": "bright female pop vocal, catchy", "lyrics": "[Chorus]\nRun with me, run with me\nOver every summer sea"},
     {"bpm": 174, "bars": 16, "key": "A minor", "language": "ru", "text": "soft female voice, airy, liquid drum and bass", "lyrics": "[Verse]\nТихо гаснут огни за окном\nЯ останусь с тобой под дождём\n[Chorus]\nНе уходи до утра"},
     {"bpm": 100, "bars": 8, "key": "D minor", "language": "ru", "text": "male voice, melancholic indie pop", "lyrics": "[Verse]\nСнег ложится на пустые дома\nМы забыли, как звучит тишина"}
+  ],
+  "compare": [
+    {"id": "jungle", "kind": "loop", "bpm": 174, "bars": 4, "title": "Jungle loop, as in the first trial",
+     "caption": "jungle break, chopped amen, dusty and fast, ghost snares, drum loop, solo drums and percussion, no bass, no melody, instrumental"},
+    {"id": "jungle-genre-first", "kind": "loop", "bpm": 174, "bars": 4, "title": "Jungle loop, genre first and in more detail",
+     "caption": "1994 jungle, oldskool drum and bass. A chopped Amen breakbeat played fast, syncopated kicks, rolling ghost snares, ringing ride cymbal, gritty sampler sound. Drums only, instrumental"},
+    {"id": "vocal", "kind": "vocal", "bpm": 174, "bars": 16, "key": "A minor", "language": "en", "title": "Liquid drum and bass vocal, as in the first trial",
+     "caption": "breathy female voice, intimate, liquid drum and bass",
+     "lyrics": "[Verse]\nCity lights are falling slow\nHold me where the rivers go\n[Chorus]\nStay until the morning"},
+    {"id": "vocal-genre-first", "kind": "vocal", "bpm": 174, "bars": 16, "key": "A minor", "language": "en", "title": "Liquid drum and bass vocal, genre first and in more detail",
+     "caption": "Liquid drum and bass song. Fast rolling breakbeat, deep smooth sub bass, warm pads, breathy and intimate female lead vocal, sung close to the microphone",
+     "lyrics": "[Verse]\nCity lights are falling slow\nHold me where the rivers go\n[Chorus]\nStay until the morning"},
+    {"id": "voice-alone", "kind": "vocal", "bpm": 174, "bars": 16, "key": "A minor", "language": "en", "title": "The same voice, asked for alone",
+     "caption": "A cappella, solo breathy female vocal, intimate, dry studio recording, voice only, no instruments, no drums",
+     "lyrics": "[Verse]\nCity lights are falling slow\nHold me where the rivers go\n[Chorus]\nStay until the morning"}
   ]
 }
