@@ -14,6 +14,7 @@ namespace Nota.App;
 internal sealed class RackDragStep(IRackAccess rack, EditHistory? history, bool checkpoint = true)
 {
     private double[] _found = [];
+    private readonly HashSet<int> _own = [];   // the controls the drag itself moved: a bar or a slider may round what it puts back
     private ulong _edits;      // the engine's count after the drag's last change
     private bool _open, _others;
 
@@ -24,6 +25,7 @@ internal sealed class RackDragStep(IRackAccess rack, EditHistory? history, bool 
         _open = true;
         history?.BeginGroup();
         if (checkpoint) rack.Checkpoint();
+        _own.Clear();
         (_found, _others) = (Controls(), false);
         _edits = history?.EditCount ?? 0;
     }
@@ -32,7 +34,11 @@ internal sealed class RackDragStep(IRackAccess rack, EditHistory? history, bool 
     public void Do(Action change)
     {
         _others |= (history?.EditCount ?? 0) != _edits;
+        var was = Controls();
         change();
+        var now = Controls();
+        for (int i = 0; i < Math.Min(was.Length, now.Length); i++)
+            if (was[i] != now[i]) _own.Add(i);
         _edits = history?.EditCount ?? 0;
     }
 
@@ -41,9 +47,15 @@ internal sealed class RackDragStep(IRackAccess rack, EditHistory? history, bool 
     {
         if (!_open) return false;
         _open = false;
-        bool alone = ValueGrab.TakingBack && !_others && history is not null && history.EditCount == _edits && Controls().AsSpan().SequenceEqual(_found);
+        bool alone = ValueGrab.TakingBack && !_others && history is not null && history.EditCount == _edits && Kept();
         if (alone) history!.CancelGroup(); else history?.EndGroup();
         return alone;
+    }
+
+    private bool Kept()
+    {
+        var now = Controls();
+        return now.Length == _found.Length && Enumerable.Range(0, now.Length).All(i => now[i] == _found[i] || _own.Contains(i));
     }
 
     // What the step would put back. The devices in the chains carry over by themselves.
@@ -65,4 +77,19 @@ internal sealed class RackDragStep(IRackAccess rack, EditHistory? history, bool 
         }
         return [.. all];
     }
+}
+
+/// <summary>A rack's selector under the hand. It may stand between two of the bar's 128 places, so back at the one it
+/// was taken from it is exactly where it was.</summary>
+internal sealed class RackSelectorDrag(IRackAccess rack)
+{
+    private float? _held;
+
+    public void Move(int place)
+    {
+        float held = _held ??= rack.Selector();
+        rack.SetSelector((int)Math.Round(held * 127) == place ? held : place / 127f);
+    }
+
+    public void End() => _held = null;
 }
