@@ -236,6 +236,20 @@ internal static class EffectViewChecks
             using (var card = Effect(engine, kind, pump))
                 check(picked != first && rebuilt == picked && card.Track.Id == id && Shown(card) == first,
                     $"{effect}: its tab stays through a rebuild, and the next project starts on the first ({picked != first}, {rebuilt == picked}, {Shown(card) == first})");
+
+            // Moved along the chain, it is still the same device.
+            engine.Reset();
+            var track = engine.Tracks.AddInstrument();
+            track.Devices.AddAudioEffect(kind);
+            track.Devices.AddAudioEffect(2);
+            int at = 0;
+            using var moved = new CardStage(engine, track, pump, ctx => new DeviceCardFactory().Resolve(kind).Build(ctx, at));
+            moved.Click(title);
+            picked = Shown(moved);
+            track.Devices.MoveAudioEffect(0, 1);
+            at = 1;
+            moved.Build(); pump(); moved.Tick();
+            check(Shown(moved) == picked, $"{effect}: moved along the chain, it keeps its tab");
         }
     }
 }
