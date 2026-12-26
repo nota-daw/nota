@@ -6,11 +6,11 @@
 
 Follow ID order. Adjacent [P] items may overlap after earlier prerequisites. Use paths relative to the repository root.
 
-- [ ] T001 [US1] Characterize the current path in `src/managed/Nota.App/Controls/ArpGrid.cs` and record the owner and before-state in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. Include linked assets and callers.
-- [ ] T002 [US1] Add or link focused tests for both outcomes in `tests/Nota.UnitTests/Areas/MidiViewsTests.cs`. Keep pure visual cases in the existing desktop or headless route and record their case IDs instead of creating an empty test suite.
-- [ ] T003 [US1] Separate step projection and hover feedback. Start at `src/managed/Nota.App/Controls/ArpGrid.cs`.
-- [ ] T004 [US1] Preserve input and output scale endpoints. Start at `src/managed/Nota.App/Controls/VelocityTransferViz.cs`.
-- [ ] T005 [US1] Replay both cases and verify all 11 assigned seed paths plus replacements in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. For each decision record its owner, test ID, observed result and retained-code rationale where applicable.
+- [x] T001 [US1] Characterize the current path in `src/managed/Nota.App/Controls/ArpGrid.cs` and record the owner and before-state in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. Include linked assets and callers.
+- [x] T002 [US1] Add or link focused tests for both outcomes in `tests/Nota.UnitTests/Areas/MidiViewsTests.cs`. Keep pure visual cases in the existing desktop or headless route and record their case IDs instead of creating an empty test suite.
+- [x] T003 [US1] Separate step projection and hover feedback. Start at `src/managed/Nota.App/Controls/ArpGrid.cs`.
+- [x] T004 [US1] Preserve input and output scale endpoints. Start at `src/managed/Nota.App/Controls/VelocityTransferViz.cs`.
+- [x] T005 [US1] Replay both cases and verify all 11 assigned seed paths plus replacements in `tests/Nota.ArchitectureTests/Inventory/shared.tsv`. For each decision record its owner, test ID, observed result and retained-code rationale where applicable.
 
 ## Phase 2 · Review
 

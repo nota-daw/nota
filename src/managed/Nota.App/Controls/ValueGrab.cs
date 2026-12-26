@@ -61,6 +61,9 @@ internal sealed class ValueGrab
 
     public bool Held => _pointer is not null;
 
+    /// <summary>A hold is being cancelled: the values it puts back and its end are heard meanwhile.</summary>
+    public static bool TakingBack { get; private set; }
+
     /// <summary>Whether what happens now comes from the hand on the held control, not from a controller, a key
     /// or a tool.</summary>
     public static bool ByHand => _pointing && _current is not null;
@@ -97,8 +100,13 @@ internal sealed class ValueGrab
     {
         if (!Held) return false;
         Cancelling?.Invoke();
-        _restore!();
-        End(cancelled: true);
+        TakingBack = true;
+        try
+        {
+            _restore!();
+            End(cancelled: true);
+        }
+        finally { TakingBack = false; }
         return true;
     }
 

@@ -59,9 +59,7 @@ internal sealed partial class RackCardView
             ToolTip.SetTip(bar, follows
                 ? Loc.T("device.rack.zones.the_selector_follows_the_input")
                 : Loc.T("device.rack.zones.drag_to_choose_which_chains"));
-            var barg = RcEditGesture();
-            bar.Changed += (lo, _) => { barg.Begin(); a.SetSelector(lo / 127f); RcProbeUpdate(); };
-            bar.Committed += () => { barg.End(); DeferRebuild(); };
+            RcDragged(bar, (lo, _) => a.SetSelector(lo / 127f));
             bar.ContextRequested += (_, e) => { e.Handled = true; RcSelectorMenu(bar); };
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{RcZoneNameWidth},*{(vel ? $",{RcVelWidth}" : "")}"), ColumnSpacing = 8, Height = 14 };
             row.Children.Add(RcText("Selector", NotaPalette.TextSecondary, NotaType.KnobLabel));
@@ -88,9 +86,7 @@ internal sealed partial class RackCardView
             {
                 a.ChainZone(c, out int kl, out int kh, out int vl, out int vh);
                 var kb = new RackRangeBar { Lo = kl, Hi = kh, Hue = hue, Label = (lo, hi) => $"{NoteName(lo)}–{NoteName(hi)}" };
-                var kbg = RcEditGesture();
-                kb.Changed += (lo, hi) => { kbg.Begin(); a.ChainZone(cc, out _, out _, out int l, out int h); a.SetChainZone(cc, lo, hi, l, h); RcProbeUpdate(); };
-                kb.Committed += () => { kbg.End(); Sel = cc; DeferRebuild(); };
+                RcDragged(kb, (lo, hi) => { a.ChainZone(cc, out _, out _, out int l, out int h); a.SetChainZone(cc, lo, hi, l, h); }, () => Sel = cc);
                 kb.Hover += v => { _rs.ProbePitch = v; RcProbeUpdate(); };
                 ToolTip.SetTip(kb, Loc.T("device.rack.zones.drag_the_edges_to_set"));
                 Grid.SetColumn(kb, 1); grid.Children.Add(kb);
@@ -98,9 +94,7 @@ internal sealed partial class RackCardView
                 if (vel)
                 {
                     var vb = new RackRangeBar { Lo = vl, Hi = vh, Hue = hue, Label = (lo, hi) => $"{lo}–{hi}" };
-                    var vbg = RcEditGesture();
-                    vb.Changed += (lo, hi) => { vbg.Begin(); a.ChainZone(cc, out int k0, out int k1, out _, out _); a.SetChainZone(cc, k0, k1, lo, hi); RcProbeUpdate(); };
-                    vb.Committed += () => { vbg.End(); Sel = cc; DeferRebuild(); };
+                    RcDragged(vb, (lo, hi) => { a.ChainZone(cc, out int k0, out int k1, out _, out _); a.SetChainZone(cc, k0, k1, lo, hi); }, () => Sel = cc);
                     ToolTip.SetTip(vb, Loc.T("device.rack.zones.drag_the_edges_to_set_3"));
                     Grid.SetColumn(vb, 2); grid.Children.Add(vb);
                 }
@@ -109,9 +103,7 @@ internal sealed partial class RackCardView
                     // MIDI rack: the select range sits under the key zone, faint outside Select mode.
                     a.SelectRange(c, out int sl, out int sh);
                     var sb = new RackRangeBar { Lo = sl, Hi = sh, Hue = hue, Dim = !selectOn, Height = 6, Margin = new Thickness(0, 14, 0, 0), VerticalAlignment = VerticalAlignment.Top };
-                    var sbg = RcEditGesture();
-                    sb.Changed += (lo, hi) => { sbg.Begin(); a.SetSelectRange(cc, lo, hi); RcProbeUpdate(); };
-                    sb.Committed += () => { sbg.End(); Sel = cc; DeferRebuild(); };
+                    RcDragged(sb, (lo, hi) => a.SetSelectRange(cc, lo, hi), () => Sel = cc);
                     ToolTip.SetTip(sb, Loc.T("device.rack.zones.select_range_in_select_mode"));
                     kb.VerticalAlignment = VerticalAlignment.Top;
                     kb.Height = 12;
@@ -125,9 +117,7 @@ internal sealed partial class RackCardView
             {
                 a.SelectRange(c, out int sl, out int sh);
                 var sb = new RackRangeBar { Lo = sl, Hi = sh, Hue = hue, Dim = !selectOn, Label = (lo, hi) => $"{lo}–{hi}" };
-                var sbg = RcEditGesture();
-                sb.Changed += (lo, hi) => { sbg.Begin(); a.SetSelectRange(cc, lo, hi); RcProbeUpdate(); };
-                sb.Committed += () => { sbg.End(); Sel = cc; DeferRebuild(); };
+                RcDragged(sb, (lo, hi) => a.SetSelectRange(cc, lo, hi), () => Sel = cc);
                 ToolTip.SetTip(sb, Loc.T("device.rack.zones.drag_the_edges_to_set_2"));
                 Grid.SetColumn(sb, 1); grid.Children.Add(sb);
             }

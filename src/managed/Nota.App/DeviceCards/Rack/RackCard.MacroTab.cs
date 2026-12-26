@@ -142,7 +142,7 @@ internal sealed partial class RackCardView
         range.HorizontalAlignment = HorizontalAlignment.Right;
         bool grouped = false;
         bar.Began += () => { if (!grouped) { BeginUndoGroup(); grouped = true; } };
-        bar.Committed += () => { if (grouped) { EndUndoGroup(); grouped = false; } };
+        bar.Committed += () => { if (grouped) { grouped = false; RcCloseStep(); } };
         bar.Changed += (lo, hi) =>
         {
             float l = (float)(min + lo * span), h = (float)(min + hi * span);

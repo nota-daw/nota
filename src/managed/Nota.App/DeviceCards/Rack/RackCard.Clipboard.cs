@@ -177,7 +177,23 @@ internal sealed partial class RackCardView
     {
         bool open = false;
         return (() => { if (open) return; open = true; BeginUndoGroup(); _ra.Checkpoint(); },
-                () => { if (!open) return; open = false; EndUndoGroup(); });
+                () => { if (!open) return; open = false; RcCloseStep(); });
+    }
+
+    // After Esc there is no step. The card is built again then, for the rack it shows was replaced.
+    private void RcCloseStep()
+    {
+        if (!ValueGrab.TakingBack) { EndUndoGroup(); return; }
+        _ctx.History?.CancelGroup();
+        DeferRebuild();
+    }
+
+    // A zone, a range or the selector dragged.
+    private void RcDragged(RackRangeBar bar, Action<int, int> set, Action? kept = null)
+    {
+        var step = RcEditGesture();
+        bar.Changed += (lo, hi) => { step.Begin(); set(lo, hi); RcProbeUpdate(); };
+        bar.Committed += () => { step.End(); kept?.Invoke(); DeferRebuild(); };
     }
 
     private void RcStep(Action set)

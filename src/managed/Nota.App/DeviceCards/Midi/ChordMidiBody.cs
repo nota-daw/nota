@@ -58,8 +58,7 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
 
     // Per-card editor state that survives rebuilds — UI only, not persisted.
     private sealed class Ui { public bool CustomPinned; public long EditTicks; }
-    private static readonly Dictionary<(int, int), Ui> UiState = new();
-    private static Ui UiFor(int track, int mi) { if (!UiState.TryGetValue((track, mi), out var u)) UiState[(track, mi)] = u = new Ui(); return u; }
+    private static readonly CardState<Ui> UiState = new();
 
     public double Width => 700;
     public bool FullBleed => true;
@@ -147,13 +146,21 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
         void End(int p) => automation.EndWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
         void Learn(Control c, int p, string name) => MidiLearn.Bind(c, MidiTarget.MidiDeviceParam(track, mi, p), name);
 
-        var ui = UiFor(track, mi);
+        var ui = UiState.At(ctx.PlaceOf(mi));
         bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
         void Edited() { ui.EditTicks = Stopwatch.GetTimestamp(); Refresh(); }
         void S(int p, double v) { devices.SetMidiEffectParameter(mi, p, (float)v); }
         void SetShift(int s, int st) { S(Voice1 + s, st); S(On1 + s, 1); ui.CustomPinned = false; Edited(); }
+        void Dragged(ChordShiftTrack bar, int s)
+        {
+            bool pinned = false;   // the type the drag found, which moving a shift may change
+            bar.Changed += v => SetShift(s, v);
+            bar.PutBack += (v, on) => { S(Voice1 + s, v); S(On1 + s, on ? 1 : 0); ui.CustomPinned = pinned; Edited(); };
+            bar.GestureBegin += () => { pinned = ui.CustomPinned; Begin(Voice1 + s); Begin(On1 + s); };
+            bar.GestureEnd += () => { End(Voice1 + s); End(On1 + s); };
+        }
         void ApplyType(int i)
         {
             if (Types[i].Shifts is not { } iv) { ui.CustomPinned = true; Edited(); return; }
@@ -421,8 +428,7 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
             Learn(dotHit, pOn, $"Shift {s + 1} on");
             var st = Mono("", Txt, 9); st.FontWeight = FontWeight.SemiBold; st.Width = 24;
             var ruler = new ChordShiftTrack { Height = 14, Margin = new Thickness(0, 0, 2, 0) };
-            ruler.Changed += v => SetShift(s, v);
-            ruler.GestureBegin += () => { Begin(pSt); Begin(pOn); }; ruler.GestureEnd += () => { End(pSt); End(pOn); };
+            Dragged(ruler, s);
             Learn(ruler, pSt, $"Shift {s + 1}");
             var iv = Mono("", Sub); iv.Width = 22; iv.TextAlignment = TextAlignment.Center;
             ValueEntry.Attach(ruler, ruler.EntryField($"Shift {s + 1}"));
@@ -480,8 +486,7 @@ internal sealed class ChordMidiBody : IMidiDeviceBody
         {
             int pSt = Voice1 + s, pOn = On1 + s;
             var bar = new ChordShiftTrack { Vertical = true };
-            bar.Changed += v => SetShift(s, v);
-            bar.GestureBegin += () => { Begin(pSt); Begin(pOn); }; bar.GestureEnd += () => { End(pSt); End(pOn); };
+            Dragged(bar, s);
             Learn(bar, pSt, $"Shift {s + 1}");
             ToolTip.SetTip(bar, Loc.F("device.chord.shift_drag_up_down_12", s + 1));
             ValueEntry.Attach(bar, bar.EntryField($"Shift {s + 1}"));
