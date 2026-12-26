@@ -1321,7 +1321,7 @@
     "FLOW|Nota.App:Nota.App.ModularView.ShowGlobalSidechainEditor(Nota.App.ModularView.GEdge)|": 37,
     "FLOW|Nota.App:Nota.App.MonolithInstrumentCard.Build(Nota.App.DeviceCardContext)|": 69,
     "FLOW|Nota.App:Nota.App.MosaicCreateWindow.PaintInstrument(Nota.Application.Mosaic.MappedInstrument?)|": 27,
-    "FLOW|Nota.App:Nota.App.MosaicInstrumentCard.Build(Nota.App.DeviceCardContext)|": 315,
+    "FLOW|Nota.App:Nota.App.MosaicInstrumentCard.Build(Nota.App.DeviceCardContext)|": 305,
     "FLOW|Nota.App:Nota.App.MosaicZoneMap.Render(Avalonia.Media.DrawingContext)|": 43,
     "FLOW|Nota.App:Nota.App.OperatorInstrumentCard.Build(Nota.App.DeviceCardContext)|": 81,
     "FLOW|Nota.App:Nota.App.ParamPickerPanel.Show(Avalonia.Controls.Control, string, Nota.Presentation.ParamPickerModel, System.Action<object>, bool)|": 29,
