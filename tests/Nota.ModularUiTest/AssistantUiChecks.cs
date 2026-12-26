@@ -179,6 +179,7 @@ internal static class AssistantUiChecks
             bool has = r.View.GetVisualDescendants().OfType<ConfirmationCard>().Single().IsKeyboardFocusWithin;
             check(has == want, $"the card takes the keyboard {name} ({has})");
             Tap(r.Window, PhysicalKey.Enter);
+            if (want) r.Until(() => r.Answers.Count > 0);   // the answer comes from another thread
             r.Settle();
             check(r.Answers.Count == (want ? 1 : 0), $"  so Return there {(want ? "allows" : "allows nothing")} ({r.Answers.Count})");
         }

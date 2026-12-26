@@ -530,7 +530,7 @@ internal static class ValueControlChecks
                     track = engine.Tracks.AddInstrument(InstrumentKind.Mosaic);
                     track.SetMosaicProgram(MosaicProgram.Single(wav, 60, "One zone").Serialize());
                     SpinWait.SpinUntil(() => track.TryGetMosaicStatus(out var status) && status.State == 2, 5000);
-                    var ui = MosaicInstrumentCard.Ui(track.Id);
+                    var ui = MosaicInstrumentCard.Ui(engine.ProjectGeneration, track.Id);
                     (ui.Tab, ui.Zone) = (tab, 0);
                 }
                 var ticks = new List<Action>();
@@ -546,10 +546,11 @@ internal static class ValueControlChecks
                 pump();
                 var faults = new List<string>();
                 int tried = 0;
-                foreach (var c in body.GetVisualDescendants().OfType<Control>().Where(c => (c is Knob or DragNumber) && c.IsEffectivelyVisible && c.IsEffectivelyEnabled).ToList())
+                foreach (var c in body.GetVisualDescendants().OfType<Control>().Where(c => (c is Knob or DragNumber || Number(c) is not null) && c.IsEffectivelyVisible && c.IsEffectivelyEnabled).ToList())
                 {
                     var at = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
                     ulong edits = engine.History.EditCount;
+                    string? shown = Number(c)?.Text;
                     window.MouseDown(at, MouseButton.Left);
                     window.MouseMove(at - new Vector(0, 25), RawInputModifiers.LeftMouseButton);
                     window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
@@ -557,7 +558,8 @@ internal static class ValueControlChecks
                     window.MouseUp(at, MouseButton.Left);
                     pump(); Thread.Sleep(30); pump();
                     tried++;
-                    if (engine.History.EditCount != edits) faults.Add($"{c.GetType().Name} {tried} ({(c is Knob k ? k.Value : ((DragNumber)c).Value):0.##})");
+                    if (engine.History.EditCount != edits) faults.Add($"{c.GetType().Name} {tried} ({(c is Knob k ? k.Value : c is DragNumber d ? d.Value : 0):0.##})");
+                    if (Number(c)?.Text != shown) faults.Add($"{shown} became {Number(c)?.Text}");
                 }
                 window.Close();
                 pump();
@@ -566,6 +568,9 @@ internal static class ValueControlChecks
         }
         finally { File.Delete(wav); }
     }
+
+    // Mosaic's own number boxes.
+    private static TextBlock? Number(Control c) => c is Border { Child: TextBlock text, Cursor: { } cursor } && cursor.ToString() == "SizeNorthSouth" ? text : null;
 
     // The bar's default is set after its constructor ran: the menu must still know it.
     private static void BarReset(Action<bool, string> check, Action pump)
