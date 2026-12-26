@@ -1,0 +1,550 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+//
+// The knobs, faders and bars under the hand (#1247, 054): a drag ends once however it ends, Esc puts
+// the value back and lets go, only the left button drags, and typing what a drag shows sets the same.
+
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
+using Nota.App;
+using Nota.Application.Editing;
+using Nota.Application;
+using Nota.Application.Mosaic;
+using Nota.Engine;
+using Nota.Presentation;
+
+internal static class ValueControlChecks
+{
+    // One control under test: its value now, and what it told its owner.
+    private sealed class Probe(string name, Control control, Func<double> value, Vector drag)
+    {
+        public readonly string Name = name;
+        public readonly Control Control = control;
+        public readonly Func<double> Value = value;
+        public readonly Vector Drag = drag;
+        public ValueField? Field;
+        public Func<bool>? Dragging;
+        public int Began, Ended;
+        public double Told = double.NaN;
+        public Probe Hook(Action<Action> begin, Action<Action> end) { begin(() => Began++); end(() => Ended++); return this; }
+        public string Gestures => $"{Began}/{Ended}";
+    }
+
+    private static readonly Vector Up = new(0, -21), Right = new(21, 0);
+
+    private static IEnumerable<Func<Probe>> Controls()
+    {
+        static string Pct(double n) => Math.Round(n * 100).ToString(CultureInfo.InvariantCulture) + " %";
+        yield return () => { var c = new Knob(0.5) { Format = Pct }; var p = new Probe("Knob", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v"); return p; };
+        yield return () => { var c = new DragNumber(120, 20, 300, 0.5, "0.00", dragSnap: 1) { Width = 60 }; var p = new Probe("DragNumber", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; return p; };
+        yield return () => { var c = new MiniFader(0.5, 1) { Width = 100 }; var p = new Probe("MiniFader", c, () => c.Value, Right).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
+        yield return () => { var c = new VFader(0.5, Brushes.White) { Height = 140 }; var p = new Probe("VFader", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct, 1); return p; };
+        yield return () => { var c = new MeterFader(0.5) { Height = 140 }; var p = new Probe("MeterFader", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct, 1); return p; };
+        yield return () => { var c = new PanBar(0.2); var p = new Probe("PanBar", c, () => c.Pan, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.PanChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v"); return p; };
+        yield return () => { var c = new PanKnob(0.2); var p = new Probe("PanKnob", c, () => c.Pan, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.PanChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
+        yield return () => { var c = new SliderTrack { Norm = 0.5, Width = 100 }; var p = new Probe("SliderTrack", c, () => c.Norm, Right).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.Changed += v => p.Told = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { var c = new RangeSliderTrack { Lo = 0.4, Hi = 0.9, Width = 100 }; var p = new Probe("RangeSliderTrack", c, () => c.Lo, Right).Hook(h => c.GestureBegin += _ => h(), h => c.GestureEnd += _ => h()); c.Changed += (k, v) => { p.Told = v; if (k == 0) c.Lo = v; else c.Hi = v; }; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { double db = 1.234; var c = new LvGainFader { Height = 100, Value = () => db }; c.Set(db, 12, manual: true, on: true); var p = new Probe("LvGainFader", c, () => db, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.Changed += v => { p.Told = db = v; c.Set(v, 12, true, true); }; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { var c = new ValueBar(0.5, Pct) { Width = 80, Default = 0.25 }; var p = new Probe("ValueBar", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; return p; };
+        yield return () => { var c = new PerformWheel { Norm = 0.5, Height = 100 }; var p = new Probe("PerformWheel", c, () => c.Norm, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
+    }
+
+    public static void Run(Action<bool, string> check, Action pump, string? shots)
+    {
+        foreach (var make in Controls())
+        {
+            Cancelled(make(), check, pump);
+            Released(make(), check, pump);
+            Removed(make(), check, pump);
+            OtherButtons(make(), check, pump);
+            Typed(make, check, pump);
+        }
+        Undo(check, pump);
+        BarReset(check, pump);
+        ClipTempo(check, pump);
+        Programs(check, pump);
+        NearCentre(check, pump);
+        KeyboardGone(check, pump);
+        Recorded(check, pump);
+        if (shots is not null) Shoot(pump, shots);
+    }
+
+    private sealed class Stage : IDisposable
+    {
+        public readonly Window Window;
+        public readonly StackPanel Panel;
+        public readonly Probe Probe;
+        public readonly List<Key> Keys = [];   // the keys that got as far as the window
+        private readonly Point _from;
+        private readonly Action _pump;
+
+        public Stage(Probe probe, Action pump)
+        {
+            (Probe, _pump) = (probe, pump);
+            probe.Control.HorizontalAlignment = HorizontalAlignment.Left;
+            Panel = new StackPanel { Margin = new Thickness(60), Children = { probe.Control, new TextBox { Width = 80, Classes = { "field" } } } };
+            Window = new Window { Width = 360, Height = 360, Content = Panel };
+            Window.KeyDown += (_, e) => Keys.Add(e.Key);
+            Window.Show();
+            pump();
+            _from = probe.Control.TranslatePoint(new Point(probe.Control.Bounds.Width * 0.5, probe.Control.Bounds.Height / 2), Window)!.Value;
+        }
+
+        public void Press(MouseButton button = MouseButton.Left) { Window.MouseDown(_from, button); _pump(); }
+        public void Move(double by = 1, RawInputModifiers held = RawInputModifiers.LeftMouseButton) { Window.MouseMove(_from + Probe.Drag * by, held); _pump(); }
+        public void Release(double by = 1, MouseButton button = MouseButton.Left) { Window.MouseUp(_from + Probe.Drag * by, button); _pump(); }
+        public void Down(PhysicalKey key) { Window.KeyPressQwerty(key, RawInputModifiers.None); _pump(); }
+        public void Up(PhysicalKey key) { Window.KeyReleaseQwerty(key, RawInputModifiers.None); _pump(); }
+        public void Dispose() { Window.Close(); _pump(); }
+    }
+
+    private static void Cancelled(Probe p, Action<bool, string> check, Action pump)
+    {
+        using var s = new Stage(p, pump);
+        double start = p.Value();
+        s.Press();
+        s.Move();
+        double moved = p.Value();
+        s.Down(PhysicalKey.Escape);
+        check(moved != start && p.Value() == start && p.Told == start, $"{p.Name}: Esc puts the value back ({start:0.###} -> {moved:0.###} -> {p.Value():0.###}, told {p.Told:0.###})");
+        check(p.Gestures == "1/1" && p.Dragging?.Invoke() is null or false, $"{p.Name}: and ends the drag once ({p.Gestures})");
+        s.Move(2);
+        check(p.Value() == start, $"{p.Name}: the pointer, still down, moves nothing more ({p.Value():0.###})");
+        s.Down(PhysicalKey.Escape);
+        check(s.Keys.Count == 0, $"{p.Name}: Esc held down goes no further ({s.Keys.Count})");
+        s.Up(PhysicalKey.Escape);
+        s.Release(2);
+        check(p.Gestures == "1/1", $"{p.Name}: letting go of the button after it ends nothing again ({p.Gestures})");
+        s.Down(PhysicalKey.Escape);
+        s.Up(PhysicalKey.Escape);
+        check(s.Keys is [Key.Escape], $"{p.Name}: the next Esc is the window's ({s.Keys.Count})");
+        Thread.Sleep(600);   // or it is a double-click
+        s.Press(); s.Move(); s.Release();
+        check(p.Value() != start && p.Gestures == "2/2", $"{p.Name}: and the control drags again ({p.Value():0.###}, {p.Gestures})");
+    }
+
+    private static void Released(Probe p, Action<bool, string> check, Action pump)
+    {
+        using var s = new Stage(p, pump);
+        s.Press(); s.Move();
+        double moved = p.Value();
+        s.Release();
+        check(p.Value() == moved && p.Gestures == "1/1", $"{p.Name}: a release keeps the value and ends the drag once ({p.Gestures})");
+    }
+
+    private static void Removed(Probe p, Action<bool, string> check, Action pump)
+    {
+        using var s = new Stage(p, pump);
+        s.Press(); s.Move();
+        s.Panel.Children.Remove(p.Control);
+        pump();
+        s.Move(2);
+        s.Release(2);
+        check(p.Gestures == "1/1", $"{p.Name}: removed under the hand, the drag ends once ({p.Gestures})");
+    }
+
+    private static void OtherButtons(Probe p, Action<bool, string> check, Action pump)
+    {
+        using var s = new Stage(p, pump);
+        double start = p.Value();
+        s.Press(MouseButton.Right); s.Move(1, RawInputModifiers.RightMouseButton); s.Release(1, MouseButton.Right);
+        check(p.Value() == start && p.Gestures == "0/0", $"{p.Name}: the right button drags nothing ({p.Value():0.###}, {p.Gestures})");
+        s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape);   // a menu it may have opened
+        s.Press(); s.Move(); s.Press(MouseButton.Right); s.Release(1, MouseButton.Right); s.Release();
+        check(p.Began == p.Ended, $"{p.Name}: the right button during a drag leaves no gesture open ({p.Gestures})");
+    }
+
+    // Case 1: the text a drag leaves on the read-out, typed into another copy, sets what the read-out shows.
+    private static void Typed(Func<Probe> make, Action<bool, string> check, Action pump)
+    {
+        var dragged = make();
+        if (dragged.Field is not { } from) return;
+        using (var s = new Stage(dragged, pump)) { s.Press(); s.Move(); s.Release(); }
+        string shown = from.TextAt(from.Get());
+        var typed = make();
+        ValueEntry.Commit(typed.Field!, shown);
+        string now = typed.Field!.TextAt(typed.Field.Get());
+        check(now == shown && typed.Gestures == "1/1", $"{typed.Name}: typing \"{shown}\" shows \"{now}\", as one gesture ({typed.Gestures})");
+    }
+
+    // A volume dragged and dropped with Esc is not an edit.
+    private static void Undo(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        var track = engine.Tracks.AddInstrument();
+        pump();
+        float Volume() => track.TryGetSnapshot(out var now) ? now.Volume : -1;
+        double was = Volume();
+        MiniFader Fader()
+        {
+            var fader = new MiniFader(Volume()) { Width = 100 };
+            var undo = new MixGesture(engine.Mixer, MixGestureTarget.Volume(track.Id));
+            fader.GestureBegin += undo.Begin;
+            fader.GestureEnd += undo.End;
+            fader.ValueChanged += v => undo.Change(v, x => track.SetVolume((float)x));
+            return fader;
+        }
+        engine.History.Clear();
+        using (var s = new Stage(new Probe("volume", Fader(), () => Volume(), -Right), pump))
+        {
+            s.Press(); s.Move();
+            double during = Volume();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            check(during != was && Math.Abs(Volume() - was) < 1e-6 && !engine.History.CanUndo,
+                $"a volume drag dropped with Esc leaves no undo step ({was:0.###} -> {during:0.###} -> {Volume():0.###}, {engine.History.CanUndo})");
+            s.Press(); s.Move(); s.Release();
+            double kept = Volume();
+            check(engine.History.Undo() && Math.Abs(Volume() - was) < 1e-6 && !engine.History.CanUndo, $"one kept is one step ({was:0.###} -> {kept:0.###} -> {Volume():0.###})");
+        }
+    }
+
+    // A pan inside the drag's centre detent comes back as it was.
+    private static void NearCentre(Action<bool, string> check, Action pump)
+    {
+        var pan = new PanBar(0.02);
+        using var s = new Stage(new Probe("PanBar", pan, () => pan.Pan, Up), pump);
+        s.Press(); s.Move();
+        s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+        check(pan.Pan == 0.02, $"PanBar: Esc brings back a pan just off the centre ({pan.Pan:0.###})");
+    }
+
+    // Esc let go over another app: this window never sees it, and the next Esc is a new press.
+    private static void KeyboardGone(Action<bool, string> check, Action pump)
+    {
+        var knob = new Knob(0.5);
+        using var s = new Stage(new Probe("Knob", knob, () => knob.Value, Up), pump);
+        s.Press(); s.Move();
+        s.Down(PhysicalKey.Escape); s.Release();
+        var platform = s.Window.PlatformImpl!;
+        ((Action?)platform.GetType().GetProperty("Deactivated")!.GetValue(platform))?.Invoke();
+        ((Action?)platform.GetType().GetProperty("Activated")!.GetValue(platform))?.Invoke();
+        pump();
+        s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape);
+        check(s.Keys is [Key.Escape], $"Knob: after another app had the keyboard, Esc is a new press ({s.Keys.Count})");
+    }
+
+    // A drag that records automation: kept, it is one step; dropped with Esc, the lane is as it was.
+    private static void Recorded(Action<bool, string> check, Action pump)
+    {
+        var vm = App.Services.GetRequiredService<MainWindowViewModel>();
+        var engine = vm.Engine;
+        engine.Audio.Stop();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        pump();
+        var track = engine.Tracks.AddInstrument();
+        int lane = track.Automation.Add(AutomationTarget.Volume, -1, -1);
+        AutomationPoint[] drawn = [new(0, 0.4f), new(64, 0.4f)];
+        track.Automation.SetPoints(lane, drawn);
+        engine.History.Clear();
+        string Lane() => string.Join(" ", track.Automation.GetPoints(lane).Select(p => $"{p.Beat:0.#}:{p.Value:0.##}"));
+        string was = Lane();
+        Probe Volume()
+        {
+            var fader = new MiniFader(0.4) { Width = 100 };
+            var undo = new MixGesture(engine.Mixer, MixGestureTarget.Volume(track.Id));
+            fader.GestureBegin += () => { engine.Automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, ""); undo.Begin(); };
+            fader.GestureEnd += () => { engine.Automation.EndWrite(track, AutomationTarget.Volume, -1, -1, ""); undo.End(); };
+            fader.ValueChanged += v => undo.Change(v, x => track.SetVolume((float)x));
+            return new("volume", fader, () => fader.Value, Right);
+        }
+        var block = new float[4096];
+        void Play() { for (int i = 0; i < 12; i++) { engine.RenderOffline(block, 2048, 48000); engine.Poll(); } pump(); }
+        engine.Automation.IsRecording = true;
+        engine.Transport.Play();
+        Play();
+        using (var s = new Stage(Volume(), pump))
+        {
+            s.Press(); s.Move(); Play();
+            string during = Lane();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(during != was && Lane() == was && !engine.History.CanUndo && !engine.History.CanRedo,
+                $"Esc takes back the automation a drag recorded ({was} -> {during} -> {Lane()}, undo {engine.History.CanUndo})");
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play(); s.Release();
+            string kept = Lane();
+            check(kept != was && engine.History.Undo() && Lane() == was && !engine.History.CanUndo, $"one kept is one undo step ({kept} -> {Lane()}, undo {engine.History.CanUndo})");
+        }
+        // What else changed during the drag is not the drag's to take back.
+        var other = engine.Tracks.AddInstrument();
+        int clip = other.Clips.AddMidi(0, 4);
+        engine.History.Clear();
+        using (var s = new Stage(Volume(), pump))
+        {
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            other.Clips.Remove(clip);
+            string during = Lane();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            bool gone = !other.Clips.TryGetSnapshot(0, out _);
+            check(during != was && Lane() == was && gone, $"Esc keeps an edit made during the drag ({was} -> {during} -> {Lane()}, clip gone {gone})");
+            check(engine.History.Undo() && other.Clips.TryGetSnapshot(0, out _) && Lane() == was, $"and Undo takes that edit back alone ({Lane()})");
+
+            // Going round a loop, a controller writes over its points: as many as before, and no edit counted.
+            int looped = other.Automation.Add(AutomationTarget.Pan, -1, -1);
+            other.Automation.SetPoints(looped, [new(0, 0.2f), new(4, 0.2f)]);
+            var written = new AutomationPoint[] { new(0, 0.8f), new(4, 0.8f) };
+            engine.History.Clear();
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            during = Lane();
+            engine.History.Suspend();
+            other.Automation.SetPoints(looped, written);
+            engine.History.Resume();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(during != was && Lane() == was && other.Automation.GetPoints(looped).SequenceEqual(written),
+                $"Esc keeps what a controller wrote over its own points ({string.Join(" ", other.Automation.GetPoints(looped).Select(p => p.Value))})");
+            other.Automation.Remove(looped);
+
+            // A knob on a controller keeps writing its own lane, begun before the drag.
+            engine.History.Clear();
+            engine.Automation.BeginWrite(other, AutomationTarget.Pan, -1, -1, "", latch: true);
+            other.SetPan(0.5f);
+            Play();
+            int Pan() => other.Automation.GetPoints(0).Length;
+            int turned = Pan();
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            int more = Pan();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(turned > 0 && more > turned && Pan() >= more && Lane() == was, $"and what a controller records meanwhile ({turned} -> {more} -> {Pan()} points)");
+        }
+        engine.Transport.Stop();
+        engine.Poll();
+        int lanes = other.Automation.Count;
+        var panner = new MiniFader(0.5) { Width = 100 };
+        panner.GestureBegin += () => engine.Automation.BeginWrite(track, AutomationTarget.Pan, -1, -1, "");
+        panner.GestureEnd += () => engine.Automation.EndWrite(track, AutomationTarget.Pan, -1, -1, "");
+        panner.ValueChanged += v => track.SetPan((float)(v * 2 - 1));
+        engine.Transport.Play();
+        Play();
+        using (var s = new Stage(new Probe("pan", panner, () => panner.Value, Right), pump))
+        {
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            int made = track.Automation.Count;
+            other.Clips.AddMidi(8, 4);
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(made == 2 && track.Automation.Count == 1 && other.Automation.Count == lanes, $"and a lane the drag made goes ({made} -> {track.Automation.Count})");
+        }
+        // A meter fader begins its write once it moves: a controller that began in between keeps its recording.
+        engine.Transport.Stop();
+        engine.Poll();
+        var strip = engine.Tracks.AddInstrument();
+        var slow = new MeterFader(0.5) { Height = 100 };
+        slow.GestureBegin += () => engine.Automation.BeginWrite(strip, AutomationTarget.Volume, -1, -1, "");
+        slow.GestureEnd += () => engine.Automation.EndWrite(strip, AutomationTarget.Volume, -1, -1, "");
+        slow.ValueChanged += v => strip.SetVolume((float)v);
+        int Points(AutomationTarget target) => Enumerable.Range(0, strip.Automation.Count)
+            .Where(i => strip.Automation.TryGetInfo(i, out var l) && l.Target == target).Sum(i => strip.Automation.GetPoints(i).Length);
+        engine.Transport.Play();
+        Play();
+        using (var s = new Stage(new Probe("meter", slow, () => slow.Value, Up), pump))
+        {
+            Thread.Sleep(600);
+            s.Press();
+            engine.Automation.BeginWrite(strip, AutomationTarget.Pan, -1, -1, "", latch: true);
+            Play();
+            s.Move(); Play();
+            int wrote = Points(AutomationTarget.Volume);
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            check(wrote > 0 && Points(AutomationTarget.Volume) == 0 && Points(AutomationTarget.Pan) > 0,
+                $"a controller that began before the drag wrote keeps its recording ({Points(AutomationTarget.Pan)} points, the drag's {wrote} -> {Points(AutomationTarget.Volume)})");
+        }
+        // A controller that began on a later lane of the same track goes on recording.
+        engine.Transport.Stop();
+        engine.Poll();
+        var fresh = engine.Tracks.AddInstrument();
+        var knob = new MiniFader(0.5) { Width = 100 };
+        knob.GestureBegin += () => engine.Automation.BeginWrite(fresh, AutomationTarget.Volume, -1, -1, "");
+        knob.GestureEnd += () => engine.Automation.EndWrite(fresh, AutomationTarget.Volume, -1, -1, "");
+        knob.ValueChanged += v => fresh.SetVolume((float)v);
+        engine.Transport.Play();
+        Play();
+        using (var s = new Stage(new Probe("volume", knob, () => knob.Value, Right), pump))
+        {
+            Thread.Sleep(600);
+            s.Press(); s.Move(); Play();
+            engine.Automation.BeginWrite(fresh, AutomationTarget.Pan, -1, -1, "", latch: true);
+            Play();
+            s.Down(PhysicalKey.Escape); s.Up(PhysicalKey.Escape); s.Release();
+            pump();
+            int Turned() => Enumerable.Range(0, fresh.Automation.Count).Where(i => fresh.Automation.TryGetInfo(i, out var l) && l.Target == AutomationTarget.Pan).Sum(i => fresh.Automation.GetPoints(i).Length);
+            int volume = Enumerable.Range(0, fresh.Automation.Count).Where(i => fresh.Automation.TryGetInfo(i, out var l) && l.Target == AutomationTarget.Volume).Sum(i => fresh.Automation.GetPoints(i).Length);
+            int then = Turned();
+            Play();
+            check(volume == 0 && then > 0 && Turned() > then, $"a controller on a later lane goes on recording ({then} -> {Turned()} points, {volume} left of the drag)");
+        }
+        engine.Automation.IsRecording = false;
+        engine.Transport.Stop();
+        typeof(MainWindow).GetField("_closeConfirmed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(window, true);
+        window.Close();
+        pump();
+    }
+
+    // The clip's tempo is written on release. A click and a drag taken back write nothing.
+    private static void ClipTempo(Action<bool, string> check, Action pump)
+    {
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        string wav = Path.Combine(Path.GetTempPath(), "nota-tempo-" + Guid.NewGuid().ToString("N") + ".wav");
+        EditorRegressionChecks.WriteTone(wav);
+        try
+        {
+            using var engine = new Engine();
+            engine.Audio.Stop();
+            var track = engine.Tracks.AddAudio();
+            int clip = track.Clips.AddAudio(wav, 0);
+            int edits = 0;
+            var editor = new AudioClipEditorView(engine, track, clip, NotaPalette.Accent, () => edits++);
+            // As after Detect tempo and Warp off.
+            typeof(AudioClipEditorView).GetField("_detectedBpm", Private)!.SetValue(editor, 100.0);
+            typeof(AudioClipEditorView).GetMethod("SyncTempo", Private)!.Invoke(editor, null);
+            var tempo = (DragNumber)typeof(AudioClipEditorView).GetField("_tempo", Private)!.GetValue(editor)!;
+            var window = new Window { Width = 1300, Height = 1000, Content = editor };
+            window.Show();
+            pump();
+            tempo.BringIntoView();
+            pump();
+            bool Warped() => (bool)typeof(AudioClipEditorView).GetField("_warpEnabled", Private)!.GetValue(editor)!;
+            string State() => $"warp {Warped()}, {edits} edits, {tempo.Value:0.##} BPM";
+            var at = tempo.TranslatePoint(new Point(tempo.Bounds.Width / 2, tempo.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+            pump();
+            check(!Warped() && edits == 0, $"clip tempo: a click leaves Warp off ({State()})");
+            Thread.Sleep(600);   // not a double click
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseMove(at - new Vector(0, 30), RawInputModifiers.LeftMouseButton);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.MouseUp(at, MouseButton.Left);
+            pump();
+            check(!Warped() && edits == 0 && tempo.Value == 100, $"clip tempo: so does a drag that Esc took back ({State()})");
+            Thread.Sleep(600);
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseMove(at - new Vector(0, 30), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(at, MouseButton.Left);
+            pump();
+            check(Warped() && edits == 1, $"clip tempo: one that is kept turns it on ({State()})");
+            window.Close();
+            pump();
+        }
+        finally { File.Delete(wav); }
+    }
+
+    // The sampler's slicing and Mosaic's zones are written on release too. A drag taken back leaves the program,
+    // with its hand-made cuts, and the undo history alone.
+    private static void Programs(Action<bool, string> check, Action pump)
+    {
+        string wav = Path.Combine(Path.GetTempPath(), "nota-slices-" + Guid.NewGuid().ToString("N") + ".wav");
+        EditorRegressionChecks.WriteTone(wav);
+        try
+        {
+            foreach (var (name, tab) in new[] { ("Sampler", 0), ("Mosaic", 0), ("Mosaic", 1), ("Mosaic", 2), ("Mosaic", 3) })
+            {
+                using var engine = new Engine();
+                engine.Audio.Stop();
+                Track track;
+                if (name == "Sampler")
+                {
+                    track = engine.Tracks.AddSampler(wav, 60, false);
+                    track.SetInstrumentStateUndoable(new SamplerSliceProgram { Enabled = true, Bpm = 120, Cuts = [new(2400, true)] }.Encode());
+                }
+                else
+                {
+                    track = engine.Tracks.AddInstrument(InstrumentKind.Mosaic);
+                    track.SetMosaicProgram(MosaicProgram.Single(wav, 60, "One zone").Serialize());
+                    SpinWait.SpinUntil(() => track.TryGetMosaicStatus(out var status) && status.State == 2, 5000);
+                    var ui = MosaicInstrumentCard.Ui(track.Id);
+                    (ui.Tab, ui.Zone) = (tab, 0);
+                }
+                var ticks = new List<Action>();
+                var context = new DeviceCardContext(track.Id, ticks.Add, () => { }, (_, _, _, _) => { }, v => ticks.Add(v),
+                    _ => { }, () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { },
+                    targetTrack: track, tracks: engine.Tracks, audio: engine.Audio, history: engine.History,
+                    midi: engine.Midi, transport: engine.Transport, samples: new Nota.Application.Samples.SampleProvenance(engine.Tracks));
+                var body = new InstrumentCardFactory().Resolve(track.Devices.InstrumentKind, true).Build(context);
+                var window = new Window { Width = 900, Height = 260, Content = body };
+                window.Show();
+                pump();
+                foreach (var tick in ticks) tick();
+                pump();
+                var faults = new List<string>();
+                int tried = 0;
+                foreach (var c in body.GetVisualDescendants().OfType<Control>().Where(c => (c is Knob or DragNumber || Number(c) is not null) && c.IsEffectivelyVisible && c.IsEffectivelyEnabled).ToList())
+                {
+                    var at = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
+                    ulong edits = engine.History.EditCount;
+                    string? shown = Number(c)?.Text;
+                    window.MouseDown(at, MouseButton.Left);
+                    window.MouseMove(at - new Vector(0, 25), RawInputModifiers.LeftMouseButton);
+                    window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                    window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                    window.MouseUp(at, MouseButton.Left);
+                    pump(); Thread.Sleep(30); pump();
+                    tried++;
+                    if (engine.History.EditCount != edits) faults.Add($"{c.GetType().Name} {tried} ({(c is Knob k ? k.Value : c is DragNumber d ? d.Value : 0):0.##})");
+                    if (Number(c)?.Text != shown) faults.Add($"{shown} became {Number(c)?.Text}");
+                }
+                window.Close();
+                pump();
+                check(tried > 0 && faults.Count == 0, $"{name}{(name == "Mosaic" ? $" tab {tab}" : "")}: Esc during a drag writes nothing ({tried} controls; {string.Join(", ", faults)})");
+            }
+        }
+        finally { File.Delete(wav); }
+    }
+
+    // Mosaic's own number boxes.
+    private static TextBlock? Number(Control c) => c is Border { Child: TextBlock text, Cursor: { } cursor } && cursor.ToString() == "SizeNorthSouth" ? text : null;
+
+    // The bar's default is set after its constructor ran: the menu must still know it.
+    private static void BarReset(Action<bool, string> check, Action pump)
+    {
+        var bar = new ValueBar(0.5, v => v.ToString("0.00", CultureInfo.InvariantCulture)) { Width = 80, Default = 0.25 };
+        var window = new Window { Width = 200, Height = 100, Content = bar };
+        window.Show();
+        pump();
+        var reset = ValueEntry.MenuItems(bar).OfType<MenuItem>().Last();
+        check(reset.IsEnabled, $"ValueBar: Reset to default is there in the menu ({reset.IsEnabled})");
+        window.Close();
+    }
+
+    private static void Shoot(Action pump, string shots)
+    {
+        Directory.CreateDirectory(shots);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(20) };
+        var knob = new Knob(0.5) { VerticalAlignment = VerticalAlignment.Center };
+        var fader = new MiniFader(0.5, 1) { Width = 120, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.AddRange([knob, fader]);
+        var window = new Window { Width = 260, Height = 90, Content = row };
+        window.Show();
+        pump();
+        void Shot(string name) { pump(); window.CaptureRenderedFrame()?.Save(Path.Combine(shots, name + ".png")); }
+        var at = fader.TranslatePoint(new Point(60, 8), window)!.Value;
+        Shot("rest");
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseMove(at + new Vector(40, 0), RawInputModifiers.LeftMouseButton);
+        Shot("dragged");
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Shot("escape");
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.MouseUp(at, MouseButton.Left);
+        window.Close();
+        pump();
+    }
+}

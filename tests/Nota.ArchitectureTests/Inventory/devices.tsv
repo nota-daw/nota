@@ -122,6 +122,7 @@ src/managed/Nota.App/DeviceCards/Midi/RandomMidiBody.cs	RandomMidiBody	035-midi-
 src/managed/Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	ScaleMidiBody	035-midi-cards	seed	verified	ScaleMidiBody	MidiCardsChecks	specs/128-avalonia-ui-refactor/evidence/midi-cards.md	retained
 src/managed/Nota.App/DeviceCards/Midi/VelocityMidiBody.cs	VelocityMidiBody	035-midi-cards	seed	verified	VelocityMidiBody	MidiCardsChecks	specs/128-avalonia-ui-refactor/evidence/midi-cards.md	retained
 src/managed/Nota.App/DeviceCards/Midi/VelocityMidiBody.cs	VelocityModel	035-midi-cards	seed	verified	VelocityModel	MidiCardsChecks	specs/128-avalonia-ui-refactor/evidence/midi-cards.md	retained
+src/managed/Nota.App/DeviceCards/Mosaic/MosaicNumBox.cs	MosaicNumBox	054-values	added	verified	MosaicNumBox	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicCurveView	030-mosaic	seed	verified	MosaicCurveView	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap	030-mosaic	seed	verified	MosaicZoneMap	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap.Drag	030-mosaic	seed	verified	MosaicZoneMap.Drag	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained

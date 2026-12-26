@@ -295,7 +295,7 @@ internal static class EditorRegressionChecks
     }
 
     // Two seconds of a 220 Hz tone, 16-bit mono.
-    private static void WriteTone(string path)
+    internal static void WriteTone(string path)
     {
         const int rate = 48000, frames = rate * 2;
         using var w = new BinaryWriter(File.Create(path));

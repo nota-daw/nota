@@ -70,7 +70,8 @@ internal static class UprightBar
 internal sealed class LvGainFader : Control
 {
     private double _db, _max = 12;
-    private bool _manual, _on = true, _drag;
+    private readonly ValueGrab _grab;
+    private bool _manual, _on = true;
     private double _y0, _v0;
 
     /// <summary>The manual gain (dB) at the start of a drag.</summary>
@@ -79,9 +80,9 @@ internal sealed class LvGainFader : Control
     public event Action? GestureEnd;
     public event Action<double>? Changed;   // new gain in dB
     public event Action? ResetRequested;
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
-    public LvGainFader() { Width = 14; }
+    public LvGainFader() { Width = 14; _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); }); }
 
     public void Set(double db, double maxDb, bool manual, bool on)
     {
@@ -95,37 +96,32 @@ internal sealed class LvGainFader : Control
         base.OnPointerPressed(e);
         if (!_manual || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(); e.Handled = true; return; }
-        _v0 = Value?.Invoke() ?? _db; _y0 = e.GetPosition(this).Y; _drag = true;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        double start = Value?.Invoke() ?? _db;
+        if (!_grab.Take(e, () => Changed?.Invoke(start))) return;
+        _v0 = start; _y0 = e.GetPosition(this).Y;
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (!_drag) return;
+        if (!_grab.Held) return;
         bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         // Full range (−max … +max) over ~140 px, fine steps with a modifier.
         double d = (_y0 - e.GetPosition(this).Y) / 140.0 * 2 * _max * (fine ? 0.1 : 1);
         Changed?.Invoke(Math.Round(Math.Clamp(_v0 + d, -_max, _max) * 10) / 10);
     }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; InvalidateVisual(); e.Pointer.Capture(null); GestureEnd?.Invoke();
+        _grab.LetGo();
     }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
-    }
-
     public override void Render(DrawingContext ctx)
     {
         // A bipolar bar: it fills from 0 dB toward the gain, in ink 4 while off and in the
         // tertiary ink when the gain is automatic rather than set by hand.
         double n = 0.5 + Math.Clamp(_db / _max, -1, 1) / 2;
-        UprightBar.Draw(ctx, this, n, _drag, bipolar: true, dim: !_on,
+        UprightBar.Draw(ctx, this, n, _grab.Held, bipolar: true, dim: !_on,
             ink: _manual ? null : NotaPalette.TextTertiary);
     }
 }

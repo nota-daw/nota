@@ -29,7 +29,7 @@ internal sealed class PerformWheel : Control
     private static readonly IBrush BarOff = NotaPalette.TextTertiary;
 
     private double _norm;
-    private bool _drag;
+    private readonly ValueGrab _grab;
     private double _startY, _startV;
 
     /// <summary>Value restored on double-click, and sprung back to when <see cref="Spring"/>.</summary>
@@ -38,7 +38,7 @@ internal sealed class PerformWheel : Control
     /// <summary>True for a pitch wheel: it snaps back to <see cref="Default"/> on release.</summary>
     public bool Spring { get; init; }
 
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     public event Action<double>? ValueChanged;
     public event Action? GestureBegin;
@@ -46,6 +46,7 @@ internal sealed class PerformWheel : Control
 
     public PerformWheel()
     {
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); if (Spring) Write(Default); GestureEnd?.Invoke(); });
         Width = 16;
         Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
         Focusable = false;
@@ -63,44 +64,24 @@ internal sealed class PerformWheel : Control
         var pt = e.GetCurrentPoint(this);
         if (!pt.Properties.IsLeftButtonPressed) return;   // right-click bubbles to the CV / learn menu
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { GestureBegin?.Invoke(); Write(Default); GestureEnd?.Invoke(); e.Handled = true; return; }
-        _drag = true; _startY = pt.Position.Y; _startV = _norm;
+        if (!_grab.Take(e, () => Write(_startV))) return;
+        _startY = pt.Position.Y; _startV = _norm;
         GestureBegin?.Invoke();
-        e.Pointer.Capture(this);
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         double fine = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control)
                    || e.KeyModifiers.HasFlag(KeyModifiers.Meta) ? 0.25 : 1.0;
         Write(_startV + (_startY - e.GetPosition(this).Y) / Travel * fine);
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (!_drag) return;
-        _drag = false; InvalidateVisual();
-        e.Pointer.Capture(null);
-        if (Spring) Write(Default);
-        GestureEnd?.Invoke();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        LetGo();   // capture taken away mid-drag (the window deactivates)
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     /// <summary>End a drag from outside: spring back, end the gesture and drop the accent. The pointer
     /// does nothing more until it is pressed again.</summary>
-    public void LetGo()
-    {
-        if (!_drag) return;
-        _drag = false; InvalidateVisual();
-        if (Spring) Write(Default);
-        GestureEnd?.Invoke();
-    }
+    public void LetGo() => _grab.LetGo();
 
     /// <summary>The wheel as a typeable value (a held wheel — not a spring one, which would not stay put).</summary>
     internal ValueField EntryField(string name, Func<double, string> fmt)
@@ -140,6 +121,6 @@ internal sealed class PerformWheel : Control
         // The value bar, on the face's centreline. Pitch rests in the middle of the well.
         double y = faceY + faceH / 2;
         bool live = Math.Abs(_norm - Default) > 1e-3;
-        ctx.DrawRectangle(_drag ? NotaPalette.Accent : live ? Bar : BarOff, null, new Rect(1.5, y - 1, w - 3, 2), NotaSkin.MapRadius(1), NotaSkin.MapRadius(1));
+        ctx.DrawRectangle(_grab.Held ? NotaPalette.Accent : live ? Bar : BarOff, null, new Rect(1.5, y - 1, w - 3, 2), NotaSkin.MapRadius(1), NotaSkin.MapRadius(1));
     }
 }

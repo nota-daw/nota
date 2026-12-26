@@ -26,6 +26,7 @@ internal sealed class RangeSliderTrack : Control, IValueHandles
     private const double LineW = SliderTrack.LineW;
 
     private double _lo, _hi = 1, _lastX;
+    private readonly ValueGrab _grab;
     private int _drag = -1, _hover = -1;
 
     public double Lo { get => _lo; set { value = Math.Clamp(value, 0, 1); if (value == _lo) return; _lo = value; InvalidateVisual(); } }
@@ -43,6 +44,13 @@ internal sealed class RangeSliderTrack : Control, IValueHandles
 
     public RangeSliderTrack()
     {
+        _grab = new ValueGrab(this, () =>
+        {
+            int handle = _drag;
+            _drag = -1;
+            InvalidateVisual();
+            GestureEnd?.Invoke(handle);
+        });
         Height = SliderTrack.Height0;
         MinWidth = 40;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
@@ -68,12 +76,13 @@ internal sealed class RangeSliderTrack : Control, IValueHandles
             e.Handled = true;
             return;
         }
-        _lastX = e.GetPosition(this).X;
-        _drag = Nearer(_lastX);
-        e.Pointer.Capture(this);
+        double x = e.GetPosition(this).X, lo = _lo, hi = _hi;
+        int handle = Nearer(x);
+        if (!_grab.Take(e, () => Changed?.Invoke(handle, handle == 0 ? lo : hi))) return;
+        _lastX = x;
+        _drag = handle;
         GestureBegin?.Invoke(_drag);
         InvalidateVisual();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -95,25 +104,12 @@ internal sealed class RangeSliderTrack : Control, IValueHandles
         Changed?.Invoke(_drag, v);
     }
 
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
+
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
         if (_hover != -1) { _hover = -1; InvalidateVisual(); }
-    }
-
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (_drag < 0) return;
-        int d = _drag; _drag = -1;
-        e.Pointer.Capture(null);
-        GestureEnd?.Invoke(d);
-        InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag >= 0) { int d = _drag; _drag = -1; InvalidateVisual(); GestureEnd?.Invoke(d); }
-        base.OnPointerCaptureLost(e);
     }
 
     public override void Render(DrawingContext ctx)

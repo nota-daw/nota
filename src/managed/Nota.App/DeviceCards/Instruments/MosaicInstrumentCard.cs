@@ -215,7 +215,7 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             var value = new TextBlock { Text = fmt(), Foreground = TextPrimary };
             var knob = new Knob(getNorm(), 1.0) { Accent = true, ArcColor = arc, Default = def, Width = size, Height = size };
             knob.ValueChanged += v => { setNorm(v); value.Text = fmt(); Refresh(); };
-            knob.GestureEnd += () => Commit();
+            knob.GestureEnd += ValueGrab.Kept(() => Commit());
             readouts.Add(() => { if (knob.Dragging) return; double v = getNorm(); if (Math.Abs(v - knob.Value) > 1e-4) knob.Value = v; value.Text = fmt(); });
             var cell = KnobCell(label, knob, value, 52);
             cell.VerticalAlignment = VerticalAlignment.Center;
@@ -275,42 +275,21 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         }
 
         // A small number box: drag up / down (Shift fine), wheel, double-click resets.
-        Border NumBox(Func<string> text, Action<int> step, Action? reset = null, double width = 44, string? tip = null, Action? done = null)
+        MosaicNumBox NumBox(Func<string> text, Action<int> step, Func<Action> begin, Action? reset = null, double width = 44, string? tip = null, Action? done = null)
         {
-            var tb = Mono(text(), TextPrimary, 9);
-            tb.HorizontalAlignment = HorizontalAlignment.Center;
-            var b = new Border
-            {
-                Height = 17, MinWidth = width, CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1), BorderBrush = BorderDef,
-                Background = NotaPalette.BgSunken, Child = tb, Cursor = new Cursor(StandardCursorType.SizeNorthSouth), Padding = new Thickness(4, 0),
-            };
-            double y0 = 0, acc = 0; bool drag = false;
-            b.PointerPressed += (_, e) =>
-            {
-                if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
-                if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) && reset is not null) { reset(); done?.Invoke(); tb.Text = text(); Refresh(); e.Handled = true; return; }
-                drag = true; y0 = e.GetPosition(b).Y; acc = 0; e.Pointer.Capture(b); e.Handled = true;
-            };
-            b.PointerMoved += (_, e) =>
-            {
-                if (!drag) return;
-                double y = e.GetPosition(b).Y;
-                acc += (y0 - y) / (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 12.0 : 4.0); y0 = y;
-                int n = (int)Math.Truncate(acc);
-                if (n != 0) { acc -= n; step(n); tb.Text = text(); Refresh(); }
-            };
-            b.PointerReleased += (_, e) => { if (!drag) return; drag = false; e.Pointer.Capture(null); done?.Invoke(); };
-            b.PointerCaptureLost += (_, _) => { if (!drag) return; drag = false; done?.Invoke(); };
-            b.PointerWheelChanged += (wt, e) =>
-            {
-                if (WheelInput.Step(e, wt) is not { } s) return;
-                e.Handled = true; if (s == 0) return;
-                step(s); tb.Text = text(); done?.Invoke(); Refresh();
-            };
-            readouts.Add(() => { if (!drag) tb.Text = text(); });
+            var b = new MosaicNumBox(Mono("", TextPrimary, 9), text, step, reset, begin, Refresh, done) { MinWidth = width };
+            readouts.Add(b.Sync);
             if (tip is not null) ToolTip.SetTip(b, tip);
             return b;
         }
+        // What a number box puts back when Esc ends its drag.
+        Action KeepZone()
+        {
+            if (Zsel() is not { } z) return () => { };
+            var (tune, gain, pan, root) = (z.Tune, z.GainDb, z.Pan, z.Root);
+            return () => (z.Tune, z.GainDb, z.Pan, z.Root) = (tune, gain, pan, root);
+        }
+        Action KeepParam(string id) { double was = G(id); Begin(id); return () => SetP(id, was); }
         Control Field(string cap, Control c) => new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { Caps(cap), c } };
         Control ReadField(string cap, Func<string> text, IBrush? ink = null)
         {
@@ -386,12 +365,12 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         var zKeys = ReadField("Keys", () => Zsel() is { } z ? Keys(z) : "—");
         var zVel = ReadField("Vel", () => Zsel() is { } z ? $"{z.VelLo}–{z.VelHi}" : "—");
         var zXf = ReadField("Xf vel", () => Zsel() is { } z && z.XVelInHi > z.XVelInLo ? NotaNum.Str(z.XVelInHi - z.XVelInLo, "0") : "—");
-        var zFine = Field("Fine", NumBox(() => Zsel() is { } z ? Cents(z.Tune) : "—", d => { if (Zsel() is { } z) z.Tune = Math.Clamp(z.Tune + d, -100, 100); },
-            () => { if (Zsel() is { } z) z.Tune = 0; }, 40, Loc.T("device.mosaic.the_zones_fine_tune_drag"), () => Commit()));
-        var zGain = Field("Gain", NumBox(() => Zsel() is { } z ? DbS(z.GainDb) : "—", d => { if (Zsel() is { } z) z.GainDb = Math.Clamp(Math.Round(z.GainDb * 10 + d) / 10.0, -48, 24); },
-            () => { if (Zsel() is { } z) z.GainDb = 0; }, 50, Loc.T("device.mosaic.the_zones_level"), () => Commit()));
-        var zPan = Field("Pan", NumBox(() => Zsel() is { } z ? PanS(z.Pan) : "—", d => { if (Zsel() is { } z) z.Pan = Math.Clamp(Math.Round(z.Pan * 100 + d) / 100.0, -1, 1); },
-            () => { if (Zsel() is { } z) z.Pan = 0; }, 32, Loc.T("device.mosaic.the_zones_pan"), () => Commit()));
+        var zFine = Field("Fine", NumBox(() => Zsel() is { } z ? Cents(z.Tune) : "—", d => { if (Zsel() is { } z) z.Tune = Math.Clamp(z.Tune + d, -100, 100); }, KeepZone,
+            () => { if (Zsel() is { } z) z.Tune = 0; }, 40, Loc.T("device.mosaic.the_zones_fine_tune_drag"), ValueGrab.Kept(() => Commit())));
+        var zGain = Field("Gain", NumBox(() => Zsel() is { } z ? DbS(z.GainDb) : "—", d => { if (Zsel() is { } z) z.GainDb = Math.Clamp(Math.Round(z.GainDb * 10 + d) / 10.0, -48, 24); }, KeepZone,
+            () => { if (Zsel() is { } z) z.GainDb = 0; }, 50, Loc.T("device.mosaic.the_zones_level"), ValueGrab.Kept(() => Commit())));
+        var zPan = Field("Pan", NumBox(() => Zsel() is { } z ? PanS(z.Pan) : "—", d => { if (Zsel() is { } z) z.Pan = Math.Clamp(Math.Round(z.Pan * 100 + d) / 100.0, -1, 1); }, KeepZone,
+            () => { if (Zsel() is { } z) z.Pan = 0; }, 32, Loc.T("device.mosaic.the_zones_pan"), ValueGrab.Kept(() => Commit())));
         int tab = ui.Tab;
         Action showTab = () => { };
         var openSample = Button(Loc.T("device.mosaic.open_in_sample"), () => { tab = 1; showTab(); }, Loc.T("device.mosaic.edit_this_zones_start_end"), enabled: () => Zsel() is not null);
@@ -627,8 +606,8 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
         ToolTip.SetTip(keysView, Loc.T("device.mosaic.click_a_key_to_make"));
         keysView.RootPicked += k => { if (Zsel() is { } z) { z.Root = k; Commit(); SetMap(); } Refresh(); };
         readouts.Add(() => keysView.Set(Zsel()?.Root ?? 60, -1, snap.Live ? snap.Note : -1, G("pitchtrack"), Zsel() is { } z ? ZoneChip(z) : ""));
-        var rootBox = Field("Root", NumBox(() => Zsel() is { } z ? MosaicNames.NoteName(z.Root) : "—", d => { if (Zsel() is { } z) z.Root = Math.Clamp(z.Root + d, 0, 127); },
-            null, 40, Loc.T("device.mosaic.the_zones_root_drag_or"), () => { Commit(); SetMap(); }));
+        var rootBox = Field("Root", NumBox(() => Zsel() is { } z ? MosaicNames.NoteName(z.Root) : "—", d => { if (Zsel() is { } z) z.Root = Math.Clamp(z.Root + d, 0, 127); }, KeepZone,
+            null, 40, Loc.T("device.mosaic.the_zones_root_drag_or"), ValueGrab.Kept(() => { Commit(); SetMap(); }, SetMap)));
         int Detected() => Zsel() is { } z ? SamplerModel.DetectRoot(prog.FileName(z.File)) : -1;
         var detectBtn = Button(Loc.T("device.mosaic.detect_from_file_name"), () => { if (Zsel() is { } z && Detected() >= 0) { z.Root = Detected(); Commit(); SetMap(); } },
             Loc.T("device.mosaic.make_the_note_in_the"), on: () => Zsel() is { } z && Detected() == z.Root, enabled: () => Detected() >= 0);
@@ -946,10 +925,10 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             var order = new StackPanel { Spacing = 2 };
             for (int i = 0; i < MosaicModel.StealOrder.Length; i++)
                 order.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Mono((i + 1).ToString(NotaNum.Culture), TextSecondary, 8), new TextBlock { Text = MosaicModel.StealOrder[i], FontSize = 8.5, Foreground = TextPrimary } } });
-            var perKey = NumBox(() => MosaicModel.PerKey(G("perkey")).ToString(NotaNum.Culture), d => SetP("perkey", (MosaicModel.PerKey(G("perkey")) - 1 + d) / 3.0),
-                () => SetP("perkey", Def("perkey")), 30, Loc.T("device.mosaic.how_many_strikes_of_one"));
-            var fade = NumBox(() => NotaNum.Unit(MosaicModel.OldFadeMs(G("oldfade")), "0", "ms"), d => SetP("oldfade", MosaicModel.OldFadeNorm(MosaicModel.OldFadeMs(G("oldfade")) + d)),
-                () => SetP("oldfade", Def("oldfade")), 44, Loc.T("device.mosaic.how_fast_a_stolen_or"));
+            var perKey = NumBox(() => MosaicModel.PerKey(G("perkey")).ToString(NotaNum.Culture), d => SetP("perkey", (MosaicModel.PerKey(G("perkey")) - 1 + d) / 3.0), () => KeepParam("perkey"),
+                () => SetP("perkey", Def("perkey")), 30, Loc.T("device.mosaic.how_many_strikes_of_one"), () => End("perkey"));
+            var fade = NumBox(() => NotaNum.Unit(MosaicModel.OldFadeMs(G("oldfade")), "0", "ms"), d => SetP("oldfade", MosaicModel.OldFadeNorm(MosaicModel.OldFadeMs(G("oldfade")) + d)), () => KeepParam("oldfade"),
+                () => SetP("oldfade", Def("oldfade")), 44, Loc.T("device.mosaic.how_fast_a_stolen_or"), () => End("oldfade"));
             var bottom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             bottom.Children.Add(new StackPanel { Spacing = 3, Children = { Caps("Per key"), perKey } });
             var fadeCol = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Right, Children = { Caps(Loc.T("device.mosaic.old_voice_fade")), fade } };
@@ -1037,15 +1016,15 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             string title = Loc.F("device.mosaic.group", gr.Name.Length > 0 ? gr.Name : (ui.Group + 1).ToString(NotaNum.Culture));
             Grid GSlider(string label, Func<double> get, Action<double> set, Func<string> text, bool bipolar, bool mod)
             {
-                var row = SliderRow(label, get, v => { set(v); Refresh(); }, text, out var sync, end: () => { Commit(); rebuildGroups(); }, reset: () => { set(bipolar ? 0.5 : 24.0 / 36.0); Commit(); rebuildGroups(); },
+                var row = SliderRow(label, get, v => { set(v); Refresh(); }, text, out var sync, end: ValueGrab.Kept(() => { Commit(); rebuildGroups(); }), reset: () => { set(bipolar ? 0.5 : 24.0 / 36.0); Commit(); rebuildGroups(); },
                     bipolar: bipolar, labelWidth: 46, valueWidth: 40, modulation: mod);
                 readouts.Add(sync);
                 return row;
             }
             var gain = GSlider("Gain", () => (gr.GainDb + 24) / 36.0, v => gr.GainDb = Math.Round((v * 36 - 24) * 10) / 10, () => DbS(gr.GainDb), false, false);
             var tune = GSlider("Tune", () => (gr.Tune + 100) / 200.0, v => gr.Tune = Math.Round(v * 200 - 100), () => Cents(gr.Tune), true, true);
-            var seq = NumBox(() => gr.SeqLen.ToString(NotaNum.Culture), d => gr.SeqLen = Math.Clamp(gr.SeqLen + d, 1, 16), () => gr.SeqLen = 1, 36,
-                Loc.T("device.mosaic.round_robin_steps_the_groups"), () => { Commit(); rebuildGroups(); });
+            var seq = NumBox(() => gr.SeqLen.ToString(NotaNum.Culture), d => gr.SeqLen = Math.Clamp(gr.SeqLen + d, 1, 16), () => { int was = gr.SeqLen; return () => gr.SeqLen = was; }, () => gr.SeqLen = 1, 36,
+                Loc.T("device.mosaic.round_robin_steps_the_groups"), ValueGrab.Kept(() => { Commit(); rebuildGroups(); }));
             var seqRow = new Grid { ColumnDefinitions = new ColumnDefinitions("50,Auto") };
             seqRow.Children.Add(new TextBlock { Text = "Seq len", FontSize = NotaType.RowLabel, FontWeight = FontWeight.Medium, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(seq, 1); seqRow.Children.Add(seq);
@@ -1053,10 +1032,15 @@ internal sealed class MosaicInstrumentCard : IInstrumentCard
             readouts.Add(rrSync);
             int ExclVal(bool off) { var z = prog.Zones.FirstOrDefault(z => z.Group == ui.Group); return z is null ? 0 : off ? z.OffBy : z.Excl; }
             void SetExcl(bool off, int v) { foreach (var z in prog.Zones.Where(z => z.Group == ui.Group)) { if (off) z.OffBy = v; else z.Excl = v; } }
-            var exG = NumBox(() => ExclVal(false) is var v && v > 0 ? $"group {v}" : "group —", d => SetExcl(false, Math.Clamp(ExclVal(false) + d, 0, 64)), () => SetExcl(false, 0), 70,
-                Loc.T("device.mosaic.this_groups_exclusive_number"), () => { Commit(); rebuildGroups(); SetMap(); });
-            var exO = NumBox(() => ExclVal(true) is var v && v > 0 ? $"off_by {v}" : "off_by —", d => SetExcl(true, Math.Clamp(ExclVal(true) + d, 0, 64)), () => SetExcl(true, 0), 70,
-                Loc.T("device.mosaic.voices_of_this_group_stop"), () => { Commit(); rebuildGroups(); SetMap(); });
+            Action KeepExcl()
+            {
+                var was = prog.Zones.Select(z => (Zone: z, z.Excl, z.OffBy)).ToList();
+                return () => { foreach (var w in was) (w.Zone.Excl, w.Zone.OffBy) = (w.Excl, w.OffBy); };
+            }
+            var exG = NumBox(() => ExclVal(false) is var v && v > 0 ? $"group {v}" : "group —", d => SetExcl(false, Math.Clamp(ExclVal(false) + d, 0, 64)), KeepExcl, () => SetExcl(false, 0), 70,
+                Loc.T("device.mosaic.this_groups_exclusive_number"), ValueGrab.Kept(() => { Commit(); rebuildGroups(); SetMap(); }));
+            var exO = NumBox(() => ExclVal(true) is var v && v > 0 ? $"off_by {v}" : "off_by —", d => SetExcl(true, Math.Clamp(ExclVal(true) + d, 0, 64)), KeepExcl, () => SetExcl(true, 0), 70,
+                Loc.T("device.mosaic.voices_of_this_group_stop"), ValueGrab.Kept(() => { Commit(); rebuildGroups(); SetMap(); }));
             var exRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { exG, exO } };
             var note = new TextBlock { Text = Loc.T("device.mosaic.exclusive_is_for_hi_hats"), FontSize = 7.5, Foreground = TextTertiary, TextWrapping = TextWrapping.Wrap };
             var body = new StackPanel
