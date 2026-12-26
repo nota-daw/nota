@@ -551,6 +551,7 @@ public partial class MainWindow : Window
         Timeline.ClipGeometryChanged += OnClipGeometryChanged;   // clip trimmed/moved → follow it in the open editor
         Timeline.ClipsSplit += SyncTrackModeClips;   // a split re-indexes the track's later clips
         Timeline.ClipSourcesChanging += () => _editorRoll?.CancelPreview();
+        DragHistory.Attach(_bindings, Engine.Tracks, Engine.Automation, Engine.History, Engine.Transport, Engine.Recorder, () => Engine.IsDisposed, RefreshAfterUndoRedo);
         Timeline.ClipsMoved += OnClipsMoved;   // a block move can re-index the open editor's clips
         Timeline.StatusMessage += msg => { if (_vm is not null) _vm.StatusText = msg; };   // automation-follow hints etc.
 
@@ -573,11 +574,7 @@ public partial class MainWindow : Window
         _session.ArrangementChanged += () => Timeline.Refresh();      // M5-6
         _session.Status += msg => vm.StatusText = msg;
         // Session context menus add tracks through the same path as the arrangement's.
-        _session.AddTrackRequested += (kind, anchor) =>
-        {
-            if (kind == NewTrackKind.Return) OnAddReturnClicked(this, new RoutedEventArgs());
-            else AddTrack(kind, anchor);
-        };
+        _session.AddTrackRequested += (kind, anchor) => { if (kind == NewTrackKind.Return) OnAddReturnClicked(this, new RoutedEventArgs()); else AddTrack(kind, anchor); };
         HookRecentInstruments();   // "Add track ▸ Recent" in both views' menus
         _session.SlotSelected += OnSessionSlotSelected;
         InitLocate();   // clip menus' Locate ▸ and the Files highlight (spec 092)

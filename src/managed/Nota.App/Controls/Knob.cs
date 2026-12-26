@@ -112,7 +112,7 @@ public sealed class Knob : Control, IResettableControl
 
     private readonly double _max;
     private double _value;
-    private bool _drag;
+    private readonly ValueGrab _grab;
     private double _lastY;
     private PlatformPointerLock? _pointerLock;
 
@@ -121,7 +121,7 @@ public sealed class Knob : Control, IResettableControl
     public event Action? GestureEnd;
 
     /// <summary>True while the user is dragging — live-follow refreshers skip it then.</summary>
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     public double Value
     {
@@ -174,6 +174,13 @@ public sealed class Knob : Control, IResettableControl
 
     public Knob(double value = 1.0, double max = 1.0)
     {
+        _grab = new ValueGrab(this, () =>
+        {
+            _pointerLock?.Dispose();
+            _pointerLock = null;
+            InvalidateVisual();
+            GestureEnd?.Invoke();
+        });
         _max = max <= 0 ? 1.0 : max;
         _value = Math.Clamp(value, 0, _max);
         Width = SizeRegular;
@@ -195,18 +202,16 @@ public sealed class Knob : Control, IResettableControl
             e.Handled = true;
             return;
         }
-        _drag = true;
+        double start = _value;
+        if (!_grab.Take(e, () => SetByHand(start))) return;
         _lastY = e.GetPosition(this).Y;
-        _pointerLock?.Dispose();
         _pointerLock = PlatformPointerLock.TryStart(this, e);
-        e.Pointer.Capture(this);
         GestureBegin?.Invoke();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         double dy;
         if (_pointerLock is { } lk)
         {
@@ -230,35 +235,7 @@ public sealed class Knob : Control, IResettableControl
         ValueSet?.Invoke();
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        bool wasDragging = _drag;
-        _drag = false;
-        _pointerLock?.Dispose();
-        _pointerLock = null;
-        e.Pointer.Capture(null);
-        if (wasDragging) GestureEnd?.Invoke();
-        InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        bool wasDragging = _drag;
-        _drag = false;
-        _pointerLock?.Dispose();
-        _pointerLock = null;
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (wasDragging) { GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        _drag = false;
-        _pointerLock?.Dispose();
-        _pointerLock = null;
-        base.OnDetachedFromVisualTree(e);
-    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     // Under the pointer the knob is live: its arc takes the accent (120ms is the button
     // fade; a dial repaints on the spot, which reads the same at this size).
@@ -282,7 +259,7 @@ public sealed class Knob : Control, IResettableControl
         double d = Math.Min(w, h), cx = w / 2, cy = h / 2;
         double frac = _max > 0 ? _value / _max : 0;
         bool on = IsEffectivelyEnabled && !_dim;
-        bool live = on && (_drag || _hover);
+        bool live = on && (_grab.Held || _hover);
 
         var arcBrush = !on ? OffArc
             : _flat ? (live ? LiveArc : GreyArc) : Accent || live || ArcColor is not null ? ValueArcBrush ?? DeviceArc : GreyArc;

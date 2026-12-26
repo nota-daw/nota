@@ -53,14 +53,14 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
 
     private readonly double _max;
     private double _value;
-    private bool _drag;
+    private readonly ValueGrab _grab;
 
     public event Action<double>? ValueChanged;
     public event Action? GestureBegin;   // pointer down (M9-C automation write)
     public event Action? GestureEnd;     // pointer up
 
     /// <summary>True while the user is dragging — callers skip external value writes then.</summary>
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     public double Value
     {
@@ -70,6 +70,7 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
 
     public MiniFader(double value = 1.0, double max = 1.5)
     {
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
         _max = max;
         _value = Math.Clamp(value, 0, max);
         Height = BarH;
@@ -98,16 +99,15 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
             e.Handled = true;
             return;
         }
-        _drag = true;
+        double start = _value;
+        if (!_grab.Take(e, () => Write(start))) return;
         _last = e.GetPosition(this);
-        e.Pointer.Capture(this);
         GestureBegin?.Invoke();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         var now = e.GetPosition(this);
         var (dx, dy) = ValueDrag.Delta(_last, now);   // right = increase, up = increase
         _last = now;
@@ -117,25 +117,13 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
         SetValue(_value + ValueDrag.Step(dx, dy, Bounds.Width, ValueDrag.IsFine(e.KeyModifiers)) * _max);
     }
 
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
+
     // Under the pointer (or in the hand) the control is live and takes the accent; at rest
     // its value is neutral ink — the accent marks a knob or fader only while focused or dragged.
     private bool _hover;
     protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
-
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (_drag) GestureEnd?.Invoke();
-        _drag = false;
-        e.Pointer.Capture(null);
-        InvalidateVisual();   // a drag that ended off the control leaves no hover to repaint it
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
 
     /// <summary>The fader as a typeable value; <paramref name="fmt"/> is its read-out at a value (0..max).</summary>
     internal ValueField EntryField(string name, Func<double, string> fmt)
@@ -145,7 +133,12 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
     private void SetValue(double raw)
     {
         double v = Math.Clamp(raw, 0, _max);
-        if (Math.Abs(v - _value) < 1e-4) return;
+        if (Math.Abs(v - _value) >= 1e-4) Write(v);
+    }
+
+    private void Write(double v)
+    {
+        if (v == _value) return;
         _value = v;
         InvalidateVisual();
         ValueChanged?.Invoke(_value);
@@ -159,12 +152,12 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
         double bh = Math.Min(BarH, h), ty = (h - bh) / 2;
         double frac = _max > 0 ? _value / _max : 0;
         double fx = frac * w;
-        bool live = _drag || _hover;
+        bool live = _grab.Held || _hover;
         var bar = new RoundedRect(new Rect(0, ty, w, bh), NotaRadius.ValueBarValue);
         ctx.DrawRectangle(Ground, null, bar);
         using (ctx.PushClip(bar))
         {
-            if (fx > 0.5) ctx.FillRectangle(_drag ? FillDrag : live ? FillLive : Fill, new Rect(0, ty, fx, bh));
+            if (fx > 0.5) ctx.FillRectangle(_grab.Held ? FillDrag : live ? FillLive : Fill, new Rect(0, ty, fx, bh));
             double lx = Math.Clamp(fx, LineW / 2, w - LineW / 2) - LineW / 2;
             ctx.FillRectangle(live ? LineLive : Line, new Rect(lx, ty, LineW, bh));
             if (Text is { } fmt && bh >= 14)
