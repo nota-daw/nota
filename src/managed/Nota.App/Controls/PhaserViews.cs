@@ -231,7 +231,7 @@ internal sealed class PhaserSweepView : Control
         _fcR = right;
         _periodMs = periodMs;
         _on = on;
-        if (_trace.AddTo(_last.Start().Add(_center).Add(_fcL).Add(_fcR).Add(_periodMs).Add(_on)).Changed) InvalidateVisual();
+        if (_trace.AddTo(_last.Start().Add(_center).Add(_fcL).Add(_fcR).Add(_periodMs).Add(_on), this).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)

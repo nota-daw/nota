@@ -39,6 +39,10 @@ above was taken. Transient came to develop while this package was in review; its
 added to the checks then, so they are not in the count either. The number boxes of AutoGain, EQ Three, Forge, Prism and Shutter had drags of their own; they now
 use ValueGrab, which `--value-controls` covers.
 
+Transient's key graph was a copy of the compressor's, down to the transform. Both draw with `KeySpectrum` now. The graphs
+that ask the engine for an LFO (Orbit, Flanger, Phaser, Shifter, Chorus) asked it while hidden too, once a tick, to know
+whether they had changed. They ask only in sight now, as the default route demands.
+
 ## Timing
 
 Three effect cards on the clock: at rest, then the first swapped for the next of four kinds every half second.

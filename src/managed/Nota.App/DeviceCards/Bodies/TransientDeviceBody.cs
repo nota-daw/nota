@@ -41,6 +41,56 @@ internal sealed class TransientDeviceBody : IDeviceBody
     public bool FullBleed => true;
     public string? Subtitle => Loc.T("device.transient.subtitle");
 
+    private static string SPct(double v) => NotaNum.F($"{v:+0;−0;0}\u2009%");
+    private static string Pct(double v) => NotaNum.F($"{v:0}\u2009%");
+    private static string Ms(double ms) => ms >= 100 ? NotaNum.F($"{ms:0}\u2009ms") : NotaNum.F($"{ms:0.0}\u2009ms");
+    private static string Hz(double hz) => hz >= 1000 ? NotaNum.F($"{hz / 1000:0.0#}\u2009kHz") : NotaNum.F($"{hz:0}\u2009Hz");
+    private static string SDb(double db) => NotaNum.F($"{db:+0.0;−0.0;0.0}\u2009dB");
+    private static string HpF(double v) => v <= 20.5 ? Loc.T("device.transient.off") : Hz(v);
+
+    private static TextBlock Value(string t, double fs, IBrush c)
+    {
+        var tb = new TextBlock { Text = t, FontSize = fs, Foreground = c, VerticalAlignment = VerticalAlignment.Center };
+        tb.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
+        return tb;
+    }
+
+    // Most boost / most cut over the last second (the gain rings), on one line.
+    private static Border Extremes(List<Action> readouts, Func<bool> hasRings, float[] envAtk, float[] envSus)
+    {
+        double boost = 0, cut = 0;
+        readouts.Add(() =>
+        {
+            boost = cut = 0;
+            if (!hasRings()) return;
+            for (int k = EnvN - RecentPoints; k < EnvN; k++)
+            {
+                double g = envAtk[k] + envSus[k];
+                boost = Math.Max(boost, g);
+                cut = Math.Min(cut, g);
+            }
+        });
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,*") };
+        void Cell(int col, string name, Func<string> v)
+        {
+            var lbl = new TextBlock { Text = name, FontSize = 8, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
+            var val = Value("", 8, TextPrimary);
+            val.HorizontalAlignment = HorizontalAlignment.Right;
+            val.Margin = new Thickness(0, 0, col == 0 ? 8 : 0, 0);
+            readouts.Add(() => val.Text = v());
+            Grid.SetColumn(lbl, col);
+            Grid.SetColumn(val, col + 1);
+            row.Children.Add(lbl);
+            row.Children.Add(val);
+        }
+        Cell(0, Loc.T("device.transient.most_boost"), () => SDb(boost));
+        Cell(2, Loc.T("device.transient.most_cut"), () => SDb(cut));
+        var box = CardLayout.ReadoutBox(row);
+        box.Padding = new Thickness(6, 2); // a slider row tall, so it fits under Rise (specs/151 R10)
+        ToolTip.SetTip(box, Loc.T("device.transient.extremes_tip"));
+        return box;
+    }
+
     public Control Build(DeviceCardContext ctx, int index)
     {
         var edit = ctx.EditEffect(index);
@@ -75,27 +125,12 @@ internal sealed class TransientDeviceBody : IDeviceBody
         (Func<double, double> N, Func<double, double> V) Log(int p)
         { double a = Mn(p), b = Mx(p); return (v => Math.Log(Math.Clamp(v, a, b) / a) / Math.Log(b / a), n => a * Math.Pow(b / a, Math.Clamp(n, 0, 1))); }
 
-        // ---- formatters -------------------------------------------------------------------
-        static string SPct(double v) => NotaNum.F($"{v:+0;−0;0}\u2009%");
-        static string Pct(double v) => NotaNum.F($"{v:0}\u2009%");
-        static string Ms(double ms) => ms >= 100 ? NotaNum.F($"{ms:0}\u2009ms") : NotaNum.F($"{ms:0.0}\u2009ms");
-        static string Hz(double hz) => hz >= 1000 ? NotaNum.F($"{hz / 1000:0.0#}\u2009kHz") : NotaNum.F($"{hz:0}\u2009Hz");
-        static string SDb(double db) => NotaNum.F($"{db:+0.0;−0.0;0.0}\u2009dB");
-        static string HpF(double v) => v <= 20.5 ? Loc.T("device.transient.off") : Hz(v);
-
         // A typeable value over a raw-unit parameter through its 0..1 map (⌥-click, specs/035).
         ValueField F(int p, Func<int, (Func<double, double> N, Func<double, double> V)> map, Func<double, string> fmt)
             => new(edit.Name(p), () => map(p).N(P(p)), n => fmt(map(p).V(n)), n => Raw(p, map(p).V(n)),
                 () => Begin(p), () => End(p), map(p).N(Def(p))) { After = () => { foreach (var a in readouts) a(); } };
 
         // ---- small builders ---------------------------------------------------------------
-        static TextBlock Value(string t, double fs, IBrush c)
-        {
-            var tb = new TextBlock { Text = t, FontSize = fs, Foreground = c, VerticalAlignment = VerticalAlignment.Center };
-            tb.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
-            return tb;
-        }
-
         // Gauge knob over a raw param through its 0..1 map (automation gesture, MIDI learn, live follow).
         Control Knob(int p, Func<double, string> fmt, (Func<double, double> N, Func<double, double> V) map, double cellW = 52, double size = 34, bool bipolar = false)
         {
@@ -190,42 +225,6 @@ internal sealed class TransientDeviceBody : IDeviceBody
         // ======================================================================
         // RIGHT — the controls of the centre tab (Shape · Key)
         // ======================================================================
-        // Most boost / most cut over the last second (the gain rings), on one line.
-        Border Extremes()
-        {
-            double boost = 0, cut = 0;
-            readouts.Add(() =>
-            {
-                boost = cut = 0;
-                if (!HasRings()) return;
-                for (int k = EnvN - RecentPoints; k < EnvN; k++)
-                {
-                    double g = envAtk[k] + envSus[k];
-                    boost = Math.Max(boost, g);
-                    cut = Math.Min(cut, g);
-                }
-            });
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,*") };
-            void Cell(int col, string name, Func<string> v)
-            {
-                var lbl = new TextBlock { Text = name, FontSize = 8, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
-                var val = Value("", 8, TextPrimary);
-                val.HorizontalAlignment = HorizontalAlignment.Right;
-                val.Margin = new Thickness(0, 0, col == 0 ? 8 : 0, 0);
-                readouts.Add(() => val.Text = v());
-                Grid.SetColumn(lbl, col);
-                Grid.SetColumn(val, col + 1);
-                row.Children.Add(lbl);
-                row.Children.Add(val);
-            }
-            Cell(0, Loc.T("device.transient.most_boost"), () => SDb(boost));
-            Cell(2, Loc.T("device.transient.most_cut"), () => SDb(cut));
-            var box = CardLayout.ReadoutBox(row);
-            box.Padding = new Thickness(6, 2); // a slider row tall, so it fits under Rise (specs/151 R10)
-            ToolTip.SetTip(box, Loc.T("device.transient.extremes_tip"));
-            return box;
-        }
-
         bool FocusFull() => Sel(Focus, 3) == 0;
 
         (Control, Control) DetectorPanel() => (CardLayout.Head(CardLayout.Title(Loc.T("device.transient.detector")),
@@ -237,7 +236,7 @@ internal sealed class TransientDeviceBody : IDeviceBody
                 [Loc.T("device.transient.full"), Loc.T("device.transient.low"), Loc.T("device.transient.high")],
                 Loc.T("device.transient.focus_tip")), 46),
             Row(Split, Hz, Log(Split), FocusFull),
-            Extremes()));
+            Extremes(readouts, HasRings, envAtk, envSus)));
 
         // The key source: this track, another track, or one pad / chain / voice of it (specs/050).
         (Control, Control) KeyPanel()
