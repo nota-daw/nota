@@ -38,6 +38,8 @@ internal static class SynthViewChecks
 
     public static void Run(Action<bool, string> check, Action pump)
     {
+        Cables(check, pump);
+        if (Environment.GetCommandLineArgs().Contains("--cables")) return;
         Cancelled(check, pump);
         Repainted(check, pump);
         Shown(check, pump, one: Environment.GetCommandLineArgs().Contains("--every"));
@@ -189,6 +191,8 @@ internal static class SynthViewChecks
             card.Window.MouseDown(from, MouseButton.Left, graph is ConsortStepGrid ? RawInputModifiers.Alt : RawInputModifiers.None); pump();
             card.Window.MouseMove(from + new Vector(24, -16), RawInputModifiers.LeftMouseButton); pump();
             card.Window.MouseUp(from + new Vector(24, -16), MouseButton.Left); pump();
+            // The pad's pressure falls back by itself after the hand, and the gesture ends with it.
+            for (int i = 0; i < 100 && graph is TwinExpressionPad { Dragging: true }; i++) { Thread.Sleep(20); pump(); }
             bool changed = card.Sound() != was, cable = graph.GetType().Name.EndsWith("PatchMatrix", StringComparison.Ordinal);
             int steps = 0;
             while (engine.History.CanUndo) { engine.History.Undo(); steps++; }
@@ -199,6 +203,40 @@ internal static class SynthViewChecks
             return true;
         }
         return false;
+    }
+
+    // Esc on any cell of a matrix, with a route or without one: the next Undo is for the edit before it.
+    private static void Cables(Action<bool, string> check, Action pump)
+    {
+        string[] matrices = ["TwinPatchMatrix", "VoltMatrix", "ConsortPatchMatrix"];
+        foreach (var kind in new[] { InstrumentKind.Twin, InstrumentKind.VoltSynth, InstrumentKind.WavetableSynth, InstrumentKind.Consort })
+        {
+            using var engine = new Engine();
+            engine.Audio.Stop();
+            using var card = new Card(engine, kind, pump);
+            _ = card.Graphs(matrices).Any() || Tabs.Any(t => card.Open(t) && card.Graphs(matrices).Any());
+            if (card.Graphs(matrices).FirstOrDefault() is not { } graph) { check(false, $"{kind}: its matrix is on one of its tabs"); continue; }
+            string first = card.Sound();
+            int tried = 0;
+            var wrong = new List<string>();
+            foreach (var at in from y in new[] { 0.35, 0.6, 0.85 } from x in new[] { 0.3, 0.45, 0.6, 0.75, 0.9 } select new Vector(x, y))
+            {
+                engine.History.Clear();
+                card.Track.Clips.AddMidi(0, 4);
+                bool edit = engine.History.CanUndo;
+                var from = graph.TranslatePoint(new Point(graph.Bounds.Width * at.X, graph.Bounds.Height * at.Y), card.Window)!.Value;
+                card.Window.MouseDown(from, MouseButton.Left); pump();
+                card.Window.MouseMove(from + new Vector(0, -16), RawInputModifiers.LeftMouseButton); pump();
+                if (card.Sound() != first) tried++;
+                card.Esc();
+                card.Window.MouseUp(from + new Vector(0, -16), MouseButton.Left); pump();
+                string left = card.Sound();
+                engine.History.Undo();
+                if (!edit || left != first || card.Sound() != first || engine.History.CanUndo) wrong.Add($"{at.X:0.##},{at.Y:0.##} (edit {edit}; {Changes(first, left)}; then {Changes(first, card.Sound())}; more {engine.History.CanUndo})");
+                card.Tick();
+            }
+            check(tried > 0 && wrong.Count == 0, $"{kind}: after Esc on a matrix, Undo takes back the edit before it ({tried} cells moved; not {string.Join(", ", wrong.Take(4))})");
+        }
     }
 
     private static object? Captured(Window window, Point at)
