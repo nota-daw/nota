@@ -102,16 +102,16 @@ public sealed partial class ClipPropsView
         {
             fader.GestureBegin += () =>
             {
-                previousGesture = running == null ? null : currentGesture;
+                KeepRunning();
                 dragging = true;
             };
             fader.ValueChanged += value => Preview(s => s with { Controls = set(s.Controls, value) });
-            fader.GestureEnd += () =>
-            {
-                dragging = false;
-                if (running == null) _roll.EndPitchPreview(true);
-            };
+            fader.GestureEnd += () => dragging = false;
+            fader.GestureEnd += ValueGrab.Kept(() => { if (running == null) _roll.EndPitchPreview(true); }, TakeBack);
         }
+        // What an earlier drag is still rendering stays.
+        void TakeBack() { if (previousGesture == null) CancelPreview(); else Preview(s => s); }
+        void KeepRunning() => previousGesture = running == null ? null : currentGesture;
         Bind(depth, (p, v) => p with { Depth = v });
         Bind(speed, (p, v) => p with { Speed = v + 1 });
         Bind(human, (p, v) => p with { Humanization = v });
@@ -126,7 +126,7 @@ public sealed partial class ClipPropsView
         {
             // Commit a discrete MIDI destination on release. Sweeping the fader
             // must not send pitch to every controller that the pointer crosses.
-            previousGesture = running == null ? null : currentGesture;
+            KeepRunning();
             var route = Route();
             Preview(s => s with { Route = route });
         }
@@ -134,11 +134,11 @@ public sealed partial class ClipPropsView
         {
             bool moved = false;
             destination.ValueChanged += _ => moved = true;
-            destination.GestureEnd += () =>
+            destination.GestureEnd += ValueGrab.Kept(() =>
             {
                 if (moved) UpdateRoute();
                 moved = false;
-            };
+            }, () => moved = false);
         }
         Action sync = () => { };
         var mode = SwitchRow(Loc.T("clip_props.lilt_mpe"), () => mpe, () =>
