@@ -122,11 +122,7 @@ internal static class SkinPreviewRenderer
         }
         finally
         {
-            foreach (var (_, host, content) in hosts)
-            {
-                (content as ArrangementView)?.AttachEngine(null);   // the sample engine outlives the picture
-                host.Close();
-            }
+            foreach (var (_, host, _) in hosts) Close(host);
         }
         return (images, unknown);
     }
@@ -212,7 +208,13 @@ internal static class SkinPreviewRenderer
         host.Width = s.Width;
         if (s.Height > 0) host.Height = s.Height;
         try { return (s, host, Open(host, s, scene)); }
-        catch { host.Close(); throw; }   // half built, and nobody else would close it
+        catch { Close(host); throw; }   // half built, and nobody else would close it
+    }
+
+    private static void Close(Window host)
+    {
+        (host.Content as ArrangementView)?.AttachEngine(null);   // the sample engine outlives the picture
+        host.Close();
     }
 
     private static Control Open(Window host, Surface s, SampleScene scene)

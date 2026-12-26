@@ -158,6 +158,15 @@ internal static class MidiViewChecks
             card.Click("Groove");
             string Lanes() => string.Join(" ", Values(card.Track).Skip(ArpGrid.LVel).Take(4).Select(v => v.ToString("0.00")));
             Drag(card, engine, "Arp's velocity lane", () => card.Find<ArpGrid>(), Lanes, (0.05, 0.2), new Vector(60, 50), check);
+            // A controller moves another step while the hand is on this one.
+            int other = ArpGrid.LVel + 12;
+            var at = card.At(card.Find<ArpGrid>(), 0.05, 0.2);
+            card.Press(at);
+            card.Track.Devices.SetMidiEffectParameter(0, other, 0.25f);
+            card.Move(at + new Vector(0, 40));
+            card.Esc();
+            card.Release(at);
+            check(card.Track.Devices.GetMidiEffectParameter(0, other) == 0.25f, $"Arp's velocity lane: Esc leaves a step the drag never touched ({card.Track.Devices.GetMidiEffectParameter(0, other):0.00})");
         }
         using (var card = Device(engine, Chord, pump))
         {

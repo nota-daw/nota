@@ -120,6 +120,7 @@ internal sealed class ArpGrid : Control
     private int _lane;
     private readonly ValueGrab _grab;
     private readonly DrawnFrom<int> _drawn;
+    private readonly Dictionary<int, float> _found = [];   // the steps the drag moved, as it found them
     private int _dragStep = -1, _dragGesture; private double _dragDisp;
     private int _pos = -1; private long _k = -1; private int _heldLive;
     private List<int> _chord = new();
@@ -193,11 +194,11 @@ internal sealed class ArpGrid : Control
         }
         // A drag (Alt draws a line across steps) is one undo step over the lane's steps.
         var lane = Lanes[_lane];
-        var found = Enumerable.Range(0, Steps).Select(i => (float)G(lane.Base + i)).ToArray();
         var edit = LastEdit;
+        _found.Clear();
         if (!_grab.Take(e, () =>
         {
-            for (int i = 0; i < Steps; i++) _track.Devices.SetMidiEffectParameter(_mi, lane.Base + i, found[i]);
+            foreach (var (p, value) in _found) _track.Devices.SetMidiEffectParameter(_mi, p, value);
             LastEdit = edit;
         })) return;
         _dragStep = StepAt(p.X); _dragDisp = DispAt(p.Y);
@@ -237,6 +238,7 @@ internal sealed class ArpGrid : Control
     {
         var l = Lanes[_lane];
         disp = Math.Clamp(Math.Round(disp), l.Min, l.Max);
+        _found.TryAdd(l.Base + s, _track.Devices.GetMidiEffectParameter(_mi, l.Base + s));
         _track.Devices.SetMidiEffectParameter(_mi, l.Base + s, (float)l.FromDisp(disp));
         LastEdit = (s, disp);
         InvalidateVisual(); Edited?.Invoke();

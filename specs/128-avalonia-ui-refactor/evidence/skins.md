@@ -25,11 +25,14 @@ The three pictures of the live window (`overview`, `top-bar`, `browser`) need th
 
 ## Defects
 
-Three checks of `--skins` failed on the base.
+Four checks of `--skins` failed on the base.
 
 - Each picture of the arrangement or of the track menu left an arrangement in memory for as long as the app ran: it
   listened to the shared grids and to the sample engine, and never stopped.
 - A part that failed while its window was being filled left that window open, off screen and transparent.
+
+Also corrected here, from the review: Esc in an Arp Groove lane (058) put all 16 steps back, so it overwrote one that a
+controller had moved meanwhile. It puts back the steps the drag moved. `--midi-views` checks it.
 
 ## Read, and left as it is
 
