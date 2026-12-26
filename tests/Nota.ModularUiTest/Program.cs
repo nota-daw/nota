@@ -310,6 +310,30 @@ if (args.Contains("--recovery"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--themes"))
+{
+    ThemeChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--primitives"))
+{
+    PrimitiveChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--dialogs"))
+{
+    DialogChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--skins"))
+{
+    SkinPreviewChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--appearance"))
 {
     AppearanceChecks.Run(Check, Pump);
@@ -357,6 +381,12 @@ if (args.Contains("--curves"))
 {
     int at = Array.IndexOf(args, "--shots");
     CurveChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--effect-views"))
+{
+    EffectViewChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 

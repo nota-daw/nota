@@ -68,7 +68,7 @@ internal static partial class DeviceTabsChecks
                     }
                 return cut;
             }
-            window.Show();
+            CardStage.ShowWithoutTips(window);
             try
             {
                 Refresh();

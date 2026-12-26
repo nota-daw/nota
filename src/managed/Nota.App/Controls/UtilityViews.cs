@@ -20,11 +20,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
 internal sealed class UtFieldView : VtWindowBase
 {
+    private readonly LastInputs _last = new();
     private float[] _pan = Array.Empty<float>(), _wid = Array.Empty<float>(), _lvl = Array.Empty<float>(), _set = Array.Empty<float>();
     private int _n;
     private bool _valid;
@@ -41,7 +43,7 @@ internal sealed class UtFieldView : VtWindowBase
             Array.Copy(src, lvlAt, _lvl, 0, n); Array.Copy(src, setAt, _set, 0, n);
         }
         _n = n; _valid = valid; _lo = lo > 0 ? lo : 30; _hi = hi > _lo ? hi : 16000; _legend = legend;
-        InvalidateVisual();
+        if (_last.Start().Add(_pan).Add(_wid).Add(_lvl).Add(_set).Add(valid).Add(_lo).Add(_hi).Add(legend).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
@@ -147,6 +149,7 @@ internal sealed class UtFieldView : VtWindowBase
 
 internal sealed class UtWidthView : VtWindowBase
 {
+    private readonly LastInputs _last = new();
     private float[] _resp = Array.Empty<float>(), _meas = Array.Empty<float>(), _lvl = Array.Empty<float>();
     private int _nr, _nb;
     private double _rLo = 20, _rHi = 20000, _bLo = 30, _bHi = 16000, _monoHz = double.NaN;
@@ -165,7 +168,8 @@ internal sealed class UtWidthView : VtWindowBase
         if (nb > 0 && Math.Max(measAt, lvlAt) + nb <= src.Length) { Array.Copy(src, measAt, _meas, 0, nb); Array.Copy(src, lvlAt, _lvl, 0, nb); }
         _nr = nr; _nb = nb; _rLo = rLo > 0 ? rLo : 20; _rHi = rHi > _rLo ? rHi : 20000; _bLo = bLo > 0 ? bLo : 30; _bHi = bHi > _bLo ? bHi : 16000;
         _valid = valid; _monoHz = monoHz; _legend = legend;
-        InvalidateVisual();
+        if (_last.Start().Add(_resp).Add(_meas).Add(_lvl).Add(_rLo).Add(_rHi).Add(_bLo).Add(_bHi).Add(valid).Add(monoHz)
+            .Add(legend).Changed) InvalidateVisual();
     }
 
     /// <summary>0 % at the bottom, 100 % in the middle, 400 % at the top (octaves above 100 %).</summary>
@@ -263,6 +267,7 @@ internal sealed class UtWidthView : VtWindowBase
 
 internal sealed class UtLevelView : VtWindowBase
 {
+    private readonly LastInputs _last = new();
     private float[] _in = Array.Empty<float>(), _out = Array.Empty<float>();
     private int _n;
     private double _target = double.NaN, _sec = 8;
@@ -277,7 +282,7 @@ internal sealed class UtLevelView : VtWindowBase
         if (_in.Length != n) { _in = new float[n]; _out = new float[n]; }
         if (n > 0 && Math.Max(inAt, outAt) + n <= src.Length) { Array.Copy(src, inAt, _in, 0, n); Array.Copy(src, outAt, _out, 0, n); }
         _n = n; _target = target; _sec = seconds; _legend = legend; _targetText = targetText;
-        InvalidateVisual();
+        if (_last.Start().Add(_in).Add(_out).Add(target).Add(seconds).Add(legend).Add(targetText).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
@@ -331,10 +336,11 @@ internal sealed class UtLevelView : VtWindowBase
 /// tinted amber, a needle at the value (green in phase, amber wide, red out of phase).</summary>
 internal sealed class UtCorrBar : Control
 {
+    private readonly LastInputs _last = new();
     private static readonly IBrush OutOfPhase = NotaPalette.Wash(NotaPalette.Warning, 0x8C);
     private double _c = 1;
     public UtCorrBar() { Height = 10; }
-    public void Set(double c) { _c = Math.Clamp(c, -1, 1); InvalidateVisual(); }
+    public void Set(double c) { _c = Math.Clamp(c, -1, 1); if (_last.Start().Add(_c).Changed) InvalidateVisual(); }
     public override void Render(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;

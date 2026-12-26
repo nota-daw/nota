@@ -37,6 +37,7 @@ public sealed class ProgressWindow : NotaWindow
     private readonly TextBlock _label;
     private readonly ProgressBar _bar;
     private readonly CancellationTokenSource? _cancel;
+    private readonly Button? _stop;
 
     public ProgressWindow(string title, string initial, CancellationTokenSource? cancel = null)
     {
@@ -70,13 +71,8 @@ public sealed class ProgressWindow : NotaWindow
         if (cancel is not null)
         {
             var stop = new Button { Content = Loc.T("common.cancel"), Classes = { "ghost" }, HorizontalAlignment = HorizontalAlignment.Right };
-            stop.Click += (_, _) =>
-            {
-                stop.IsEnabled = false;
-                _label.Text = Loc.T("progress.cancelling");
-                cancel.Cancel();
-            };
-            body.Children.Add(stop);
+            stop.Click += (_, _) => CancelWork();
+            body.Children.Add(_stop = stop);
         }
         SetBody(body);
     }
@@ -97,14 +93,7 @@ public sealed class ProgressWindow : NotaWindow
     public static async Task RunAsync(Window owner, string title, string initial,
                                       Func<IProgress<ProgressReport>, Task> work)
     {
-        var win = new ProgressWindow(title, initial);
-        var progress = new Progress<ProgressReport>(win.Report);
-        var opened = new TaskCompletionSource();
-        win.Opened += (_, _) => opened.TrySetResult();
-        var dialog = win.ShowDialog(owner);   // modal; completes when the window closes
-        await opened.Task;                    // don't close before it's actually on screen
-        try { await work(progress); }
-        finally { win.Close(); await dialog; }
+        await Over(owner, new ProgressWindow(title, initial), work);
     }
 
     /// <summary><see cref="RunAsync(Window, string, string, Func{IProgress{ProgressReport}, Task})"/>
@@ -115,15 +104,37 @@ public sealed class ProgressWindow : NotaWindow
                                             Func<IProgress<ProgressReport>, CancellationToken, Task> work)
     {
         using var cts = new CancellationTokenSource();
-        var win = new ProgressWindow(title, initial, cts);
+        try { await Over(owner, new ProgressWindow(title, initial, cts), progress => work(progress, cts.Token)); return true; }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { return false; }
+    }
+
+    private static async Task Over(Window owner, ProgressWindow win, Func<IProgress<ProgressReport>, Task> work)
+    {
         var progress = new Progress<ProgressReport>(win.Report);
         var opened = new TaskCompletionSource();
         win.Opened += (_, _) => opened.TrySetResult();
-        var dialog = win.ShowDialog(owner);
-        await opened.Task;
-        try { await work(progress, cts.Token); return true; }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested) { return false; }
+        var dialog = win.ShowDialog(owner);   // modal; completes when the window closes
+        await opened.Task;                    // don't close before it's actually on screen
+        try { await work(progress); }
         finally { win.Close(); await dialog; }
+    }
+
+    /// <summary>Its close button does what Cancel does. The window itself stays until the work has stopped:
+    /// without it the user could edit what the work is using.</summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.IsProgrammatic || e.CloseReason != WindowCloseReason.WindowClosing) return;
+        e.Cancel = true;
+        CancelWork();
+    }
+
+    private void CancelWork()
+    {
+        if (_stop is not { IsEnabled: true } || _cancel is null) return;
+        _stop.IsEnabled = false;
+        _label.Text = Loc.T("progress.cancelling");
+        _cancel.Cancel();
     }
 
     private static IBrush Brush(string key) => (IBrush?)NotaPalette.ByKey(key) ?? NotaPalette.TextTertiary;

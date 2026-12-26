@@ -23,6 +23,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -61,6 +62,7 @@ internal static class CrushMath
 
 internal sealed class CrQuantView : Control
 {
+    private readonly ValueGrab _grab;
     private double _bits = 13.7, _hold = 24, _sr = 48000, _drive = 1;
     private int _mode;
     private bool _drag;
@@ -75,7 +77,7 @@ internal sealed class CrQuantView : Control
     public event Action? ResetRequested;
     public bool Dragging => _drag;
 
-    public CrQuantView() { ClipToBounds = true; MinHeight = 36; Cursor = new Cursor(StandardCursorType.SizeAll); }
+    public CrQuantView() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; MinHeight = 36; Cursor = new Cursor(StandardCursorType.SizeAll); }
 
     public void Set(double bits, double hold, double sr, int mode, double drive)
     {
@@ -89,9 +91,11 @@ internal sealed class CrQuantView : Control
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         var v = Value?.Invoke() ?? (0.5, 0.5);
         _b0 = v.Bits; _r0 = v.Rate; _start = e.GetPosition(this); _drag = true;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -102,18 +106,10 @@ internal sealed class CrQuantView : Control
         double r = Math.Clamp(_r0 + (p.X - _start.X) / Math.Max(120, Bounds.Width * 1.2), 0, 1);
         Changed?.Invoke(b, r);
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null); GestureEnd?.Invoke(); InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _drag = false; InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     public override void Render(DrawingContext ctx)
@@ -187,6 +183,7 @@ internal sealed class CrQuantView : Control
 
 internal sealed class CrSpectrumView : ShDragView
 {
+    private readonly LastInputs _last = new();
     public const int HNyquist = 0, HFilter = 1;
     private readonly float[] _in = new float[40], _out = new float[40];
     private int _n;
@@ -205,7 +202,7 @@ internal sealed class CrSpectrumView : ShDragView
             Array.Copy(src, outAt, _out, 0, n);
         }
         _n = n; _nyq = nyqHz; _filt = filterHz; _valid = valid && n > 0;
-        InvalidateVisual();
+        if (_last.Start().Add(_in).Add(_out).Add(_n).Add(_nyq).Add(_filt).Add(_valid).Changed) InvalidateVisual();
     }
 
     private (double x0, double x1, double top, double bot) Plot() => (6, Bounds.Width - 6, NotaGraph.PlotTop, Bounds.Height - NotaGraph.PlotFloor);
