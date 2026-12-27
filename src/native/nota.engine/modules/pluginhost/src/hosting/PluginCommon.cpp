@@ -58,10 +58,12 @@ void appendMidiPreservingReleases(std::vector<dsp::HostedMidiEvent>& dst, const 
 void HostedProcessBuffer::prepare(int32_t parameterCount) {
     const auto count = static_cast<size_t>(std::max(parameterCount, 0));
     auto storage = std::make_unique<ParamStorage>();
+    storage->generation = ++nextGeneration_;
     storage->desired.resize(count);
     storage->dirty.assign(count, 0);
     storage->changed.reserve(count);
     pendingStorage_.store(nullptr, std::memory_order_relaxed);
+    activeGeneration_.store(storage->generation, std::memory_order_relaxed);
     ownedStorage_.clear();
     activeStorage_ = storage.get();
     ownedStorage_.push_back(std::move(storage));
@@ -74,12 +76,17 @@ void HostedProcessBuffer::prepare(int32_t parameterCount) {
 void HostedProcessBuffer::updateParameterCount(int32_t parameterCount) {
     const auto count = static_cast<size_t>(std::max(parameterCount, 0));
     auto storage = std::make_unique<ParamStorage>();
+    storage->generation = ++nextGeneration_;
     storage->desired.resize(count);
     storage->dirty.assign(count, 0);
     storage->changed.reserve(count);
     auto* raw = storage.get();
     ownedStorage_.push_back(std::move(storage));
-    pendingStorage_.store(raw, std::memory_order_release);
+    auto* skipped = pendingStorage_.exchange(raw, std::memory_order_acq_rel);
+    const uint64_t liveGen = activeGeneration_.load(std::memory_order_acquire);
+    std::erase_if(ownedStorage_, [&](const std::unique_ptr<ParamStorage>& item) {
+        return item.get() == skipped || (item.get() != raw && item->generation < liveGen);
+    });
 }
 
 void HostedProcessBuffer::syncParameterStorage() noexcept {
@@ -98,6 +105,7 @@ void HostedProcessBuffer::syncParameterStorage() noexcept {
         activeStorage_->changed.clear();
     }
     activeStorage_ = next;
+    activeGeneration_.store(next->generation, std::memory_order_release);
 }
 
 void HostedProcessBuffer::setRenderParameter(int32_t index, float value) {

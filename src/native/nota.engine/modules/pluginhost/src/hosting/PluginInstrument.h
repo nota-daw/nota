@@ -113,7 +113,12 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     void onGestureEnd(int32_t index) override;
     void onProcessRequested() override { gate_.wake(); }
     void onEditorRequested() override { openEditor(); }
-    void onTimingChanged() override { refreshGateConfig(sr_); }
+    void onTimingChanged() override {
+        const double tailSec = plugin_ ? plugin_->tailSeconds() : 0.0;
+        hasTail_.store(plugin_ != nullptr && tailSec > 0.0, std::memory_order_relaxed);
+        gate_.setPluginTailSeconds(tailSec);
+        gate_.wake();
+    }
     void onParametersChanged(int32_t count) override { processBuffer_.updateParameterCount(count); }
 
     void pushMidiEvent(uint8_t status, uint8_t data1, uint8_t data2, uint8_t numBytes, int32_t offset) noexcept;

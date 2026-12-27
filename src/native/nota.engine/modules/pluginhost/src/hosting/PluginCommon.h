@@ -37,6 +37,7 @@ class HostedProcessBuffer {
 
   private:
     struct ParamStorage {
+        uint64_t generation = 0;
         std::vector<float> desired;
         std::vector<uint8_t> dirty;
         std::vector<int32_t> changed;
@@ -47,8 +48,10 @@ class HostedProcessBuffer {
     std::vector<dsp::HostedMidiEvent> midi_;
     // Owned exclusively by the control thread; active_ is read/mutated only on the audio thread.
     std::vector<std::unique_ptr<ParamStorage>> ownedStorage_;
+    uint64_t nextGeneration_ = 0;
     ParamStorage* activeStorage_ = nullptr;
     std::atomic<ParamStorage*> pendingStorage_{nullptr};
+    std::atomic<uint64_t> activeGeneration_{0};
     dsp::TransportInfo start_{};
     int32_t position_ = 0, processed_ = 0, channelCount_ = 0;
 };
