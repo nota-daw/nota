@@ -8,7 +8,7 @@
 
 **Input**: Issue [#1527](https://github.com/nota-daw/nota/issues/1527) "Generate loops, melodies and vocals from a description, fitted to the project's grid, tempo and key".
 
-**Mockup**: [`mockup.html`](mockup.html): the Generate audio panel in the main window, with its first-use, ready, generating, results and error states for Loop, Melody and Vocal, in Studio Dark and Studio Light. Agreed on 2026-12-26; the Sound kind it first showed was then removed, because sound effects are outside the issue's scope. Suggestions under the description were added and agreed on 2026-12-27, with the genre list widened to all of Nota's genre skills at the same time. The choice of model, its terms and the ACE Music link were added and agreed on 2026-12-27.
+**Mockup**: [`mockup.html`](mockup.html): the Generate audio panel in the main window, with its first-use, ready, generating, results and error states for Loop, Melody and Vocal, in Studio Dark and Studio Light. Agreed on 2026-12-26; the Sound kind it first showed was then removed, because sound effects are outside the issue's scope. Suggestions under the description were added and agreed on 2026-12-27, with the genre list widened to all of Nota's genre skills at the same time. The choice of model, its terms and the ACE Music link were added and agreed on 2026-12-27, and so were the labels that say whether a result fits the key.
 
 ## Nota Context *(fill in — drives plan and tasks)*
 
@@ -109,15 +109,16 @@ My project is in A minor. I ask for a warm analog arpeggio and get one that fits
 **Why this priority**: it extends the first story to pitched material; without the key the
 result often cannot be used.
 
-**Independent Test**: set the project key to A minor, generate a melody and check the
-detected key of the placed clip.
+**Independent Test**: set the project key to A minor, generate a melody and play it
+over an A minor chord; its notes fit, and the panel says so.
 
 **Acceptance Scenarios**:
 
-1. **Given** the project key is A minor, **When** I generate a melody, **Then** A minor is requested and the clip is in A minor or its relative major.
-2. **Given** a result is confidently detected in another key of the same mode, **When** it is placed, **Then** it is transposed the shorter way, and the panel shows the detected key and the shift.
-3. **Given** the key cannot be detected with confidence or only the mode differs, **When** the result is placed, **Then** it is not transposed and the panel says what was heard.
-4. **Given** no project key is set, **When** I generate a melody, **Then** the model chooses the key and nothing is transposed.
+1. **Given** the project key is A minor, **When** I generate a melody, **Then** A minor is requested, and the panel says whether the notes of the result fit it.
+2. **Given** the notes of a result clearly do not fit the chosen key and clearly fit it after a shift, **When** it is placed, **Then** it is transposed by that shift, the shorter way, and the panel shows the shift.
+3. **Given** the notes do not fit and no shift clearly helps, **When** the result is placed, **Then** it is not transposed and the panel says that it may not fit the key.
+4. **Given** the notes fit the chosen key but another key, such as its relative or one a fifth away, would also explain them, **When** the result is placed, **Then** it is not transposed.
+5. **Given** no project key is set, **When** I generate a melody, **Then** the model chooses the key and nothing is transposed.
 
 ---
 
@@ -239,8 +240,8 @@ check that the last choice is still in use.
 - **FR-007**: Every result MUST be cut to exactly the chosen number of bars, starting on a downbeat.
 - **FR-008**: Every result MUST be warped to the project's grid with ordinary, editable warp markers, in a warp mode suited to its kind.
 - **FR-009**: The system MUST check a result's actual tempo rather than trust the request, and correct half- and double-time readings.
-- **FR-010**: For Melody and Vocal the system MUST check the result's key and transpose it to the chosen key only when the detection is confident and the mode matches.
-- **FR-011**: The panel MUST show for each variation what was heard and what was changed.
+- **FR-010**: For Melody and Vocal the system MUST check how well the notes of the result fit the scale of the chosen key. It MUST transpose the result only when they clearly do not fit and one shift makes them fit clearly better, and MUST otherwise leave the pitch alone. The name of a detected key MUST NOT by itself cause a shift. For Vocal with Voice only on, the check MUST use the whole song, before the voice is cut out.
+- **FR-011**: The panel MUST show for each variation the tempo heard, for Melody and Vocal whether its notes fit the chosen key, and what was changed.
 - **FR-012**: A loop MUST repeat without a click or gap at its boundary.
 - **FR-027**: Voice only MUST make a whole song and cut the voice out of it, with every model, using the same separation as Separate Stems. It MUST NOT rely on asking the model for a voice alone.
 
@@ -272,7 +273,7 @@ check that the last choice is still in use.
 ### Key Entities
 
 - **Generation request**: kind, description, lyrics and language, length in bars, tempo, key, number of variations, target track and position.
-- **Variation**: one generated audio file with the model that made it, its seed, detected tempo and key, the corrections made, and whether it is placed.
+- **Variation**: one generated audio file with the model that made it, its seed, detected tempo, how well its notes fit the chosen key, the corrections made, and whether it is placed.
 - **Generator model**: a downloadable choice with its size, hardware need, license, languages, installed state, whether it is the one in use, and, where it has terms, the version accepted and when.
 
 ## Success Criteria *(mandatory)*
@@ -281,7 +282,7 @@ check that the last choice is still in use.
 
 - **SC-001**: With a model installed, a user goes from opening the panel to a loop playing in time in under 2 minutes on a computer that meets the default model's stated need.
 - **SC-002**: In a fixed set of 40 loop descriptions across 90–180 BPM, 100% of placed clips have exactly the chosen number of bars, and at least 90% have their downbeats within 15 ms of the bar lines with no manual edit.
-- **SC-003**: In a fixed set of 40 melody descriptions, at least 80% of placed clips are in the chosen key or its relative.
+- **SC-003**: In a fixed set of 40 melody descriptions, the notes of at least 80% of placed clips fit the chosen key, judged by ear over that key's chord, and no clip fits worse after a shift than before it.
 - **SC-004**: In a listening test on the loop set, at least one of four variations is judged usable for at least 70% of the descriptions.
 - **SC-005**: Playing a typical project during generation causes no audible dropouts on a computer that meets the stated need.
 - **SC-006**: No request, lyric or audio is sent over the network during generation.
@@ -299,7 +300,23 @@ check that the last choice is still in use.
   | Vocals, voice cut out of a song | 12 of 12 | 12 of 12 |
   | Vocals, asked for a cappella | 3 of 12 | 11 of 12 |
 
-  Loops and melodies come from four descriptions each, vocals from six. In a longer run of ACE-Step 1.5 alone, 44 of 63 loops and 14 of 24 melodies were usable. So this ranks the models but does not prove SC-004 or SC-007. Timing, grid and key accuracy (SC-001 to SC-003) have not been read from the trial yet and are needed before the plan is approved.
+  Loops and melodies come from four descriptions each, vocals from six. In a longer run of ACE-Step 1.5 alone, 44 of 63 loops and 14 of 24 melodies were usable. So this ranks the models but does not prove SC-004 or SC-007.
+
+  Measured on the same runs, before any correction Nota would make:
+
+  | | ACE Music V1 Flash | ACE-Step 1.5 (sft) |
+  |---|---|---|
+  | Loops with every measured bar line within 15 ms | 8 of 8 | 8 of 8 |
+  | Melodies heard in the requested key or its relative by the trial | 5 of 8 | 2 of 8 |
+  | Median time for one piece, all kinds | 20 s | 8 s |
+  | Median time for one vocal, without cutting out the voice | 29 s | 11 s |
+  | Pieces that could not be made | 0 | 0 |
+
+  Time and grid are within SC-001 and SC-002 on this small set: four pieces from Flash one after another take about 80 s, plus loading the model.
+
+  **Key detection, more than the models, is the open risk.** The nine melodies counted as misses were measured again from their audio, by how much of the sound falls on notes of the requested key. In eight of them, all three from Flash included, it is 89–98%; only one, from ACE-Step 1.5, is clearly off (64%). Unrelated keys rarely pass such a check, but a key a fifth away often does, so it shows that the notes fit, not that the tonic is right. Nobody has checked this by ear.
+
+  The first rule of FR-010, which moved a result when another key was detected, was then tried on all 28 melodies and vocals with a copy of Nota's present key detection. It would move six: three would fit the requested key worse than before, three slightly better, and the clearly wrong ones would stay as they are. FR-010 now goes by the notes instead. With a margin of 10 percentage points that rule would move only the two worst of the 28, and both would fit better. The margin was chosen on these same pieces, so the plan has to check it on new ones.
 - **Suggestions are not a promise of quality.** Most of the 107 genres have not been tried with the model, and some that were tried gave few usable results. The listening test for SC-004 includes descriptions made only from suggestions.
 - **The models**: ACE Music V1 Flash under the [ACE Music v1 Flash Community License](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) (read on 2026-12-27), and ACE-Step 1.5 (sft) under MIT. How each is run belongs to the plan.
 - **The Flash license still needs the team's agreement before release.** It asks for a separate license for applications "built mainly for music generation". Nota is a DAW where generation is one tool among many, so this probably does not apply, but nobody has confirmed it with the authors. It also counts the Nota project's own yearly revenue against USD 500,000. If the answer is no, ACE-Step 1.5 becomes the default and the rest of this spec stands.

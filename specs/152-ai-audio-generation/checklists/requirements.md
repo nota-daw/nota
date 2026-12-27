@@ -31,5 +31,5 @@
 
 ## Notes
 
-- "Feature meets measurable outcomes" stays open: the trial of 2026-12-27 rated how usable the results are, on few descriptions. Its timing, grid and key measurements (SC-001 to SC-003) have not been read yet, and are needed before the plan is approved.
+- "Feature meets measurable outcomes" stays open: the trial of 2026-12-27 rated how usable the results are, on few descriptions. Its measurements put time and grid (SC-001, SC-002) within the aims; for key (SC-003) they show that detection is less reliable than the models, so FR-010 now goes by the notes. Its margin still has to be checked on new pieces, and SC-003 by ear.
 - Requirements name the two models because the user chooses between them and one license prescribes the wording of its link. How they are run is left to the plan.
