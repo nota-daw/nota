@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <limits>
 #include <cmath>
 #include <atomic>
 #include <optional>
@@ -17,15 +16,22 @@ void SessionPlayer::requestLaunch(
     pendingQuant.store(quant, std::memory_order_relaxed);
     pendingLegato.store(legato, std::memory_order_relaxed);
     pendingGain.store(g, std::memory_order_relaxed);
-    pendingStartBeat.store(startBeat, std::memory_order_relaxed);
-    pendingLoopBeats.store(loopBeats, std::memory_order_relaxed);
-    request.store(fresh(slot, gen));
+    const uint64_t r = fresh(slot, gen);
+    startRequest.store(kIdle); // nobody's while they change
+    if (!std::isnan(startBeat)) {
+        pendingStartBeat.store(startBeat);
+        pendingLoopBeats.store(loopBeats);
+        startRequest.store(r & kId);
+    }
+    request.store(r);
 }
 
-double SessionPlayer::takeStartOffset(double beat) {
-    const double start = pendingStartBeat.exchange(std::numeric_limits<double>::quiet_NaN(), std::memory_order_relaxed);
-    if (std::isnan(start)) return 0.0;
-    const double loop = pendingLoopBeats.load(std::memory_order_relaxed);
+double SessionPlayer::takeStartOffset(uint64_t r, double beat) {
+    uint64_t owner = r & kId;
+    if (startRequest.load() != owner) return 0.0;
+    const double start = pendingStartBeat.load(), loop = pendingLoopBeats.load();
+    // Used up — unless a newer launch took the fields over while they were read: then they are its.
+    if (!startRequest.compare_exchange_strong(owner, kIdle)) return 0.0;
     double late = beat - start;
     if (late < 0.0 && loop > 0.0) late += loop; // the transport loop wrapped since the start
     // Only a poll's worth of catching up is expected. Anything else is a seek in between: start over.
@@ -88,7 +94,7 @@ bool SessionPlayer::maybeApply(double blockStartBeats, double blockBeats, double
                       ? blockStartBeats
                       : std::min(std::ceil(blockStartBeats / quant - 1e-9) * quant, blockStartBeats + blockBeats);
     ++applyCount;
-    const double startOffset = takeStartOffset(appliedBeat);
+    const double startOffset = takeStartOffset(r, appliedBeat);
     if (p == kStop || p == kStopNow) {
         playing.store(-1, std::memory_order_relaxed);
     } else {
