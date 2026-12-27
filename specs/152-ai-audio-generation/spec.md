@@ -8,7 +8,7 @@
 
 **Input**: Issue [#1527](https://github.com/nota-daw/nota/issues/1527) "Generate loops, melodies and vocals from a description, fitted to the project's grid, tempo and key".
 
-**Mockup**: [`mockup.html`](mockup.html): the Generate audio panel in the main window, with its first-use, ready, generating, results and error states for Loop, Melody and Vocal, in Studio Dark and Studio Light. Agreed on 2026-12-26; the Sound kind it first showed was then removed, because sound effects are outside the issue's scope.
+**Mockup**: [`mockup.html`](mockup.html): the Generate audio panel in the main window, with its first-use, ready, generating, results and error states for Loop, Melody and Vocal, in Studio Dark and Studio Light. Agreed on 2026-12-26; the Sound kind it first showed was then removed, because sound effects are outside the issue's scope. Suggestions under the description were added and agreed on 2026-12-27, with the genre list widened to all of Nota's genre skills at the same time.
 
 ## Nota Context *(fill in — drives plan and tasks)*
 
@@ -157,6 +157,26 @@ made in the panel from the same settings.
 
 ---
 
+### User Story 7 - Build the description from suggestions (Priority: P2)
+
+I don't know which words the model understands. Under the description I pick a genre, a sound
+and a couple of details; each becomes part of the text, which I can still edit.
+
+**Why this priority**: in the trial short descriptions worked better than long ones, and
+suggestions lead people to that form. Typing alone is still enough to generate.
+
+**Independent Test**: with an empty description, build one for each kind only from
+suggestions, edit it by hand, and generate from it.
+
+**Acceptance Scenarios**:
+
+1. **Given** an empty description, **When** I pick a genre, **Then** its name is in the description, the suggestion shows as picked, and Generate becomes available.
+2. **Given** a picked suggestion, **When** I pick it again or delete its words from the text, **Then** it is no longer in the text or shown as picked.
+3. **Given** "Jungle, chopped amen, dusty, my own words", **When** I pick House, **Then** House replaces Jungle, "chopped amen" goes because it belongs to Jungle, and the rest stays.
+4. **Given** the genre list, **When** I search for "dnb", **Then** I see drum and bass and its styles, though none has "dnb" in its name.
+5. **Given** a genre that is not in the list, **When** I type it in the description, **Then** I can generate with it.
+6. **Given** results are shown, **When** I look at the panel, **Then** the suggestions are folded away, and one press brings them back.
+
 ### Edge Cases
 
 - **The chosen length is shorter than the model can make**: a longer piece is generated and the best run of whole bars is cut from it.
@@ -183,6 +203,10 @@ made in the panel from the same settings.
 - **FR-004**: Length MUST be chosen in bars (1, 2, 4, 8 for Loop and Melody; 8, 16, 32 for Vocal) or taken from the Arrangement selection, with the resulting seconds and position shown.
 - **FR-005**: Tempo and key MUST default to the project's, each with an override. Loop MUST request no key by default.
 - **FR-006**: Users MUST be able to ask for 1, 2 or 4 variations.
+- **FR-023**: Each kind MUST offer suggestions in groups: Genre, Sound and Details for Loop; Genre, Instrument, Character and Playing for Melody; Genre, Voice and Delivery for Vocal. Picking one MUST add its words to the description, and picking it again MUST remove them. The description stays free text and is the only thing sent to the model from this part of the panel.
+- **FR-024**: Genre, Instrument and Voice MUST allow one suggestion at a time; a new pick replaces the old one. Changing a Loop's genre or a Melody's instrument MUST remove suggested details that belong only to the old one, and MUST NOT remove other words.
+- **FR-025**: The genre list MUST hold every genre skill built into Nota (100 today), plus styles that have no skill of their own (seven from the trial: Jungle, Liquid drum and bass, Two-step drum and bass, Footwork, Hard techno, Trip hop, Afrobeat). It MUST be grouped by family, work offline, and be searchable by name and by the skill's tags. A genre skill added to Nota later MUST appear without a separate list to update.
+- **FR-026**: Suggestions MUST be hideable, and folded away while generating and when results are shown. A description of more than six words or phrases MUST show a hint that short ones work best, without blocking Generate.
 
 **Automatic fit**
 
@@ -229,6 +253,7 @@ made in the panel from the same settings.
 ## Assumptions
 
 - **Quality is unproven.** No model has been run for this spec. Before the plan is approved, a trial on a computer with a graphics card generates breaks, melodies and vocals and measures SC-002 to SC-004; if they are missed by a wide margin, the scope or the model changes first.
+- **Suggestions are not a promise of quality.** Most of the 107 genres have not been tried with the model, and some that were tried gave few usable results. The listening test for SC-004 includes descriptions made only from suggestions.
 - **Candidate model**: ACE-Step 1.5 (MIT code and weights), which takes tempo, key, length and lyrics. The final choice belongs to the plan.
 - **Sizes and hardware needs in the mockup are provisional** (about 3.3 GB and 5.6 GB to download) until the trial.
 - A computer without a supported graphics card may still generate, with a warning that it will be slow; the trial decides whether this is worth offering.
