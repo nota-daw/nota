@@ -35,6 +35,7 @@ internal sealed class AutoFilterCurve : FilterGraphBase
     private int _type;
     private float _morph;
     private bool _slope24;
+    private readonly ValueGrab _hold;
     private Point _grab;
     private double _fc0, _res0;                    // the settings when the drag began
     private double _liveCut = 0.5, _liveRes;       // live modulated cutoff / resonance (normalized)
@@ -49,6 +50,7 @@ internal sealed class AutoFilterCurve : FilterGraphBase
 
     public AutoFilterCurve()
     {
+        _hold = new ValueGrab(this, () => { base.Dragging = false; InvalidateVisual(); GestureEnd?.Invoke(); });
         MinHeight = 60;
         MinWidth = 120;
         ClipToBounds = true;
@@ -93,12 +95,11 @@ internal sealed class AutoFilterCurve : FilterGraphBase
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        double fc = _fcNorm, res = _res;
+        if (!_hold.Take(e, () => Put(fc, res))) return;
         base.Dragging = true;
-        _grab = e.GetPosition(this); _fc0 = _fcNorm; _res0 = _res;
+        (_grab, _fc0, _res0) = (e.GetPosition(this), fc, res);
         GestureBegin?.Invoke();
-        e.Pointer.Capture(this);
-        e.Handled = true;
         InvalidateVisual();
     }
 
@@ -108,20 +109,7 @@ internal sealed class AutoFilterCurve : FilterGraphBase
         if (base.Dragging) Apply(e.GetPosition(this));
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (!base.Dragging) return;
-        base.Dragging = false; InvalidateVisual();
-        GestureEnd?.Invoke();
-        e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (base.Dragging) { base.Dragging = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _hold.LetGo();
 
     // The drag moves the settings from where they were when grabbed, so a click changes nothing.
     // The handle sits on the curve's peak, which isn't linear in resonance (and doesn't move at
@@ -133,8 +121,12 @@ internal sealed class AutoFilterCurve : FilterGraphBase
     {
         var r = PlotRect;
         if (r.Width <= 0 || r.Height <= 0) return;
-        _fcNorm = Math.Clamp(_fc0 + (p.X - _grab.X) / r.Width, 0, 1);
-        _res = Math.Clamp(_res0 + (_grab.Y - p.Y) / (r.Height * 0.8), 0, 1);
+        Put(Math.Clamp(_fc0 + (p.X - _grab.X) / r.Width, 0, 1), Math.Clamp(_res0 + (_grab.Y - p.Y) / (r.Height * 0.8), 0, 1));
+    }
+
+    private void Put(double fc, double res)
+    {
+        (_fcNorm, _res) = (fc, res);
         CutoffChanged?.Invoke(_fcNorm);
         ResChanged?.Invoke(_res);
         InvalidateVisual();

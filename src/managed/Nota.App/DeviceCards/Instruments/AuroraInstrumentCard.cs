@@ -360,7 +360,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             return seg;
         }
         Control StopChips(string id, string[] names, float[] stops, bool fill = false)
-            => Chips(id, names, () => NearestExact(G(id), stops), iv => { SetP(id, stops[iv]); Touch(); }, fill);
+            => Chips(id, names, () => PickedCell.NearestExact(G(id), stops), iv => { SetP(id, stops[iv]); Touch(); }, fill);
 
         Control Toggle(string label, string id, Func<string>? live = null)
         {

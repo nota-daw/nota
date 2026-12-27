@@ -106,6 +106,8 @@ shows how the sound changes as you turn a knob.
   a controller with MIDI Learn and play external synths from instrument tracks.
 - **Audio editing** — warp recordings to the beat, convert audio to MIDI or separate
   vocals, drums, bass and other instruments locally with a downloadable model.
+- **Generate audio** — describe a loop, melody or vocal and get it in time and in key, made on
+  your computer by an optional model: V1 Flash by [ACE Music](https://acemusic.ai), or ACE-Step 1.5.
 - **Sound design** — layer instruments in racks, map controls to macros and patch LFOs
   or envelope followers to device parameters. Automate knobs and MIDI CC messages.
 - **Mixing and export** — route tracks through nested groups and returns, check

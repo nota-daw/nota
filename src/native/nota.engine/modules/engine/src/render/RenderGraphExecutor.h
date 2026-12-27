@@ -102,7 +102,7 @@ class RenderGraphExecutor {
     // Shared segment publication for the default and explicit-main DAGs. Keep
     // previous-block taps, internal capture and pan-law progress in one place.
     static void finalizeRoutingSegment(
-        EngineRuntime& eng, float* out, int32_t frames, int32_t recordSource, float panLawStep);
+        EngineRuntime& eng, const Graph& g, float* out, int32_t frames, int32_t recordSource, float panLawStep);
 
     struct ParallelSegment {
         bool offline;

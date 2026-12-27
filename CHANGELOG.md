@@ -24,6 +24,32 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Generate audio** (#1527). A new panel makes loops, melodies and vocals from a description, on
+  this computer, and places them in time and in key: the sparkle button in the toolbar, View →
+  Generate audio or the command palette. A key can be set for it in Settings → Shortcuts.
+  - Pick **Loop**, **Melody** or **Vocal** (with lyrics, 1 to 4 variations) and a length in bars or the
+    Arrangement selection. **Suggestions** build the description from 107 genres, sounds and voices.
+  - Every result is cut to whole bars from a downbeat and warped to the project's grid. Melodies
+    and vocals are checked against the key and moved only when their notes clearly do not fit.
+    **Voice only** cuts the voice out of the song.
+  - The first variation lands on a track as one undo step. Play the others in time with the
+    project, press **Replace**, or drag one to a track or Session slot. The files stay in the Generated
+    folder of your samples, so a project opens without the model.
+  - The model is an optional download: **ACE Music V1 Flash** by [ACE Music](https://acemusic.ai), whose
+    terms are shown and accepted first, or **ACE-Step 1.5** (MIT). Change it in the panel or in
+    Settings → Downloads → AI models. Nothing you write or make leaves the computer.
+  - AI tools: `generate_audio` makes and places one piece. Models and their terms stay with you.
+- **Deactivate tracks** (#545). Switch off a track you don't need now and it stops using the
+  processor and memory: nothing on it plays, it adds no delay to the other tracks, and its plug-ins
+  leave memory. Its clips, devices, settings, mute, solo and arm stay as they are.
+  - Right-click a header and choose **Deactivate track**, or press `0` after clicking a header. It
+    works on a group, with everything in it, and on several selected tracks, as one undo step. With
+    clips selected `0` still deactivates the clips.
+  - A track that is off is greyed out in the Arrangement, the Mixer and Session, with a power icon
+    beside its name. Click the icon, or **Activate** in the device panel, to bring it back: its
+    plug-ins load again in the background with the settings they had.
+  - The state is saved with the project. Plug-ins of a track that is off aren't loaded when the
+    project opens, nor for an export.
 - **Nota Transient** shapes the attack and the sustain of a sound without a threshold, so it
   behaves the same at any level (#670). Attack and Sustain go from −100 to +100 %; Speed,
   Rise and Release set how the detector follows each hit, and Lookahead delays the sound by
@@ -76,10 +102,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **The MIDI Map tab is grouped and fits a narrow browser** (#1495). Mappings are listed under the
+  transport and master, each track with its colour, the Session and user tools. Each one shows the
+  control and the parameter with its device, so two mappings called Cutoff can be told apart; an
+  icon marks MIDI CC, notes, gamepads and phones. The output range is a bar with two ends to drag
+  and percentages to drag or type, and its slope shows which way the parameter moves. Nothing is
+  cut off at the browser's smallest width, and the empty tab says how to make a mapping. Tab walks
+  the percentages while you type, and reaches Invert, which Space turns.
 - **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
   `laneId`. `laneIndex` still works in this release and is then removed.
-- **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older
-  versions of Nota can't open them.
+- **Projects are saved in format 41**, for the lane ids and the send lanes below (#636) and for
+  deactivated tracks (#545). Older versions of Nota can't open them.
 
 ### Changed
 
@@ -96,6 +129,35 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
+  corners or typefaces, the interface font or the text size changes, wears the change when it is opened. It used to keep the corners,
+  typefaces and sizes it had.
+- **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
+  leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
+  Shifter, Transient and the modulation effects. In Prism it also switches the lower zone back off, when the drag had
+  switched it on. Dragging a cursor or the trigger level in Lens is one undo step. Each Fusion, Shifter and Prism
+  keeps its own open tab and selection. A card at rest is no longer drawn again on every tick.
+- **MIDI effects and racks** (#1247). **Esc** takes back a drag in Arp's Groove lanes, on a chord's shifts, on a
+  rack's zones and ranges and on a macro's range, and leaves no undo step, also after a rack's sliders. Arp no
+  longer keeps a step lit without its device. Each Drum Rack keeps its own view and bank, and a new project no
+  longer opens Arp, Chord or a rack on the last project's view.
+- **Instrument cards** (#1247). **Esc** during a drag on any graph of an instrument puts the sound back and
+  leaves no undo step: envelopes, filters, pads, step grids and patch matrices. Each Rhythm keeps its own voice
+  tab and macro view, and a new project no longer opens Twin, Consort, Keys or Mosaic on the last project's tab.
+  A new cable in Consort's matrix is one undo step, and dragging Monolith's filter also records its resonance.
+  A card at rest is no longer drawn again on every tick.
+- **Esc takes back a drag on an EQ or filter graph** (#1247). It now works on the nodes of the EQs and the
+  handles of the filter, compressor and Vocoder graphs, and with automation recording on it also takes back
+  every value the drag recorded. The compressor's gain-reduction graph now shows the four seconds it is
+  marked with. It showed about eight, and joined the time it was hidden for.
+- **Level's loudness graph and Reverb's tail** (#1247). The graph marked **−8 s** shows eight seconds, not
+  sixteen, and a stretch it took no readings in, because the card was out of sight, is a gap. The tail's spectrum falls at one speed however often it is
+  drawn, and is current when it is shown again. **Esc** during a drag of a handle on these graphs puts it back.
+- **Knobs, faders and value bars** (#1247). **Esc** during a drag puts the value back and lets go, with no
+  undo step left, and takes back the automation the drag recorded. A pan knob, a number field or a value bar no longer moves under the right mouse button, a
+  right press during a drag no longer leaves its undo step open, a knob that disappears under the hand ends
+  its undo step and automation, and a value bar's menu offers **Reset to default** again. A click on an audio
+  clip's tempo no longer switches **Warp** on.
 - The horizontal scrollbar in the device chain now sits below the device cards and their selection outlines.
 
 - **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,

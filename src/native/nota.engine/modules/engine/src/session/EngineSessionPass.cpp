@@ -123,7 +123,7 @@ void SessionOps::beginSessionPass(bool performanceOnly) {
     passGraph_ = rt_.authoring_;
     passArmed_.clear();
     for (const auto& t : passBase_)
-        if (t && t->armed()) passArmed_.push_back(t->id());
+        if (t && t->armActs()) passArmed_.push_back(t->id());
     rt_.passUndoBase_ = rt_.undoStack_.size();
     passDropped_.store(0, std::memory_order_relaxed);
     rt_.passSerial_.store(rt_.sessionPass_.serial, std::memory_order_release);
@@ -203,7 +203,7 @@ NoteKey keyOf(int32_t ctl, const AutomationPoint& p, double clipStart) {
 
 bool SessionOps::passRecordsInput(const Track& t) const {
     if (rt_.sessionPass_.performanceOnly) return false;
-    return t.armed() || std::find(passArmed_.begin(), passArmed_.end(), t.id()) != passArmed_.end();
+    return t.armActs() || std::find(passArmed_.begin(), passArmed_.end(), t.id()) != passArmed_.end();
 }
 
 void SessionOps::writePassTrack(int32_t trackId, const std::vector<const PlayedSpan*>& spans) {

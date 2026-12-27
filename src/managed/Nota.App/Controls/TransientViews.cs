@@ -13,6 +13,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -28,6 +29,8 @@ internal sealed class TransientShapeView : Control, IValueHandles
     private float[] _max = [], _min = [], _atk = [], _sus = [];
     private int _count;
     private readonly double[] _value = new double[2];
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private int _drag = -1, _hover = -1;
     private double _startY, _startValue, _pointerX = -1;
     private bool _fine; // the drag is in fine steps; switching re-anchors so the value does not jump
@@ -43,6 +46,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
 
     public TransientShapeView()
     {
+        _grab = new ValueGrab(this, EndDrag);
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
     }
@@ -58,7 +62,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
     public void SetRings(float[] max, float[] min, float[] atk, float[] sus, int count)
     {
         _max = max; _min = min; _atk = atk; _sus = sus; _count = count;
-        InvalidateVisual();
+        if (_last.Start().Add(max.AsSpan(0, count)).Add(min.AsSpan(0, count)).Add(atk.AsSpan(0, count)).Add(sus.AsSpan(0, count)).Changed) InvalidateVisual();
     }
 
     private double AxisWidth => Compact ? 18 : 26;
@@ -97,13 +101,13 @@ internal sealed class TransientShapeView : Control, IValueHandles
         _pointerX = pt.Position.X;
         int which = RouteAt(pt.Position.X);
         if (e.ClickCount == 2) { Reset?.Invoke(which); e.Handled = true; return; }
+        double was = _value[which];
+        if (!_grab.Take(e, () => _value[which] = was)) return;   // EffectCardEditing puts the parameter back
         _drag = which;
         _startY = pt.Position.Y;
         _startValue = _value[which];
         _fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         GestureBegin?.Invoke(which);
-        e.Pointer.Capture(this);
-        e.Handled = true;
         InvalidateVisual();
     }
 
@@ -131,14 +135,7 @@ internal sealed class TransientShapeView : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        EndDrag();
-        e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        EndDrag();
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
@@ -149,7 +146,6 @@ internal sealed class TransientShapeView : Control, IValueHandles
 
     private void EndDrag()
     {
-        if (_drag < 0) return;
         int was = _drag;
         _drag = -1;
         GestureEnd?.Invoke(was);
@@ -173,35 +169,11 @@ internal sealed class TransientShapeView : Control, IValueHandles
         has &= peak > 1e-5;
 
         int cols = Math.Max(2, (int)(x1 - x0));
-        if (has)
-        {
-            // The input, scaled to its own peak: the shaper reads shape, not level.
-            double scale = (mid - top) * 0.9 / peak;
-            var wave = new Pen(NotaPalette.TextTertiary, 0.8);
-            for (int c = 0; c < cols; c++)
-            {
-                int a = (int)((long)c * _count / cols), b = Math.Max(a + 1, (int)((long)(c + 1) * _count / cols));
-                double hi = 0, lo = 0;
-                for (int k = a; k < b && k < _count; k++) { hi = Math.Max(hi, _max[k]); lo = Math.Min(lo, _min[k]); }
-                double x = x0 + c + 0.5;
-                ctx.DrawLine(wave, new Point(x, mid - hi * scale), new Point(x, mid - lo * scale - 0.5));
-            }
-        }
+        if (has) DrawInput(ctx, x0, mid, (mid - top) * 0.9 / peak, cols);   // to its own peak: the shaper reads shape, not level
 
         ctx.DrawLine(new Pen(NotaPalette.GraphBorder, 1) { DashStyle = new DashStyle([3, 3], 0) }, new Point(x0, mid), new Point(x1, mid));
 
-        if (has && _atk.Length >= _count && _sus.Length >= _count)
-        {
-            var pts = new List<Point>(cols);
-            for (int c = 0; c < cols; c++)
-            {
-                int a = (int)((long)c * _count / cols), b = Math.Max(a + 1, (int)((long)(c + 1) * _count / cols));
-                double g = 0;
-                for (int k = a; k < b && k < _count; k++) { double v = _atk[k] + _sus[k]; if (Math.Abs(v) > Math.Abs(g)) g = v; }
-                pts.Add(new Point(x0 + c + 0.5, Y(g)));
-            }
-            CompDraw.Polyline(ctx, new Pen(NotaPalette.Accent, 1.6, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), pts);
-        }
+        if (has && _atk.Length >= _count && _sus.Length >= _count) DrawGain(ctx, x0, Y, cols);
 
         // The scale on the right, in its own gutter so the trace never runs through a label.
         double ax = x1 + 4;
@@ -217,64 +189,80 @@ internal sealed class TransientShapeView : Control, IValueHandles
             ctx.DrawText(ft, new Point((x0 + x1 - ft.Width) / 2, mid + 6));
         }
     }
+
+    // The points under one column of the graph.
+    private (int From, int To) Under(int column, int cols)
+    {
+        int a = (int)((long)column * _count / cols);
+        return (a, Math.Min(_count, Math.Max(a + 1, (int)((long)(column + 1) * _count / cols))));
+    }
+
+    private void DrawInput(DrawingContext ctx, double x0, double mid, double scale, int cols)
+    {
+        var wave = new Pen(NotaPalette.TextTertiary, 0.8);
+        for (int c = 0; c < cols; c++)
+        {
+            var (a, b) = Under(c, cols);
+            double hi = 0, lo = 0;
+            for (int k = a; k < b; k++) { hi = Math.Max(hi, _max[k]); lo = Math.Min(lo, _min[k]); }
+            double x = x0 + c + 0.5;
+            ctx.DrawLine(wave, new Point(x, mid - hi * scale), new Point(x, mid - lo * scale - 0.5));
+        }
+    }
+
+    private void DrawGain(DrawingContext ctx, double x0, Func<double, double> y, int cols)
+    {
+        var pts = new List<Point>(cols);
+        for (int c = 0; c < cols; c++)
+        {
+            var (a, b) = Under(c, cols);
+            double g = 0;
+            for (int k = a; k < b; k++) { double v = _atk[k] + _sus[k]; if (Math.Abs(v) > Math.Abs(g)) g = v; }
+            pts.Add(new Point(x0 + c + 0.5, y(g)));
+        }
+        CompDraw.Polyline(ctx, new Pen(NotaPalette.Accent, 1.6, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), pts);
+    }
 }
 
 // The key's spectrum (the raw key, before its high-pass) under the high-pass's response. A drag
 // sideways moves the high-pass; the far left is off. Listen draws the window's edge in brass.
 internal sealed class TransientKeyView : Control, IValueHandles
 {
-    private const int FftN = 2048, Bins = FftN / 2;
-    private const double FMin = 20, FMax = 20000, HpMin = 20, HpMax = 2000, Off = 20.5;
-    private readonly double[] _re = new double[FftN], _im = new double[FftN], _hann = new double[FftN], _db = new double[Bins];
-    private double _sr = 48000, _hp = 20;
-    private bool _steep = true, _listen, _has, _dragging, _hover;
-    private int _silentTicks;
+    private const double HpMin = 20, HpMax = 2000, Off = 20.5;
+    private readonly KeySpectrum _key = new();
+    private double _hp = 20;
+    private bool _steep = true, _listen, _hover;
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
 
     public event Action<double>? Changed;   // Hz (≤ 20.5 = off)
     public event Action? GestureBegin;
     public event Action? GestureEnd;
     public event Action? Reset;
-    public bool Dragging => _dragging;
+    public bool Dragging => _grab.Held;
 
     public TransientKeyView()
     {
+        _grab = new ValueGrab(this, () => { GestureEnd?.Invoke(); InvalidateVisual(); });
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
-        for (int i = 0; i < FftN; i++) _hann[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftN - 1));
-        Array.Fill(_db, -120);
     }
 
     public void SetFilter(double hpHz, bool steep, bool listen)
     {
-        if (!_dragging) _hp = hpHz;
+        if (!_grab.Held) _hp = hpHz;
         _steep = steep; _listen = listen;
-        InvalidateVisual();
+        if (_last.Start().Add(_hp).Add(steep).Add(listen).Changed) InvalidateVisual();
     }
 
-    /// <summary>Analyse the key samples (oldest → newest, at least 2048). A silent frame keeps the
-    /// last frame with signal for about a second, so a drum key does not blink out between hits.</summary>
+    /// <summary>Show the key samples (<see cref="KeySpectrum.Hear"/>).</summary>
     public void SetKey(float[] src, int offset, int count, double sampleRate)
     {
-        if (count < FftN) { _has = false; InvalidateVisual(); return; }
-        _sr = sampleRate > 0 ? sampleRate : 48000;
-        int s0 = offset + count - FftN;
-        double energy = 0;
-        for (int i = 0; i < FftN; i++) { double v = src[s0 + i]; energy += v * v; _re[i] = v * _hann[i]; _im[i] = 0; }
-        if (energy <= 1e-10)
-        {
-            if (++_silentTicks > 60 && _has) { _has = false; InvalidateVisual(); }
-            return;
-        }
-        _silentTicks = 0;
-        _has = true;
-        CompKeyView.Fft(_re, _im);
-        double refMag = FftN / 4.0;
-        for (int k = 1; k < Bins; k++) _db[k] = 20 * Math.Log10(Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]) / refMag + 1e-9);
-        InvalidateVisual();
+        if (_key.Hear(src, offset, count, sampleRate, Environment.TickCount64 / 1000.0)) InvalidateVisual();
     }
 
-    private static double XOf(double hz, double w) => Math.Log(Math.Clamp(hz, FMin, FMax) / FMin) / Math.Log(FMax / FMin) * w;
-    private static double HzOf(double x, double w) => FMin * Math.Pow(FMax / FMin, Math.Clamp(x / Math.Max(1, w), 0, 1));
+    private static double XOf(double hz, double w) => KeySpectrum.XOf(hz, w);
+    private static double HzOf(double x, double w) => KeySpectrum.HzOf(x, w);
 
     public int HandleAt(Point p) => 0;
     public Rect HandleRect(int handle) => ValueEntry.Near(new Point(XOf(_hp, Bounds.Width), 14), Bounds.Size);
@@ -284,17 +272,16 @@ internal sealed class TransientKeyView : Control, IValueHandles
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (e.ClickCount == 2) { Reset?.Invoke(); e.Handled = true; return; }
-        _dragging = true;
+        double was = _hp;
+        if (!_grab.Take(e, () => _hp = was)) return;   // EffectCardEditing puts the parameter back
         GestureBegin?.Invoke();
-        e.Pointer.Capture(this);
         Apply(e.GetPosition(this).X);
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_dragging) { Apply(e.GetPosition(this).X); return; }
+        if (_grab.Held) { Apply(e.GetPosition(this).X); return; }
         if (!_hover) { _hover = true; InvalidateVisual(); }
     }
 
@@ -307,22 +294,7 @@ internal sealed class TransientKeyView : Control, IValueHandles
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        EndDrag();
-        e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        EndDrag();
-        base.OnPointerCaptureLost(e);
-    }
-
-    private void EndDrag()
-    {
-        if (!_dragging) return;
-        _dragging = false;
-        GestureEnd?.Invoke();
-        InvalidateVisual();
+        _grab.LetGo();
     }
 
     private void Apply(double x)
@@ -347,27 +319,8 @@ internal sealed class TransientKeyView : Control, IValueHandles
         double w = Bounds.Width, h = Bounds.Height;
         if (w < 20 || h < 20) return;
         var rect = new Rect(0, 0, w, h);
-        NotaGraph.Window(ctx, rect);
-        if (_listen) ctx.DrawRectangle(null, new Pen(NotaPalette.BorderBrass, 1), new RoundedRect(rect.Deflate(0.5), NotaGraph.Radius));
         double top = NotaGraph.PlotTop, bot = h - NotaGraph.PlotFloor;
-        const double floor = -84, ceil = 0;
-        double Y(double db) => top + Math.Clamp((ceil - db) / (ceil - floor), 0, 1) * (bot - top);
-        foreach (double f in new[] { 100.0, 1000, 10000 }) { double gx = XOf(f, w); ctx.DrawLine(NotaGraph.GridPen, new Point(gx, top), new Point(gx, bot)); }
-        for (int i = 1; i <= 3; i++) { double gy = top + (bot - top) * i / 4.0; ctx.DrawLine(NotaGraph.GridPen, new Point(2, gy), new Point(w - 2, gy)); }
-
-        if (_has)
-        {
-            var pts = new List<Point>();
-            int cols = Math.Max(8, (int)(w / 2));
-            for (int c = 0; c <= cols; c++)
-            {
-                double f0 = HzOf((c - 0.5) * w / cols, w), f1 = HzOf((c + 0.5) * w / cols, w);
-                int k0 = Math.Max(1, (int)(f0 * FftN / _sr)), k1 = Math.Min(Bins - 1, Math.Max(k0, (int)(f1 * FftN / _sr)));
-                double db = -120; for (int k = k0; k <= k1; k++) db = Math.Max(db, _db[k]);
-                pts.Add(new Point(c * w / cols, Y(db)));
-            }
-            CompDraw.Polyline(ctx, NotaGraph.PrimaryPen, pts);
-        }
+        var Y = _key.Draw(ctx, rect, _listen);
 
         // The high-pass response, pinned at −6 dB under the top grid line.
         bool on = _hp > Off;
@@ -379,7 +332,7 @@ internal sealed class TransientKeyView : Control, IValueHandles
         }
         CompDraw.Polyline(ctx, new Pen(NotaPalette.TextSecondary, 1.2) { DashStyle = new DashStyle([4, 3], 0) }, fp);
 
-        bool hot = _dragging || _hover;
+        bool hot = _grab.Held || _hover;
         double hx = Math.Clamp(XOf(_hp, w), 3, w - 3);
         ctx.DrawLine(new Pen(hot ? NotaPalette.AccentBright : NotaPalette.BorderStrong, 1), new Point(hx, top), new Point(hx, bot));
         NotaGraph.Node(ctx, new Point(hx, Y(-6)), active: hot);
@@ -390,7 +343,7 @@ internal sealed class TransientKeyView : Control, IValueHandles
         NotaGraph.Title(ctx, rect, Loc.T("device.transient.key_title"));
         NotaGraph.Legend(ctx, w - 6, 3, (Loc.T("device.transient.key_legend"), NotaPalette.VizInk, NotaGraph.Mark.Line),
             (Loc.T("device.transient.key_hp_legend"), NotaPalette.TextSecondary, NotaGraph.Mark.Dashed));
-        if (!_has)
+        if (!_key.Has)
         {
             var nt = CompDraw.Text(Loc.T("device.comp.no_key_signal"), NotaPalette.TextTertiary, NotaGraph.AxisSize);
             ctx.DrawText(nt, new Point((w - nt.Width) / 2, top + (bot - top) * 0.7 - nt.Height / 2));

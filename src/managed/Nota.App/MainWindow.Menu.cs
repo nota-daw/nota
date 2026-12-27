@@ -44,7 +44,7 @@ public partial class MainWindow
     public void ShowPreferences()
     {
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        new PreferencesWindow(settings, _vm).Show(this);
+        new PreferencesWindow(settings, _vm) { Generation = Generation }.Show(this);
     }
 
     private void OnStub(object? sender, EventArgs e)
@@ -80,6 +80,7 @@ public partial class MainWindow
         // A custom device whose script the step changed asks for that script's program (specs/127).
         App.Services.GetService<Nota.Scripting.Devices.CustomDeviceService>()?.Sync();
         var shown = OutsideClipMoves.Shown(Timeline);
+        Engine.ServicePluginLoads();   // a step that switched a track: its cards read the new state (specs/153)
         Timeline.Refresh();
         _session?.Refresh();
         ReloadDeviceChain(keepSelection: false);
@@ -103,6 +104,8 @@ public partial class MainWindow
         {
             if (keepSelection) chain.Refresh();
             else chain.Show(chain.TrackId);
+            ApplyFrozenChainDim(chain.TrackId);   // new cards of a frozen or switched-off track start dimmed too
+            if (_chipTrackId > 0) RenderDetailChip();
         }
         // Its track is gone: follow the selection, or empty the chain when that track went
         // too (undoing a drop onto a new track) instead of naming a dead one.

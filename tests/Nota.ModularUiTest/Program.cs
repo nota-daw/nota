@@ -272,9 +272,23 @@ if (args.Contains("--skill-downloads"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--generate-audio"))
+{
+    int at = Array.IndexOf(args, "--generate-audio");
+    GenerateAudioChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--commands"))
 {
     CommandsChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--midi-map"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    MidiMapChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
 
@@ -307,6 +321,12 @@ if (args.Contains("--imports"))
 if (args.Contains("--recovery"))
 {
     RecoveryChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--themes"))
+{
+    ThemeChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 
@@ -344,6 +364,44 @@ if (args.Contains("--detail-selection"))
 if (args.Contains("--mixer-devices"))
 {
     MixerDevicesChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--meters"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    MeterChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--curves"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    CurveChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--effect-views"))
+{
+    EffectViewChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--midi-views"))
+{
+    MidiViewChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--synth-views"))
+{
+    SynthViewChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--value-controls"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    ValueControlChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
 
@@ -1912,6 +1970,13 @@ if (args.Contains("--piano-roll-recording-drags"))
             $"{(session ? "Session" : "Arrangement")} {(stretch ? "stretch" : "velocity")} drag survives a recording reload before release");
         host.Close(); Pump();
     }
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--track-activity"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    TrackActivityChecks.Run(Check, Pump, scratch, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
 

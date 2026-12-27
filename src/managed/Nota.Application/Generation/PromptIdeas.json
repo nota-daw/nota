@@ -1,0 +1,210 @@
+{
+ "_": "SPDX-License-Identifier: AGPL-3.0-only. Copyright (c) 2026 Nota DAW Team and contributors. Words offered under the description in Generate audio (specs/152). They go to the model as they are, in English.",
+ "kinds": {
+  "loop": [
+   { "name": "genre", "one": true, "lead": true, "genres": true },
+   { "name": "sound", "words": ["Dusty", "Clean", "Dry", "Distorted", "Live kit", "Vinyl"] },
+   {
+    "name": "details",
+    "words": ["Ghost snares", "Open hats", "Claps", "Shakers", "Congas"],
+    "by": {
+     "Jungle": ["Chopped amen", "Ghost snares", "Ride cymbal"],
+     "Two-step drum and bass": ["Tight snare", "Crisp hats", "Ghost snares"],
+     "Liquid drum and bass": ["Brushed snare", "Shakers", "Ghost snares"],
+     "Hard techno": ["Distorted kick", "Metallic hats"],
+     "Trap": ["Rolling hats", "Deep 808 kick", "Sharp clap"],
+     "Dubstep": ["Half-time", "Huge snare", "Sparse kick"],
+     "UK garage": ["Shuffled hats", "Rim shots"],
+     "House": ["Four on the floor", "Claps", "Tambourine"],
+     "Disco": ["Open hats", "Congas"],
+     "Afrobeat": ["Congas", "Shekere", "Talking drum"],
+     "Funk": ["Ghost notes", "Open hats"],
+     "Reggaeton": ["Punchy snare", "Light percussion"],
+     "Boom bap": ["Swung hats", "Deep kick"],
+     "Footwork": ["Fast toms", "Sparse claps", "808 kick"],
+     "Techno": ["Round kick", "Off-beat open hat"],
+     "Trip hop": ["Slow heavy kick", "Crackling break"],
+     "Drum and bass": ["Tight snare", "Crisp hats", "Ghost snares"]
+    }
+   }
+  ],
+  "melody": [
+   { "name": "genre", "one": true, "genres": true },
+   { "name": "instrument", "one": true, "lead": true, "words": ["Synth arpeggio", "Plucked synth", "Pad", "Piano", "Acoustic guitar", "Funk guitar", "String quartet", "Music box"] },
+   { "name": "character", "words": ["Warm", "Dark", "Dreamy", "Melancholic", "Uplifting", "Gentle", "Wide"] },
+   {
+    "name": "playing",
+    "words": ["Chords", "Riff", "Simple", "Slow"],
+    "by": {
+     "Synth arpeggio": ["Soft attack", "Fast", "Slow"],
+     "Plucked synth": ["Short delay", "Simple", "Syncopated"],
+     "Pad": ["Chords", "Slow movement"],
+     "Piano": ["Chords", "Riff", "Simple"],
+     "Acoustic guitar": ["Fingerpicking", "Strummed chords"],
+     "Funk guitar": ["Riff", "Muted strums"],
+     "String quartet": ["Slow phrase", "Short notes"],
+     "Music box": ["Simple", "Slow"]
+    }
+   }
+  ],
+  "vocal": [
+   { "name": "genre", "one": true, "genres": true },
+   { "name": "voice", "one": true, "lead": true, "words": ["Female voice", "Male voice"] },
+   { "name": "delivery", "words": ["Breathy", "Soft", "Airy", "Intimate", "Close", "Melancholic"] }
+  ]
+ },
+ "families": [
+  {
+   "name": "Electronic",
+   "genres": [
+    { "name": "Ambient", "skill": "ambient" },
+    { "name": "Breakbeat", "skill": "breakbeat" },
+    { "name": "Deep house", "skill": "deep-house" },
+    { "name": "Downtempo", "skill": "downtempo" },
+    { "name": "Drum and bass", "skill": "drum-and-bass" },
+    { "name": "Dubstep", "skill": "dubstep" },
+    { "name": "EDM", "skill": "edm" },
+    { "name": "Electro", "skill": "electro" },
+    { "name": "Electro swing", "skill": "electro-swing" },
+    { "name": "Footwork", "tags": ["juke", "chicago"] },
+    { "name": "Hard techno", "tags": ["industrial"] },
+    { "name": "Hardstyle", "skill": "hardstyle" },
+    { "name": "House", "skill": "house" },
+    { "name": "IDM", "skill": "idm" },
+    { "name": "Jersey club", "skill": "jersey-club" },
+    { "name": "Jungle", "tags": ["dnb", "amen", "breaks"] },
+    { "name": "Liquid drum and bass", "tags": ["dnb"] },
+    { "name": "Progressive house", "skill": "progressive-house" },
+    { "name": "Synthwave", "skill": "synthwave" },
+    { "name": "Tech house", "skill": "tech-house" },
+    { "name": "Techno", "skill": "techno" },
+    { "name": "Trance", "skill": "trance" },
+    { "name": "Trip hop", "tags": ["trip-hop", "bristol"] },
+    { "name": "Two-step drum and bass", "tags": ["dnb"] },
+    { "name": "UK garage", "skill": "uk-garage" }
+   ]
+  },
+  {
+   "name": "Hip-hop",
+   "genres": [
+    { "name": "Boom bap", "skill": "boom-bap" },
+    { "name": "Cloud rap", "skill": "cloud-rap" },
+    { "name": "Conscious hip-hop", "skill": "conscious-hip-hop" },
+    { "name": "Drill", "skill": "drill" },
+    { "name": "Experimental hip-hop", "skill": "experimental-hip-hop" },
+    { "name": "Grime", "skill": "grime" },
+    { "name": "Hip-hop", "skill": "hip-hop" },
+    { "name": "Jazz rap", "skill": "jazz-rap" },
+    { "name": "Lo-fi hip-hop", "skill": "lo-fi-hip-hop" },
+    { "name": "Phonk", "skill": "phonk" },
+    { "name": "Trap", "skill": "trap" }
+   ]
+  },
+  {
+   "name": "Pop",
+   "genres": [
+    { "name": "C-pop", "skill": "c-pop" },
+    { "name": "Chanson", "skill": "chanson" },
+    { "name": "City pop", "skill": "city-pop" },
+    { "name": "Country pop", "skill": "country-pop" },
+    { "name": "Dance pop", "skill": "dance-pop" },
+    { "name": "Easy listening", "skill": "easy-listening" },
+    { "name": "Hyperpop", "skill": "hyperpop" },
+    { "name": "Indie pop", "skill": "indie-pop" },
+    { "name": "J-pop", "skill": "j-pop" },
+    { "name": "K-pop", "skill": "k-pop" },
+    { "name": "Latin pop", "skill": "latin-pop" },
+    { "name": "Pop", "skill": "pop" },
+    { "name": "Schlager", "skill": "schlager" },
+    { "name": "Synth-pop", "skill": "synth-pop" }
+   ]
+  },
+  {
+   "name": "R&B, soul and funk",
+   "genres": [
+    { "name": "Alternative R&B", "skill": "alt-r-and-b" },
+    { "name": "Disco", "skill": "disco" },
+    { "name": "Doo wop", "skill": "doo-wop" },
+    { "name": "Funk", "skill": "funk" },
+    { "name": "Gospel", "skill": "gospel" },
+    { "name": "Motown", "skill": "motown" },
+    { "name": "Neo soul", "skill": "neo-soul" },
+    { "name": "Quiet storm", "skill": "quiet-storm" },
+    { "name": "R&B", "skill": "r-and-b" },
+    { "name": "Soul", "skill": "soul" }
+   ]
+  },
+  {
+   "name": "Rock",
+   "genres": [
+    { "name": "Alternative rock", "skill": "alternative-rock" },
+    { "name": "Classic rock", "skill": "classic-rock" },
+    { "name": "Emo", "skill": "emo" },
+    { "name": "Folk rock", "skill": "folk-rock" },
+    { "name": "Garage rock", "skill": "garage-rock" },
+    { "name": "Grunge", "skill": "grunge" },
+    { "name": "Hard rock", "skill": "hard-rock" },
+    { "name": "Indie rock", "skill": "indie-rock" },
+    { "name": "Pop punk", "skill": "pop-punk" },
+    { "name": "Post-punk", "skill": "post-punk" },
+    { "name": "Progressive rock", "skill": "progressive-rock" },
+    { "name": "Psychedelic rock", "skill": "psychedelic-rock" },
+    { "name": "Rock", "skill": "rock" },
+    { "name": "Shoegaze", "skill": "shoegaze" },
+    { "name": "Soft rock", "skill": "soft-rock" }
+   ]
+  },
+  {
+   "name": "Metal",
+   "genres": [
+    { "name": "Black metal", "skill": "black-metal" },
+    { "name": "Death metal", "skill": "death-metal" },
+    { "name": "Doom metal", "skill": "doom-metal" },
+    { "name": "Heavy metal", "skill": "heavy-metal" },
+    { "name": "Melodic death metal", "skill": "melodic-death-metal" },
+    { "name": "Metalcore", "skill": "metalcore" },
+    { "name": "Nu metal", "skill": "nu-metal" },
+    { "name": "Thrash metal", "skill": "thrash-metal" }
+   ]
+  },
+  {
+   "name": "Latin, Caribbean and African",
+   "genres": [
+    { "name": "Afrobeat", "tags": ["fela", "nigerian"] },
+    { "name": "Afrobeats", "skill": "afrobeats" },
+    { "name": "Amapiano", "skill": "amapiano" },
+    { "name": "Bachata", "skill": "bachata" },
+    { "name": "Bossa nova", "skill": "bossa-nova" },
+    { "name": "Dancehall", "skill": "dancehall" },
+    { "name": "Latin", "skill": "latin" },
+    { "name": "Reggae", "skill": "reggae" },
+    { "name": "Reggaeton", "skill": "reggaeton" },
+    { "name": "Regional Mexican", "skill": "regional-mexican" },
+    { "name": "Salsa", "skill": "salsa" },
+    { "name": "Samba", "skill": "samba" },
+    { "name": "Ska", "skill": "ska" }
+   ]
+  },
+  {
+   "name": "Jazz, blues and country",
+   "genres": [
+    { "name": "Americana", "skill": "americana" },
+    { "name": "Bluegrass", "skill": "bluegrass" },
+    { "name": "Blues", "skill": "blues" },
+    { "name": "Country", "skill": "country" },
+    { "name": "Folk", "skill": "folk" },
+    { "name": "Jazz", "skill": "jazz" },
+    { "name": "Singer-songwriter", "skill": "singer-songwriter" }
+   ]
+  },
+  {
+   "name": "Orchestral and screen",
+   "genres": [
+    { "name": "Classical", "skill": "classical" },
+    { "name": "Film score", "skill": "film-score" },
+    { "name": "Opera", "skill": "opera" },
+    { "name": "Video game music", "skill": "video-game-music" }
+   ]
+  }
+ ]
+}

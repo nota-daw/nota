@@ -301,7 +301,7 @@ public partial class MainWindow
     {
         EnsureAssistant();
         AssistantPanel.IsVisible = true;
-        LayoutSide();
+        Side.Apply();
         RememberAssistant(shown: true);
         SyncAssistantToggle();
         if (focus) _assistant!.FocusInput();
@@ -314,7 +314,7 @@ public partial class MainWindow
         // The width is remembered when the user drags the edge, not here: the column may be
         // narrowed for the moment by a narrow window (FitAssistant).
         AssistantPanel.IsVisible = false;
-        LayoutSide();
+        Side.Apply();
         RememberAssistant(shown: false);
         SyncAssistantToggle();
         Timeline.Focus();
@@ -329,7 +329,7 @@ public partial class MainWindow
     {
         if (!SideDock.IsVisible) return;
         var col = WorkGrid.ColumnDefinitions[2];
-        double min = SideMinWidth;
+        double min = Side.MinWidth;
         double browser = Body.BrowserColumnWidth;   // the browser's column, whichever side it sits on (specs/139)
         double room = WorkGrid.Bounds.Width - browser - MainViewMinWidth;
         if (room <= 0 || WorkGrid.Bounds.Width <= 0) return;
@@ -355,6 +355,7 @@ public partial class MainWindow
             RememberAssistantWidth(AssistantDefaultWidth);
         };
         RestoreScripts();
+        Generate.Restore();
         if (AssistantSettings.Current.AssistantShown) ShowAssistant(focus: false);
         SyncAssistantToggle();
     }

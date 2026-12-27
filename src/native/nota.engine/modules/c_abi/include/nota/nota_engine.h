@@ -2337,6 +2337,19 @@ NOTA_API int32_t nota_track_get_piano_fold(NotaEngine* engine, int32_t track_id)
  * get: 1 linked, 0 not, -1 unknown track (0 for a track that is not a group). */
 NOTA_API NotaResult nota_track_set_edit_link(NotaEngine* engine, int32_t track_id, int32_t on);
 NOTA_API int32_t nota_track_get_edit_link(NotaEngine* engine, int32_t track_id);
+/* Deactivated tracks (specs/153, #545). A track that is off isn't processed: no sound, notes or
+ * sends, no latency, and its hosted plug-ins leave memory (load state 5) until it is on again.
+ * Clips, devices, settings, mute, solo and arm are kept. Audio, instrument and group tracks; a
+ * group takes everything in it along. set changes the whole list in one undo step (none when
+ * nothing changes) and fails, changing nothing, for a return, the Master or an unknown track,
+ * and when turning tracks off while recording or freezing.
+ * get_active: the track's own state, 1 / 0, -1 for an unknown track.
+ * is_off: 1 when it, or a group above it, is deactivated. */
+NOTA_API NotaResult nota_engine_set_tracks_active(NotaEngine* engine, const int32_t* track_ids, int32_t n, int32_t on);
+NOTA_API int32_t nota_track_get_active(NotaEngine* engine, int32_t track_id);
+NOTA_API int32_t nota_track_is_off(NotaEngine* engine, int32_t track_id);
+/* How many of a track's hosted plug-ins, rack children included, are waiting or loading. */
+NOTA_API int32_t nota_track_loading_plugins(NotaEngine* engine, int32_t track_id);
 /* Track clipboard: copy stores independent clones (a group brings its children), paste
  * appends fresh copies (new ids) top-level. copy_many / paste_after are the multi-track forms:
  * paste_after lands the copies after after_track_id inside its group (-1 = top-level at the
@@ -2596,7 +2609,7 @@ NOTA_API int32_t nota_engine_plugin_loads_wait(NotaEngine* engine, int32_t timeo
 
 /* A device's load state (device_index -1 = the track's instrument): 0 loaded (or not a
  * hosted plug-in), 1 waiting for another plug-in to load, 2 loading, 3 not responding,
- * 4 couldn't load. */
+ * 4 couldn't load, 5 unloaded while its track is off (specs/153). */
 NOTA_API int32_t nota_device_plugin_load_state(const NotaEngine* engine, int32_t track_id, int32_t device_index);
 
 /* Why, for the app to word: 0 nothing to say, 1 waiting for another plug-in (arg: its

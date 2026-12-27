@@ -9,6 +9,9 @@ using Nota.Application.Samples;
 using Nota.Infrastructure;
 using Nota.SmokeTest;
 
+// Generate audio's tests start this program again as the model's (specs/152).
+if (Environment.GetEnvironmentVariable(FakeGenerator.Variable) is { } fake && args.Contains("--port")) return FakeGenerator.Run(fake, args);
+
 int failures = 0;
 void Check(bool cond, string label)
 {
@@ -19,6 +22,12 @@ void Check(bool cond, string label)
 if (args is ["--plugin-profile-serum", var profileCatalog])
 {
     PluginProfileTests.RunSerum(profileCatalog, Check);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--generate-audio"))
+{
+    foreach (var (ok, label) in GenerateAudioTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 
@@ -1625,6 +1634,14 @@ if (args.Length >= 1 && args[0] == "--multi-input")
     foreach (var (ok, label) in MultiInputSessionTests.Run()) Check(ok, label);
     foreach (var (ok, label) in MidiInputFilterTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "MULTI INPUT PASSED" : $"MULTI INPUT FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Deactivated tracks alone (fast iteration): `--track-activity`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--track-activity")
+{
+    Console.WriteLine("-- track activity --");
+    foreach (var (ok, label) in TrackActivityTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "TRACK ACTIVITY PASSED" : $"TRACK ACTIVITY FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Group Link alone (fast iteration): `--group-link`. Also part of the full run.
@@ -17456,6 +17473,8 @@ Console.WriteLine("-- rc envelopes: live sustain --");
 foreach (var (ok, label) in RcEnvSustainTests.Run()) Check(ok, label);
 Console.WriteLine("-- group link --");
 foreach (var (ok, label) in GroupLinkTests.Run()) Check(ok, label);
+Console.WriteLine("-- track activity --");
+foreach (var (ok, label) in TrackActivityTests.Run()) Check(ok, label);
 Console.WriteLine("-- group membership --");
 foreach (var (ok, label) in GroupMembershipTests.Run()) Check(ok, label);
 Console.WriteLine("-- tempo follow --");
@@ -17742,6 +17761,10 @@ foreach (var (ok, label) in SmartSampleTests.Run()) Check(ok, label);
 // --- ai models: model + runtime install/uninstall from local assets ---
 Console.WriteLine("-- ai models: store --");
 foreach (var (ok, label) in ModelStoreTests.Run()) Check(ok, label);
+
+// --- generate audio: fit, files, failures, placement, the assistant tool ---
+Console.WriteLine("-- generate audio --");
+foreach (var (ok, label) in GenerateAudioTests.Run()) Check(ok, label);
 
 // --- self-update: release parsing, download + verify, install helpers ---
 Console.WriteLine("-- self-update --");

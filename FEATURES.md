@@ -374,6 +374,13 @@ own window — see
   selected tracks, and right-clicking the selection groups, colours or freezes them all —
   each as one undo step. Copying, duplicating or deleting a group takes its tracks along;
   pasted tracks land after the selected track, in its group.
+- **Deactivate tracks**: a track that is off isn't processed, adds no latency, and its hosted
+  plug-ins (inside racks too) are unloaded from memory; they load again in the background, with
+  their settings, when it is on. Audio, instrument and group tracks, a group with everything in
+  it, one track or a selection as one undo step: **Deactivate track** in the header menu (also in
+  Session), or `0` after clicking a header. Off tracks are greyed out in the Arrangement, Mixer,
+  Session and device panel, with a power icon beside the name that brings them back. Mute, solo,
+  arm and all settings are kept; saved with the project.
 - **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). Mute and Solo
   are mutually exclusive: Solo temporarily overrides Mute and restores it when switched off,
   and switching Mute on cancels Solo. A click on arm
@@ -951,6 +958,17 @@ own window — see
   sample; the original clip is switched off. One undo step; runs locally (about a third of the
   clip's length on Apple Silicon) behind a progress dialog with Cancel; clips up to 10 minutes.
   The first use offers to download the model.
+- **Generate audio** (#1527, specs/152; toolbar key, View → Generate audio, palette) — a panel on the
+  right that makes a **Loop**, a **Melody** or a **Vocal** from a description with an AI model on this
+  computer. Length in bars (1–8, vocals 8–32) or the selection; tempo and key from the project or
+  its own; 1, 2 or 4 variations; lyrics with section marks and a language for vocals.
+  **Suggestions** add words by group, with 107 genres to search. Each result is cut to whole bars
+  from a downbeat, checked for its real tempo (half and double time too) and warped with ordinary markers
+  on the bar lines; the notes of melodies and vocals are checked against the key and transposed
+  only when they clearly do not fit. **Voice only** separates the voice with htdemucs. A
+  placeholder shows progress, Cancel leaves the project as it was, and the first variation lands as one
+  undo step. The others play in time with the project, replace it, or drag to a track or Session slot.
+  Files go to the Generated folder of the samples folder, each with how it was made beside it.
 - **Warp / time-stretch**: **Complex** and **Complex Pro** modes (the latter with formant
   preservation, correct even when the sample rate and the device rate differ), plus
   transient detection. Trim brackets, warp markers and envelope points snap to the clip
@@ -1047,8 +1065,12 @@ own window — see
   light up, and a click plus a move on the controller creates the binding. Mappable
   targets cover every built-in instrument, effect and MIDI FX parameter (switches, ADSR
   and filter included), track volume/pan/mute/solo, the master, the transport, rack
-  macros, and chain and Drum Rack pad mute/solo. The **Map** tab in the browser exposes
-  range, inversion and deletion. Saved with the project.
+  macros, and chain and Drum Rack pad mute/solo. Saved with the project.
+  - **The Map tab** in the browser (specs/154) lists the mappings under the transport and master,
+    each track in its colour, the Session, user tools and any missing track. A row shows the source
+    with an icon for its type, the parameter and its device; names and colours follow the project.
+    The output range is a two-ended bar whose slope shows the direction, with percentages to drag
+    or type, **Invert** and delete. It adapts to the browser's width down to the smallest.
   - **Session launch buttons** (#601, specs/108) — each slot's launch button (an empty slot's
     stop / record button) and each scene's launch button are learnable, so a pad or a button
     launches that clip or scene with the Session view showing or not. A pad does what a click
@@ -1725,6 +1747,9 @@ audio effects after it keep running and keep their settings; saved with the proj
   **basic-pitch** (Convert to MIDI, Apache-2.0), plus the **ONNX Runtime** 1.23.2 library they
   run on, which comes with the first model and goes with the last. Every asset is pinned to a
   URL, size and sha256 in the app; models install into Nota's data folder and run offline.
+  For Generate audio there are **ACE Music V1 Flash** (its own terms, shown and accepted before the
+  download and readable after it) and **ACE-Step 1.5** (MIT); either works alone, and **Use this
+  model** picks between them. Each comes with its own program and needs no ONNX Runtime.
 - **Skills** (Settings → Downloads, fifth side): the
   [Nota skill registry](https://github.com/nota-daw/nota-skill-registry) — reference notes
   for agents on devices, plug-ins, genres and workflows — filtered by kind or installed,
@@ -2294,7 +2319,8 @@ Coverage:
   where the render starts.
 - **AI models**: `list_ai_models` (installed or not), `separate_stems` (a clip → a group of
   Drums / Bass / Other / Vocals tracks), `convert_audio_to_midi` (melody or harmony with
-  basic-pitch → a new MIDI track). Installing models stays with the user.
+  basic-pitch → a new MIDI track), `generate_audio` (a loop, melody or vocal from a description,
+  fitted and placed). Installing models and accepting their terms stays with the user.
 - **Nota Mosaic**: read and shape it, edit zones and groups, import SFZ or an SF2 preset, map a folder of
   samples by name, list and load its factory and pack presets (see Nota Mosaic above).
 - **Sample library**: `search_samples` (kind, BPM range, key, words in the path),

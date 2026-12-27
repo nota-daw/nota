@@ -1194,6 +1194,11 @@ The controls at the left of each track in the arrangement.
 - **Rows** default to 54; below 50 a row is compact (the name row only), from 100 large.
   The pinned Return / Master rows are one 30 px line each (name, flat slider 122, meter).
 
+A track that is off (specs/153) keeps its header, strip or column as it is and takes the unavailable
+look by colour alone (`TrackPower.DimWhenShown`): text in ink 4, the colour bar in `Rule`, lit keys back
+on the well, clips and slots under the veil of a deactivated clip. The power icon (`GlyphKind.Power`,
+ink 2) stands before the name only while the track is off.
+
 ### Clip
 
 A block of notes or audio on a track lane.
@@ -1591,6 +1596,8 @@ Places where a screen's needs override a general rule, kept on purpose:
   sets script text in Geist Mono (`NotaFonts.CodeFamily`, which the values overlay leaves
   alone in every look). Syntax is told by weight and ink only — keywords and `nota.` calls
   600, strings ink 2, comments ink 3 — never by hue. Everything around the editor stays Geist.
+- **Three steps in the empty MIDI Map tab (specs/154, #1495):** other empty states are one line.
+  Here the first step is a button elsewhere in the window, so one line cannot say what to do.
 - **Primary actions by weight, not colour**: Nota has no solid-orange action button.
 - **No in-window menubar row.** macOS uses the system menu; Windows / Linux keep the native
   menu bar. The title bar is 32.

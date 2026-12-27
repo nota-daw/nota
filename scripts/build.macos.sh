@@ -62,6 +62,7 @@ echo "==> Headless Piano Roll bend draw"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --piano-roll-bend-draw
 echo "==> Headless MiniFader drag (#1311)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-activity
 echo "==> Headless Mixer Devices section (#478)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
 echo "==> Headless Arrangement and clip editor regressions"
@@ -80,11 +81,19 @@ dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --control
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assistant-turn
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --value-controls
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --meters
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --curves
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --synth-views
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --effect-views
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
 echo "==> Headless Mute/Solo exclusion (#419)"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
 echo "==> Headless menu and palette commands"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --commands
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --onscreen-controller
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-map
 echo "==> Headless startup and shutdown"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --startup
 echo "==> Headless project open and save"

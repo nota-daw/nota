@@ -431,13 +431,13 @@ internal sealed class ShutterDeviceBody : IDeviceBody
                 Height = 18, Background = Sunken, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Cell,
                 ClipToBounds = true, Cursor = new Cursor(StandardCursorType.SizeWestEast), Child = grid,
             };
-            bool drag = false;
+            var grab = new ValueGrab(host, () => { End(p); RefreshAll(); });
             void Paint()
             {
                 double v = P(p);
                 fill.Width = Math.Max(0, grid.Bounds.Width * v);
                 tb.Text = fmt(P(p));
-                host.BorderBrush = drag ? Brass : v > 0.004 ? NotaPalette.BorderStrong : BorderDef;
+                host.BorderBrush = grab.Held ? Brass : v > 0.004 ? NotaPalette.BorderStrong : BorderDef;
                 tb.Foreground = v > 0.004 ? TextPrimary : TextSecondary;
             }
             void SetX(double x) { Raw(p, x / Math.Max(1, grid.Bounds.Width)); Paint(); RefreshAll(); }
@@ -445,13 +445,13 @@ internal sealed class ShutterDeviceBody : IDeviceBody
             {
                 if (!e.GetCurrentPoint(host).Properties.IsLeftButtonPressed) return;
                 if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { Reset(p); Paint(); RefreshAll(); e.Handled = true; return; }
-                drag = true; Begin(p); e.Pointer.Capture(host); SetX(e.GetPosition(grid).X); e.Handled = true;
+                if (!grab.Take(e, () => { })) return;   // EffectCardEditing puts the value back
+                Begin(p); SetX(e.GetPosition(grid).X);
             };
-            host.PointerMoved += (_, e) => { if (drag) SetX(e.GetPosition(grid).X); };
-            host.PointerReleased += (_, e) => { if (!drag) return; drag = false; e.Pointer.Capture(null); End(p); };
-            host.PointerCaptureLost += (_, _) => { if (!drag) return; drag = false; End(p); };
+            host.PointerMoved += (_, e) => { if (grab.Held) SetX(e.GetPosition(grid).X); };
+            host.PointerReleased += (_, _) => grab.LetGo();
             grid.SizeChanged += (_, _) => Paint();
-            readouts.Add(() => { if (!drag) Paint(); });
+            readouts.Add(() => { if (!grab.Held) Paint(); });
             Learn(host, p);
             ToolTip.SetTip(host, MenuKit.Keys(tip + Loc.T("device.shutter.click_to_type")));
             ValueEntry.Attach(host, F(p, name, fmt), tb);

@@ -32,7 +32,7 @@ src/managed/Nota.App/PreferencesWindow.Language.cs	PreferencesWindow	024-localiz
 src/managed/Nota.App/PreferencesWindow.Language.cs	PreferencesWindow.LanguageItem	024-localization	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.Language.cs	PreferencesWindow.LanguageKind	024-localization	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.Mcp.cs	PreferencesWindow	022-connections	seed	retained	PreferencesWindow	-	specs/128-avalonia-ui-refactor/evidence/connections.md	retained
-src/managed/Nota.App/PreferencesWindow.Models.cs	PreferencesWindow	025-display	seed	retained	PreferencesWindow	-	specs/128-avalonia-ui-refactor/evidence/display.md	retained
+src/managed/Nota.App/PreferencesWindow.Models.cs	PreferencesWindow	025-display	seed	verified	ModelsPage	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	moved:src/managed/Nota.App/ModelsPage.cs#ModelsPage
 src/managed/Nota.App/PreferencesWindow.Outputs.cs	PreferencesWindow	022-connections	seed	retained	PreferencesWindow	-	specs/128-avalonia-ui-refactor/evidence/connections.md	retained
 src/managed/Nota.App/PreferencesWindow.Outputs.cs	PreferencesWindow.OutPick	022-connections	seed	retained	PreferencesWindow.OutPick	-	specs/128-avalonia-ui-refactor/evidence/connections.md	retained
 src/managed/Nota.App/PreferencesWindow.PluginManagement.cs	PreferencesWindow	023-downloads	seed	retained	PreferencesWindow	-	specs/128-avalonia-ui-refactor/evidence/downloads.md	retained

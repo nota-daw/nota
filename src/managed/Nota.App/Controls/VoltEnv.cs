@@ -39,7 +39,7 @@ namespace Nota.App;
         /// <summary>The seconds the plot's time stretch shows: the longest A + D + R of the set.</summary>
         internal double Span => Math.Max(0.05, _members.Count == 0 ? 0.05 : _members.Max(m => m.TimedSeconds()));
 
-        internal void InvalidateAll() { foreach (var m in _members) m.InvalidateVisual(); }
+        internal void Refresh() { foreach (var m in _members) m.Follow(); }
     }
 
     // Interactive ADSR editor shared by the subtractive built-ins (Volt, Aurora, Operator, Bass,
@@ -57,9 +57,13 @@ namespace Nota.App;
         private const double BarH = 11, TickH = 10, BadgeW = 36;   // BadgeW: room for the sustain value
         private const double LevelGutter = 26;                      // the 25 / 50 / 75 % names
         private readonly IEnvParams _p;
+        private readonly DrawnFrom<int> _drawn;
+        private (double Span, double A, double D, double R) _drawnTimes;
         private (int i, string id) _a, _d, _s, _r;
         private (int i, string id) _dc = (-1, ""), _rc = (-1, ""), _exp = (-1, "");
         private string _title = "AMP ENV";
+        private readonly ValueGrab _grab;
+        private readonly ValueHold _hold = new();
         private int _drag = -1;   // 0 attack · 1 decay/sustain · 2 release · 3 decay curve · 4 release curve
         private int _hover = -1;  // the segment under the pointer: 0 A · 1 D · 2 S · 3 R
         private double _dragPps;  // the scale frozen for a drag (px per second)
@@ -67,7 +71,8 @@ namespace Nota.App;
         private int _playStage = 4; private double _playP;
 
         // Curve ink: the accent by default; Nota Operator / Aurora tint modulator envelopes teal.
-        public IBrush? Accent { get; set; }
+        public IBrush? Accent { get => _accent; set { if (Equals(value, _accent)) return; _accent = value; InvalidateVisual(); } }
+        private IBrush? _accent;
         private IBrush Ink => Accent ?? NotaPalette.AccentBright;
 
         // Draw the title in the plot's corner. Off by default (#531): the card names the graph
@@ -76,8 +81,10 @@ namespace Nota.App;
 
         // A word after the title in its own ink (Nota Operator: the operator's role, carrier or
         // modulator); it names nothing for MIDI learn.
-        public string? Note { get; set; }
-        public IBrush NoteInk { get; set; } = NotaPalette.TextTertiary;
+        public string? Note { get => _note; set { if (Equals(value, _note)) return; _note = value; InvalidateVisual(); } }
+        private string? _note;
+        public IBrush NoteInk { get => _noteInk; set { if (Equals(value, _noteInk)) return; _noteInk = value; InvalidateVisual(); } }
+        private IBrush _noteInk = NotaPalette.TextTertiary;
 
         // The read-out of stage k (0 A · 1 D · 2 S · 3 R) at a 0..1 position, for typing and
         // the drag label; without it a typed value is read back from the engine's own text.
@@ -96,17 +103,25 @@ namespace Nota.App;
         public EnvTimeScale? Scale { get => _scale; set { _scale = value; value?.Join(this); } }
         private EnvTimeScale? _scale;
 
-        public VoltEnv(IEnvParams p) { _p = p; MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this); }
+        public VoltEnv(IEnvParams p)
+        {
+            _p = p; _drawn = new DrawnFrom<int>(p.Get); MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this);
+            _grab = new ValueGrab(this, () => { _drag = -1; InvalidateVisual(); Refresh(); _hold.Close(); });
+        }
         public void Target(string title, (int, string) a, (int, string) d, (int, string) s, (int, string) r)
         {
-            if (title != _title || a != _a || d != _d || s != _s || r != _r) _stages = null;   // re-targeted every tick by some cards
+            if (title == _title && a == _a && d == _d && s == _s && r == _r) return;   // re-targeted every tick by some cards
+            _stages = null;
             _title = title; _a = a; _d = d; _s = s; _r = r; InvalidateVisual();
         }
 
         /// <summary>The shape params of the target: decay curve, release curve (0.5 = straight)
         /// and Exp (≥ 0.5 bends every stage toward the analog curve).</summary>
         public void Shape((int, string) decayCurve, (int, string) releaseCurve, (int, string) exp)
-        { _dc = decayCurve; _rc = releaseCurve; _exp = exp; InvalidateVisual(); }
+        {
+            if (decayCurve == _dc && releaseCurve == _rc && exp == _exp) return;
+            _dc = decayCurve; _rc = releaseCurve; _exp = exp; InvalidateVisual();
+        }
 
         /// <summary>The sounding voice's place on this envelope: stage 0 A · 1 D · 2 S · 3 R
         /// (4: none) and the progress through it.</summary>
@@ -116,7 +131,13 @@ namespace Nota.App;
             _playStage = stage; _playP = p; InvalidateVisual();
         }
 
-        public void Refresh() { if (_scale is { } s) s.InvalidateAll(); else InvalidateVisual(); }
+        /// <summary>Draws it again, and the graphs on its time axis, where what they show has changed.</summary>
+        public void Refresh() { if (_scale is { } s) s.Refresh(); else Follow(); }
+
+        internal void Follow() { if (_drawn.Changed() || Times != _drawnTimes) InvalidateVisual(); }
+
+        // A stage's seconds may depend on more than its own param (Pentad's release switch), and the axis on the other graphs.
+        private (double, double, double, double) Times => (_scale?.Span ?? 0, Sec(0, _a), Sec(1, _d), Sec(3, _r));
 
         // ---- the engine's curve (EnvShape.h) ----------------------------------------
         private const double ExpBend = 0.6;
@@ -186,7 +207,7 @@ namespace Nota.App;
         }
 
         // ---- geometry ---------------------------------------------------------------
-        private float G((int i, string id) p) => p.i >= 0 ? _p.Get(p.i) : 0f;
+        private float G((int i, string id) p) => p.i >= 0 ? _drawn.Get(p.i) : 0f;
 
         // The plot: the curve between top and bot, the segment bar and the time ticks under it.
         private (double x0, double x1, double top, double bot) Geo()
@@ -259,7 +280,7 @@ namespace Nota.App;
         // ---- pointer ------------------------------------------------------------------
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click: the parameter menu
+            if (!_grab.Take(e, () => { _hold.PutBack(); Refresh(); })) return;   // right-click: the parameter menu
             var p = e.GetPosition(this); var n = Nodes(); var (_, _, top, bot) = Geo();
             _dragPps = Pps();
             var cands = new List<(int k, double d)>
@@ -275,12 +296,20 @@ namespace Nota.App;
             if (best.k >= 3 && best.d > 12) best = cands.Where(c => c.k < 3).MinBy(c => c.d);
             _drag = best.k;
             if (_drag >= 3) { _bendStartY = p.Y; _bendStart = G(_drag == 3 ? _dc : _rc); }
+            switch (_drag)
+            {
+                case 0: _hold.Add(_p, _a); break;
+                case 1: _hold.Add(_p, _d, _s); break;
+                case 2: _hold.Add(_p, _r); break;
+                case 3: _hold.Add(_p, _dc); break;
+                default: _hold.Add(_p, _rc); break;
+            }
             if (e.ClickCount == 2 && _drag >= 3)
             {
                 var c = _drag == 3 ? _dc : _rc;
-                Gest(true); Set(c, _p.Default(c.i)); Gest(false); _drag = -1; Refresh(); e.Handled = true; return;
+                Set(c, _p.Default(c.i)); _grab.LetGo(); return;
             }
-            Gest(true); e.Pointer.Capture(this); Apply(p); e.Handled = true;
+            Apply(p);
         }
         protected override void OnPointerMoved(PointerEventArgs e)
         {
@@ -291,22 +320,8 @@ namespace Nota.App;
         }
         protected override void OnPointerExited(PointerEventArgs e)
         { if (_hover >= 0) { _hover = -1; InvalidateVisual(); } base.OnPointerExited(e); }
-        protected override void OnPointerReleased(PointerReleasedEventArgs e)
-        { if (_drag >= 0) { Gest(false); _drag = -1; Refresh(); e.Pointer.Capture(null); } }
+        protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-        { if (_drag >= 0) { Gest(false); _drag = -1; Refresh(); } base.OnPointerCaptureLost(e); }
-
-        private void Gest(bool begin)
-        {
-            void G1((int i, string id) p) { if (p.i < 0) return; if (begin) _p.Begin(p.id); else _p.End(p.id); }
-            if (_drag == 0) G1(_a);
-            else if (_drag == 1) { G1(_d); G1(_s); }
-            else if (_drag == 2) G1(_r);
-            else if (_drag == 3) G1(_dc);
-            else if (_drag == 4) G1(_rc);
-        }
         private void Set((int i, string id) p, double v) { if (p.i >= 0) _p.Set(p.i, (float)Math.Clamp(v, 0, 1)); }
 
         // The position whose seconds are `sec` (the maps are monotonic): a bisection.
@@ -359,6 +374,8 @@ namespace Nota.App;
 
         public override void Render(DrawingContext ctx)
         {
+            using var reading = _drawn.Drawing();
+            _drawnTimes = Times;
             double w = Bounds.Width, h = Bounds.Height; if (w <= 0 || h <= 0) return;
             var plot = new Rect(0, 0, w, h - BarH - TickH);
             NotaGraph.Window(ctx, plot);

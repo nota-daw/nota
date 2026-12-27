@@ -19,6 +19,7 @@ using Nota.Application.Editing;
 using Nota.Presentation;
 using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
+using static Nota.App.TrackHeaderParts;
 
 namespace Nota.App;
 
@@ -185,6 +186,9 @@ public sealed partial class ArrangementView : UserControl
     internal int RowGapAtY(double y) => _rows.GapAt(y);
 
     private Engine? _engine;
+
+    /// <summary>Switches tracks off and on (specs/153).</summary>
+    internal ArrangementTrackActivity Activity => field ??= new(_tracks, () => _engine?.Tracks, RefreshAfterTrackEdit, RebuildHeaders);
 
     private readonly RulerControl _ruler;
     private readonly LaneControl _lanes;
@@ -957,6 +961,7 @@ public sealed partial class ArrangementView : UserControl
     public void UpdateMeters()
     {
         if (_engine is not { } live) return;
+        Activity.Follow();
         _meterBatch.Refresh(live.Mixer);
         foreach (var (id, bar) in _meters)
         {
@@ -1106,6 +1111,7 @@ public sealed partial class ArrangementView : UserControl
             ReloadMeters();
         }
         if (!movedOnly) ReloadTempo();
+        Activity.BeforeReload();
         _tracks.Clear();
         _returns.Clear();
         _link = null;   // group Link sets (specs/076): rebuilt on next use
@@ -1132,6 +1138,7 @@ public sealed partial class ArrangementView : UserControl
                     Muted = ti.IsMuted,
                     Soloed = ti.IsSoloed,
                     Armed = ti.IsArmed,
+                    Off = track?.IsOff == true,                         // specs/153
                     Frozen = !returns && !group && track?.IsFrozen == true,   // M7
                     LiveRole = FreezeRole?.Invoke(ti.Id) ?? 0,                          // live-freeze (v1.1)
                     Player = PlayerBadge?.Invoke(ti.Id),                                 // Nota Remote
@@ -1227,6 +1234,7 @@ public sealed partial class ArrangementView : UserControl
             }
         }
 
+        Activity.AfterReload();
         _takePeaks = takePeaks;
         _takesOpen.RemoveWhere(id => !_tracks.Any(t => t.Id == id && t.Takes.Count > 0));
         ClipsAsShown = _tracks.ToDictionary(t => t.Id, t => t.Clips);
@@ -2303,7 +2311,7 @@ public sealed partial class ArrangementView : UserControl
     private Control BuildGroupBar(TrackVM t)
     {
         bool selected = IsTrackMultiSelected(t.Id);
-        var spineBrush = TrackBrush(t.ColorIndex);
+        IBrush spineBrush = TrackPower.Stripe(TrackBrush(t.ColorIndex), t.Off);
         bool classic = ClassicHeaders;
         var slice = SliceOf(t);
 
@@ -2330,7 +2338,7 @@ public sealed partial class ArrangementView : UserControl
         AutomationHeaderKey.Insert(chips.Children, t.Id, _engine?.Tracks, AutoShown, HeaderKey);   // show / hide its lane (specs/138)
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
-        var title = NameWithCount(titleName, slice);
+        var title = Activity.WithPowerKey(t, NameWithCount(titleName, slice));
         Grid.SetColumn(title, 1);
         Grid.SetColumn(chips, 2);
         row.Children.Add(tri);
@@ -2371,6 +2379,7 @@ public sealed partial class ArrangementView : UserControl
             BorderThickness = CardBorderFor(t),
             Child = new Panel { Children = { bars, body } },
         };
+        TrackPower.DimWhenShown(card, t.Off);
         _headerCards[t.Id] = (card, name, true, spine, spineBrush);
         PaintHeaderFill(card, t, selected, spine, spineBrush);
         AttachHeaderGestures(card, t);
@@ -2395,7 +2404,7 @@ public sealed partial class ArrangementView : UserControl
     private Control BuildTrackCard(TrackVM t)
     {
         bool selected = IsTrackMultiSelected(t.Id);
-        var spineBrush = TrackBrush(t.ColorIndex);
+        IBrush spineBrush = TrackPower.Stripe(TrackBrush(t.ColorIndex), t.Off);
         double rowH = TrackRowHeight(t);
         var tier = TierFor(rowH);
         _cardTiers[t.Id] = tier;
@@ -2447,7 +2456,7 @@ public sealed partial class ArrangementView : UserControl
             dock.Children.Add(titleName);
             nameCell = dock;
         }
-        var nameAndTag = new NameTagPanel { Children = { nameCell, typeTag } };
+        var nameAndTag = new NameTagPanel { Children = { Activity.WithPowerKey(t, nameCell), Activity.TagOf(t, typeTag) } };
         Grid.SetColumn(nameAndTag, 1);
         nameRow.Children.Add(nameAndTag);
 
@@ -2596,6 +2605,7 @@ public sealed partial class ArrangementView : UserControl
         // A background import is still filling the track: the disabled look (by colour, not
         // opacity), still clickable so the track can be deleted to cancel.
         if (IsProcessingTrack(t.Id)) card.AttachedToVisualTree += (_, _) => Inactive.Set(card, true, interactive: true);
+        TrackPower.DimWhenShown(card, t.Off);
         _headerCards[t.Id] = (card, name, t.IsGroup, spine, spineBrush);   // for in-place selection repaint
         PaintHeaderFill(card, t, selected, spine, spineBrush);
         AttachHeaderGestures(card, t);
@@ -2731,7 +2741,7 @@ public sealed partial class ArrangementView : UserControl
             bar = new Border
             {
                 Width = GroupTrayLayout.ClassicSpineW, HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(slice.SpineX, 0, 0, 0), Background = TrackBrush(t.ColorIndex),
+                Margin = new Thickness(slice.SpineX, 0, 0, 0), Background = TrackPower.Stripe(TrackBrush(t.ColorIndex), t.Off),
             };
             canvas.Children.Add(bar);
             return (canvas, bar, slice.ContentLeft);
@@ -2741,7 +2751,7 @@ public sealed partial class ArrangementView : UserControl
         {
             // The strips are sized for the row height the controls were laid out for, so a
             // seam drag (which resizes the card without a rebuild) can't move them apart.
-            var layer = new GroupTrayLayer(slice, t.IsGroup ? null : Brush("Brush.Panel"), HeaderRowHeight(t));
+            var layer = new GroupTrayLayer(slice, t.IsGroup ? null : Brush("Brush.Panel"), HeaderRowHeight(t), Activity.IsOff);
             _trayLayers[t.Id] = layer;
             canvas.Children.Add(layer);
         }
@@ -2752,7 +2762,7 @@ public sealed partial class ArrangementView : UserControl
             bar = new Border
             {
                 Width = OwnBarW, HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(OwnBarW / 2),
-                Margin = new Thickness(x, 6, 0, 6 + band), Background = TrackBrush(t.ColorIndex),
+                Margin = new Thickness(x, 6, 0, 6 + band), Background = TrackPower.Stripe(TrackBrush(t.ColorIndex), t.Off),
             };
             canvas.Children.Add(bar);
             x += OwnBarW;
@@ -2760,14 +2770,6 @@ public sealed partial class ArrangementView : UserControl
         else
             bar = new Border { Width = 0 };   // a group's stripe is its tray's edge
         return (canvas, bar, x);
-    }
-
-    // The header meter (specs/094): a vertical stereo bar at the right, inside the card on every
-    // row height — MeterBar's 40 px floor is for the mixer, a Compact header has 18 px for it.
-    private static MeterBar HeaderMeter(double rowInner)
-    {
-        double v = Math.Clamp((rowInner - 12) / 2, 3, 6);
-        return new MeterBar { VerticalAlignment = VerticalAlignment.Stretch, Width = 7, MinHeight = 0, Margin = new Thickness(6, v, 4, v) };   // MeterW in all
     }
 
     // A row inside a tray draws its own seam under its card body; the card keeps only the
@@ -3027,6 +3029,7 @@ public sealed partial class ArrangementView : UserControl
             new Control[] { MenuKit.Header(vm?.Name ?? "", TrackBrush(EffectiveColorIndex(_engine.Tracks, trackId)), TrackBadge(trackId)) },
             new Control[] { TrackColourRow(one), TrackHeightRow(one) },
             new Control?[] { rename, showInModular, recInput, midiInput, midiFrom }.OfType<Control>(),
+            new[] { Activity.MenuItem(one) },
             FreezeMenuItems?.Invoke(trackId),
             create,
             clipboard,
@@ -3222,12 +3225,6 @@ public sealed partial class ArrangementView : UserControl
         }
     }
 
-    private Control TypeTag(string text) => new TextBlock
-    {
-        Text = text, FontSize = NotaType.Caption, Foreground = Brush("Brush.TextTertiary"),
-        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 1, 0, 0),
-    };
-
     // Nota Remote: the name of whoever plays this track from a phone, in a pill with a drawn
     // phone outline (design 5a) — "who plays what" during a jam.
     private Control PlayerTag(string who)
@@ -3251,57 +3248,6 @@ public sealed partial class ArrangementView : UserControl
         };
         ToolTip.SetTip(pill, Loc.F("arrangement.played_from_a_phone", who));
         return pill;
-    }
-
-    // The header keys (M / S / ● / monitor), 18 × 18, corner 5, on the well with no border
-    // (style guide): on, a solid fill in the toggle's own colour (mute amber, solo blue, arm
-    // red) with derived ink. Record-arm at rest is a red disc on the well.
-    internal const double ChipD = 18;
-
-    private static Border HeaderKey(Control child) => new()
-    {
-        Width = ChipD, Height = ChipD, CornerRadius = NotaRadius.Cell, Child = child,
-        Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
-    };
-
-    // onChanged(armed, modifiers): ⌘/Ctrl arms without disarming the others (#332), ⌥ bypasses a group Link (specs/076).
-    private Control ArmToggle(bool initial, Action<bool, KeyModifiers> onChanged)
-    {
-        bool state = initial;
-        var disc = new Glyph(GlyphKind.Record, 8);
-        var chip = HeaderKey(disc);
-        ToolTip.SetTip(chip, TrackArming.Tip);
-        void Paint()
-        {
-            chip.Background = state ? NotaPalette.Record : NotaPalette.Well;
-            disc.Foreground = state ? NotaPalette.RecordInk : NotaPalette.Record;
-        }
-        Paint();
-        chip.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
-            e.Handled = true; state = !state; Paint(); onChanged(state, e.KeyModifiers);
-        };
-        return chip;
-    }
-
-    private Control ChipToggle(string text, bool initial, SolidColorBrush onFill, Action<bool> onChanged)
-    {
-        bool state = initial;
-        var tb = new TextBlock
-        {
-            Text = text, FontSize = NotaType.KeyLetter, FontWeight = FontWeight.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
-        var chip = HeaderKey(tb);
-        void Paint()
-        {
-            chip.Background = state ? onFill : NotaPalette.Well;
-            tb.Foreground = state ? NotaPalette.InkOn(onFill) : NotaPalette.TextSecondary;
-        }
-        Paint();
-        chip.PointerPressed += (_, e) => { e.Handled = true; state = !state; Paint(); onChanged(state); };
-        return chip;
     }
 
     // ---- Return / Master pinned footer -----------------------------------
@@ -3598,22 +3544,6 @@ public sealed partial class ArrangementView : UserControl
         => v <= 0.0011 ? "−∞" : AudioMath.LinToDb(v).ToString("0.0", NotaNum.Culture);
 
     private static IBrush Brush(string key) => (IBrush?)NotaPalette.ByKey(key) ?? NotaPalette.TextPrimary;
-
-    // Small bordered "−"/"+" zoom chip (HANDOFF 1b ruler: 11px, bordered, radius 4).
-    // Zoom out / in: bare 22px icon keys (shell controls stay flat; the hover grey shows them).
-    private static Button ZoomChip(string text)
-    {
-        var b = new Button
-        {
-            Content = text, Width = 22, Height = 22, MinWidth = 0, FontSize = 13,
-            Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-            VerticalContentAlignment = VerticalAlignment.Center,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-        };
-        b.BindResource(Button.ForegroundProperty, "Brush.TextSecondary");
-        ToolTip.SetTip(b, text == "+" ? Loc.T("arrangement.zoom_in") : Loc.T("arrangement.zoom_out"));
-        return b;
-    }
 
     // Header-column chrome (the panel grey + right divider), as wide as the header column.
     private Border HeaderPanel(Control? child)

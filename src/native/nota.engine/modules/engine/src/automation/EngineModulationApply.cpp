@@ -117,7 +117,8 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
                                      (!dst.nested || (dst.rack && dst.rack->liveGeneration() == dst.expectedRackGen));
             if (nestedFresh) {
                 if (dst.kind == Kind::Invalid) continue;
-                const float clamped = combineCvValue(link, base, mv, dst.minVal, dst.spanVal);
+                const float clamped = e.ownerTrack->off ? std::clamp(base, dst.minVal, dst.minVal + dst.spanVal)
+                                                        : combineCvValue(link, base, mv, dst.minVal, dst.spanVal);
                 switch (dst.kind) {
                 case Kind::InstrumentPlugin:
                 case Kind::NestedRackInstrumentPlugin:
@@ -145,7 +146,9 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             float mn, mx;
             targetGet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, mn, mx, e.targetChainUid,
                 e.targetSlot, link.targetOuterUid);
-            const float clamped = combineCvValue(link, base, mv, mn, mx - mn);
+            // An owner that is off modulates nothing (specs/153): its targets sit at their own value.
+            const float clamped =
+                e.ownerTrack->off ? std::clamp(base, mn, mx) : combineCvValue(link, base, mv, mn, mx - mn);
             targetSet(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam, clamped, e.targetChainUid,
                 e.targetSlot, link.targetOuterUid);
             if (rt_.masterCvCapture_ && e.masterWrite >= 0) rt_.masterCvCapture_[e.masterWrite] = clamped;
@@ -212,6 +215,7 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
             }
             default: v = base + ld * mv * span; break; // Add
             }
+            if (t.off) v = base;
             targetSet(*tgt, tk, di, pi, std::clamp(v, mn, mx), tu, ts, link.targetOuterUid);
         }
     }
@@ -219,6 +223,7 @@ void AutomationOps::applyModulation(Graph* g, double beat, double timeSec) {
 
 void AutomationOps::updateModulators(Graph* g, double beat, double timeSec, double dt) {
     auto updateTrack = [&](Track& t) {
+        if (t.off) return;
         // Stateful sources first (env / MIDI / ADSR smooth into envValue).
         for (auto& m : t.modulators) {
             if (m.kind == ModulatorKind::EnvFollower) {
