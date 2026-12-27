@@ -129,6 +129,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
+  moves it to the left as well as to the right; leftward drags used to leave it in place.
 - **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
   corners or typefaces, the interface font or the text size changes, wears the change when it is opened. It used to keep the corners,
   typefaces and sizes it had.

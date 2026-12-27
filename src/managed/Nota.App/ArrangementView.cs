@@ -841,12 +841,13 @@ public sealed partial class ArrangementView : UserControl
     }
 
     /// <summary>Live preview of the loop region dragged by its brace (#125): same length,
-    /// start moved by <paramref name="delta"/> beats, snapped unless free, never before 0.</summary>
+    /// start moved by <paramref name="delta"/> beats, target snapped to the grid unless free
+    /// (Snap clamps negative input to 0, so snap the start, not the signed delta), never before 0.</summary>
     private void SetLoopMovePreview(double origStart, double origEnd, double delta, bool free)
     {
         _loopDragging = true;
         double len = origEnd - origStart;
-        double s = Math.Max(0, free ? origStart + delta : origStart + Snap(delta));
+        double s = Math.Max(0, free ? origStart + delta : Snap(origStart + delta));
         _loopS = s; _loopE = s + len;
         Redraw();
     }
