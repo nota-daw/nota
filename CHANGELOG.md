@@ -39,6 +39,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
     terms are shown and accepted first, or **ACE-Step 1.5** (MIT). Change it in the panel or in
     Settings → Downloads → AI models. Nothing you write or make leaves the computer.
   - AI tools: `generate_audio` makes and places one piece. Models and their terms stay with you.
+- **Deactivate tracks** (#545). Switch off a track you don't need now and it stops using the
+  processor and memory: nothing on it plays, it adds no delay to the other tracks, and its plug-ins
+  leave memory. Its clips, devices, settings, mute, solo and arm stay as they are.
+  - Right-click a header and choose **Deactivate track**, or press `0` after clicking a header. It
+    works on a group, with everything in it, and on several selected tracks, as one undo step. With
+    clips selected `0` still deactivates the clips.
+  - A track that is off is greyed out in the Arrangement, the Mixer and Session, with a power icon
+    beside its name. Click the icon, or **Activate** in the device panel, to bring it back: its
+    plug-ins load again in the background with the settings they had.
+  - The state is saved with the project. Plug-ins of a track that is off aren't loaded when the
+    project opens, nor for an export.
 - **Nota Transient** shapes the attack and the sustain of a sound without a threshold, so it
   behaves the same at any level (#670). Attack and Sustain go from −100 to +100 %; Speed,
   Rise and Release set how the detector follows each hit, and Lookahead delays the sound by
@@ -100,8 +111,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   the percentages while you type, and reaches Invert, which Space turns.
 - **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
   `laneId`. `laneIndex` still works in this release and is then removed.
-- **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older
-  versions of Nota can't open them.
+- **Projects are saved in format 41**, for the lane ids and the send lanes below (#636) and for
+  deactivated tracks (#545). Older versions of Nota can't open them.
 
 ### Changed
 
@@ -118,6 +129,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
+  corners or typefaces, the interface font or the text size changes, wears the change when it is opened. It used to keep the corners,
+  typefaces and sizes it had.
 - **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
   leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
   Shifter, Transient and the modulation effects. In Prism it also switches the lower zone back off, when the drag had

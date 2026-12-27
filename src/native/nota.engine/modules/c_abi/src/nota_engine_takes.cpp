@@ -61,6 +61,23 @@ int32_t nota_track_get_edit_link(NotaEngine* e, int32_t track_id) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).editLink() : -1;
 }
 
+NotaResult nota_engine_set_tracks_active(NotaEngine* e, const int32_t* track_ids, int32_t n, int32_t on) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    return nota::c_abi::eng(e).tracks().setActive(track_ids, n, on != 0) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+}
+
+int32_t nota_track_get_active(NotaEngine* e, int32_t track_id) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).active() : -1;
+}
+
+int32_t nota_track_is_off(NotaEngine* e, int32_t track_id) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).isOff() ? 1 : 0;
+}
+
+int32_t nota_track_loading_plugins(NotaEngine* e, int32_t track_id) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).loadingPlugins() : 0;
+}
+
 NotaResult nota_track_copy(NotaEngine* e, int32_t track_id) {
     if (!e) return NOTA_ERR_INVALID_ARG;
     return nota::c_abi::eng(e).tracks().copy(track_id) ? NOTA_OK : NOTA_ERR_INVALID_ARG;

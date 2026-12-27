@@ -690,7 +690,7 @@ public sealed partial class SessionView
                     ctx.DrawRectangle(_brush, null, new Rect(x, y, w, 5), NotaSkin.MapRadius(1), NotaSkin.MapRadius(1));
                 }
             }
-            else if (!_isInstrument) DrawPeaks(ctx, area, _peaks, _peakCount, _brush);
+            else if (!_isInstrument) SessionSlotPreview.DrawPeaks(ctx, area, _peaks, _peakCount, _brush);
 
             if (_track.IsAvailable && _session.GetSlotState(_track, _scene) == SlotState.Playing)
             {

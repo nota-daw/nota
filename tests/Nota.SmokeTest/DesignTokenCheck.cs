@@ -33,7 +33,7 @@ internal static partial class DesignTokenCheck
         var app = Path.Combine(root, "src/managed/Nota.App");
         var theme = File.ReadAllText(Path.Combine(app, "Theme/NotaTheme.axaml"));
         var palette = File.ReadAllText(Path.Combine(app, "Theme/NotaPalette.cs"));
-        var service = File.ReadAllText(Path.Combine(app, "Theme/NotaThemeService.cs"));
+        var outfit = File.ReadAllText(Path.Combine(app, "Theme/ThemeOutfit.cs"));
 
         // 1. A colour in the XAML would be a second copy that no theme switch reaches.
         var inXaml = Regex.Matches(theme, """<(?<t>SolidColorBrush|Color|BoxShadows)\s+x:Key="(?<k>[^"]+)">""")
@@ -55,7 +55,7 @@ internal static partial class DesignTokenCheck
                                    : $"references to unpublished brush keys: {string.Join(", ", referenced)}");
 
         // 3. Shadows are values built from theme colours on every switch.
-        var built = Regex.Matches(service, @"res\[""(?<k>Shadow\.\w+)""\]").Select(m => m.Groups["k"].Value).ToHashSet();
+        var built = Regex.Matches(outfit, @"res\[""(?<k>Shadow\.\w+)""\]").Select(m => m.Groups["k"].Value).ToHashSet();
         var shadowRefs = Files(app, "*.*", SearchOption.AllDirectories)
             .Where(f => (f.EndsWith(".cs") || f.EndsWith(".axaml")) && !f.Contains("/obj/") && !f.Contains("/bin/"))
             .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"(?:DynamicResource |"")(?<key>Shadow\.\w+)[}""]").Select(m => m.Groups["key"].Value))
@@ -507,8 +507,8 @@ internal static partial class DesignTokenCheck
         // than 2px; the device-card depth (groove, section, switch, lifted part) is a 1–2px
         // shadow and every other shadow is a bevel or an edge. They are built from the theme
         // in NotaThemeService, one res["Shadow.*"] = … statement each.
-        var service = File.ReadAllText(Path.Combine(app, "Theme/NotaThemeService.cs"));
-        var blurred = Regex.Matches(service, @"res\[""(?<k>Shadow\.\w+)""\]\s*=(?<v>[^;]+);")
+        var outfit = File.ReadAllText(Path.Combine(app, "Theme/ThemeOutfit.cs"));
+        var blurred = Regex.Matches(outfit, @"res\[""(?<k>Shadow\.\w+)""\]\s*=(?<v>[^;]+);")
             .Where(m => Regex.Matches(m.Groups["v"].Value, @"Blur = (?<b>[0-9]+)").Any(b => int.Parse(b.Groups["b"].Value) > 2)
                         && m.Groups["k"].Value is not ("Shadow.Popover" or "Shadow.Modal"))
             .Select(m => m.Groups["k"].Value).ToList();

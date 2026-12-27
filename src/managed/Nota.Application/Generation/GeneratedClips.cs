@@ -19,10 +19,10 @@ public sealed class GeneratedClips(TrackCollection tracks, EditHistory history, 
     public sealed record Target(Track Track, double Start, bool Own, ulong Edits);
 
     /// <summary>Settles where the result goes, before it exists: <paramref name="track"/> if it is
-    /// free there, otherwise a new audio track.</summary>
+    /// free there and on, otherwise a new audio track.</summary>
     public Target Begin(Track? track, double start, double length)
     {
-        bool own = track is null || !tracks.Contains(track) || !IsFree(track, start, length);
+        bool own = track is null || !tracks.Contains(track) || !track.IsActive || !IsFree(track, start, length);
         return new Target(own ? tracks.AddAudio() : track!, start, own, history.EditCount);
     }
 

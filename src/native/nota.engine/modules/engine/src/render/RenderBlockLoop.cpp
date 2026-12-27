@@ -784,7 +784,7 @@ size_t EngineRuntime::captureMasterMidi(const Graph& g, MasterMidiSlice* dst, Mi
         const auto source = renderSidechainSlots_.keys[std::countr_zero(mask)].track;
         const int32_t index = g.routingPlan->findTrackIndex(source);
         const auto* track = index >= 0 ? g.tracks[static_cast<size_t>(index)].get() : nullptr;
-        dst->playable = track && track->type() == TrackType::Instrument && !(track->frozen() && track->frozenBuf);
+        dst->playable = track && track->type() == TrackType::Instrument && track->sendsMidi();
         dst->eventOffset = static_cast<uint32_t>(cursor);
         dst->count = 0;
         dst->endMask = 0;

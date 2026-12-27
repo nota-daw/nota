@@ -1636,6 +1636,14 @@ if (args.Length >= 1 && args[0] == "--multi-input")
     Console.WriteLine(failures == 0 ? "MULTI INPUT PASSED" : $"MULTI INPUT FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Deactivated tracks alone (fast iteration): `--track-activity`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--track-activity")
+{
+    Console.WriteLine("-- track activity --");
+    foreach (var (ok, label) in TrackActivityTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "TRACK ACTIVITY PASSED" : $"TRACK ACTIVITY FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Group Link alone (fast iteration): `--group-link`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--group-link")
 {
@@ -17465,6 +17473,8 @@ Console.WriteLine("-- rc envelopes: live sustain --");
 foreach (var (ok, label) in RcEnvSustainTests.Run()) Check(ok, label);
 Console.WriteLine("-- group link --");
 foreach (var (ok, label) in GroupLinkTests.Run()) Check(ok, label);
+Console.WriteLine("-- track activity --");
+foreach (var (ok, label) in TrackActivityTests.Run()) Check(ok, label);
 Console.WriteLine("-- group membership --");
 foreach (var (ok, label) in GroupMembershipTests.Run()) Check(ok, label);
 Console.WriteLine("-- tempo follow --");

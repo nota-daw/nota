@@ -79,6 +79,7 @@ internal static class NotaTextSize
         if (s == _step) return;
         _step = s;
         if (Avalonia.Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        NotaAway.Changed();
         foreach (var window in desktop.Windows) Reapply(window);
     }
 

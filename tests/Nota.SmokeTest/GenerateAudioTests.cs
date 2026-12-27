@@ -149,6 +149,12 @@ internal static class GenerateAudioTests
         yield return (!GeneratedClips.IsFree(placed.Track, 8, 16) && GeneratedClips.IsFree(placed.Track, 16, 16)
             && clips.Place(results[1], placed.Track, 8).Track != placed.Track, "generate: a clip in the way is never covered");
 
+        var off = e.Tracks.AddAudio();
+        e.Tracks.SetActive([off.Id], false);
+        target = clips.Begin(off, 0, 16);
+        yield return (target.Own && target.Track != off, "generate: a track that is off is not a target, where the clip would be silent");
+        clips.Abandon(target);
+
         string known = GeneratedAudio.SidecarOf(results[1].Path), good = File.ReadAllText(known);
         bool Refused(string text) { File.WriteAllText(known, text); return GeneratedAudio.Load(results[1].Path) is null; }
         yield return (Refused("null") && Refused("[]") && Refused(good.Replace("\"BeatsPerBar\": 4", "\"BeatsPerBar\": 0")) && Refused(good.Replace("\"BeatsPerBar\": 4", "\"BeatsPerBar\": -4"))

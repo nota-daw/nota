@@ -54,7 +54,7 @@ public static class CommandCatalog
         C("edit.copyToOtherView", Loc.T("commands.copy_clips_to_session_arrangement"), Loc.T("common.edit"), Shortcut.CmdShift('C'), "transfer"),
         C("edit.delete", Loc.T("common.delete"), Loc.T("common.edit"), "", "remove erase"),
         C("edit.selectAll", Loc.T("commands.select_all_clips"), Loc.T("common.edit"), Shortcut.Cmd('A'), "everything", view: "Arrangement"),
-        C("edit.toggleClipActive", Loc.T("commands.activate_deactivate_clip"), Loc.T("common.edit"), Shortcut.None('0'), "mute disable", view: "Arrangement"),
+        C("edit.toggleClipActive", Loc.T("commands.activate_deactivate_clip_or_track"), Loc.T("common.edit"), Shortcut.None('0'), "mute disable", view: "Arrangement"),
 
         // ---- View -------------------------------------------------------------------------
         C("view.arrangement", Loc.T("commands.show_arrangement"), Loc.T("commands.view"), "", "timeline linear"),

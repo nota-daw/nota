@@ -370,6 +370,7 @@ bool DeviceOps::trackDeviceFolded(int32_t trackId, int32_t deviceIndex) const {
 // --- plugin delay compensation (M3-7) --------------------------------------
 
 int32_t DeviceOps::trackLatency(const Track& t) const {
+    if (t.off) return 0; // specs/153: nothing on it runs, so nothing waits for it
     if (t.frozen() && t.frozenBuf && t.frozenRoutingLatency >= 0) {
         const double sr = rt_.transport_.sampleRate();
         const double ratio = sr > 0 && t.frozenLatencyRate > 0 ? sr / t.frozenLatencyRate : 1.0;

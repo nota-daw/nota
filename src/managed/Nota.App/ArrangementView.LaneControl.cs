@@ -1901,26 +1901,16 @@ public sealed partial class ArrangementView
             const double padTop = 5, padBot = 5;
             double innerH = rowH - padTop - padBot;
             double laneH = innerH / slots;
-            if (laneH >= 2.5)
-            {
-                double barH = Math.Max(2, laneH - 1);
-                foreach (var m in g.GroupMini)
-                {
-                    double x0 = _o.BeatToX(m.Start), x1 = _o.BeatToX(m.Start + m.Length);
-                    if (x1 < 0 || x0 > w || m.Length <= 0) continue;
-                    var (fill, border, _, _) = ClipColors(m.ColorIndex);
-                    var r = new Rect(x0, y + padTop + m.Slot * laneH, Math.Max(2, x1 - x0), barH);
-                    ctx.DrawRectangle(fill, border, r, NotaSkin.MapRadius(1.5), NotaSkin.MapRadius(1.5));
-                }
-                return;
-            }
+            bool stacked = laneH >= 2.5;
             foreach (var m in g.GroupMini)
             {
                 double x0 = _o.BeatToX(m.Start), x1 = _o.BeatToX(m.Start + m.Length);
                 if (x1 < 0 || x0 > w || m.Length <= 0) continue;
                 var (fill, border, _, _) = ClipColors(m.ColorIndex);
-                ctx.DrawRectangle(fill, border, new Rect(x0, y + padTop, Math.Max(2, x1 - x0), innerH), NotaSkin.MapRadius(1.5), NotaSkin.MapRadius(1.5));
+                var r = new Rect(x0, y + padTop + (stacked ? m.Slot * laneH : 0), Math.Max(2, x1 - x0), stacked ? Math.Max(2, laneH - 1) : innerH);
+                ctx.DrawRectangle(fill, border, r, NotaSkin.MapRadius(1.5), NotaSkin.MapRadius(1.5));
             }
+            if (g.Off) ctx.FillRectangle(InactiveVeil, new Rect(0, y, w, rowH));
         }
 
         private SessionPassSpan[] _passSpans = new SessionPassSpan[256];
@@ -2124,7 +2114,7 @@ public sealed partial class ArrangementView
 
             // Deactivated clip (key 0): grey it out with a dark scrim so it reads as "off"
             // while still showing its content/geometry. Inset so the (selection) border stays.
-            if (!c.Active)
+            if (!c.Active || _o.Activity.IsOff(trackId))
                 ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }
 
@@ -2264,7 +2254,7 @@ public sealed partial class ArrangementView
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             DrawSourceLink(ctx, c, rect, content);
-            if (!c.Active)
+            if (!c.Active || _o.Activity.IsOff(trackId))
                 ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }
 
