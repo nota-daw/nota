@@ -4,6 +4,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Engine;
@@ -167,6 +168,17 @@ internal static class MidiViewChecks
             card.Esc();
             card.Release(at);
             check(card.Track.Devices.GetMidiEffectParameter(0, other) == 0.25f, $"Arp's velocity lane: Esc leaves a step the drag never touched ({card.Track.Devices.GetMidiEffectParameter(0, other):0.00})");
+            // A finger goes down on the lane in the middle of the drag.
+            string before = Lanes();
+            card.Press(at);
+            card.Move(at + new Vector(0, 40));
+            string moved = Lanes();
+            var finger = card.Window.TouchBegin(at + new Vector(0, 40)); pump();
+            card.Esc();
+            string after = Lanes();
+            card.Window.TouchEnd(finger, at + new Vector(0, 40)); pump();
+            card.Release(at);
+            check(moved != before && after == before, $"Arp's velocity lane: Esc takes the drag back after a second press on the lane ({before}; {moved}; {after})");
         }
         using (var card = Device(engine, Chord, pump))
         {
