@@ -512,11 +512,17 @@ void RecordingOps::drainInputQueue() {
     }
     captureWritePos_ = base + frames;
     // A retried Session audio take (specs/078) keeps what follows its launch boundary: note the
-    // capture frame where it was crossed now, at the tempo it was crossed at.
+    // capture frame where it was crossed now, at the tempo played since.
     if (rt_.recordSessionAudio_ && !std::isnan(rt_.retryStartBeat_) && retryKeepFrom_ < 0) {
         const double pos = rt_.transport_.uiPositionBeats();
         const double devSR = rt_.transport_.sampleRate();
         const double fpb = rt_.transport_.samplesPerBeat() * (devSR > 0.0 ? audioRecordSampleRate_ / devSR : 1.0);
+        // Beats to captured frames. The tempo may change in between, at the wrap too: ask the map.
+        const auto framesBetween = [&](double from, double to) {
+            return captureTempoMap_
+                       ? (captureTempoMap_->secondsAt(to) - captureTempoMap_->secondsAt(from)) * audioRecordSampleRate_
+                       : (to - from) * fpb;
+        };
         // The transport loop may have wrapped since the last look, with the boundary in between: the
         // playhead is then before it again although it was crossed. A seek back looks the same, so
         // the frames captured since must reach the loop's end (give or take the blocks in flight).
@@ -525,12 +531,14 @@ void RecordingOps::drainInputQueue() {
         const bool wrapped =
             pos < last && rt_.loopWrapsFrom(last) && rt_.retryStartBeat_ >= last &&
             rt_.retryStartBeat_ < rt_.loopEnd_ &&
-            last * fpb + static_cast<double>(frames) + kSlackSeconds * audioRecordSampleRate_ >= rt_.loopEnd_ * fpb;
-        double past = pos - rt_.retryStartBeat_; // beats played since the boundary
-        if (wrapped) past = rt_.loopEnd_ - rt_.retryStartBeat_ + pos - rt_.loopStart_;
-        if (past >= 0.0)
-            retryKeepFrom_ = std::max<int64_t>(
-                0, static_cast<int64_t>(captureWritePos_) - static_cast<int64_t>(std::llround(past * fpb)));
+            static_cast<double>(frames) + kSlackSeconds * audioRecordSampleRate_ >= framesBetween(last, rt_.loopEnd_);
+        if (wrapped || pos >= rt_.retryStartBeat_) {
+            const double past =
+                wrapped ? framesBetween(rt_.retryStartBeat_, rt_.loopEnd_) + framesBetween(rt_.loopStart_, pos)
+                        : framesBetween(rt_.retryStartBeat_, pos);
+            retryKeepFrom_ =
+                std::max<int64_t>(0, static_cast<int64_t>(captureWritePos_) - static_cast<int64_t>(std::llround(past)));
+        }
         boundaryLookBeat_ = pos;
     }
 }

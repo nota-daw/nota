@@ -323,10 +323,10 @@ int32_t SessionOps::sessionSlotState(int32_t trackId, int32_t scene) const {
     if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 0;
     if (sessionSlotRecording(trackId, scene) &&
         !(rt_.recordSessionTrackId_ == trackId && rt_.recordSessionScene_ == scene)) {
-        // Another slot of the Session take (specs/086); a MIDI one waits for its launch first.
-        if (!rt_.recordSessionAudio_ && t->sessionPlayer &&
-            t->sessionPlayer->playing.load(std::memory_order_relaxed) != scene)
-            return 5;
+        // Another slot of the Session take (specs/086): an audio one waits for the take's boundary,
+        // a MIDI one for its launch.
+        if (rt_.recordSessionAudio_) return rt_.recorder().takeWaitsForBoundary() ? 5 : 4;
+        if (t->sessionPlayer && t->sessionPlayer->playing.load(std::memory_order_relaxed) != scene) return 5;
         return 4;
     }
     if (rt_.recording_.load(std::memory_order_relaxed) && rt_.recordSessionTrackId_ == trackId &&

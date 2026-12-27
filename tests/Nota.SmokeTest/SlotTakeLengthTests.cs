@@ -44,6 +44,8 @@ internal static class SlotTakeLengthTests
         foreach (var r in FixedLoopsWithoutLag()) yield return r;
         foreach (var r in RecordingAcrossTheLoop()) yield return r;
         foreach (var r in BoundaryRightBeforeTheLoopEnd()) yield return r;
+        foreach (var r in LoopWrapAcrossTempoChange()) yield return r;
+        foreach (var r in JoinedSlotWaits()) yield return r;
         foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
         foreach (var r in StoppedWhileWaiting()) yield return r;
@@ -525,6 +527,58 @@ internal static class SlotTakeLengthTests
         }
         yield return (kept == n && worst < 0.1,
             $"a boundary right before the loop's end still opens the take ({kept} of {n} kept, at most {worst:F3} beats off)");
+    }
+
+    // The tempo differs before and after the wrap (#1442 review): the frames since the boundary are
+    // counted at both tempos, or the take opens late and loses its first sound.
+    private static IEnumerable<(bool, string)> LoopWrapAcrossTempoChange()
+    {
+        double worst = 0.0;
+        for (int k = 0; k < 8; k++)
+        {
+            using var e = Resampling(out var rec);
+            e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 30)]);
+            e.Session.SetSlotTakeLength(rec, 0, Open);
+            e.Transport.SetLoop(true, 0.0, 4.05); // the last stretch plays four times slower: 0.1 s
+            Rolling(e);
+            BeatsPolled(e, k * 0.08, 1);
+            double press = e.Transport.PositionBeats;
+            e.Recorder.RecordSlot(rec, 0);
+            BeatsPolled(e, 7.0 - press, 48); // 0.26 s: the boundary at 4 and the wrap can fall between two polls
+            e.Recorder.StopSessionRecording();
+            Beats(e, 0.05);
+            double beats = e.Session.TryGetAudioSlot(rec, 0, out var slot) && e.Audio.TryGetSampleInfo(slot.SampleId, out var si) ? si.Frames / Spb : 0.0;
+            worst = Math.Max(worst, Math.Abs(beats - 3.0)); // in beats at 120: the time since the boundary
+            e.Session.StopAll();
+            e.Transport.Stop();
+        }
+        yield return (worst < 0.1, $"a take keeps everything from its boundary when the tempo changes at the loop's wrap (at most {worst:F3} beats off)");
+    }
+
+    // A second audio slot pressed before the boundary joins the take and waits with it (#1442 review).
+    private static IEnumerable<(bool, string)> JoinedSlotWaits()
+    {
+        using var e = new Nota.Engine.Engine();
+        e.Diagnostics.SetTestInputDevice(2); // only slots on hardware inputs share a take
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
+        Track a = e.Tracks.AddAudio(), b = e.Tracks.AddAudio();
+        a.SetArmed(true);
+        b.SetArmed(true);
+        e.Session.SetSlotTakeLength(a, 0, Open);
+        e.Session.SetSlotTakeLength(b, 0, Open);
+        Rolling(e);
+        e.Recorder.RecordSlot(a, 0);
+        Beats(e, 1.0);
+        e.Recorder.RecordSlot(b, 0);
+        Beats(e, 1.0); // ~beat 2.5: the boundary at 4 is ahead of both
+        var (a1, b1) = (e.Session.GetSlotState(a, 0), e.Session.GetSlotState(b, 0));
+        Beats(e, 2.5); // ~beat 5
+        var (a2, b2) = (e.Session.GetSlotState(a, 0), e.Session.GetSlotState(b, 0));
+        yield return (a1 == SlotState.RecordPending && b1 == SlotState.RecordPending && a2 == SlotState.Recording && b2 == SlotState.Recording,
+            $"a slot that joins a take before its boundary waits with it ({a1}/{b1}, then {a2}/{b2})");
+        e.Session.StopAll();
+        e.Transport.Stop();
     }
 
     // A retried fixed-length audio take keeps its full length: the frames captured between the
