@@ -24,6 +24,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Deactivate tracks** (#545). Switch off a track you don't need now and it stops using the
+  processor and memory: nothing on it plays, it adds no delay to the other tracks, and its plug-ins
+  leave memory. Its clips, devices, settings, mute, solo and arm stay as they are.
+  - Right-click a header and choose **Deactivate track**, or press `0` after clicking a header. It
+    works on a group, with everything in it, and on several selected tracks, as one undo step. With
+    clips selected `0` still deactivates the clips.
+  - A track that is off is greyed out in the Arrangement, the Mixer and Session, with a power icon
+    beside its name. Click the icon, or **Activate** in the device panel, to bring it back: its
+    plug-ins load again in the background with the settings they had.
+  - The state is saved with the project. Plug-ins of a track that is off aren't loaded when the
+    project opens, nor for an export.
 - **Nota Transient** shapes the attack and the sustain of a sound without a threshold, so it
   behaves the same at any level (#670). Attack and Sustain go from −100 to +100 %; Speed,
   Rise and Release set how the detector follows each hit, and Lookahead delays the sound by
@@ -78,12 +89,20 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **Volume faders have room for quiet levels** (#452). In the track headers, the Session mixer, the
   Mixer, the Master and Cue faders and the Stereo Map, −20 dB now stands at 41 % of the travel
-  instead of 7 %, and one level stands at the same point in every view. The marks beside a Mixer fader now stand level with its cap at 0, −12 and
-  −48 dB, and the top one reads +3.5. Saved volumes don't change.
+  instead of 7 %, and one level stands at the same point in every view. The marks
+  beside a Mixer fader now stand level with its cap at 0, −12 and −48 dB, and the top one reads
+  +3.5. Saved volumes don't change.
+- **The MIDI Map tab is grouped and fits a narrow browser** (#1495). Mappings are listed under the
+  transport and master, each track with its colour, the Session and user tools. Each one shows the
+  control and the parameter with its device, so two mappings called Cutoff can be told apart; an
+  icon marks MIDI CC, notes, gamepads and phones. The output range is a bar with two ends to drag
+  and percentages to drag or type, and its slope shows which way the parameter moves. Nothing is
+  cut off at the browser's smallest width, and the empty tab says how to make a mapping. Tab walks
+  the percentages while you type, and reaches Invert, which Space turns.
 - **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
   `laneId`. `laneIndex` still works in this release and is then removed.
-- **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older
-  versions of Nota can't open them.
+- **Projects are saved in format 41**, for the lane ids and the send lanes below (#636) and for
+  deactivated tracks (#545). Older versions of Nota can't open them.
 
 ### Changed
 
@@ -100,6 +119,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
+  corners or typefaces, the interface font or the text size changes, wears the change when it is opened. It used to keep the corners,
+  typefaces and sizes it had.
 - **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
   leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
   Shifter, Transient and the modulation effects. In Prism it also switches the lower zone back off, when the drag had

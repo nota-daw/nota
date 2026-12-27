@@ -374,6 +374,13 @@ own window — see
   selected tracks, and right-clicking the selection groups, colours or freezes them all —
   each as one undo step. Copying, duplicating or deleting a group takes its tracks along;
   pasted tracks land after the selected track, in its group.
+- **Deactivate tracks**: a track that is off isn't processed, adds no latency, and its hosted
+  plug-ins (inside racks too) are unloaded from memory; they load again in the background, with
+  their settings, when it is on. Audio, instrument and group tracks, a group with everything in
+  it, one track or a selection as one undo step: **Deactivate track** in the header menu (also in
+  Session), or `0` after clicking a header. Off tracks are greyed out in the Arrangement, Mixer,
+  Session and device panel, with a power icon beside the name that brings them back. Mute, solo,
+  arm and all settings are kept; saved with the project.
 - **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). Mute and Solo
   are mutually exclusive: Solo temporarily overrides Mute and restores it when switched off,
   and switching Mute on cancels Solo. A click on arm
@@ -1048,8 +1055,12 @@ own window — see
   light up, and a click plus a move on the controller creates the binding. Mappable
   targets cover every built-in instrument, effect and MIDI FX parameter (switches, ADSR
   and filter included), track volume/pan/mute/solo, the master, the transport, rack
-  macros, and chain and Drum Rack pad mute/solo. The **Map** tab in the browser exposes
-  range, inversion and deletion. Saved with the project.
+  macros, and chain and Drum Rack pad mute/solo. Saved with the project.
+  - **The Map tab** in the browser (specs/154) lists the mappings under the transport and master,
+    each track in its colour, the Session, user tools and any missing track. A row shows the source
+    with an icon for its type, the parameter and its device; names and colours follow the project.
+    The output range is a two-ended bar whose slope shows the direction, with percentages to drag
+    or type, **Invert** and delete. It adapts to the browser's width down to the smallest.
   - **Session launch buttons** (#601, specs/108) — each slot's launch button (an empty slot's
     stop / record button) and each scene's launch button are learnable, so a pad or a button
     launches that clip or scene with the Session view showing or not. A pad does what a click

@@ -10,10 +10,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -28,6 +30,10 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
   public:
     static inline std::array<nota::dsp::HostedMidiEvent, 32> received{};
     static inline size_t receivedCount = 0;
+    static inline int32_t alive = 0;                 // instances in memory now
+    static inline int32_t created = 0;               // and ever made
+    static inline std::atomic<bool> stall{false};    // process() doesn't return while this is set
+    static inline std::atomic<bool> stalling{false}; // a render is waiting in there
     struct EditorCounters {
         int32_t attachCount = 0;
         int32_t detachCount = 0;
@@ -35,7 +41,13 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
     };
 
     MockClapInstance(nota::dsp::PluginDescriptor d, bool withEditor = false, EditorCounters* counters = nullptr)
-        : desc_(std::move(d)), withEditor_(withEditor), counters_(counters) {}
+        : desc_(std::move(d)), withEditor_(withEditor), counters_(counters) {
+        ++alive;
+        ++created;
+    }
+    ~MockClapInstance() override { --alive; }
+    MockClapInstance(const MockClapInstance&) = delete;
+    MockClapInstance& operator=(const MockClapInstance&) = delete;
 
     std::string name() const override { return desc_.name; }
     std::string formatId() const override { return "CLAP"; }
@@ -62,6 +74,10 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
 
     void process(float* const* channels, int32_t numChannels, int32_t frames, const nota::dsp::HostedMidiEvent* midi,
         int32_t numMidi, const nota::dsp::TransportInfo*) override {
+        while (stall.load()) {
+            stalling.store(true);
+            std::this_thread::yield();
+        }
         if (midi != nullptr) {
             for (int32_t i = 0; i < numMidi; ++i) {
                 if (receivedCount < received.size()) received[receivedCount++] = midi[i];

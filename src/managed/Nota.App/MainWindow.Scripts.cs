@@ -212,7 +212,7 @@ public partial class MainWindow
         {
             var list = new System.Collections.Generic.List<(int, string)>();
             for (int i = 0; i < Engine.Tracks.Count; i++)
-                if (Engine.Tracks.TryGetSnapshot(i, out var ti)) list.Add((ti.Id, ChipTrackName(ti.Id)));
+                if (Engine.Tracks.TryGetSnapshot(i, out var ti)) list.Add((ti.Id, TrackChip.Name(Engine.Tracks, ti.Id)));
             return list;
         }, v => svc.TrackNames = v);
         if (DataContext is Nota.Presentation.MainWindowViewModel vm)

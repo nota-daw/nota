@@ -20,6 +20,8 @@ using Nota.Application.Editing;
 using Nota.Presentation;
 using Nota.Presentation.Arrangement;
 
+using static Nota.App.TrackHeaderParts;
+
 namespace Nota.App;
 
 public sealed partial class ArrangementView

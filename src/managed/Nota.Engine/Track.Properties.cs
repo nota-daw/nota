@@ -37,6 +37,17 @@ public sealed partial class Track
         return NativeMethods.TrackSetEditLink(_engine.Handle, Id, enabled ? 1 : 0) == EngineResult.Ok;
     }
 
+    /// <summary>The track's own state (specs/153): false once it was deactivated. A track inside a
+    /// deactivated group is off too, whatever this says; see <see cref="IsOff"/>.</summary>
+    public bool IsActive => NativeMethods.TrackGetActive(_engine.Handle, Id) != 0;
+
+    /// <summary>Whether the track, or a group above it, is deactivated: it is silent, isn't processed,
+    /// and its hosted plug-ins are out of memory.</summary>
+    public bool IsOff => NativeMethods.TrackIsOff(_engine.Handle, Id) == 1;
+
+    /// <summary>How many of its hosted plug-ins, rack children included, are still loading.</summary>
+    public int LoadingPlugins => NativeMethods.TrackLoadingPlugins(_engine.Handle, Id);
+
     public int RecordInputSource
     {
         get { EnsureAvailable(); return NativeMethods.TrackGetRecordInput(_engine.Handle, Id); }

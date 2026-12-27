@@ -1,0 +1,154 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specs/153 · Deactivate tracks — mockup</title>
+<style>
+  @font-face { font-family:Geist; font-weight:400; src:url(../../assets/fonts/Geist-Regular.ttf); }
+  @font-face { font-family:Geist; font-weight:500; src:url(../../assets/fonts/Geist-Medium.ttf); }
+  @font-face { font-family:Geist; font-weight:600; src:url(../../assets/fonts/Geist-SemiBold.ttf); }
+  /* Tokens: src/managed/Nota.App/Theme/Themes/studio-dark.json, studio-light.json */
+  :root { --BgApp:#1E1F22; --BgSunken:#17181A; --SurfaceDeep:#1B1C1F; --LaneB:#222326; --GridBar:#3A3C41; --Panel:#26282C; --SurfaceCard:#2B2D31;
+    --SurfaceRaised:#303237; --SurfaceHover:#393C41; --SelHeaderBg:#393C41; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#757981;
+    --Seam:#141517; --Rule:#45484E; --Accent:#FF9F1C; --AccentInk:#FFB547; --AccentSoft:#4A3B28; --Well:rgba(255,255,255,.055); --MeterSafe:#6CC673;
+    --Mute:#F2B53C; --Veil:rgba(30,31,34,.69); --Track1:#7FB87A; --Track3:#5AA6C4; --Track5:#E0A84A; --Track6:#9D90C9; --Track7:#D77A8F; }
+  :root[data-theme=light] { --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --SurfaceDeep:#CFD1D4; --LaneB:#C4C6CA; --GridBar:#ADB0B5; --Panel:#E4E5E7; --SurfaceCard:#E4E5E7;
+    --SurfaceRaised:#EEEFF1; --SurfaceHover:#F7F8F9; --SelHeaderBg:#F7F8F9; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TextDisabled:#797C81;
+    --Seam:#9DA0A6; --Rule:#B3B6BB; --Accent:#EF8A0C; --AccentInk:#8A4A00; --AccentSoft:#FBE3C4; --Well:rgba(0,0,0,.06); --MeterSafe:#3E9E4A;
+    --Mute:#E0A030; --Veil:rgba(228,229,231,.69); --Track1:#4A7F46; --Track3:#357C99; --Track5:#B8862F; --Track6:#7363A8; --Track7:#B4566B; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px 24px 40px; background:var(--BgApp); color:var(--TextPrimary); font:11px Geist,system-ui,sans-serif; font-feature-settings:"tnum"; }
+  h1 { font-size:16px; font-weight:600; margin:0 0 6px; } h2 { font-size:12px; font-weight:600; margin:26px 0 4px; }
+  p { color:var(--TextSecondary); max-width:780px; line-height:1.5; margin:0 0 12px; font-size:12px; }
+  button { font:500 11px Geist,system-ui,sans-serif; border:0; background:none; color:inherit; cursor:pointer; padding:0; }
+  button:focus-visible { outline:1px solid var(--TextPrimary); outline-offset:1px; }
+  .bar { display:flex; gap:18px; flex-wrap:wrap; margin:14px 0; } .ctl { display:flex; align-items:center; gap:8px; color:var(--TextTertiary); }
+  .seg { display:flex; padding:2px; border-radius:7px; background:var(--Well); } .seg button { border-radius:5px; color:var(--TextSecondary); padding:4px 10px; }
+  .seg button:hover { background:var(--SurfaceHover); } .seg button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  svg.g { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; display:block; }
+
+  .win { position:relative; width:980px; max-width:100%; border:1px solid var(--Seam); background:var(--BgApp); overflow:hidden; }
+  .row { display:flex; height:54px; border-bottom:1px solid var(--Seam); }
+  .row.grp { height:26px; }
+  .hd { width:252px; flex:none; display:flex; background:var(--Panel); border-right:1px solid var(--Seam); cursor:default; }
+  .row.sel .hd { background:var(--SelHeaderBg); }
+  .spine { width:4px; background:var(--c); } .kid .spine { margin-left:8px; }
+  .stack { flex:1; min-width:0; padding-left:10px; display:flex; flex-direction:column; justify-content:center; gap:6px; }
+  .line { height:18px; display:flex; align-items:center; gap:4px; }
+  .nm { font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .tag { color:var(--TextTertiary); font-size:9.5px; margin:0 auto 0 4px; white-space:nowrap; }
+  .chip { width:18px; height:18px; border-radius:5px; background:var(--Well); color:var(--TextSecondary); display:grid; place-items:center; font-size:9.5px; font-weight:600; flex:none; }
+  .chip.mute { background:var(--Mute); color:#16171A; }
+  .pwr { width:18px; height:18px; border-radius:5px; display:grid; place-items:center; color:var(--TextSecondary); flex:none; margin-left:-3px; }
+  .pwr:hover { background:var(--Well); color:var(--TextPrimary); }
+  .fd { position:relative; flex:1; height:16px; border-radius:4px; background:var(--BgSunken); overflow:hidden; }
+  .fd i { position:absolute; inset:0 auto 0 0; width:var(--v); background:color-mix(in srgb,var(--TextTertiary) 40%,var(--BgSunken)); border-right:2px solid var(--TextSecondary); }
+  .fd b { position:absolute; left:6px; font-weight:400; font-size:10.5px; line-height:16px; }
+  .pan { width:38px; color:var(--TextSecondary); font-size:10.5px; text-align:center; }
+  .mtr { width:8px; margin:6px 8px 6px 6px; display:flex; gap:2px; } .mtr i { width:3px; border-radius:2px; background:linear-gradient(to top,var(--MeterSafe) var(--l),var(--Well) var(--l)); }
+  .lane { flex:1; min-width:0; position:relative; background:repeating-linear-gradient(90deg,var(--LaneB) 0 89px,var(--GridBar) 89px 90px); }
+  .clip { position:absolute; top:3px; bottom:3px; border-radius:6px; background:color-mix(in srgb,var(--c) 32%,var(--BgSunken)); border:1px solid color-mix(in srgb,var(--c) 60%,transparent); overflow:hidden; padding:2px 7px; font-size:9.5px; }
+  .clip:after { content:""; position:absolute; left:6px; right:6px; bottom:9px; height:14px; background:repeating-linear-gradient(90deg,var(--c) 0 2px,transparent 2px 5px); }
+  .off .clip:before { content:""; position:absolute; inset:0; background:var(--Veil); z-index:1; }
+  /* The off look: ink 4, quiet fills, colour bar grey. Nothing moves. */
+  .off .nm, .off .tag, .off .chip, .off .pan, .off .fd b { color:var(--TextDisabled); }
+  .off .chip.mute { background:var(--Well); }
+  .off .spine { background:var(--Rule); } .off .fd i { background:var(--Well); border-color:var(--TextDisabled); } .off .mtr i { background:var(--Well); }
+  .load { color:var(--TextTertiary); font-size:9.5px; margin-left:4px; margin-right:auto; }
+
+  .menu { position:absolute; left:150px; top:104px; width:238px; padding:5px; border-radius:7px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam),0 6px 18px rgba(0,0,0,.35); z-index:5; }
+  .menu .hdr { color:var(--TextTertiary); padding:4px 8px 6px; font-size:10px; display:flex; justify-content:space-between; }
+  .menu button { width:100%; display:flex; align-items:center; gap:8px; height:24px; padding:0 8px; border-radius:5px; font-weight:400; } .menu button:hover { background:var(--Accent); color:#16171A; }
+  .menu kbd { margin-left:auto; font:inherit; color:var(--TextTertiary); } .menu button:hover kbd { color:inherit; } .menu hr { border:0; border-top:1px solid var(--Rule); margin:4px 8px; }
+
+  .dev { border-top:1px solid var(--Seam); background:var(--SurfaceDeep); }
+  .dh { height:32px; display:flex; align-items:center; gap:10px; padding:0 12px; border-bottom:1px solid var(--Seam); } .dh .note { color:var(--TextTertiary); }
+  .btn { height:22px; padding:0 10px; border-radius:7px; background:var(--Well); color:var(--TextPrimary); font-weight:600; } .btn:hover { background:var(--SurfaceHover); }
+  .chain { display:flex; gap:8px; padding:10px 12px; }
+  .card { width:206px; height:104px; border-radius:9px; background:var(--SurfaceCard); border:1px solid var(--Seam); }
+  .card .t { height:22px; display:flex; align-items:center; gap:6px; padding:0 9px; font-size:12px; font-weight:600; border-bottom:1px solid var(--Seam); } .card .t span { font-size:9.5px; font-weight:400; color:var(--TextTertiary); margin-left:auto; }
+  .knobs { display:flex; justify-content:space-around; padding:12px 6px; } .kn { text-align:center; font-size:8px; color:var(--TextSecondary); }
+  .kn i { display:block; width:34px; height:34px; border-radius:50%; margin:0 auto 5px; background:radial-gradient(var(--SurfaceHover) 56%,transparent 58%),conic-gradient(from 225deg,var(--Accent) var(--a),var(--BgSunken) 0 270deg,transparent 0); }
+  .chain.off .t, .chain.off .t span, .chain.off .kn { color:var(--TextDisabled); } .chain.off .kn i { background:radial-gradient(var(--SurfaceCard) 56%,transparent 58%),conic-gradient(from 225deg,var(--Rule) var(--a),var(--BgSunken) 0 270deg,transparent 0); }
+  .wait { height:80px; display:grid; place-items:center; color:var(--TextTertiary); }
+
+  .mix { display:flex; border:1px solid var(--Seam); width:max-content; max-width:100%; overflow-x:auto; }
+  .strip { width:96px; background:var(--SurfaceCard); border-right:1px solid var(--Seam); border-top:3px solid var(--c); padding:7px; } .strip:last-child { border-right:0; } .strip.off { border-top-color:var(--Rule); }
+  .strip .line { justify-content:center; } .strip .v { height:110px; display:flex; justify-content:center; gap:14px; margin:8px 0; } .strip .mtr { margin:0; }
+  .rail { width:4px; border-radius:2px; background:var(--BgSunken); position:relative; } .rail i { position:absolute; left:-11px; width:26px; height:14px; top:var(--y); border-radius:4px; background:var(--SurfaceHover); border:1px solid var(--TextDisabled); }
+  .strip.off .rail i { background:var(--SurfaceCard); border-color:var(--Rule); }
+</style>
+</head>
+<body>
+<h1>Deactivate tracks</h1>
+<p>Issue #545. A track that is switched off stays in the project with its clips, devices and settings, but nothing on it runs. Right-click a header, or press 0 with the headers focused (the key that already deactivates clips). Everything here is live: use the menu, the power icon or the key.</p>
+<div class="bar" id="bar"></div>
+
+<h2>Arrangement and device panel</h2>
+<div class="win" id="win" tabindex="-1"></div>
+<h2>Mixer</h2>
+<p>The strip takes the same look. Session columns and their slots follow it too: a slot on a track that is off can't be launched.</p>
+<div class="mix" id="mix"></div>
+
+<script>
+const q = new URLSearchParams(location.search), $ = s => document.querySelector(s);
+const S = { theme:q.get('theme') || 'dark', state:q.get('state') || 'off', sign:q.get('sign') || 'off' };
+const T = [
+  { n:'Drums', k:'Group', c:'--Track5', v:67, db:'0.0', l:62, grp:1, clips:[] },
+  { n:'Kick', k:'Audio', c:'--Track5', v:60, db:'−1.0', l:66, in:0, clips:[[0,170,'Kick'],[180,260,'Kick']] },
+  { n:'Hats', k:'MIDI', c:'--Track5', v:48, db:'−2.9', l:40, in:0, clips:[[90,350,'Hats']] },
+  { n:'Bass', k:'MIDI', c:'--Track3', v:55, db:'−1.7', l:55, clips:[[0,260,'Bass line']] },
+  { n:'Orchestra', k:'MIDI', c:'--Track6', v:42, db:'−4.0', l:48, clips:[[90,440,'Strings'],[540,130,'Strings']] },
+  { n:'Old vocal', k:'Audio', c:'--Track7', v:52, db:'−2.2', l:44, muted:1, clips:[[180,300,'Take 3']] } ];
+let sel, menu, off, loading;
+function reset() {
+  sel = 4; menu = false; off = new Set(); loading = new Set();
+  if (S.state === 'off') off.add(4);
+  if (S.state === 'menu') menu = true;
+  if (S.state === 'loading') loading.add(4);
+  if (S.state === 'group') { off.add(0); sel = 0; }
+}
+const isOff = i => off.has(i) || (T[i].in !== undefined && off.has(T[i].in));
+const power = '<svg class="g" viewBox="0 0 24 24"><path d="M12 3v8M6.8 6.8a8 8 0 1 0 10.4 0"/></svg>';
+const pwr = i => isOff(i) || S.sign === 'always' ? `<button class="pwr" data-p="${i}" title="${isOff(i) ? 'Activate' : 'Deactivate'} track" aria-label="${isOff(i) ? 'Activate' : 'Deactivate'} ${T[i].n}">${power}</button>` : '';
+const chips = t => `<span class="chip ${t.muted ? 'mute' : ''}">M</span><span class="chip">S</span>${t.grp ? '' : '<span class="chip"><svg class="g" viewBox="0 0 24 24" style="width:9px"><circle cx="12" cy="12" r="8" fill="currentColor"/></svg></span>'}`;
+function toggle(i) {
+  if (T[i].in !== undefined && off.has(T[i].in)) i = T[i].in;   // a group's track comes back with the group
+  if (off.delete(i)) { if (i === 4) { loading.add(4); setTimeout(() => { loading.delete(4); draw(); }, 1600); } } else { off.add(i); loading.delete(i); }
+  menu = false; draw();
+}
+function draw() {
+  document.documentElement.dataset.theme = S.theme;
+  $('#win').innerHTML = T.map((t, i) => `<div class="row ${t.grp ? 'grp' : ''} ${t.in !== undefined ? 'kid' : ''} ${isOff(i) ? 'off' : ''} ${sel === i ? 'sel' : ''}" style="--c:var(${t.c})">
+    <div class="hd" data-i="${i}"><div class="spine"></div><div class="stack"><div class="line">${pwr(i)}<span class="nm">${t.n}</span>${loading.has(i) ? '<span class="load">Loading 2 plug-ins…</span>' : `<span class="tag">${t.k}</span>`}${chips(t)}</div>
+    ${t.grp ? '' : `<div class="line"><span class="fd"><i style="--v:${t.v}%"></i><b>${t.db}</b></span><span class="pan">C</span></div>`}</div>
+    <div class="mtr" style="--l:${t.muted || loading.has(i) ? 0 : t.l}%;${t.grp ? 'margin-top:4px;margin-bottom:4px' : ''}"><i></i><i></i></div></div>
+    <div class="lane">${t.clips.map(c => `<div class="clip" style="left:${c[0]}px;width:${c[1]}px">${c[2]}</div>`).join('')}</div></div>`).join('')
+    + (menu ? `<div class="menu" style="top:${Math.max(4, 26 + (sel - 1) * 54 - 34)}px"><div class="hdr"><span>${T[sel].n}</span><span>${T[sel].k} · ${sel + 1}</span></div><button data-m>Rename</button><hr>
+      <button data-t="${sel}">${power}${isOff(sel) ? 'Activate track' : 'Deactivate track'}<kbd>0</kbd></button><button data-m>Freeze</button><button data-m>Live freeze</button><hr><button data-m>Duplicate</button><button data-m>Delete</button></div>` : '')
+    + device();
+  $('#mix').innerHTML = T.map((t, i) => `<div class="strip ${isOff(i) ? 'off' : ''}" style="--c:var(${t.c})"><div class="line">${pwr(i)}<span class="nm" style="font-size:11px">${t.n}</span></div>
+    <div class="v"><div class="rail"><i style="--y:${100 - t.v}px"></i></div><div class="mtr" style="--l:${t.muted || loading.has(i) ? 0 : t.l}%"><i></i><i></i></div></div><div class="line">${chips(t)}</div></div>`).join('');
+  const o = { state:['State',{off:'One track off',menu:'Menu',loading:'Coming back',group:'Group off',on:'All on'}], sign:['Power icon',{off:'Only when off',always:'Always'}], theme:['Theme',{dark:'Dark',light:'Light'}] };
+  $('#bar').innerHTML = Object.entries(o).map(([k, [l, v]]) => `<div class="ctl">${l}<div class="seg">${Object.entries(v).map(([a, b]) => `<button data-k="${k}" data-v="${a}" class="${S[k] === a ? 'on' : ''}">${b}</button>`).join('')}</div></div>`).join('');
+}
+function device() {
+  const t = T[sel], o = isOff(sel), l = loading.has(sel), kn = ['Attack','Tone','Drive','Mix'].map((n, j) => `<div class="kn"><i style="--a:${[60,150,95,200][j]}deg"></i>${n}</div>`).join('');
+  const card = (n, plug) => `<div class="card"><div class="t">${n}<span>${plug ? 'VST3' : 'Effect'}</span></div>${plug && (o || l) ? `<div class="wait">${l ? 'Loading…' : 'Unloaded while the track is off'}</div>` : `<div class="knobs">${kn}</div>`}</div>`;
+  return `<div class="dev"><div class="dh"><b>${t.n}</b>${o ? `<span class="note">${T[sel].in !== undefined && !off.has(sel) ? 'Off with its group' : 'Track is off'}</span><button class="btn" data-t="${sel}">Activate</button>` : ''}</div><div class="chain ${o ? 'off' : ''}">${t.k === 'MIDI' ? card('String Library', 1) + card('Hall', 1) : ''}${card('Nota EQ-8')}</div></div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-k],[data-p],[data-t],[data-m],[data-i]');
+  if (!b) { if (menu) { menu = false; draw(); } return; }
+  const d = b.dataset;
+  if (d.k) { S[d.k] = d.v; if (d.k === 'state') reset(); draw(); }
+  else if (d.p) toggle(+d.p); else if (d.t) toggle(+d.t); else { if (d.i) sel = +d.i; menu = false; draw(); }
+});
+document.addEventListener('contextmenu', e => { const h = e.target.closest('[data-i]'); if (h) { e.preventDefault(); sel = +h.dataset.i; menu = true; draw(); } });
+document.addEventListener('keydown', e => { if (e.key === '0' && !e.ctrlKey && !e.metaKey) toggle(sel); if (e.key === 'Escape' && menu) { menu = false; draw(); } });
+reset(); draw();
+</script>
+</body>
+</html>

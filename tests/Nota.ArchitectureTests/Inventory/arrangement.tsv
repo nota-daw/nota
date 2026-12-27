@@ -1,4 +1,5 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/ArrangementTrackActivity.cs	ArrangementTrackActivity	041-timeline	added	verified	ArrangementTrackActivity	TrackActivityChecks	specs/153-deactivate-tracks/plan.md	extracted
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView	040-automation	seed	verified	LaneHold	AutomationLaneChecks	specs/128-avalonia-ui-refactor/evidence/automation.md	extracted
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.AutoEditor	040-automation	seed	verified	LaneHold	AutomationLaneChecks	specs/128-avalonia-ui-refactor/evidence/automation.md	extracted
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView.IAutoRows	040-automation	seed	retained	ArrangementView.IAutoRows	-	specs/128-avalonia-ui-refactor/evidence/automation.md	retained
@@ -108,3 +109,4 @@ src/managed/Nota.App/Controls/IResettableControl.cs	IResettableControl	040-autom
 src/managed/Nota.App/RubberBand.cs	RubberBand	039-lane-edit	added	verified	RubberBand	LaneEditChecks	specs/128-avalonia-ui-refactor/evidence/lane-edit.md	retained
 src/managed/Nota.App/ClipEditorLink.cs	ClipEditorLink	039-lane-edit	added	verified	ClipEditorLink	ClipShapeChecks	specs/128-avalonia-ui-refactor/evidence/lane-edit.md	retained
 src/managed/Nota.App/ClipTitleBand.cs	ClipTitleBand	039-lane-edit	added	retained	ClipTitleBand	-	specs/128-avalonia-ui-refactor/evidence/lane-edit.md	retained
+src/managed/Nota.App/TrackHeaderParts.cs	TrackHeaderParts	041-timeline	added	verified	TrackHeaderParts	TrackActivityChecks	specs/153-deactivate-tracks/plan.md	extracted

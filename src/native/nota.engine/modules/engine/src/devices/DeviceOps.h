@@ -103,6 +103,7 @@ class DeviceOps {
     int32_t addTrackEffectPlugin(int32_t trackId, int32_t catalogIndex); // returns device index or -1
     int32_t servicePluginLoads();
     int32_t waitPluginLoads(int32_t timeoutMs);
+    int32_t loadingPlugins(int32_t trackId) const;
     int32_t devicePluginLoadState(
         int32_t trackId, int32_t deviceIndex, int32_t* reasonCode, std::string* reasonArg) const;
     bool devicePluginLoadAction(int32_t trackId, int32_t deviceIndex, int32_t action);
@@ -225,6 +226,13 @@ class DeviceOps {
     bool setMidiEffectCcDestPath(int32_t trackId, int32_t index, int32_t chainIndex, int32_t slot);
     bool deviceClipboardSidechain() const;
     void resolveLoadedPluginLanes(); // plug-in-param lanes made while their plug-in loaded (specs/113)
+    // specs/153: plug-ins on tracks that are off give their instance back, the others get it.
+    int32_t settlePluginResidency();
+    struct PluginRelease {
+        uint64_t epoch; // of the renders, when its plug-ins stopped being used
+        std::shared_ptr<Track> track;
+    };
+    std::vector<PluginRelease> pluginReleases_;
     void giveUpVanishedPluginLoads(const Graph& before, const Graph& after);
     int32_t trackLatency(const Track& t) const;
     std::shared_ptr<Instrument> cloneInstrument(const Track& src) const; // duplicateTrack helper

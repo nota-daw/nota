@@ -108,6 +108,7 @@ internal static class NotaSkin
     {
         if (_installed) return;
         _installed = true;
+        NotaAway.Install();
 
         // CornerRadius is one property shared by Border, TemplatedControl and ContentPresenter.
         // A base value that changes (a style, a local value) gets the skin laid over it again.
@@ -222,6 +223,7 @@ internal static class NotaSkin
     public static void Reapply()
     {
         if (Avalonia.Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        NotaAway.Changed();
         foreach (var window in desktop.Windows) Reapply(window);
     }
 

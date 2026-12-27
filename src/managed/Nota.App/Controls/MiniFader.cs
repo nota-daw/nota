@@ -65,6 +65,10 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
     /// <summary>True while the user is dragging — callers skip external value writes then.</summary>
     public bool Dragging => _grab.Held;
 
+    /// <summary>The unavailable look (<see cref="Inactive"/>): ink 4, the value still readable.</summary>
+    public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
+    private bool _dim;
+
     public double Value
     {
         get => _value;
@@ -158,17 +162,17 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
         if (w <= 0 || h <= 0) return;
         double bh = Math.Min(BarH, h), ty = (h - bh) / 2;
         double fx = PosOf(_value) * w;
-        bool live = _grab.Held || _hover;
+        bool live = (_grab.Held || _hover) && !_dim;
         var bar = new RoundedRect(new Rect(0, ty, w, bh), NotaRadius.ValueBarValue);
         ctx.DrawRectangle(Ground, null, bar);
         using (ctx.PushClip(bar))
         {
-            if (fx > 0.5) ctx.FillRectangle(_grab.Held ? FillDrag : live ? FillLive : Fill, new Rect(0, ty, fx, bh));
+            if (fx > 0.5) ctx.FillRectangle(_grab.Held && !_dim ? FillDrag : live ? FillLive : _dim ? NotaPalette.Well : Fill, new Rect(0, ty, fx, bh));
             double lx = Math.Clamp(fx, LineW / 2, w - LineW / 2) - LineW / 2;
-            ctx.FillRectangle(live ? LineLive : Line, new Rect(lx, ty, LineW, bh));
+            ctx.FillRectangle(live ? LineLive : _dim ? NotaPalette.TextDisabled : Line, new Rect(lx, ty, LineW, bh));
             if (Text is { } fmt && bh >= 14)
             {
-                var t = new NotaFormattedText(fmt(_value), NotaNum.Culture, FlowDirection.LeftToRight, Face, 10.5, Ink, this);
+                var t = new NotaFormattedText(fmt(_value), NotaNum.Culture, FlowDirection.LeftToRight, Face, 10.5, _dim ? NotaPalette.TextDisabled : Ink, this);
                 // Inside the fill at the left when it fits; otherwise just past the line.
                 double tx = t.Width + 12 <= fx ? 6 : Math.Min(fx + LineW + 4, w - t.Width - 4);
                 ctx.DrawText(t, new Point(tx, ty + (bh - t.Height) / 2));

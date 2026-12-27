@@ -8,6 +8,8 @@ src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceKind	048-mixe
 src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceRow	048-mixer	added	verified	MixerDeviceList	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
 src/managed/Nota.App/MixerDeviceList.cs	MixerDeviceList.StripDeviceSection	048-mixer	added	verified	MixerDeviceList	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
 src/managed/Nota.App/MixerDeviceOpener.cs	MixerDeviceOpener	048-mixer	added	verified	MixerDeviceOpener	MixerDevicesChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
+src/managed/Nota.App/MixerStripParts.cs	MixerFoldKey	048-mixer	added	verified	MixerFoldKey	MixerChecks	specs/153-deactivate-tracks/plan.md	extracted
+src/managed/Nota.App/MixerStripParts.cs	MixerStripParts	048-mixer	added	verified	MixerStripParts	MixerChecks	specs/153-deactivate-tracks/plan.md	extracted
 src/managed/Nota.App/MixerView.Compact.cs	MixerView	048-mixer	seed	verified	MixerView	MixerChecks	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
 src/managed/Nota.App/MixerView.Cue.cs	MixerView	048-mixer	seed	verified	CueKey, MixerView	MixerChecks, SmokeTest (CueOutputTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
 src/managed/Nota.App/MixerView.cs	MixerView	048-mixer	seed	verified	MixGesture, SendControl, MixerView	MixerChecks, SmokeTest (MixUndoTests)	specs/128-avalonia-ui-refactor/evidence/mixer.md	retained
