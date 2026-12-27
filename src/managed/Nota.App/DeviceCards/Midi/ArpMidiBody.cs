@@ -120,7 +120,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
 
-        var grid = new ArpGrid(targetTrack, mi, ctx.Mixer, ctx.History) { Mini = mini, Groove = ui.Groove, LaneIndex = ui.Lane };
+        var grid = new ArpGrid(targetTrack, mi, ctx.Mixer) { Mini = mini, Groove = ui.Groove, LaneIndex = ui.Lane };
         grid.Edited += Refresh;
 
         // Segmented control bound to a param (value = index + off).
