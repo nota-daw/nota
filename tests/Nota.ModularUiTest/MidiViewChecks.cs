@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.VisualTree;
 using Nota.App;
+using Nota.Application.Editing;
 using Nota.Engine;
 
 /// <summary>The MIDI effects' graphs and the rack's bars, on the real cards: what sounds is what is lit, nothing
@@ -183,6 +184,18 @@ internal static class MidiViewChecks
             engine.History.Undo();
             check(dragged != kept && Lanes() == kept && !engine.History.CanUndo && card.Track.Devices.GetMidiEffectParameter(0, other) == 0.75f,
                 $"Arp's velocity lane: a drag over two steps is one Undo, without the controller's step ({kept}; {dragged}; {Lanes()}; {card.Track.Devices.GetMidiEffectParameter(0, other):0.00})");
+            // With a full history the whole lane costs one old step, as any edit does.
+            int Undoable() { int n = 0; while (engine.History.CanUndo && engine.History.Undo()) n++; return n; }
+            void Fill() { engine.History.Clear(); for (int i = 0; i < 200; i++) MixEdit.Step(engine.Mixer, () => engine.Mixer.SetMasterVolume(i % 2 == 0 ? 0.5f : 0.6f), MixGestureTarget.Master); }
+            Fill();
+            int full = Undoable();
+            Fill();
+            card.Press(at);
+            for (int i = 1; i < 16; i++) card.Move(at + new Vector(card.Find<ArpGrid>().Bounds.Width * i / 16, 40));
+            card.Release(at);
+            int swept = Values(card.Track).Skip(ArpGrid.LVel).Take(16).Count(v => v is > 0.45f and < 0.6f);
+            int after16 = Undoable();
+            check(full is > 0 and < 200 && swept >= 15 && after16 == full, $"Arp's velocity lane: a drag over the whole lane drops no more of a full history ({swept} steps; {full} -> {after16})");
             // A finger goes down on the lane in the middle of the drag.
             string before = Lanes();
             card.Press(at);
