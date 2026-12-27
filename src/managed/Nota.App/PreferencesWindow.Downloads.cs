@@ -14,6 +14,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Microsoft.Extensions.DependencyInjection;
+using Nota.Application;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -24,11 +26,17 @@ public sealed partial class PreferencesWindow
     private int _downloadSource;   // 0 = plug-ins, 1 = sample packs, 2 = AI models, 3 = themes, 4 = skills; kept for the window's life
 
     private readonly SkillsPage _skillsPage = new();
+    private readonly IModelStore _models = App.Services.GetRequiredService<IModelStore>();
+    private ModelsPage? _modelsPage;
+    private ModelsPage ModelsList => _modelsPage ??= new(this, _models, Generation);
+
+    /// <summary>What Generate audio works with, for its models among the AI Models (specs/152).</summary>
+    public GenerateServices? Generation { get; init; }
 
     private Control DownloadsPane(Control header)
     {
-        (Control? toolbar, Control body) = _downloadSource switch { 0 => StoreParts(), 1 => PackParts(), 2 => ModelParts(), 4 => _skillsPage.Build(), _ => (null, ThemesCatalogPane()) };
-        var intro = Caption(_downloadSource switch { 0 => StoreIntro, 1 => PacksIntro, 2 => ModelsIntro, 4 => Loc.T("preferences.skills.intro"), _ => Loc.T("preferences.theme_registry.intro") }, muted: true);
+        (Control? toolbar, Control body) = _downloadSource switch { 0 => StoreParts(), 1 => PackParts(), 2 => ModelsList.Build(), 4 => _skillsPage.Build(), _ => (null, ThemesCatalogPane()) };
+        var intro = Caption(_downloadSource switch { 0 => StoreIntro, 1 => PacksIntro, 2 => ModelsPage.ModelsIntro, 4 => Loc.T("preferences.skills.intro"), _ => Loc.T("preferences.theme_registry.intro") }, muted: true);
         intro.MaxWidth = 600;
         intro.HorizontalAlignment = HorizontalAlignment.Left;
         intro.Margin = new Thickness(0, 0, 0, 4);

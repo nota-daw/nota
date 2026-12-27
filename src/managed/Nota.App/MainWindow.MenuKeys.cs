@@ -34,6 +34,7 @@ public partial class MainWindow
         Keys.SetTip(MixerToggle, Loc.T("main.menu_keys.show_or_hide_the_mixer"), "view.mixer");
         Keys.SetTip(ControllerToggle, Loc.T("controller.toggle_tip"), "view.controller");
         Keys.SetTip(AssistantToggle, Loc.T("assistant.toggle_tip"), "view.assistant");
+        Keys.SetTip(GenerateToggle, Loc.T("generate.toggle_tip"), "view.generateAudio");
         Keys.SetTip(ScriptsToggle, Loc.T("scripts.tab_tip"), "view.scripts");
         foreach (var (c, id) in new (Control, string)[]
                  {

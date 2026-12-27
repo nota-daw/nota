@@ -108,6 +108,7 @@ public sealed partial class ArrangementView
         public PeakSourceKey? PeakSource;
         public float[]? Peaks;
         public int PeakCount;
+        public double? Progress;      // a generation's placeholder: how far it is (specs/152)
         public double PeakSourceSpan; // played window in beats if warped, seconds otherwise
         public (double Offset, double Duration, int Fades)? AudioLoopTiming;
         /// <summary>RMS level per bucket of <see cref="Peaks"/> (null when unknown — an import placeholder).</summary>

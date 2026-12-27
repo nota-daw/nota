@@ -111,6 +111,9 @@ public interface IProjectVersionsAccess
 public interface IProjectKeyAccess
 {
     int KeyCode { get; set; }
+
+    /// <summary>The time signature the project starts with, for a project without signature changes.</summary>
+    (int Numerator, int Denominator) TimeSignature => (4, 4);
 }
 
 /// <summary>Facade over the app's colour themes for the theme tools (spec 087): list, read,

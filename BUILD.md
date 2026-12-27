@@ -54,6 +54,13 @@ name to `ALIASES` at the top of [scripts/about_contributors.py](scripts/about_co
 These pairs take precedence. Shared email addresses also connect names. Each
 person gets one credit per commit, including co-authored commits.
 
+## Programs for Generate audio
+
+The models behind **Generate audio** run in separate programs, `am-server` and `ace-server`, that the app
+downloads with a model. `.github/workflows/generators.yml` builds them from pinned commits for
+macOS arm64, Linux x64 and Windows x64; they are not part of a Nota build. To use your own build, put
+the programs in one folder and start Nota with `NOTA_GENERATOR_DIR` set to it.
+
 ## Using `Nota.Engine` in a C# tool
 
 Add a .NET 10 project reference to `src/managed/Nota.Engine/Nota.Engine.csproj`. Deploy the
