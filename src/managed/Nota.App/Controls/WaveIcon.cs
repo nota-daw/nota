@@ -9,13 +9,11 @@ using Avalonia.Media;
 namespace Nota.App;
 
     // A tiny waveform glyph (saw/square/triangle/sine) for the oscillator combo-boxes.
-    internal sealed class WaveIcon : Control
+    internal sealed class WaveIcon : StrokeIcon
     {
         private static readonly IBrush Ink = NotaPalette.VizInk;
         private readonly int _w;
-        // Stroke colour (settable so selected/unselected chips can retint the glyph).
-        public IBrush Stroke { get; set; } = Ink;
-        public WaveIcon(int wave) { _w = wave; Width = 22; Height = 12; }
+        public WaveIcon(int wave) { Stroke = Ink; _w = wave; Width = 22; Height = 12; }
         public override void Render(DrawingContext ctx)
         {
             double w = Bounds.Width, h = Bounds.Height, mid = h / 2;

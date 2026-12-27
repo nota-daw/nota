@@ -30,15 +30,20 @@ internal sealed class ChordShiftTrack : Control
     public const int Range = 12;
 
     private int _value;
-    private bool _on = true, _drag;
+    private bool _on = true;
+    private readonly ValueGrab _grab;
+
+    public ChordShiftTrack() => _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
 
     public bool Vertical { get; init; }
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     public int Value { get => _value; set { var v = Math.Clamp(value, -Range, Range); if (v == _value) return; _value = v; InvalidateVisual(); } }
     public bool On { get => _on; set { if (_on == value) return; _on = value; InvalidateVisual(); } }
 
     public event Action<int>? Changed;
+    /// <summary>A drag was taken back: the shift as it was found, which may have been off.</summary>
+    public event Action<int, bool>? PutBack;
 
     /// <summary>The track as a typeable value: semitones −12…+12 ("+3", "−5"), double-click 0.</summary>
     internal ValueField EntryField(string name)
@@ -75,37 +80,25 @@ internal sealed class ChordShiftTrack : Control
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         e.Handled = true;
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { _value = 0; InvalidateVisual(); GestureBegin?.Invoke(); Changed?.Invoke(0); GestureEnd?.Invoke(); return; }
-        _drag = true;
-        e.Pointer.Capture(this);
+        var (value, on) = (_value, _on);
+        if (!_grab.Take(e, () => { (Value, On) = (value, on); PutBack?.Invoke(value, on); })) return;
         GestureBegin?.Invoke();
         Set(e.GetPosition(this));
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (_drag) Set(e.GetPosition(this));
+        if (_grab.Held) Set(e.GetPosition(this));
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (!_drag) return;
-        _drag = false; InvalidateVisual();
-        e.Pointer.Capture(null);
-        GestureEnd?.Invoke();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     public override void Render(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         double f = (_value + Range) / (2.0 * Range);
-        var line = _drag ? LineHot : Line;
+        var line = _grab.Held ? LineHot : Line;
         var r = new RoundedRect(new Rect(0, 0, w, h), NotaRadius.ValueBarValue);
         NotaDepth.Groove(ctx, this, r);
         using (ctx.PushClip(r))

@@ -29,6 +29,7 @@ internal sealed class InstrumentCardEditing : IEnvParams
     }
     public bool IsAvailable => Instrument?.IsAvailable == true;
     public int TrackId => _context.TrackId;
+    public InstrumentPlace Place => Instrument?.Place ?? default;
     public int Count => Instrument?.Count ?? 0;
     public int ViewIndex
     {
