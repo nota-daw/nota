@@ -63,6 +63,10 @@ internal sealed class VFader : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
+    /// <summary>The unavailable look (<see cref="Inactive"/>).</summary>
+    public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
+    private bool _dim;
+
     public override void Render(DrawingContext ctx)
     {
         AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
@@ -71,7 +75,7 @@ internal sealed class VFader : Control
         double frac = _value / Max;
         double capY = (h - CapH) * (1 - frac);
         var cap = new Rect(cx - 13, capY, 26, CapH);
-        ctx.DrawRectangle(Cap, CapBorder, cap, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
-        ctx.FillRectangle(_capLine, new Rect(cx - 9, capY + 5, 18, 2));
+        ctx.DrawRectangle(_dim ? NotaPalette.SurfaceCard : Cap, CapBorder, cap, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
+        ctx.FillRectangle(_dim ? NotaPalette.TextDisabled : _capLine, new Rect(cx - 9, capY + 5, 18, 2));
     }
 }

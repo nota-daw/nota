@@ -65,7 +65,8 @@ public sealed class ProjectService
     /// v38 (specs/127) adds the project's embedded scripts and user tools (Scripting, scripting/).
     /// v39 (specs/145) adds curves to the stages of an audio clip's ADSR.
     /// v40 (specs/142) adds Id on automation lanes, NextLaneId and ReturnTrack on send lanes.
-    public const int CurrentFormatVersion = 40;
+    /// v41 (specs/153) adds Active on tracks: an older build would play the ones that are off.
+    public const int CurrentFormatVersion = 41;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -184,6 +185,7 @@ public sealed class ProjectService
                 ColorIndex = track.ColorIndex,
                 PianoFold = track.IsPianoFolded ? true : null,
                 EditLink = isGroup && track.IsEditLinked ? true : null,
+                Active = track.IsActive ? null : false,
                 RecordInput = track.RecordInputSource is var rin && rin > 0
                     ? (idToIndex.TryGetValue(rin, out var rix) ? rix + 2 : 0)   // track source → doc index + 2
                     : rin,                                                       // 0 hardware / -1 master
@@ -1285,6 +1287,10 @@ public sealed class ProjectService
             if (parentDocIndex < newTracks.Count && newTracks[parentDocIndex] is { } parentTrack)
                 tracks.TrySetGroup(track, parentTrack);
         }
+        // specs/153: one call, once the groups are whole. It services the plug-in loader, which would
+        // otherwise start on a plug-in whose track is off or not yet in the group that is.
+        int[] off = [.. newTracks.Where((t, i) => t is not null && doc.Tracks[i] is { Active: false, Type: not 2 }).Select(t => t!.Id)];
+        if (off.Length > 0) tracks.SetActive(off, false);
 
         // Record-input routing (internal resampling): decode master / track-source now
         // that every track exists (encoded = -1 master, or doc index + 2 for a track).

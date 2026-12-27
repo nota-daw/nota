@@ -31,7 +31,7 @@ public sealed partial class MixerView
         int id = ti.Id;
         bool isReturn = ti.Kind == TrackKind.Return;
         var col = new StackPanel();
-        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null));
+        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null, entry.Off ? id : -1));
 
         Control io;
         if (ti.Kind == TrackKind.Instrument) io = MidiIoRow(id, compact: true);

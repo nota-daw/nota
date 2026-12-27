@@ -26,6 +26,7 @@ enum class LoadState : int32_t {
     Loading = 2,
     NotResponding = 3,
     Failed = 4,
+    Unloaded = 5,
 };
 
 enum class LoadAction : int32_t {
@@ -75,7 +76,7 @@ class LoadTicket {
     bool gaveUp_ = false;
     bool binaryDone_ = false;
     std::string binaryError_;
-    uint32_t attempt_ = 0;
+    uint32_t attempt_ = 0; // 0: not handed to the worker yet
 };
 
 class PluginLoader {
@@ -94,6 +95,10 @@ class PluginLoader {
     int32_t pending() const;
     void act(const std::shared_ptr<LoadTicket>& t, LoadAction a);
     void cancel(const std::shared_ptr<LoadTicket>& t);
+    // specs/153: the plug-in isn't wanted for now. Stops its load, or marks a loaded one as given
+    // back; resume() loads it again. A failed load stays failed.
+    void hold(const std::shared_ptr<LoadTicket>& t);
+    void resume(const std::shared_ptr<LoadTicket>& t);
 
     void setAutoloadScope(bool on) { autoloadScope_ += on ? 1 : (autoloadScope_ > 0 ? -1 : 0); }
     std::string takeFrozenNotice();
@@ -107,6 +112,8 @@ class PluginLoader {
     ~PluginLoader();
 
     void enqueue(const std::shared_ptr<LoadTicket>& t);
+    bool workerStuck() const; // a binary load never came back; only a restart helps
+    void enqueueUnlessStuck(const std::shared_ptr<LoadTicket>& t);
     void fail(LoadTicket& t, LoadReason reason, std::string arg = {});
     std::vector<std::shared_ptr<LoadTicket>> poisonLocked();
     void finishOne(const std::shared_ptr<LoadTicket>& t, Serviced& s);

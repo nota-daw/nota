@@ -1194,6 +1194,11 @@ The controls at the left of each track in the arrangement.
 - **Rows** default to 54; below 50 a row is compact (the name row only), from 100 large.
   The pinned Return / Master rows are one 30 px line each (name, flat slider 122, meter).
 
+A track that is off (specs/153) keeps its header, strip or column as it is and takes the unavailable
+look by colour alone (`TrackPower.DimWhenShown`): text in ink 4, the colour bar in `Rule`, lit keys back
+on the well, clips and slots under the veil of a deactivated clip. The power icon (`GlyphKind.Power`,
+ink 2) stands before the name only while the track is off.
+
 ### Clip
 
 A block of notes or audio on a track lane.

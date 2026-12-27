@@ -102,7 +102,7 @@ SidechainSlots EngineRuntime::sidechainSlotsFor(const Graph& g) const {
                 device(*d);
                 if (auto* rack = d->asRack()) children(children, *rack);
             }
-        if (t->type() == TrackType::Audio && t->monitor() && t->recordInputSource() > 0)
+        if (t->type() == TrackType::Audio && t->monitorActs() && t->recordInputSource() > 0)
             claim(t->recordInputSource(), 0);
     }
     if (g.masterTrack) {
@@ -125,7 +125,7 @@ SidechainSlots EngineRuntime::sidechainSlotsFor(const Graph& g) const {
     }
 
     for (const auto& t : g.tracks)
-        if (t->type() == TrackType::Audio && t->armed() && !t->monitor() && t->recordInputSource() > 0)
+        if (t->type() == TrackType::Audio && t->armActs() && !t->monitor() && t->recordInputSource() > 0)
             claim(t->recordInputSource(), 0);
 
     // Resolve configured audio-key feedback once on the authoring thread. A
@@ -645,7 +645,7 @@ void EngineRuntime::prepareMainAudio(Graph& graph) const {
         const auto& t = *tracks[i];
         auto& node = plan->nodes[i];
         node.id = t.id();
-        node.ownLatency = t.instrument ? t.instrument->latencySamples() : 0;
+        node.ownLatency = t.instrument && !t.off ? t.instrument->latencySamples() : 0;
         node.effectLatency = devices().trackLatency(t) - node.ownLatency;
         if (t.frozen() && t.frozenBuf) {
             node.ownLatency += node.effectLatency;
