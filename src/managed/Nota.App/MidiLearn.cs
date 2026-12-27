@@ -227,11 +227,16 @@ public sealed class MidiMapping
     public double RangeMax { get; set; } = 1;  // normalized output ceiling
     public bool Invert { get; set; }
 
-    public string SourceLabel => SourceKind switch
+    /// <summary>The control's name, alone and in full.</summary>
+    public MidiSourceLabel SourceLabel => SourceKind switch
     {
-        MidiSourceKind.Cc => $"CC {Number} · ch{Channel + 1}",
-        MidiSourceKind.Gamepad => Loc.F("midi_learn.pad", GamepadControls.Name(Number)),
-        MidiSourceKind.Phone => Loc.F("midi_learn.phone", Nota.Remote.PhoneControls.Name(Number)),
-        _ => Loc.F("midi_learn.note_ch", Number, Channel + 1),
+        MidiSourceKind.Cc => new(Loc.F("midi_map.cc", Number), $"CC {Number} · ch{Channel + 1}"),
+        MidiSourceKind.Gamepad when GamepadControls.Name(Number) is var name => new(name, Loc.F("midi_learn.pad", name)),
+        MidiSourceKind.Phone when Nota.Remote.PhoneControls.Name(Number) is var name => new(name, Loc.F("midi_learn.phone", name)),
+        _ => new(Loc.F("midi_map.note", Number), Loc.F("midi_learn.note_ch", Number, Channel + 1)),
     };
 }
+
+/// <summary>What a mapping's source is called: <paramref name="Name"/> where its type and channel
+/// are shown apart (the MIDI Map tab), <paramref name="Full"/> where the text stands alone.</summary>
+public readonly record struct MidiSourceLabel(string Name, string Full);

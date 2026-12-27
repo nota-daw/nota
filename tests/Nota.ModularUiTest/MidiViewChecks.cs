@@ -162,12 +162,27 @@ internal static class MidiViewChecks
             // A controller moves another step while the hand is on this one.
             int other = ArpGrid.LVel + 12;
             var at = card.At(card.Find<ArpGrid>(), 0.05, 0.2);
+            engine.History.Clear();
+            engine.Tracks.AddInstrument();
+            engine.History.Undo();
             card.Press(at);
             card.Track.Devices.SetMidiEffectParameter(0, other, 0.25f);
             card.Move(at + new Vector(0, 40));
             card.Esc();
             card.Release(at);
+            check(!engine.History.CanUndo && engine.History.CanRedo, $"Arp's velocity lane: and the drag taken back is not in the history (undo {engine.History.CanUndo}, redo {engine.History.CanRedo})");
             check(card.Track.Devices.GetMidiEffectParameter(0, other) == 0.25f, $"Arp's velocity lane: Esc leaves a step the drag never touched ({card.Track.Devices.GetMidiEffectParameter(0, other):0.00})");
+            // Kept, the drag is one step for the two it moved, and Undo leaves the controller's alone.
+            engine.History.Clear();
+            string kept = Lanes();
+            card.Press(at);
+            card.Track.Devices.SetMidiEffectParameter(0, other, 0.75f);
+            card.Move(at + new Vector(card.Find<ArpGrid>().Bounds.Width / 16, 40));
+            card.Release(at);
+            string dragged = Lanes();
+            engine.History.Undo();
+            check(dragged != kept && Lanes() == kept && !engine.History.CanUndo && card.Track.Devices.GetMidiEffectParameter(0, other) == 0.75f,
+                $"Arp's velocity lane: a drag over two steps is one Undo, without the controller's step ({kept}; {dragged}; {Lanes()}; {card.Track.Devices.GetMidiEffectParameter(0, other):0.00})");
             // A finger goes down on the lane in the middle of the drag.
             string before = Lanes();
             card.Press(at);

@@ -494,6 +494,9 @@ internal static partial class ValueEntry
             var fs = en.Fields();
             for (int i = 0; i < fs.Count; i++) items.Add((c, fs[i], at, i));
         }
+        // A value on a graph handle and on a read-out too (a range bar and its numbers) is one stop: the read-out.
+        var written = items.Where(i => Entries.TryGetValue(i.owner, out var en) && en.AnchorOf(i.field).Font is not null).Select(i => i.field).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+        items.RemoveAll(i => written.Contains(i.field) && Entries.TryGetValue(i.owner, out var en) && en.AnchorOf(i.field).Font is null);
         if (items.Count == 0) return;
         var rows = new List<List<(Control owner, ValueField field, Rect at, int sub)>>();
         foreach (var it in items.OrderBy(i => i.at.Top))
@@ -504,6 +507,7 @@ internal static partial class ValueEntry
         }
         var order = rows.SelectMany(r => r.OrderBy(i => i.at.Left).ThenBy(i => i.sub)).ToList();
         int k = order.FindIndex(i => i.owner == owner && ReferenceEquals(i.field, from));
+        if (k < 0) k = order.FindIndex(i => ReferenceEquals(i.field, from));   // typed on the handle
         if (k < 0) k = order.FindIndex(i => i.owner == owner);
         var next = order[((k < 0 ? 0 : k) + dir + order.Count) % order.Count];
         next.owner.BringIntoView();
