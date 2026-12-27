@@ -46,6 +46,7 @@ internal static class ValueControlChecks
         yield return () => { var c = new Knob(0.5) { Format = Pct }; var p = new Probe("Knob", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v"); return p; };
         yield return () => { var c = new DragNumber(120, 20, 300, 0.5, "0.00", dragSnap: 1) { Width = 60 }; var p = new Probe("DragNumber", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; return p; };
         yield return () => { var c = new MiniFader(0.5, 1) { Width = 100 }; var p = new Probe("MiniFader", c, () => c.Value, Right).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
+        yield return () => { var c = new MiniFader(0.5) { Volume = true, Width = 100 }; var p = new Probe("MiniFader (volume)", c, () => c.Value, Right).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct); return p; };
         yield return () => { var c = new VFader(0.5, Brushes.White) { Height = 140 }; var p = new Probe("VFader", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct, 1); return p; };
         yield return () => { var c = new MeterFader(0.5) { Height = 140 }; var p = new Probe("MeterFader", c, () => c.Value, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.ValueChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v", Pct, 1); return p; };
         yield return () => { var c = new PanBar(0.2); var p = new Probe("PanBar", c, () => c.Pan, Up).Hook(h => c.GestureBegin += h, h => c.GestureEnd += h); c.PanChanged += v => p.Told = v; p.Dragging = () => c.Dragging; p.Field = c.EntryField("v"); return p; };
@@ -94,6 +95,7 @@ internal static class ValueControlChecks
         }
         Undo(check, pump);
         BarReset(check, pump);
+        VolumeScale(check, pump);
         ClipTempo(check, pump);
         Programs(check, pump);
         NearCentre(check, pump);
@@ -571,6 +573,51 @@ internal static class ValueControlChecks
 
     // Mosaic's own number boxes.
     private static TextBlock? Number(Control c) => c is Border { Child: TextBlock text, Cursor: { } cursor } && cursor.ToString() == "SizeNorthSouth" ? text : null;
+
+    // Every volume fader puts a level at the same point of its travel, with room for the quiet ones (#452).
+    private static void VolumeScale(Action<bool, string> check, Action pump)
+    {
+        static double Gain(double db) => Math.Pow(10, db / 20);
+        string places = string.Join(" ", new[] { -40.0, -20, -10, 0 }.Select(db => FaderScale.Frac(Gain(db)).ToString("0.00", CultureInfo.InvariantCulture)));
+        check(places == "0.19 0.41 0.60 0.87", $"−40, −20, −10 and 0 dB stand at {places} of the travel");
+        check(Enumerable.Range(0, 1001).All(i => Math.Abs(FaderScale.Frac(FaderScale.Gain(i / 1000.0)) - i / 1000.0) < 1e-9)
+            && FaderScale.Gain(0) == 0 && FaderScale.Gain(1) == FaderScale.Max, "a place read back is the same place, silence and the top included");
+        check(FaderScale.Moved(0.0009, 0) && FaderScale.Moved(1e-12, 0) && !FaderScale.Moved(1, 1.0001), "a fade is followed down to silence");
+
+        var bar = new MiniFader(Gain(-20)) { Volume = true, Width = 200 };
+        var tall = new VFader(Gain(-20), Brushes.White) { Height = 214 };   // 200 of travel under its cap
+        double from = FaderScale.Frac(Gain(-20));
+        using (var s = new Stage(new Probe("bar", bar, () => bar.Value, new Vector(20, 0)), pump))
+        {
+            s.Press(); s.Move();
+            check(Math.Abs(FaderScale.Frac(bar.Value) - from - 0.1) < 1e-6, "a volume bar's line follows the pointer along it");
+            s.Release();
+        }
+        using (var s = new Stage(new Probe("tall", tall, () => tall.Value, new Vector(0, -20)), pump))
+        {
+            s.Press(); s.Move();
+            check(Math.Abs(FaderScale.Frac(tall.Value) - from - 0.1) < 1e-6, "and the Mixer fader's cap");
+            s.Release();
+        }
+        var quiet = new MiniFader(Gain(-50)) { Volume = true, Width = 200 };
+        using (var s = new Stage(new Probe("quiet", quiet, () => quiet.Value, new Vector(-1, 0)), pump))
+        {
+            s.Press();
+            int stuck = 0;
+            for (int i = 1; i <= 20; i++)
+            {
+                double was = quiet.Value;
+                s.Move(i, RawInputModifiers.LeftMouseButton | RawInputModifiers.Shift);
+                if (quiet.Value >= was) stuck++;
+            }
+            check(stuck == 0, $"a fine drag at −50 dB moves at every pixel ({stuck} of 20 did not)");
+            s.Move(200);
+            check(quiet.Value == 0, "and the left end is silence");
+            s.Release(200);
+        }
+        var send = new MiniFader(0.5, 1);
+        check(send.EntryField("v", v => $"{v}").Get() == 0.5, "a send stays even in its value");
+    }
 
     // The bar's default is set after its constructor ran: the menu must still know it.
     private static void BarReset(Action<bool, string> check, Action pump)

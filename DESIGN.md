@@ -902,6 +902,10 @@ quantize strength. A flat bar with its value written inside.
   and a vertical drag still works as on a knob (up increases, full range over ~140 px);
   Shift/Ctrl/⌘ for fine, `ew-resize`, a click never jumps, double-click resets
   (track volume to 0 dB) (#1311, as the device sliders do since #115).
+- **Volume scale:** every volume fader, here and in the Mixer, places a level at the cube root
+  of its gain over the maximum (+3.5 dB): −40 dB at 19 %, −20 dB at 41 %, 0 dB at 87 %
+  (`FaderScale`, #452). The Stereo Map's volume axis shares it. Sends and the rest are linear;
+  a Compact strip's meter fader keeps the meter's dB scale.
 
 ### Wheels
 

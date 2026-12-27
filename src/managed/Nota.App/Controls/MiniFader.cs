@@ -39,6 +39,9 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
 
     /// <summary>The value written inside the bar (from the raw 0..max value); null writes nothing.</summary>
     public Func<double, string>? Text { get; init; }
+    /// <summary>A volume: the value is a gain and its place on the bar follows <see cref="FaderScale"/>.
+    /// Otherwise the bar is even in the value.</summary>
+    public bool Volume { get; init; }
     /// <summary>Double-click target value, or negative to disable reset.</summary>
     public double Default { get; init; } = -1;
 
@@ -68,7 +71,10 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
         set { _value = Math.Clamp(value, 0, _max); InvalidateVisual(); }
     }
 
-    public MiniFader(double value = 1.0, double max = 1.5)
+    private double PosOf(double value) => Volume ? FaderScale.Frac(value) : _max > 0 ? value / _max : 0;
+    private double At(double pos) => Volume ? FaderScale.Gain(pos) : pos * _max;
+
+    public MiniFader(double value = 1.0, double max = FaderScale.Max)
     {
         _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
         _max = max;
@@ -114,7 +120,7 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
         if (dx == 0 && dy == 0) return;
         // Along the bar the handle tracks the pointer; across a level bar a vertical drag still
         // works as on a knob (#115, #1311).
-        SetValue(_value + ValueDrag.Step(dx, dy, Bounds.Width, ValueDrag.IsFine(e.KeyModifiers)) * _max);
+        SetValue(At(PosOf(_value) + ValueDrag.Step(dx, dy, Bounds.Width, ValueDrag.IsFine(e.KeyModifiers))));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
@@ -127,13 +133,14 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
 
     /// <summary>The fader as a typeable value; <paramref name="fmt"/> is its read-out at a value (0..max).</summary>
     internal ValueField EntryField(string name, Func<double, string> fmt)
-        => new(name, () => _value / _max, n => fmt(n * _max), n => SetValue(n * _max),
-            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), Default >= 0 ? Math.Clamp(Default, 0, _max) / _max : null);
+        => new(name, () => PosOf(_value), n => fmt(At(n)), n => SetValue(At(n)),
+            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), Default >= 0 ? PosOf(Math.Clamp(Default, 0, _max)) : null);
 
     private void SetValue(double raw)
     {
         double v = Math.Clamp(raw, 0, _max);
-        if (Math.Abs(v - _value) >= 1e-4) Write(v);
+        // By place, not by value: near silence a visible step is a tiny change of gain.
+        if (Math.Abs(PosOf(v) - PosOf(_value)) >= (Volume ? 1e-6 : 1e-4 / _max)) Write(v);
     }
 
     private void Write(double v)
@@ -150,8 +157,7 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         double bh = Math.Min(BarH, h), ty = (h - bh) / 2;
-        double frac = _max > 0 ? _value / _max : 0;
-        double fx = frac * w;
+        double fx = PosOf(_value) * w;
         bool live = _grab.Held || _hover;
         var bar = new RoundedRect(new Rect(0, ty, w, bh), NotaRadius.ValueBarValue);
         ctx.DrawRectangle(Ground, null, bar);

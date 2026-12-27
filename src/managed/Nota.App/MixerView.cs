@@ -568,8 +568,8 @@ public sealed partial class MixerView : UserControl
         // Follow master volume changes made elsewhere (MST, Master row, Remote, project load).
         if (GetMasterVolume?.Invoke() is { } volume && _masterDb is { } db)
         {
-            if (_masterFader is { Dragging: false } f && Math.Abs(f.Value - volume) > 1e-3) { f.SetValueExternal(volume); db.Value = LinToDb(volume); }
-            if (_masterMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - volume) > 1e-3) { mf.SetValueExternal(volume); db.Value = LinToDb(volume); }
+            if (_masterFader is { Dragging: false } f && FaderScale.Moved(f.Value, volume)) { f.SetValueExternal(volume); db.Value = LinToDb(volume); }
+            if (_masterMeterFader is { Dragging: false } mf && FaderScale.Moved(mf.Value, volume)) { mf.SetValueExternal(volume); db.Value = LinToDb(volume); }
         }
         if (_masterPan is { Dragging: false } mp && Math.Abs(mp.Pan - _mixer.MasterPan) > 1e-3) mp.SetPanExternal(_mixer.MasterPan);
         if (_masterPanBar is { Dragging: false } mpb && Math.Abs(mpb.Pan - _mixer.MasterPan) > 1e-3) mpb.Pan = _mixer.MasterPan;
@@ -597,12 +597,12 @@ public sealed partial class MixerView : UserControl
             if (!_tracks.TryGetSnapshot(i, out var ti) || !_syncs.TryGetValue(ti.Id, out var s)) continue;
             // A strip hidden by folding catches up on the first tick after it is shown again.
             if (_stripById.TryGetValue(ti.Id, out var entry) && !entry.Strip.IsVisible) continue;
-            if (s.Fader is { Dragging: false } f && Math.Abs(f.Value - ti.Volume) > 1e-3)
+            if (s.Fader is { Dragging: false } f && FaderScale.Moved(f.Value, ti.Volume))
             {
                 f.SetValueExternal(ti.Volume);
                 if (s.Db is { } db) db.Value = LinToDb(ti.Volume);
             }
-            if (s.MeterFader is { Dragging: false } mf && Math.Abs(mf.Value - ti.Volume) > 1e-3)
+            if (s.MeterFader is { Dragging: false } mf && FaderScale.Moved(mf.Value, ti.Volume))
             {
                 mf.SetValueExternal(ti.Volume);
                 if (s.Db is { } db) db.Value = LinToDb(ti.Volume);

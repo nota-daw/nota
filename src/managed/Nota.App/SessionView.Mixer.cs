@@ -187,7 +187,7 @@ public sealed partial class SessionView
 
             double vol0 = hasTrack ? ti.Volume : GetMasterVolume?.Invoke() ?? 1f;
             static string DbText(double v) => v <= 1e-4 ? "−∞" : NotaNum.Db(AudioMath.LinToDb(v), signed: true);
-            var vol = new MiniFader(vol0, 1.5) { Default = 1.0, Text = DbText };
+            var vol = new MiniFader(vol0) { Volume = true, Default = 1.0, Text = DbText };
             var volUndo = new MixGesture(_engine.Mixer, hasTrack ? MixGestureTarget.Volume(c.TrackId) : MixGestureTarget.Master);
             vol.GestureBegin += volUndo.Begin;
             vol.GestureEnd += volUndo.End;
@@ -201,7 +201,7 @@ public sealed partial class SessionView
             };
             vol.ValueChanged += v => volUndo.Change(v, setVol);
             ValueEntry.Attach(vol, vol.EntryField(Loc.T("common.volume"), DbText));
-            if (hasTrack) follow.Add(t => { if (!vol.Dragging && Math.Abs(vol.Value - t.Volume) > 1e-3) vol.Value = t.Volume; });
+            if (hasTrack) follow.Add(t => { if (!vol.Dragging && FaderScale.Moved(vol.Value, t.Volume)) vol.Value = t.Volume; });
 
             var mL = new MeterLine(); var mR = new MeterLine();
             var meters = new StackPanel { Height = MeterRowH, Spacing = 1, Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center, Children = { mL, mR } };
