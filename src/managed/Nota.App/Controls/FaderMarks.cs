@@ -36,7 +36,7 @@ internal sealed class FaderMarks : Control
 
     public override void Render(DrawingContext ctx)
     {
-        NotaFormattedText Text(string s) => new(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, NotaFonts.Measure, 7, NotaPalette.TextDisabled);
+        static NotaFormattedText Text(string s) => new NotaFormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, NotaFonts.Measure, 7, NotaPalette.TextDisabled);
         foreach (var (text, y) in Places(Bounds.Height, Text("0").Height))
         {
             var t = Text(text);

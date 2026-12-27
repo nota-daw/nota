@@ -11,4 +11,4 @@
 - [x] T007 `DESIGN.md` § Slider, CHANGELOG, FEATURES.md, architecture inventory; user docs EN + RU if they describe the scale
 - [x] T010 [US2] `Controls/FaderMarks.cs`: the Mixer's marks on the fader's scale (FR-008), with UI checks and the mockup
 - [ ] T008 `scripts/build-win.ps1` and the architecture check on the changed files
-- [ ] T009 Before / after screenshots: headers, Session mixer, Mixer, Stereo Map, dark and light
+- [x] T009 Before / after screenshots: headers, Session mixer, Mixer, Stereo Map, dark and light
