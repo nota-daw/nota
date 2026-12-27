@@ -24,6 +24,8 @@ class NOTA_PLUGINHOST_API IHostedPluginListener {
     virtual void onGestureEnd(int32_t index) = 0;
     virtual void onProcessRequested() {}
     virtual void onEditorRequested() {}
+    virtual void onTimingChanged() {}
+    virtual void onParametersChanged(int32_t /*count*/) {}
 };
 
 class NOTA_PLUGINHOST_API IHostedPluginInstance {

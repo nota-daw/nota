@@ -117,6 +117,8 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     void onGestureEnd(int32_t index) override;
     void onProcessRequested() override { gate_.wake(); }
     void onEditorRequested() override { openEditor(); }
+    void onTimingChanged() override { refreshGateConfig(sr_); }
+    void onParametersChanged(int32_t count) override { processBuffer_.updateParameterCount(count); }
 
     template <typename PieceFn>
     void runProcessGate(bool mainInSilent, int32_t frames, const float* sc, int32_t scFrames, PieceFn&& runPiece);

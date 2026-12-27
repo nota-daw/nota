@@ -93,7 +93,7 @@ bool ClapPluginInstance::activate() {
     if (desc_.isInstrument && port_ < 0) return false;
     if (const auto* render = extension<clap_plugin_render_t>(CLAP_EXT_RENDER); render && render->set) {
         const bool hard = render->has_hard_realtime_requirement && render->has_hard_realtime_requirement(p);
-        render->set(p, offline_ && !hard ? CLAP_RENDER_OFFLINE : CLAP_RENDER_REALTIME);
+        render->set(p, offline_.load(std::memory_order_acquire) && !hard ? CLAP_RENDER_OFFLINE : CLAP_RENDER_REALTIME);
     }
     in_.allocate(inputs_, maxFrames_);
     out_.allocate(outputs_, maxFrames_);
@@ -129,13 +129,17 @@ void ClapPluginInstance::release() {
 }
 
 void ClapPluginInstance::setNonRealtime(bool mode, bool reprepare) {
-    if (offline_ == mode) return;
-    offline_ = mode;
-    if (active_ && reprepare) prepare(rate_, maxFrames_);
+    if (offline_.exchange(mode, std::memory_order_acq_rel) == mode) return;
+    if (!active_ || !reprepare) return;
+    if (std::this_thread::get_id() == main_) prepare(rate_, maxFrames_);
+    else
+        restartRequested_ = true;
 }
 
 bool ClapPluginInstance::service() {
     const auto prior = latencySamples();
+    const auto priorTail = tailSeconds();
+    const auto priorParams = paramCount();
     if (callbackRequested_.exchange(false) && plugin_->on_main_thread) plugin_->on_main_thread(plugin_.get());
     if (failed_.exchange(false)) {
         release();
@@ -155,6 +159,8 @@ bool ClapPluginInstance::service() {
         }
     }
     if (timingChanged_.exchange(false) && active_) readTiming();
+    if (listener_ && paramCount() > priorParams) listener_->onParametersChanged(paramCount());
+    if (listener_ && tailSeconds() != priorTail) listener_->onTimingChanged();
     if (rescanRequested_.exchange(false)) refreshValues();
 
     // During playback the next process call delivers edits at its own boundary.

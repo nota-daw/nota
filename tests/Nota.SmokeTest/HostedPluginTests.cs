@@ -169,6 +169,27 @@ internal static class HostedPluginTests
             yield return (audio.All(float.IsFinite) && audio.Max(Math.Abs) > 0.001f,
                 "CLAP passes notes and audio through an automated effect");
 
+            // Export services CLAP restarts and runs offline lifecycle on the owning thread.
+            int mainThreadId = Environment.CurrentManagedThreadId;
+            int mainDispatches = 0;
+            bool wrongThread = false;
+            track.Automation.SetPoints(lane, [new AutomationPoint(0, 0.5f), new AutomationPoint(0.25, 1.0f)]);
+            string wavPath = Path.Combine(work.FullName, "clap-export.wav");
+            var exporter = new AudioExporter(engine, action =>
+            {
+                mainDispatches++;
+                if (Environment.CurrentManagedThreadId != mainThreadId) wrongThread = true;
+                action();
+            });
+            exporter.ExportMaster(new ExportRequest(wavPath, 1.0, 120.0, 48000, WavBitDepth.Float32, false, false));
+            yield return (File.Exists(wavPath) && mainDispatches >= 3 && !wrongThread
+                && track.Devices.LatencySamples == 64 + 64 + 113,
+                $"CLAP export dispatches lifecycle/service on main thread and applies mid-export restart PDC ({track.Devices.LatencySamples} samples)");
+            track.Automation.SetPoints(lane, [new AutomationPoint(0, 0.5f)]);
+            track.Devices.SetPluginParameter(slot, 0, 0.5f);
+            engine.ServicePluginLoads();
+            engine.ServicePluginLoads();
+
             engine.Tracks.SetActive([track.Id], false);
             engine.ServicePluginLoads();
             bool unloaded = track.Devices.GetPluginLoadStatus(slot).State == PluginLoadState.Unloaded;

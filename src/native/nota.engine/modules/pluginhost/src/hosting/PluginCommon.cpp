@@ -57,23 +57,57 @@ void appendMidiPreservingReleases(std::vector<dsp::HostedMidiEvent>& dst, const 
 
 void HostedProcessBuffer::prepare(int32_t parameterCount) {
     const auto count = static_cast<size_t>(std::max(parameterCount, 0));
-    desired_.resize(count);
-    dirty_.assign(count, 0);
-    changed_.clear();
-    changed_.reserve(count);
+    auto storage = std::make_unique<ParamStorage>();
+    storage->desired.resize(count);
+    storage->dirty.assign(count, 0);
+    storage->changed.reserve(count);
+    pendingStorage_.store(nullptr, std::memory_order_relaxed);
+    ownedStorage_.clear();
+    activeStorage_ = storage.get();
+    ownedStorage_.push_back(std::move(storage));
     position_ = processed_ = channelCount_ = 0;
     for (auto& channel : samples_) channel.fill(0);
     midi_.clear();
     midi_.reserve(4096);
 }
 
+void HostedProcessBuffer::updateParameterCount(int32_t parameterCount) {
+    const auto count = static_cast<size_t>(std::max(parameterCount, 0));
+    auto storage = std::make_unique<ParamStorage>();
+    storage->desired.resize(count);
+    storage->dirty.assign(count, 0);
+    storage->changed.reserve(count);
+    auto* raw = storage.get();
+    ownedStorage_.push_back(std::move(storage));
+    pendingStorage_.store(raw, std::memory_order_release);
+}
+
+void HostedProcessBuffer::syncParameterStorage() noexcept {
+    auto* next = pendingStorage_.exchange(nullptr, std::memory_order_acquire);
+    if (!next) return;
+    if (activeStorage_) {
+        for (const auto index : activeStorage_->changed) {
+            const auto i = static_cast<size_t>(index);
+            if (i < next->desired.size() && !next->dirty[i]) {
+                next->desired[i] = activeStorage_->desired[i];
+                next->dirty[i] = 1;
+                next->changed.push_back(index);
+            }
+            activeStorage_->dirty[i] = 0;
+        }
+        activeStorage_->changed.clear();
+    }
+    activeStorage_ = next;
+}
+
 void HostedProcessBuffer::setRenderParameter(int32_t index, float value) {
-    if (index < 0 || static_cast<size_t>(index) >= desired_.size()) return;
+    syncParameterStorage();
+    if (!activeStorage_ || index < 0 || static_cast<size_t>(index) >= activeStorage_->desired.size()) return;
     const auto i = static_cast<size_t>(index);
-    desired_[i] = value;
-    if (!dirty_[i]) {
-        dirty_[i] = 1;
-        changed_.push_back(index);
+    activeStorage_->desired[i] = value;
+    if (!activeStorage_->dirty[i]) {
+        activeStorage_->dirty[i] = 1;
+        activeStorage_->changed.push_back(index);
     }
 }
 
@@ -90,17 +124,20 @@ void HostedProcessBuffer::flush(IHostedPluginInstance& plugin) {
 
 void HostedProcessBuffer::process(IHostedPluginInstance& plugin, float* const* channels, int32_t channelCount,
     int32_t frames, const dsp::HostedMidiEvent* events, int32_t eventCount, const dsp::TransportInfo& time) {
+    syncParameterStorage();
     // Multiple routing stages can write a parameter at the same sample. Only the
     // final value heard by this processor creates a boundary in its input.
-    for (const auto index : changed_) {
-        const auto i = static_cast<size_t>(index);
-        if (plugin.paramGet(index) != desired_[i]) {
-            flush(plugin);
-            plugin.paramSet(index, desired_[i]);
+    if (activeStorage_) {
+        for (const auto index : activeStorage_->changed) {
+            const auto i = static_cast<size_t>(index);
+            if (plugin.paramGet(index) != activeStorage_->desired[i]) {
+                flush(plugin);
+                plugin.paramSet(index, activeStorage_->desired[i]);
+            }
+            activeStorage_->dirty[i] = 0;
         }
-        dirty_[i] = 0;
+        activeStorage_->changed.clear();
     }
-    changed_.clear();
     int event = 0;
     for (int off = 0; off < frames;) {
         int count = std::min(frames - off, framesPerCall - position_);

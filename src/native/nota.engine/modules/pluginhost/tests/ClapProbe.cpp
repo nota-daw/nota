@@ -30,11 +30,13 @@ struct Probe {
     bool noState = false;
     bool reorderParams = false;
     bool hideSteps = false;
+    bool extraParam = false;
     bool dontRecordNext = false;
     std::atomic<bool> editRequested{false};
     std::atomic<double> gain{1};
     std::atomic<double> steps{1};
-    uint32_t delay{}, cursor{};
+    std::atomic<double> extra{0};
+    uint32_t delay{}, cursor{}, tailFrames{};
     uint32_t renderCalls{};
     std::array<std::array<float, 113>, 2> ring{};
 };
@@ -54,13 +56,19 @@ void apply(Probe& s, const clap_event_header_t* e) {
             s.steps = pv->value;
             const auto* controls =
                 static_cast<const clap_host_params_t*>(s.host->get_extension(s.host, CLAP_EXT_PARAMS));
+            const auto* tailHost = static_cast<const clap_host_tail_t*>(s.host->get_extension(s.host, CLAP_EXT_TAIL));
             if (pv->value >= 2.5 && !s.hideSteps) {
                 s.hideSteps = true;
                 if (controls && controls->rescan) controls->rescan(s.host, CLAP_PARAM_RESCAN_ALL);
             } else if (pv->value >= 1.5 && pv->value < 2.5 && !s.reorderParams) {
                 s.reorderParams = true;
+                s.extraParam = true;
+                s.tailFrames = 4800;
+                if (tailHost && tailHost->changed) tailHost->changed(s.host);
                 if (controls && controls->rescan) controls->rescan(s.host, CLAP_PARAM_RESCAN_ALL);
             }
+        } else if (pv->param_id == 567890) {
+            s.extra = pv->value;
         }
     }
     if (e->type == CLAP_EVENT_NOTE_ON || e->type == CLAP_EVENT_NOTE_OFF) s.on = e->type == CLAP_EVENT_NOTE_ON;
@@ -81,7 +89,8 @@ const clap_plugin_note_ports_t notes = {[](P p, bool in) -> uint32_t { return in
         info->supported_dialects = info->preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
         return i == 0;
     }};
-const clap_plugin_params_t params = {[](P p) -> uint32_t { return self(p).hideSteps ? 3u : 4u; },
+const clap_plugin_params_t params = {
+    [](P p) -> uint32_t { return (self(p).hideSteps ? 3u : 4u) + (self(p).extraParam ? 1u : 0u); },
     [](P p, uint32_t i, clap_param_info_t* out) {
         const auto& probe = self(p);
         *out = {};
@@ -121,6 +130,14 @@ const clap_plugin_params_t params = {[](P p) -> uint32_t { return self(p).hideSt
             std::snprintf(out->name, sizeof out->name, "Hidden");
             return true;
         }
+        if (probe.extraParam && extra == 2) {
+            out->id = 567890;
+            out->max_value = 1;
+            out->default_value = 0;
+            out->flags = CLAP_PARAM_IS_AUTOMATABLE;
+            std::snprintf(out->name, sizeof out->name, "Extra");
+            return true;
+        }
         return false;
     },
     [](P p, clap_id id, double* v) {
@@ -130,6 +147,10 @@ const clap_plugin_params_t params = {[](P p) -> uint32_t { return self(p).hideSt
         }
         if (id == 234567 && !self(p).hideSteps) {
             *v = self(p).steps.load();
+            return true;
+        }
+        if (id == 567890 && self(p).extraParam) {
+            *v = self(p).extra.load();
             return true;
         }
         return false;
@@ -179,6 +200,7 @@ const clap_plugin_state_t state = {[](P p, const clap_ostream_t* out) {
         return true;
     }};
 const clap_plugin_latency_t latency = {[](P p) { return self(p).delay; }};
+const clap_plugin_tail_t tailExt = {[](P p) { return self(p).tailFrames; }};
 const clap_plugin_render_t renderExt = {[](P) { return false; },
     [](P p, clap_plugin_render_mode mode) {
         self(p).offline = mode == CLAP_RENDER_OFFLINE;
@@ -213,6 +235,7 @@ const void* extension(P plugin, const char* id) {
     if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &params;
     if (!self(plugin).noState && !std::strcmp(id, CLAP_EXT_STATE)) return &state;
     if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &latency;
+    if (!std::strcmp(id, CLAP_EXT_TAIL)) return &tailExt;
     if (!std::strcmp(id, CLAP_EXT_RENDER)) return &renderExt;
     return nullptr;
 }

@@ -69,7 +69,7 @@ class ClapPluginInstance final : public IHostedPluginInstance {
     void release() override;
     bool ready() const noexcept override { return active_.load(); }
     void setNonRealtime(bool offline, bool reprepare) override;
-    bool isNonRealtime() const noexcept override { return offline_; }
+    bool isNonRealtime() const noexcept override { return offline_.load(std::memory_order_acquire); }
     double sampleRate() const noexcept override { return rate_; }
     int32_t latencySamples() const override { return latency_.load(); }
     double tailSeconds() const override { return tail_.load(); }
@@ -181,7 +181,7 @@ class ClapPluginInstance final : public IHostedPluginInstance {
     std::atomic<uint64_t> renderedBlocks_{0};
     uint64_t servicedBlocks_ = 0;
     bool started_ = false;
-    bool offline_ = false;
+    std::atomic<bool> offline_{false};
     bool sleeping_ = false;
     std::atomic<int32_t> latency_{};
     std::atomic<double> tail_{};

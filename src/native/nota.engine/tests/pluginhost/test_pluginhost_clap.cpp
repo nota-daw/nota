@@ -537,21 +537,40 @@ TEST_CASE("CLAP factory loads both products independently and preserves sample o
         return;
     }
 
-    SECTION("stepped parameters filter non-automatable controls and survive rescan reorder or removal") {
+    SECTION("stepped parameters filter non-automatable controls and survive rescan reorder, addition, or removal") {
+        struct Listener final : IHostedPluginListener {
+            int timingChanges = 0;
+            int paramChanges = 0;
+            int32_t lastParamCount = 0;
+            void onParameterChanged(int32_t, float) override {}
+            void onGestureBegin(int32_t) override {}
+            void onGestureEnd(int32_t) override {}
+            void onTimingChanged() override { ++timingChanges; }
+            void onParametersChanged(int32_t count) override {
+                ++paramChanges;
+                lastParamCount = count;
+            }
+        } listener;
         auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        fx->setListener(&listener);
         CHECK(fx->paramCount() == 2);
         CHECK(fx->paramId(0) == "123456");
         CHECK(fx->paramId(1) == "234567");
         CHECK(fx->paramIndexOfId("345678") < 0);
         CHECK(fx->paramIndexOfId("456789") < 0);
 
-        // Stepped value rounds cleanly to integer steps 0..3.
-        fx->paramSet(1, 0.6f); // 0.6 * 3 = 1.8 -> 2 -> triggers rescan with reversed order
+        // Stepped value rounds cleanly to integer steps 0..3, appends param 567890, and grows tail.
+        fx->paramSet(1, 0.6f); // 0.6 * 3 = 1.8 -> 2 -> triggers rescan with reversed order + new param + tail change
         CHECK_THAT(fx->paramGet(1), Catch::Matchers::WithinAbs(2.0f / 3.0f, 1e-5f));
         fx->process(channels, 2, 64, nullptr, 0, nullptr);
         host->servicePluginLoads();
         CHECK(fx->paramIndexOfId("123456") == 0);
         CHECK(fx->paramIndexOfId("234567") == 1);
+        CHECK(fx->paramIndexOfId("567890") == 2);
+        CHECK(listener.paramChanges == 1);
+        CHECK(listener.lastParamCount == 3);
+        CHECK(listener.timingChanges == 1);
+        CHECK_THAT(fx->tailSeconds(), Catch::Matchers::WithinAbs(0.1, 1e-5));
 
         // Trigger removal of parameter 234567; its old slot stays inert and cannot redirect edits.
         fx->paramSet(1, 1.0f); // step 3 -> hides 234567
@@ -562,6 +581,7 @@ TEST_CASE("CLAP factory loads both products independently and preserves sample o
         const float gainBefore = fx->paramGet(0);
         fx->paramSet(1, 0.25f);
         CHECK(fx->paramGet(0) == gainBefore);
+        fx->setListener(nullptr);
     }
 
     SECTION("CLAP_EVENT_DONT_RECORD updates value without notifying the automation recorder") {
@@ -591,17 +611,19 @@ TEST_CASE("CLAP factory loads both products independently and preserves sample o
         fx->setNonRealtime(false, true);
         CHECK_FALSE(fx->isNonRealtime());
 
-        // Instrument returns CLAP_PROCESS_SLEEP when idle with steps == 0, then wakes on note-on.
-        // Restored state above set gain to 0.5 (normalized 0.25), so output is 0.25 * 0.5 = 0.125.
+        // Instrument returns CLAP_PROCESS_SLEEP when idle with steps == 0, then wakes on
+        // an idle-flushed host parameter edit as well as on note-on.
+        auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
         inst->paramSet(1, 0.0f);
-        inst->process(channels, 2, 64, nullptr, 0, nullptr);
-        inst->process(channels, 2, 64, nullptr, 0, nullptr);
+        inst->process(channels, 2, 64, nullptr, 0, nullptr); // enters CLAP_PROCESS_SLEEP
+        inst->paramSet(0, 0.5f);                             // edit while sleeping
+        host->servicePluginLoads();                          // first tick sees prior render
+        host->servicePluginLoads();                          // second tick delivers via idle flush
         const nota::dsp::HostedMidiEvent wakeNote[] = {{0, 3, {0x90, 60, 100}}};
         inst->process(channels, 2, 64, wakeNote, 1, nullptr);
-        CHECK(l[0] == 0.125f);
+        CHECK(l[0] == 0.25f);
 
         // Effect returning CLAP_PROCESS_ERROR leaves dry input untouched and marks instance unready.
-        auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
         fx->paramSet(0, 0.0f);
         fx->paramSet(1, 0.0f);
         std::fill_n(l, 64, 0.5f);

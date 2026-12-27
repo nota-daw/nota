@@ -136,6 +136,8 @@ void ClapPluginInstance::flushParams() {
     const AudioThreadScope audio(active_ ? this : nullptr);
     frames_ = 1;
     beginEvents();
+    // Preserve a wake request when delivering host edits through an idle flush.
+    if (used_ > 0) wakePending_ = true;
     if (controls_) controls_->flush(plugin_.get(), &incoming_, &outgoing_);
 }
 

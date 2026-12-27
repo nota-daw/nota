@@ -188,6 +188,8 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
 
     using Clock = std::chrono::steady_clock;
     std::mutex saveMutex;
+    std::mutex clapUpdatesMutex;
+    std::vector<PluginCatalogImpl::ClapBundleUpdate> clapUpdates;
     auto lastSave = Clock::now();
     auto saveNow = [&]() {
         catalog_->save();
@@ -212,7 +214,8 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
         if (probe.formatId == "CLAP") {
             if (outcome == Outcome::Ok) {
                 const auto stamp = probe.backend->candidateTimestampMs(probe.candidateId);
-                catalog_->replaceProducts(probe.candidateId, descs, stamp);
+                std::lock_guard<std::mutex> lock(clapUpdatesMutex);
+                clapUpdates.push_back(PluginCatalogImpl::ClapBundleUpdate{probe.candidateId, descs, stamp});
             }
         } else {
             for (const auto& desc : descs) catalog_->addDescriptor(desc);
@@ -263,6 +266,7 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
         }
     }
 
+    catalog_->reconcileClapProducts(clapUpdates);
     catalog_->save();
     catalog_->saveFailed();
     const int32_t totalKnown = catalog_->count();

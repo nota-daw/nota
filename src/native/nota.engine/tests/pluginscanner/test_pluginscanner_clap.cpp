@@ -241,19 +241,34 @@ TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through X
         REQUIRE(reloaded->descriptorOfId("CLAP:org.nota.probe.caf\xc3\xa9+fx/1", uni));
         CHECK(uni.name == "Nota CLAP Caf\xc3\xa9");
 
-        // Replacing a two-product bundle's product set retires dropped siblings atomically.
+        // Replacing a two-product bundle's product set retires dropped siblings atomically,
+        // and batch reconciliation preserves a surviving copy even when it finishes before the preferred copy.
         const auto updDir = tmp / "upd";
         fs::create_directories(updDir);
-        const auto dual = updDir / "dual.clap";
+        const auto dual = updDir / "A.clap";
+        const auto backup = updDir / "B.clap";
         fs::copy(src, dual, fs::copy_options::recursive);
+        fs::copy(src, backup, fs::copy_options::recursive);
         auto updCat = scan::createCatalog(&registry, (tmp / "upd-cat").string());
         auto updScanner = scan::createScanner(updCat, &registry, NOTA_TEST_SCANWORKER);
         REQUIRE(updScanner->scanDirectory(updDir.string()) == 2);
-        nota::dsp::PluginDescriptor synthOnly;
-        REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.synth", synthOnly));
-        updCat->replaceProducts(synthOnly.fileOrIdentifier, {synthOnly}, synthOnly.scanStampMs + 1000);
-        CHECK(updCat->indexOfId("CLAP:org.nota.probe.synth") >= 0);
-        CHECK(updCat->indexOfId("CLAP:org.nota.probe.gain") < 0);
+        nota::dsp::PluginDescriptor synthA, gainA;
+        REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.synth", synthA));
+        REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.gain", gainA));
+        nota::dsp::PluginDescriptor synthB = synthA;
+        nota::dsp::PluginDescriptor gainB = gainA;
+        synthB.fileOrIdentifier = backup.string();
+        gainB.fileOrIdentifier = backup.string();
+        // B finishes first with both products; preferred A finishes second with gain retired.
+        updCat->reconcileClapProducts({
+            {backup.string(), {synthB, gainB}, synthA.scanStampMs + 1000},
+            {synthA.fileOrIdentifier, {synthA}, synthA.scanStampMs + 1000},
+        });
+        nota::dsp::PluginDescriptor winnerSynth, winnerGain;
+        REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.synth", winnerSynth));
+        REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.gain", winnerGain));
+        CHECK(fs::path(winnerSynth.fileOrIdentifier).filename() == "A.clap");
+        CHECK(fs::path(winnerGain.fileOrIdentifier).filename() == "B.clap");
     }
 
     fs::remove_all(tmp);

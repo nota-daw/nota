@@ -402,31 +402,38 @@ void PluginCatalogImpl::addDescriptor(const dsp::PluginDescriptor& desc) {
     entries_.push_back(std::move(normalized));
 }
 
-// A shared binary can lose products on an update. Reconcile under one lock so
-// readers never see a partially updated bundle or a worker-order dependent winner.
+// A shared binary can lose products on an update. Reconcile updated CLAP bundles
+// together under one lock so worker completion order cannot hide a surviving copy.
 void PluginCatalogImpl::replaceProducts(
     const std::string& path, const std::vector<dsp::PluginDescriptor>& products, int64_t stamp) {
+    reconcileClapProducts({ClapBundleUpdate{path, products, stamp}});
+}
+
+void PluginCatalogImpl::reconcileClapProducts(const std::vector<ClapBundleUpdate>& updates) {
+    if (updates.empty()) return;
     std::unique_lock lock(mutex_);
     const auto& roots = scanStates_["CLAP"].scanPaths;
     auto rank = [&](const std::string& file) {
         return std::find_if(roots.begin(), roots.end(), [&](const auto& dir) { return pathIsInsideDir(file, dir); });
     };
-    const auto priority = rank(path);
-    std::erase_if(entries_, [&](const auto& entry) {
-        return entry.formatName == "CLAP" && entry.fileOrIdentifier == path &&
-               std::none_of(
-                   products.begin(), products.end(), [&](const auto& d) { return d.identifier == entry.identifier; });
-    });
-    for (auto product : products) {
-        if (product.formatName != "CLAP" || product.fileOrIdentifier != path) continue;
-        product.scanStampMs = stamp;
-        product.serializedXml.clear();
-        auto it = std::find_if(
-            entries_.begin(), entries_.end(), [&](const auto& d) { return descriptorsMatchDuplicate(d, product); });
-        if (it == entries_.end()) entries_.push_back(std::move(product));
-        else {
-            const auto prior = rank(it->fileOrIdentifier);
-            if (priority < prior || (priority == prior && path <= it->fileOrIdentifier)) *it = std::move(product);
+    for (const auto& update : updates) {
+        std::erase_if(entries_,
+            [&](const auto& entry) { return entry.formatName == "CLAP" && entry.fileOrIdentifier == update.path; });
+    }
+    for (const auto& update : updates) {
+        const auto priority = rank(update.path);
+        for (auto product : update.products) {
+            if (product.formatName != "CLAP" || product.fileOrIdentifier != update.path) continue;
+            product.scanStampMs = update.stamp;
+            product.serializedXml.clear();
+            auto it = std::find_if(
+                entries_.begin(), entries_.end(), [&](const auto& d) { return descriptorsMatchDuplicate(d, product); });
+            if (it == entries_.end()) entries_.push_back(std::move(product));
+            else {
+                const auto prior = rank(it->fileOrIdentifier);
+                if (priority < prior || (priority == prior && update.path <= it->fileOrIdentifier))
+                    *it = std::move(product);
+            }
         }
     }
 }

@@ -11,10 +11,11 @@
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <array>
-#include <vector>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace nota::pluginhost::detail {
 
@@ -28,17 +29,26 @@ class HostedProcessBuffer {
   public:
     static constexpr int32_t framesPerCall = 64;
     void prepare(int32_t parameterCount);
+    void updateParameterCount(int32_t parameterCount);
     void setRenderParameter(int32_t index, float value);
     void process(IHostedPluginInstance& plugin, float* const* channels, int32_t channelCount, int32_t frames,
         const dsp::HostedMidiEvent* events, int32_t eventCount, const dsp::TransportInfo& time);
     void flush(IHostedPluginInstance& plugin);
 
   private:
+    struct ParamStorage {
+        std::vector<float> desired;
+        std::vector<uint8_t> dirty;
+        std::vector<int32_t> changed;
+    };
+    void syncParameterStorage() noexcept;
+
     std::array<std::array<float, framesPerCall>, kMaxChans> samples_{};
     std::vector<dsp::HostedMidiEvent> midi_;
-    std::vector<float> desired_;
-    std::vector<uint8_t> dirty_;
-    std::vector<int32_t> changed_;
+    // Owned exclusively by the control thread; active_ is read/mutated only on the audio thread.
+    std::vector<std::unique_ptr<ParamStorage>> ownedStorage_;
+    ParamStorage* activeStorage_ = nullptr;
+    std::atomic<ParamStorage*> pendingStorage_{nullptr};
     dsp::TransportInfo start_{};
     int32_t position_ = 0, processed_ = 0, channelCount_ = 0;
 };
