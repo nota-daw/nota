@@ -3877,7 +3877,7 @@ NOTA_API int32_t nota_pluginhost_restore_default_scan_paths(const char* format);
  * explicit add) still brings them back. */
 NOTA_API int32_t nota_pluginhost_is_scan_path_removed(const char* dir);
 
-/* Enumerates active plug-in host backends ("VST3", "AudioUnit", "VST2", future "LV2"/"CLAP").
+/* Enumerates active plug-in host backends ("VST3", "AudioUnit", "VST2", "CLAP", future "LV2").
  * Returned strings are UTF-8, engine-owned, and valid until the next format query. */
 NOTA_API int32_t nota_pluginhost_format_count(void);
 NOTA_API const char* nota_pluginhost_format_id(int32_t index);

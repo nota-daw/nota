@@ -115,6 +115,41 @@ if(APPLE)
     )
 endif()
 
+add_library(nota_pluginhost_clap STATIC
+    src/backends/clap/ClapHostBackend.cpp
+    src/backends/clap/ClapPluginInstance.cpp
+    src/backends/clap/ClapHostExtensions.cpp
+    src/backends/clap/ClapParams.cpp
+    src/backends/clap/ClapProcess.cpp
+    src/backends/clap/ClapState.cpp
+    src/backends/clap/ClapEditor.cpp
+)
+if(APPLE)
+    target_sources(nota_pluginhost_clap PRIVATE src/backends/clap/ClapEditor_mac.mm)
+    set_source_files_properties(src/backends/clap/ClapEditor_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(nota_pluginhost_clap PRIVATE "-framework AppKit")
+elseif(WIN32)
+    target_sources(nota_pluginhost_clap PRIVATE src/backends/clap/ClapEditor_win.cpp)
+    target_link_libraries(nota_pluginhost_clap PRIVATE user32)
+else()
+    find_package(X11 REQUIRED)
+    target_sources(nota_pluginhost_clap PRIVATE src/backends/clap/ClapEditor_linux.cpp)
+    target_link_libraries(nota_pluginhost_clap PRIVATE X11::X11)
+endif()
+nota_apply_common_target_settings(nota_pluginhost_clap)
+nota_enable_strict_cxx(nota_pluginhost_clap)
+set_target_properties(nota_pluginhost_clap PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_include_directories(nota_pluginhost_clap PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_definitions(nota_pluginhost_clap PRIVATE NOTA_PLUGINHOST_EXPORTS)
+target_link_libraries(nota_pluginhost_clap PRIVATE nota::core nota::dsp nota_clap_headers)
+
 nota_add_shared_module(nota_pluginhost
     ALIAS         pluginhost
     OUTPUT_NAME   nota_pluginhost
@@ -144,6 +179,7 @@ target_link_libraries(nota_pluginhost
         nota::core
         nota_pluginhost_juce
         nota_pluginhost_vst2
+        nota_pluginhost_clap
 )
 if(APPLE)
     target_link_libraries(nota_pluginhost PRIVATE
@@ -266,5 +302,22 @@ if(NOTA_BUILD_RENDER_PROBE)
                 "$<TARGET_FILE:nota-vst2-probe>"
                 "${_vst2_probe_out}/$<TARGET_FILE_NAME:nota-vst2-probe>"
         )
+    endif()
+endif()
+
+if(NOTA_BUILD_RENDER_PROBE)
+    add_library(nota-clap-probe MODULE tests/ClapProbe.cpp)
+    nota_apply_common_target_settings(nota-clap-probe)
+    nota_enable_strict_cxx(nota-clap-probe)
+    target_link_libraries(nota-clap-probe PRIVATE nota_clap_headers)
+    set_target_properties(nota-clap-probe PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/nota-clap-probe_artefacts/$<CONFIG>/CLAP"
+    )
+    if(APPLE)
+        set_target_properties(nota-clap-probe PROPERTIES BUNDLE TRUE BUNDLE_EXTENSION clap
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.nota.clapprobe")
+    else()
+        set_target_properties(nota-clap-probe PROPERTIES SUFFIX ".clap")
     endif()
 endif()

@@ -77,6 +77,8 @@ bool pathIsInsideDir(std::string_view filePath, std::string_view dir) {
 }
 
 bool descriptorsMatchDuplicate(const dsp::PluginDescriptor& a, const dsp::PluginDescriptor& b) noexcept {
+    if (a.formatName == "CLAP" || b.formatName == "CLAP")
+        return a.formatName == b.formatName && a.identifier == b.identifier;
     return a.fileOrIdentifier == b.fileOrIdentifier && a.deprecatedUid == b.deprecatedUid && a.uniqueId == b.uniqueId;
 }
 
@@ -183,6 +185,7 @@ int32_t PluginCatalogImpl::indexOfIdLocked(const char* identifier) const {
         if (entries_[i].identifier == want) return static_cast<int32_t>(i);
     }
 
+    if (want.starts_with("CLAP:")) return -1;
     const size_t uidDash = want.rfind('-');
     if (uidDash == std::string_view::npos || uidDash == 0) return -1;
     const size_t hashDash = want.substr(0, uidDash).rfind('-');
@@ -399,6 +402,35 @@ void PluginCatalogImpl::addDescriptor(const dsp::PluginDescriptor& desc) {
     entries_.push_back(std::move(normalized));
 }
 
+// A shared binary can lose products on an update. Reconcile under one lock so
+// readers never see a partially updated bundle or a worker-order dependent winner.
+void PluginCatalogImpl::replaceProducts(
+    const std::string& path, const std::vector<dsp::PluginDescriptor>& products, int64_t stamp) {
+    std::unique_lock lock(mutex_);
+    const auto& roots = scanStates_["CLAP"].scanPaths;
+    auto rank = [&](const std::string& file) {
+        return std::find_if(roots.begin(), roots.end(), [&](const auto& dir) { return pathIsInsideDir(file, dir); });
+    };
+    const auto priority = rank(path);
+    std::erase_if(entries_, [&](const auto& entry) {
+        return entry.formatName == "CLAP" && entry.fileOrIdentifier == path &&
+               std::none_of(
+                   products.begin(), products.end(), [&](const auto& d) { return d.identifier == entry.identifier; });
+    });
+    for (auto product : products) {
+        if (product.formatName != "CLAP" || product.fileOrIdentifier != path) continue;
+        product.scanStampMs = stamp;
+        product.serializedXml.clear();
+        auto it = std::find_if(
+            entries_.begin(), entries_.end(), [&](const auto& d) { return descriptorsMatchDuplicate(d, product); });
+        if (it == entries_.end()) entries_.push_back(std::move(product));
+        else {
+            const auto prior = rank(it->fileOrIdentifier);
+            if (priority < prior || (priority == prior && path <= it->fileOrIdentifier)) *it = std::move(product);
+        }
+    }
+}
+
 void PluginCatalogImpl::removeMissingByBackends() {
     std::unique_lock<std::shared_mutex> lock(mutex_);
     for (auto it = entries_.begin(); it != entries_.end();) {
@@ -445,7 +477,8 @@ std::vector<std::string> PluginCatalogImpl::unknownCandidates(
         bool known = false;
         for (const auto& entry : entries_) {
             if (entry.formatName == formatId && entry.fileOrIdentifier == candidate) {
-                known = true;
+                known = formatId != "CLAP" || !backend ||
+                        (entry.scanStampMs != 0 && entry.scanStampMs == backend->candidateTimestampMs(candidate));
                 break;
             }
         }

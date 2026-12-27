@@ -57,6 +57,10 @@
     "JUCE": {
       "url": "https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.14.tar.gz",
       "hash": "sha256-oXFYfFqySW2XtM1e5/ifxAp9qSIVLzY1WAUKE3EscoQ="
+    },
+    "clap": {
+      "url": "https://github.com/free-audio/clap/archive/refs/tags/1.2.11.tar.gz",
+      "hash": "sha256-4XiVsPBRBphUtHA6CGmUcut7x0L9f2uLDtdQpbXGUNg="
     }
   },
   "npmHash": "sha256-7409zkTqYl+fPWxq68KMIxnTy7YFwUpcmeo13mTqSyY="

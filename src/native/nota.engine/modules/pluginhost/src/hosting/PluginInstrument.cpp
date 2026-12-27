@@ -68,6 +68,7 @@ PluginInstrument::PluginInstrument(const dsp::PluginDescriptor& desc, double sr,
 
 PluginInstrument::~PluginInstrument() {
     if (load_) PluginLoader::instance().cancel(load_);
+    if (editor_.independent) editor_.close();
     if (plugin_) plugin_->setListener(nullptr);
 }
 
@@ -77,8 +78,15 @@ bool PluginInstrument::attach(std::unique_ptr<IHostedPluginInstance> p) {
     name_ = plugin_->name();
     plugin_->setNonRealtime(nonRealtime_.load(std::memory_order_acquire), /*reprepare=*/false);
     prepare(sr_);
+    if (!plugin_->ready()) {
+        plugin_.reset();
+        return false;
+    }
     if (!pendingState_.empty()) {
-        plugin_->setState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()));
+        if (!plugin_->restoreState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()))) {
+            plugin_.reset();
+            return false;
+        }
         std::vector<uint8_t>().swap(pendingState_);
         refreshGateConfig(sr_);
     }
@@ -89,6 +97,7 @@ bool PluginInstrument::attach(std::unique_ptr<IHostedPluginInstance> p) {
 }
 
 int32_t PluginInstrument::pluginLoadState() const {
+    if (live_.load(std::memory_order_acquire) && !plugin_->ready()) return static_cast<int32_t>(LoadState::Failed);
     if (!load_) return 0;
     if (!resident_ && load_->state() != LoadState::Failed) return static_cast<int32_t>(LoadState::Unloaded);
     return static_cast<int32_t>(load_->state());

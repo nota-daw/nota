@@ -134,7 +134,7 @@ int32_t DeviceOps::servicePluginLoads() {
     rt_.ara().chooseDevices();
     const int32_t released = settlePluginResidency();
     const dsp::PluginLoadsServiced s = pluginhost::sharedPluginHost().servicePluginLoads();
-    if (s.attached > 0) recomputePdc(); // the plug-in's latency arrived with it
+    if (s.attached > 0 || s.latencyChanged) recomputePdc(); // the plug-in's latency arrived with it
     // Every tick, not only on an attach: an undo can bring back a track whose lanes were made
     // before its plug-in loaded. Only a lane that now resolves is republished.
     resolveLoadedPluginLanes();

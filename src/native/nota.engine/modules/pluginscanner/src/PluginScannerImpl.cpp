@@ -209,7 +209,14 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
         std::string detail;
         const auto descs =
             (finalAttempt ? patient : worker).scanDescriptions(probe.formatId, probe.candidateId, &outcome, &detail);
-        for (const auto& desc : descs) catalog_->addDescriptor(desc);
+        if (probe.formatId == "CLAP") {
+            if (outcome == Outcome::Ok) {
+                const auto stamp = probe.backend->candidateTimestampMs(probe.candidateId);
+                catalog_->replaceProducts(probe.candidateId, descs, stamp);
+            }
+        } else {
+            for (const auto& desc : descs) catalog_->addDescriptor(desc);
+        }
 
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
         log.line("  " + probe.candidateId + ": " + outcomeLabel(outcome) + ", " + std::to_string(descs.size()) +

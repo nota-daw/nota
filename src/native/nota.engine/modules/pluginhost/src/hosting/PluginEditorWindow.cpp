@@ -500,6 +500,16 @@ void EditorHost::applyOpenState(bool nowOpen) {
 }
 
 void EditorHost::open(IHostedPluginInstance& p) {
+    if (p.ownsEditorWindow()) {
+        if (p.openEditorWindow([this] {
+                independent = nullptr;
+                applyOpenState(false);
+            })) {
+            independent = &p;
+            applyOpenState(true);
+        }
+        return;
+    }
     if (juce::MessageManager::getInstanceWithoutCreating() == nullptr) return;
     embedded_.reset();
     if (window == nullptr) {
@@ -546,6 +556,13 @@ void EditorHost::detach() {
 
 void EditorHost::close() {
     embedded_.reset();
+    if (independent) {
+        auto* current = independent;
+        independent = nullptr;
+        current->detachNativeEditor();
+        applyOpenState(false);
+        return;
+    }
     if (window != nullptr && window->isVisible()) {
         snapshot();
         applyOpenState(false);

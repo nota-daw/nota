@@ -169,3 +169,93 @@ TEST_CASE("Pluginscanner: Catalog migration cleanup and scan paths") {
 }
 
 } // namespace
+
+#ifdef NOTA_TEST_CLAP_DIR
+TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through XML and relocation") {
+    namespace fs = std::filesystem;
+    namespace scan = nota::pluginscanner;
+    scan::registerBuiltinFormatBackends();
+    auto& registry = scan::PluginFormatRegistry::instance();
+    const auto backend = registry.find("CLAP");
+    REQUIRE(backend);
+    const auto tmp = nota::test::makeTempDir("nota-clap-worker");
+    const auto src = fs::path(NOTA_TEST_CLAP_DIR) / "nota-clap-probe.clap";
+    const auto dir = tmp / "plugins";
+    fs::create_directories(dir);
+    for (auto name : {"B", "A", "nota-worker-crash"})
+        fs::copy(src, dir / (std::string(name) + ".clap"), fs::copy_options::recursive);
+    auto cat = scan::createCatalog(&registry, tmp.string());
+    auto scanner = scan::createScanner(cat, &registry, NOTA_TEST_SCANWORKER);
+    REQUIRE(scanner->scanDirectory(dir.string()) == 2);
+    CHECK(cat->failedCount() == 1);
+    REQUIRE(scanner->scanDirectory(dir.string()) == 2);
+    auto saved = scan::createCatalog(&registry, tmp.string());
+    saved->loadOnce();
+    REQUIRE(saved->count() == 2);
+    nota::dsp::PluginDescriptor d;
+    REQUIRE(saved->descriptorOfId("CLAP:org.nota.probe.synth", d));
+    CHECK(d.isInstrument);
+    CHECK(d.numInputChannels == 0);
+    CHECK(d.numOutputChannels == 2);
+    CHECK(fs::path(d.fileOrIdentifier).filename() == "A.clap");
+    REQUIRE(saved->descriptorOfId("CLAP:org.nota.probe.gain", d));
+    CHECK_FALSE(d.isInstrument);
+    CHECK(d.numInputChannels == 2);
+    CHECK(d.numOutputChannels == 2);
+    fs::remove_all(dir / "A.clap");
+    REQUIRE(scanner->scanDirectory(dir.string()) == 2);
+    REQUIRE(cat->descriptorOfId("CLAP:org.nota.probe.gain", d));
+    CHECK(fs::path(d.fileOrIdentifier).filename() == "B.clap");
+
+    SECTION("root order overrides alphabetical path order") {
+        const auto root1 = tmp / "root1";
+        const auto root2 = tmp / "root2";
+        fs::create_directories(root1);
+        fs::create_directories(root2);
+        fs::copy(src, root1 / "Z.clap", fs::copy_options::recursive);
+        fs::copy(src, root2 / "A.clap", fs::copy_options::recursive);
+        scan::PluginFormatRegistry clapOnly;
+        clapOnly.registerBackend(backend);
+        auto prioCat = scan::createCatalog(&clapOnly, (tmp / "prio").string());
+        prioCat->loadScanPathsOnce();
+        while (prioCat->scanPathCountFor("CLAP") > 0) prioCat->removeScanPathFor("CLAP", 0);
+        prioCat->addScanPathFor("CLAP", root1.string());
+        prioCat->addScanPathFor("CLAP", root2.string());
+        auto prioScanner = scan::createScanner(prioCat, &clapOnly, NOTA_TEST_SCANWORKER);
+        REQUIRE(prioScanner->scan(true) == 2);
+        nota::dsp::PluginDescriptor winner;
+        REQUIRE(prioCat->descriptorOfId("CLAP:org.nota.probe.synth", winner));
+        CHECK(fs::path(winner.fileOrIdentifier).filename() == "Z.clap");
+    }
+
+    SECTION("unicode product IDs survive XML persistence and updated bundles retire removed siblings") {
+        const auto extDir = tmp / "ext";
+        fs::create_directories(extDir);
+        fs::copy(src, extDir / "nota-unicode-id.clap", fs::copy_options::recursive);
+        auto extCat = scan::createCatalog(&registry, (tmp / "ext-cat").string());
+        auto extScanner = scan::createScanner(extCat, &registry, NOTA_TEST_SCANWORKER);
+        REQUIRE(extScanner->scanDirectory(extDir.string()) == 1);
+        auto reloaded = scan::createCatalog(&registry, (tmp / "ext-cat").string());
+        reloaded->loadOnce();
+        nota::dsp::PluginDescriptor uni;
+        REQUIRE(reloaded->descriptorOfId("CLAP:org.nota.probe.caf\xc3\xa9+fx/1", uni));
+        CHECK(uni.name == "Nota CLAP Caf\xc3\xa9");
+
+        // Replacing a two-product bundle's product set retires dropped siblings atomically.
+        const auto updDir = tmp / "upd";
+        fs::create_directories(updDir);
+        const auto dual = updDir / "dual.clap";
+        fs::copy(src, dual, fs::copy_options::recursive);
+        auto updCat = scan::createCatalog(&registry, (tmp / "upd-cat").string());
+        auto updScanner = scan::createScanner(updCat, &registry, NOTA_TEST_SCANWORKER);
+        REQUIRE(updScanner->scanDirectory(updDir.string()) == 2);
+        nota::dsp::PluginDescriptor synthOnly;
+        REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.synth", synthOnly));
+        updCat->replaceProducts(synthOnly.fileOrIdentifier, {synthOnly}, synthOnly.scanStampMs + 1000);
+        CHECK(updCat->indexOfId("CLAP:org.nota.probe.synth") >= 0);
+        CHECK(updCat->indexOfId("CLAP:org.nota.probe.gain") < 0);
+    }
+
+    fs::remove_all(tmp);
+}
+#endif

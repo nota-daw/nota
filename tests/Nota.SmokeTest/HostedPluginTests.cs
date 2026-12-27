@@ -104,6 +104,178 @@ internal static class HostedPluginTests
             $"a 16384-frame block plays in pieces like 512-frame blocks, notes in place (maxdiff {diff:G3}, rms {rms:F4})");
     }
 
+    public static IEnumerable<(bool ok, string label)> RunClapProbe(string directory, string scanWorker)
+    {
+        var work = Directory.CreateTempSubdirectory("nota-clap-project-");
+        try
+        {
+            const string binary = "nota-clap-probe.clap";
+            var plugins = work.CreateSubdirectory("Original");
+            ArchiveUnpacker.CopyBundle(Path.Combine(directory, binary), Path.Combine(plugins.FullName, binary));
+            foreach (var check in ClapSession(work, plugins, scanWorker)) yield return check;
+        }
+        finally { work.Delete(recursive: true); }
+    }
+
+    private static IEnumerable<(bool ok, string label)> ClapSession(
+        DirectoryInfo work, DirectoryInfo plugins, string scanWorker)
+    {
+        const string instrumentId = "CLAP:org.nota.probe.synth";
+        const string effectId = "CLAP:org.nota.probe.gain";
+        PluginHost.AddScanPath("CLAP", plugins.FullName);
+        PluginHost.Scan(scanWorker, plugins.FullName, true);
+        int instrument = PluginHost.FindIndex(instrumentId);
+        int effect = PluginHost.FindIndex(effectId);
+        yield return (PluginHost.GetEntry(instrument) is { Format: "CLAP", IsInstrument: true }
+            && PluginHost.GetEntry(effect) is { Format: "CLAP", IsInstrument: false },
+            "CLAP identifies two products in one library");
+        if (instrument < 0 || effect < 0) yield break;
+
+        foreach (var check in ClapDelayCompensation(effect)) yield return check;
+
+        string bundle = Path.Combine(work.FullName, "clap.nota");
+        string gain;
+        int slot, lane;
+        using (var engine = new Nota.Engine.Engine())
+        {
+            var track = engine.Tracks.AddPluginInstrument(instrument);
+            slot = track.Devices.AddAudioPluginIndex(effect);
+            engine.WaitForPluginLoads(30000);
+            gain = track.Devices.GetPluginParameterId(slot, 0);
+            yield return (slot >= 0 && gain == "123456" && track.Devices.LatencySamples == 64 + 64 + 17,
+                $"CLAP reports parameter ID and chain latency ({gain}, {track.Devices.LatencySamples} samples)");
+            if (slot < 0 || gain.Length == 0) yield break;
+
+            // The probe switches delay lines on restart. With transport stopped, the
+            // first service tick flushes the edit and the second applies the restart.
+            track.Devices.SetPluginParameter(slot, 0, 1.0f);
+            engine.ServicePluginLoads();
+            engine.ServicePluginLoads();
+            yield return (track.Devices.LatencySamples == 64 + 64 + 113,
+                "CLAP refreshes delay compensation after a restart while stopped");
+            track.Devices.SetPluginParameter(slot, 0, 0.5f);
+            engine.ServicePluginLoads();
+            engine.ServicePluginLoads();
+
+            track.Devices.SetPluginParameter(-1, 0, 0.25f);
+            lane = track.Automation.AddPluginLane(slot, gain);
+            track.Automation.SetPoints(lane, [new AutomationPoint(0, 0.5f)]);
+            track.Clips.AddMidi(0, 2);
+            track.Clips.SetNotes(0, [new MidiNote(60, 0, 1, 0.9f)]);
+            var audio = new float[4096];
+            engine.Transport.Play();
+            engine.RenderOffline(audio, audio.Length / 2, null);
+            engine.Transport.Stop();
+            yield return (audio.All(float.IsFinite) && audio.Max(Math.Abs) > 0.001f,
+                "CLAP passes notes and audio through an automated effect");
+
+            engine.Tracks.SetActive([track.Id], false);
+            engine.ServicePluginLoads();
+            bool unloaded = track.Devices.GetPluginLoadStatus(slot).State == PluginLoadState.Unloaded;
+            engine.Tracks.SetActive([track.Id], true);
+            engine.ServicePluginLoads();
+            engine.WaitForPluginLoads(30000);
+            yield return (unloaded && track.Devices.GetPluginLoadStatus(slot).State == PluginLoadState.Loaded
+                && Math.Abs(track.Devices.GetPluginParameter(-1, 0) - 0.25f) < 1e-5,
+                "CLAP releases both devices when the track goes off and restores the patch");
+
+            var copies = engine.Tracks.Duplicate([track.Id]);
+            engine.WaitForPluginLoads(30000);
+            yield return (copies.Count == 1 && Math.Abs(copies[0].Devices.GetPluginParameter(-1, 0) - 0.25f) < 1e-5,
+                "CLAP duplicates the current patch");
+            if (copies.Count == 1) copies[0].Devices.SetPluginParameter(-1, 0, 0.75f);
+
+            var snapshot = ProjectService.Capture(engine.Project(), new TransportState(120, 1, false, false), []);
+            ProjectService.Save(snapshot, bundle, engine.Audio);
+        }
+
+        plugins.MoveTo(Path.Combine(work.FullName, "Relocated"));
+        PluginHost.AddScanPath("CLAP", plugins.FullName);
+        PluginHost.Scan(scanWorker, plugins.FullName, true);
+        using (var restored = new Nota.Engine.Engine())
+        {
+            ProjectService.Apply(ProjectService.Load(bundle), restored.Project(), bundle);
+            restored.WaitForPluginLoads(30000);
+            var tracks = Enumerable.Range(0, restored.Tracks.Count).Select(i => restored.Tracks.At(i))
+                .Where(t => t?.Devices.InstrumentPluginId == instrumentId).Select(t => t!).ToArray();
+            yield return (tracks.Length == 2 && tracks.All(t => t.Devices.GetAudioEffectPluginId(slot) == effectId)
+                && tracks[0].Automation.GetParameterId(lane) == gain
+                && Math.Abs(tracks[0].Devices.GetPluginParameter(-1, 0) - 0.25f) < 1e-5
+                && Math.Abs(tracks[1].Devices.GetPluginParameter(-1, 0) - 0.75f) < 1e-5,
+                "CLAP restores independent patches, effect identities and automation after moving the library and reopening the project");
+        }
+
+        // Remove the CLAP binary and rescan: reopening warns / skips missing products cleanly,
+        // and reinstalling + rescanning restores full playback from the original saved project.
+        string relocatedPath = plugins.FullName;
+        string stashed = Path.Combine(work.FullName, "Stashed");
+        Directory.Move(relocatedPath, stashed);
+        PluginHost.Scan(scanWorker, null, false);
+        yield return (PluginHost.FindIndex(instrumentId) < 0 && PluginHost.FindIndex(effectId) < 0,
+            "CLAP removes missing products from the catalog on rescan");
+
+        using (var missing = new Nota.Engine.Engine())
+        {
+            var warnings = ProjectService.Apply(ProjectService.Load(bundle), missing.Project(), bundle);
+            missing.WaitForPluginLoads(5000);
+            yield return (warnings.Count >= 2,
+                $"CLAP reports missing products when reopening an uninstalled project ({warnings.Count} warnings)");
+        }
+
+        Directory.Move(stashed, relocatedPath);
+        PluginHost.Scan(scanWorker, relocatedPath, true);
+        using var recovered = new Nota.Engine.Engine();
+        var recoveredWarnings = ProjectService.Apply(ProjectService.Load(bundle), recovered.Project(), bundle);
+        recovered.WaitForPluginLoads(30000);
+        var recoveredTracks = Enumerable.Range(0, recovered.Tracks.Count).Select(i => recovered.Tracks.At(i))
+            .Where(t => t?.Devices.InstrumentPluginId == instrumentId).Select(t => t!).ToArray();
+        var recoveredAudio = new float[4096];
+        recovered.Transport.Play();
+        recovered.RenderOffline(recoveredAudio, recoveredAudio.Length / 2, null);
+        recovered.Transport.Stop();
+        yield return (recoveredWarnings.Count == 0 && recoveredTracks.Length == 2
+            && Math.Abs(recoveredTracks[0].Devices.GetPluginParameter(-1, 0) - 0.25f) < 1e-5
+            && Math.Abs(recoveredTracks[1].Devices.GetPluginParameter(-1, 0) - 0.75f) < 1e-5
+            && recoveredAudio.All(float.IsFinite) && recoveredAudio.Max(Math.Abs) > 0.001f,
+            "CLAP recovers full playback and settings when reinstalling and reopening the original project");
+    }
+
+    private static IEnumerable<(bool ok, string label)> ClapDelayCompensation(int effect)
+    {
+        using var engine = new Nota.Engine.Engine();
+        var dry = engine.Tracks.AddAudio();
+        var wet = engine.Tracks.AddAudio();
+        dry.SetPan(-1);
+        wet.SetPan(1);
+        const int frames = 4096;
+        var impulse = new float[2 * frames];
+        impulse[2048] = impulse[2049] = 0.1f;
+        dry.PasteAudioFrames(impulse, frames, 0, "Dry");
+        wet.PasteAudioFrames(impulse, frames, 0, "CLAP");
+        int slot = wet.Devices.AddAudioPluginIndex(effect);
+        engine.WaitForPluginLoads(30000);
+
+        foreach (int delay in new[] { 17, 113 })
+        {
+            if (delay == 113)
+            {
+                wet.Devices.SetPluginParameter(slot, 0, 1.0f);
+                // Allow one tick to observe the last render, one to flush and one to restart.
+                for (int i = 0; i < 3; ++i) engine.ServicePluginLoads();
+            }
+            engine.Transport.Seek(0);
+            engine.Transport.Play();
+            var audio = new float[2 * frames];
+            engine.RenderOffline(audio, frames, null);
+            engine.Transport.Stop();
+            int Peak(int channel) => Enumerable.Range(0, frames).MaxBy(i => Math.Abs(audio[2 * i + channel]));
+            int left = Peak(0), right = Peak(1);
+            yield return (left == right && Math.Abs(audio[2 * left]) > 0.01f
+                && Math.Abs(audio[2 * right + 1]) > 0.01f && wet.Devices.LatencySamples == 64 + delay,
+                $"CLAP aligns dry and wet impulses at {delay} samples of plug-in delay (L {left}, R {right})");
+        }
+    }
+
     public static IEnumerable<(bool ok, string label)> RunVst2Probe(string vst2Dir, string scanWorker)
     {
         PluginHost.AddScanPath("VST2", vst2Dir);

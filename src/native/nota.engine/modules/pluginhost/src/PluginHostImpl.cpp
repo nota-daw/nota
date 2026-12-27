@@ -3,6 +3,7 @@
 
 #include "nota/pluginhost/PluginHostImpl.h"
 
+#include "backends/clap/ClapHostBackend.h"
 #include "backends/juce/JuceHostBackend.h"
 #include "hosting/MacBridges.h"
 #include "hosting/PluginCommon.h"
@@ -12,6 +13,7 @@
 #include "nota/dsp/Device.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/PluginContracts.h"
+#include "nota/pluginhost/IPluginHostBackend.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <atomic>
@@ -103,6 +105,11 @@ void ensureJuceGui() {
     g_juceGuiReady.store(true, std::memory_order_release);
 }
 
+void prepareBackendGui(const PluginHostBackendRegistry& registry, const dsp::PluginDescriptor& desc) {
+    const auto backend = registry.findForPlugin(desc);
+    if (backend && backend->needsGuiBootstrap()) ensureJuceGui();
+}
+
 SpikeWindow* sharedSpikeWindow() {
     static std::unique_ptr<SpikeWindow> win = std::make_unique<SpikeWindow>();
     return win.get();
@@ -139,7 +146,7 @@ std::shared_ptr<dsp::Instrument> PluginHostImpl::createInstrument(
     const auto cat = catalog();
     dsp::PluginDescriptor desc;
     if (!detail::catalogDescriptionByIndex(cat, catalogIndex, true, desc)) return nullptr;
-    ensureJuceGui();
+    prepareBackendGui(backendRegistry(), desc);
     return std::make_shared<detail::PluginInstrument>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
@@ -147,7 +154,7 @@ std::shared_ptr<dsp::Device> PluginHostImpl::createEffect(int32_t catalogIndex, 
     const auto cat = catalog();
     dsp::PluginDescriptor desc;
     if (!detail::catalogDescriptionByIndex(cat, catalogIndex, false, desc)) return nullptr;
-    ensureJuceGui();
+    prepareBackendGui(backendRegistry(), desc);
     return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
@@ -156,7 +163,7 @@ std::shared_ptr<dsp::Instrument> PluginHostImpl::createInstrumentById(
     const auto cat = catalog();
     dsp::PluginDescriptor desc;
     if (!detail::catalogDescriptionById(cat, identifier, true, desc)) return nullptr;
-    ensureJuceGui();
+    prepareBackendGui(backendRegistry(), desc);
     return std::make_shared<detail::PluginInstrument>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
@@ -165,7 +172,7 @@ std::shared_ptr<dsp::Device> PluginHostImpl::createEffectById(
     const auto cat = catalog();
     dsp::PluginDescriptor desc;
     if (!detail::catalogDescriptionById(cat, identifier, false, desc)) return nullptr;
-    ensureJuceGui();
+    prepareBackendGui(backendRegistry(), desc);
     return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
@@ -181,7 +188,7 @@ std::shared_ptr<dsp::Device> PluginHostImpl::createMissingEffect(
 
 dsp::PluginLoadsServiced PluginHostImpl::servicePluginLoads() {
     const auto s = detail::PluginLoader::instance().service();
-    return dsp::PluginLoadsServiced{s.changed, s.attached};
+    return dsp::PluginLoadsServiced{s.changed, s.attached, detail::serviceClapInstances()};
 }
 
 int32_t PluginHostImpl::pendingPluginLoads() const {

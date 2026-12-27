@@ -3,6 +3,7 @@
 
 #include "nota/pluginscanner/PluginScannerModule.h"
 
+#include "backends/clap/ClapScanBackend.h"
 #include "backends/juce/JucePluginFormatBackend.h"
 #include "backends/vst2/Vst2ScanBackend.h"
 #include "nota/dsp/PluginContracts.h"
@@ -50,6 +51,7 @@ void registerBuiltinFormatBackends() {
     std::call_once(once, [] {
         detail::registerJuceFormatBackends(PluginFormatRegistry::instance());
         detail::registerVst2FormatBackend(PluginFormatRegistry::instance());
+        detail::registerClapFormatBackend(PluginFormatRegistry::instance());
     });
 }
 
@@ -115,8 +117,10 @@ int runScannerWorker(int argc, char** argv) {
         return 2;
     }
 
-    registerBuiltinFormatBackends();
     const std::string formatName = argv[1];
+    if (formatName == "CLAP") detail::registerClapFormatBackend(PluginFormatRegistry::instance());
+    else
+        registerBuiltinFormatBackends();
     const std::string candidateId = argv[2];
     const auto backend = PluginFormatRegistry::instance().find(formatName);
     if (!backend) {

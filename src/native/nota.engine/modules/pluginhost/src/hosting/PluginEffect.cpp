@@ -96,6 +96,10 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
     if (araWanted_) ara_ = AraClipPlayer::bind(*plugin_, araId_);
     plugin_->setNonRealtime(nonRealtime_.load(std::memory_order_acquire), /*reprepare=*/false);
     setSampleRate(sr_, requestedBlock_);
+    if (!plugin_->ready()) {
+        dropInstance();
+        return false;
+    }
     if (ara_) {
         ara_->probe();
         setSampleRate(sr_, requestedBlock_); // forgets the sound of the probe
@@ -107,7 +111,12 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
     }
     if (!pendingState_.empty()) {
         const auto state = std::exchange(pendingState_, {});
-        restoreState(state.data(), static_cast<int32_t>(state.size()));
+        if (araWanted_) {
+            restoreState(state.data(), static_cast<int32_t>(state.size()));
+        } else if (!plugin_->restoreState(state.data(), static_cast<int32_t>(state.size()))) {
+            dropInstance();
+            return false;
+        }
         refreshGateConfig(sr_);
     }
     plugin_->setListener(this);
@@ -117,6 +126,7 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
 }
 
 int32_t PluginEffect::pluginLoadState() const {
+    if (live_.load(std::memory_order_acquire) && !plugin_->ready()) return static_cast<int32_t>(LoadState::Failed);
     if (!load_) return 0;
     if (!resident_ && load_->state() != LoadState::Failed) return static_cast<int32_t>(LoadState::Unloaded);
     return static_cast<int32_t>(load_->state());
