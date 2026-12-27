@@ -195,12 +195,12 @@ internal sealed class ArpGrid : Control
         // A drag (Alt draws a line across steps) is one undo step over the lane's steps.
         var lane = Lanes[_lane];
         var edit = LastEdit;
-        _found.Clear();
         if (!_grab.Take(e, () =>
         {
             foreach (var (p, value) in _found) _track.Devices.SetMidiEffectParameter(_mi, p, value);
             LastEdit = edit;
         })) return;
+        _found.Clear();   // only now: a second press is refused, and the drag still needs them
         _dragStep = StepAt(p.X); _dragDisp = DispAt(p.Y);
         _dragGesture = _mixer?.BeginMixGesture(Enumerable.Range(0, Steps).Select(i => MixGestureTarget.MidiDeviceParameter(_t, _mi, lane.Base + i)).ToArray()) ?? 0;
         Apply(_dragStep, _dragDisp);
