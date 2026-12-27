@@ -68,9 +68,12 @@ internal sealed class MidiMapView : UserControl
             Content = new Border { Child = _list, Padding = new Thickness(0, 0, 0, 8) },
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+        // A value that Tab brings into view stops under the heading that sticks to the top, not behind it.
+        _list.AddHandler(RequestBringIntoViewEvent, (_, e) => e.TargetRect = e.TargetRect.Inflate(new Thickness(0, MidiMapGroupView.HeadingH, 0, 0)));
         _scroll.ScrollChanged += (_, _) => StickHeadings();
         _list.LayoutUpdated += (_, _) => StickHeadings();
         _empty = Steps();
+        ValueEntry.SetScope(this, true);   // Tab in a value box: minimum, maximum, the next mapping
 
         DockPanel.SetDock(header, Dock.Top);
         DockPanel.SetDock(_footer, Dock.Bottom);

@@ -157,8 +157,11 @@ Someone who has never mapped a control opens the empty tab and learns how.
 - **FR-008**: The bar MUST show which way the target moves as the control goes up.
 - **FR-009**: The bar and values MUST follow the interaction contract in `DESIGN.md`: fine steps
   with a modifier, typing in place, double-click on an end to restore its default (0 % or 100 %),
-  and no jump on a click.
+  and no jump on a click. Tab and Shift+Tab in a typed value MUST move to the next and previous
+  value of the tab.
 - **FR-010**: Invert MUST be a labelled Nota switch. On/off targets have neither range nor Invert.
+  Tab MUST reach it and Space MUST turn it then; its name and state are given to screen readers.
+  After a click Space stays Play, as everywhere.
 - **FR-011**: Every row MUST have a delete button that is visible without hovering. Deleting takes
   effect at once, without confirmation, as today.
 - **FR-012**: Edits MUST apply to the next movement of the control and MUST NOT move the target

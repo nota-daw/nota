@@ -100,6 +100,8 @@ internal sealed class MidiMapRow : Panel
             ValueEntry.AttachHandles(_bar, [lo], [hi]);
 
             _switch = new ToggleSwitch(mapping.Invert, shell: true) { VerticalAlignment = VerticalAlignment.Center };
+            _switch.TakeKeyboard();
+            AutomationProperties.SetName(_switch, Loc.T("midi_map.invert"));
             _switch.Changed += on => { _mapping.Invert = on; ShowRange(); };
             var word = Line(NotaType.Body, NotaPalette.TextSecondary);
             word.Text = Loc.T("midi_map.invert");

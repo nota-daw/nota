@@ -6,9 +6,13 @@
 
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.App.Controllers;
@@ -29,6 +33,7 @@ internal static class MidiMapChecks
         Contents(check, pump);
         Live(check, pump);
         Editing(check, pump);
+        Keyboard(check, pump);
         Widths(check, pump);
         Empty(check, pump);
         if (shots is not null) Shots(pump, shots);
@@ -278,6 +283,85 @@ internal static class MidiMapChecks
         check(Near(Volume(), before), "M10 and its control does nothing");
     }
 
+    // ---- the keyboard ---------------------------------------------------------------------------
+
+    private static void Keyboard(Action<bool, string> check, Action pump)
+    {
+        using var r = new Rig(pump, height: 260);
+        var track = r.Engine.Tracks.AddAudio();
+        var first = r.Map(MidiTarget.TrackVolume(track.Id), "Track Volume", MidiSourceKind.Cc, 1);
+        for (int i = 0; i < 8; i++) r.Map(MidiTarget.TrackSend(track.Id, i), $"Send {i}", MidiSourceKind.Cc, 20 + i);
+        var last = r.Learn.Mappings[^1];
+        // As the main window: Space plays unless the control that has the keyboard owns it.
+        int played = 0;
+        r.Window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Space || ToggleSwitch.OwnsKey(e)) return;
+            played++;
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        void Press(PhysicalKey key, RawInputModifiers with = RawInputModifiers.None) { r.Window.KeyPressQwerty(key, with); r.Window.KeyReleaseQwerty(key, with); pump(); pump(); }
+        TextBox? Box() => r.Window.FocusManager?.GetFocusedElement() as TextBox;
+
+        foreach (double width in new[] { 304.0, 200 })
+        {
+            r.Width = width;
+            r.Learn.SetMappingRange(0, 0, 1, false);
+            pump();
+            var row = r.Row(first);
+            ValueEntry.Open(Part<PercentValue>(row), (ValueField)typeof(PercentValue).GetField("_field", Private)!.GetValue(Part<PercentValue>(row))!);
+            pump();
+            r.Window.KeyTextInput("20");
+            Press(PhysicalKey.Tab);
+            string second = Box()?.Text ?? "closed";
+            r.Window.KeyTextInput("70");
+            Press(PhysicalKey.Tab);
+            check(Near(first.RangeMin, 0.2) && Near(first.RangeMax, 0.7) && second == "100", $"M13 {width} wide: Tab goes from the minimum to the maximum ({second}; {first.RangeMin:0.00}, {first.RangeMax:0.00})");
+            r.Window.KeyTextInput("10");
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            check(Near(r.Learn.Mappings[1].RangeMin, 0.1) && Box()?.Text == "70", $"M13 {width} wide: then to the next mapping, and Shift+Tab back ({r.Learn.Mappings[1].RangeMin:0.00}, {Box()?.Text ?? "closed"})");
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            r.Window.KeyTextInput("90");
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            check(Near(last.RangeMax, 0.9), $"M13 {width} wide: from the first value it goes round to the last ({last.RangeMax:0.00})");
+            for (int i = 0; i < 6; i++) Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            var scroll = r.View.GetVisualDescendants().OfType<ScrollViewer>().First();
+            double top = Box() is { } box ? r.At(box, 0, 0).Y - r.At(scroll, 0, 0).Y : -1;
+            check(top >= MidiMapGroupView.HeadingH - 2, $"M13 {width} wide: a value scrolled into view is not behind the heading ({top:0})");
+            Press(PhysicalKey.Escape);
+            r.Learn.SetMappingRange(1, 0, 1, false);
+        }
+        r.Width = 304;
+
+        var invert = Part<ToggleSwitch>(r.Row(first));
+        invert.BringIntoView();
+        pump();
+        r.Click(r.At(invert));
+        r.Click(r.At(invert));
+        Press(PhysicalKey.Space);
+        check(played == 1 && !first.Invert, "M14 After a click on Invert, Space still plays");
+        r.Window.FocusManager?.Focus(null);
+        var stops = new List<object?>();
+        for (int i = 0; i < 40 && !ReferenceEquals(r.Window.FocusManager?.GetFocusedElement(), invert); i++)
+        {
+            Press(PhysicalKey.Tab);
+            stops.Add(r.Window.FocusManager?.GetFocusedElement());
+        }
+        check(invert.IsFocused, $"M14 Tab reaches Invert ({stops.Count} stops)");
+        r.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        r.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);   // held
+        pump();
+        bool on = first.Invert && invert.IsOn && Part<RangeSliderTrack>(r.Row(first)).Reversed;
+        r.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        var peer = ControlAutomationPeer.CreatePeerForElement(invert);
+        var state = peer.GetProvider<IToggleProvider>();
+        check(on && played == 1, "M14 Space turns it once, held or not, and does not play");
+        check(peer.GetName() == "Invert" && state?.ToggleState == ToggleState.On, $"M14 A screen reader gets its name and state ({peer.GetName()}, {state?.ToggleState})");
+        Press(PhysicalKey.Space);
+        check(!first.Invert && state?.ToggleState == ToggleState.Off, "M14 and Space turns it back");
+    }
+
     // ---- widths and text sizes ------------------------------------------------------------------
 
     private static void Widths(Action<bool, string> check, Action pump)
@@ -374,6 +458,9 @@ internal static class MidiMapChecks
         Shot("drag");
         r.Window.MouseUp(r.At(bar, 0.7), MouseButton.Left);
         r.Window.MouseMove(new Point(400, 10));
+        Part<ToggleSwitch>(r.Rows.First(x => x.Shown!.Target == "Cutoff")).Focus(NavigationMethod.Tab);
+        Shot("keyboard");
+        r.Window.FocusManager?.Focus(null);
         r.Width = 200;
         Shot("width-240");
         r.Width = 120;

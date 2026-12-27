@@ -14,7 +14,8 @@ namespace Nota.App;
 
 internal sealed class MidiMapGroupView : StackPanel
 {
-    private const double HeadingH = 28, Swatch = 8;
+    internal const double HeadingH = 28;
+    private const double Swatch = 8;
 
     private readonly Border _heading, _colour;
     private readonly TextBlock _name, _count;

@@ -206,6 +206,28 @@ internal static class HeldInputChecks
         engine.Transport.Stop();
         vm.Settings.Current.GamepadEnabled = pad;
 
+        // ---- Space on a switch: its own when Tab reached it, Play when it was only clicked
+        var flip = new Nota.App.ToggleSwitch(false);
+        flip.TakeKeyboard();
+        var body = window.GetVisualDescendants().OfType<Grid>().First(g => g.Name == "BodyGrid");
+        body.Children.Add(flip);
+        pump();
+        foreach (var how in new[] { NavigationMethod.Tab, NavigationMethod.Pointer })
+        {
+            window.FocusManager!.Focus(null);
+            flip.IsOn = false;
+            flip.Focus(how);
+            Down(window, PhysicalKey.Space);
+            Up(window, PhysicalKey.Space);
+            Sounding();
+            bool plays = engine.Transport.IsPlaying;
+            Check(flip.IsFocused && flip.IsOn == !plays && plays == (how == NavigationMethod.Pointer), $"Space on a switch focused by {how}: on {flip.IsOn}, playing {plays}");
+            engine.Transport.Stop();
+            Sounding();
+        }
+        body.Children.Remove(flip);
+        pump();
+
         Text(Check, pump, window);
         window.Close();
         return ran;
