@@ -26,6 +26,7 @@ internal static class MixerChecks
         void Check(bool ok, string label) { ran++; check(ok, label); }
         foreach (bool compact in new[] { false, true }) Edits(Check, pump, compact);
         Fade(Check, pump);
+        SessionMaster(Check, pump);
         MapFrames(Check, pump);
         Hosts(Check, pump);
         return ran;
@@ -76,6 +77,32 @@ internal static class MixerChecks
         using var r = new Rig(pump, compact: false);
         foreach (float v in new[] { 0.0009f, 0f }) { r.Tracks[1].SetVolume(v); r.View.UpdateMeters(); pump(); }
         check(r.FaderValue(r.Tracks[1]) == 0, $"a strip's fader ends a fade at the bottom ({r.FaderValue(r.Tracks[1])})");
+    }
+
+    // The Master fader below the Session grid follows a level set elsewhere, but not out of the hand (#452).
+    private static void SessionMaster(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        engine.Tracks.AddAudio();
+        float master = 1;
+        var view = new SessionView(engine) { GetMasterVolume = () => master, SetMasterVolume = v => master = v };
+        var window = new Window { Width = 1300, Height = 860, Content = view };
+        window.Show(); view.Refresh(); pump();
+        var fader = view.GetVisualDescendants().OfType<MiniFader>().Last();
+        foreach (float v in new[] { 0.25f, 0.0009f, 0f, 0.5f })
+        {
+            master = v; view.UpdateStates(); pump();
+            check(fader.Value == v, $"Session's Master fader follows a level set elsewhere ({v}, shows {fader.Value})");
+        }
+        var at = fader.TranslatePoint(new Point(fader.Bounds.Width / 2, fader.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(at, MouseButton.Left);
+        master = 0.1f; view.UpdateStates();
+        check(fader.Value == 0.5, $"and stays in the hand during a drag ({fader.Value})");
+        window.MouseUp(at, MouseButton.Left);
+        view.UpdateStates();
+        check(Math.Abs(fader.Value - 0.1) < 1e-6, $"then catches up when let go ({fader.Value})");
+        window.Close(); pump();
     }
 
     // One Pull per rendered frame while the map is seen, none while it is not.
