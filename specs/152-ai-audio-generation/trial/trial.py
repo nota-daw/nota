@@ -3,7 +3,8 @@
 #
 # The model trial of specs/152: runs a fixed set of descriptions through ACE-Step 1.5 the way
 # Nota would (acestep.cpp in a process of its own), measures how well the results fit a grid
-# and a key, and makes a page for judging them by ear. See README.md for the steps.
+# and a key, and makes a page for judging them by ear. `newer` puts the best ACE-Step set
+# against models that came out after it. See README.md for the steps.
 
 import argparse
 import hashlib
@@ -50,6 +51,24 @@ SETUPS = {
     "sft-direct": {"preset": "sft", "direct": True, "about": "sft from the description alone, no language model"},
     "large": {"preset": "large", "about": "4B language model, xl-sft (50 steps)"},
 }
+# Models newer than ACE-Step 1.5, each with the program that runs it. Name: size, SHA-256, address.
+FLASH = "https://huggingface.co/Serveurperso/ACE-Music-V1-Flash-GGUF/resolve/ecafd84bdfeb3335ef97736c56b1cd21bada8000/"
+STABLE = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/b0cc520b36ebcf0434a97184224a670677379895/Stable-Audio-3-Medium-GGUF/"
+NEWER_FILES = {
+    "flash": {
+        "ACE-Music-V1-Flash-lm-Q8_0.gguf": (2088167040, "1d8fedee9a141795eabfea791eddfc0d6dead336fa368bc1a4a62ccdbe9de437", FLASH),
+        "ACE-Music-V1-Flash-dit-Q8_0.gguf": (3195109792, "aee4b1d7563513e9a8486324fcfbcd0dcae105fa698b9fcbfad76fc7061c6f67", FLASH),
+        "ACE-Music-V1-Flash-decoder-F32.gguf": (724339840, "1cf44fe9b25ac5c0e077fabd1a98318120237b4c59566a4c83d34cc71a700a05", FLASH),
+    },
+    "stable-audio": {
+        "stable-audio-3-medium-q8_0.gguf": (3582601408, "d239eba564bd049b6fc0b103ee51cf179dc1a836ac7904c0d50088c6d45018a3", STABLE),
+    },
+}
+NEWER = {
+    "sft": {"preset": "sft", "about": "ACE-Step 1.5, the best set of the first comparison"},
+    "flash": {"program": "flash", "about": "ACE Music V1 Flash, December 2026"},
+    "stable-audio": {"program": "stable", "kinds": ("loop", "melody"), "about": "Stable Audio 3 Medium, May 2026; no vocals"},
+}
 VARIATIONS = {"loop": 4, "melody": 2, "vocal": 2}
 AROUND = {
     "loop": "{}, drum loop, solo drums and percussion, no bass, no melody, instrumental",
@@ -69,7 +88,17 @@ class BadCodes(TrialError):
 def preset_files(name):
     if name == "all":
         return list(FILES)
+    if name in NEWER_FILES:
+        return list(NEWER_FILES[name])
     return SHARED + list(PRESETS[name].values())
+
+
+def source(name):
+    """Size, checksum and folder address of a model file."""
+    for files in NEWER_FILES.values():
+        if name in files:
+            return files[name]
+    return (*FILES[name], REPO)
 
 
 # ---- Models -------------------------------------------------------------------------------
@@ -86,16 +115,16 @@ def checksum(path):
 def download(args):
     args.models.mkdir(parents=True, exist_ok=True)
     todo = [f for f in preset_files(args.preset) if not (args.models / f).exists()]
-    need = sum(FILES[f][0] for f in todo)
-    print(f"{len(todo)} files to download, {need / 1e9:.1f} GB, from huggingface.co/Serveurperso/ACE-Step-1.5-GGUF")
+    need = sum(source(f)[0] for f in todo)
+    print(f"{len(todo)} files to download, {need / 1e9:.1f} GB, from huggingface.co")
     if shutil.disk_usage(args.models).free < need * 1.05:
         raise TrialError("Not enough free disk space for the models.")
     for name in todo:
-        size, sha = FILES[name]
+        size, sha, address = source(name)
         part = args.models / (name + ".part")
         have = part.stat().st_size if part.exists() else 0
         if have < size:
-            req = urllib.request.Request(REPO + name, headers={"Range": f"bytes={have}-"} if have else {})
+            req = urllib.request.Request(address + name, headers={"Range": f"bytes={have}-"} if have else {})
             with urllib.request.urlopen(req, timeout=60) as r, open(part, "ab" if r.status == 206 else "wb") as f:
                 have = have if r.status == 206 else 0
                 while block := r.read(1 << 22):
@@ -117,10 +146,13 @@ class Server:
     """acestep.cpp's server, on this computer only, with its log kept beside the results."""
 
     def __init__(self, exe, models, log, port, extra):
+        self.start(exe, ["--models", str(models)], log, port, extra)
+
+    def start(self, exe, models, log, port, extra):
         self.url = f"http://127.0.0.1:{port}"
         self.log_path = log
         self.log = open(log, "wb")
-        cmd = [str(exe), "--models", str(models), "--host", "127.0.0.1", "--port", str(port), *extra]
+        cmd = [str(exe), *models, "--host", "127.0.0.1", "--port", str(port), *extra]
         self.proc = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT, cwd=Path(exe).parent)
 
     def call(self, path, body=None):
@@ -157,13 +189,13 @@ class Server:
                 time.sleep(0.3)
         raise TrialError(f"The generator did not start within {seconds} s.\n{self.tail()}")
 
-    def job(self, path, body, limit):
+    def job(self, path, body, limit, result="result=1"):
         begin = time.monotonic()
         job = json.loads(self.call(path, body))["id"]
         while True:
             status = json.loads(self.call(f"/job?id={job}"))["status"]
             if status == "done":
-                return self.call(f"/job?id={job}&result=1"), time.monotonic() - begin
+                return self.call(f"/job?id={job}&{result}"), time.monotonic() - begin
             if status != "running":
                 raise TrialError(f"{path} {status}. The generator's last lines:\n{self.tail()}")
             if time.monotonic() - begin > limit:
@@ -179,6 +211,63 @@ class Server:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         self.log.close()
+
+
+class AceStep(Server):
+    def make(self, out, name, setup, p, seed, limit):
+        return one(self, out, name, setup, p, seed, limit)
+
+
+class Flash(Server):
+    """acemusic.cpp's server: one step from description to audio."""
+
+    def __init__(self, exe, models, log, port, extra):
+        lm, dit, decoder = (str(models / f) for f in NEWER_FILES["flash"])
+        self.start(exe, ["--lm", lm, "--dit", dit, "--decoder", decoder], log, port, extra)
+
+    def make(self, out, name, setup, p, seed, limit):
+        req = request(p["kind"], p, None, seed)
+        # Its own names for the fields; tempo, key and metre are binding for the model's plan.
+        body = {k: req[k] for k in ("caption", "bpm", "keyscale", "timesignature", "duration", "seed", "lm_seed")}
+        body |= {"lyrics": p.get("lyrics", ""), "language": p.get("language", ""), "output_format": "wav16"}
+        # The audio is the job's first track, not its result.
+        audio, seconds = self.job("/synth", body, limit, "stream=0")
+        if audio[:4] != b"RIFF":
+            raise TrialError("The generator answered without audio.")
+        (out / f"{name}.wav").write_bytes(audio)
+        return made(out, name, p, body["caption"], 0.0, seconds)
+
+
+class Stable:
+    """audio.cpp's command line, started for each piece, so its times include loading the model."""
+
+    def __init__(self, exe, models, log, port, extra):
+        self.exe, self.log = exe, log
+        self.model = models / next(iter(NEWER_FILES["stable-audio"]))
+
+    def ready(self):
+        self.log.write_bytes(b"")
+
+    def make(self, out, name, setup, p, seed, limit):
+        req = request(p["kind"], p, None, seed)
+        # It has no fields for tempo and key: they go into the description, as its makers do.
+        caption = f"{req['caption']}, " + (f"{p['key']}, " if p.get("key") else "") + f"{p['bpm']} BPM"
+        path = out / f"{name}.wav"
+        cmd = [str(self.exe), "--task", "gen", "--family", "stable_audio", "--model", str(self.model), "--backend", "best",
+               "--text", caption, "--duration-seconds", str(req["duration"]), "--seed", str(seed), "--out", str(path)]
+        begin = time.monotonic()
+        with open(self.log, "ab") as log:
+            try:
+                code = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=limit).returncode
+            except subprocess.TimeoutExpired as e:
+                raise TrialError(f"A piece took longer than {limit} s and was cancelled (--limit changes this).") from e
+        if code or not path.exists():
+            tail = "\n".join(self.log.read_text(errors="replace").splitlines()[-15:])
+            raise TrialError(f"The generator stopped (exit code {code}). Its last lines:\n{tail}")
+        return made(out, name, p, caption, 0.0, time.monotonic() - begin)
+
+    def close(self):
+        pass
 
 
 def audio_part(body):
@@ -202,9 +291,8 @@ def request(kind, p, preset, seed):
         "vocal_language": p.get("language", "unknown"),
         "use_cot_caption": False,
         "seed": seed, "lm_seed": seed,
-        "lm_model": PRESETS[preset]["lm"], "synth_model": PRESETS[preset]["dit"],
         "output_format": "wav16",
-    }
+    } | ({"lm_model": PRESETS[preset]["lm"], "synth_model": PRESETS[preset]["dit"]} if preset else {})
 
 
 def check_codes(req):
@@ -354,41 +442,68 @@ def measure(out, name, item):
 
 
 def compare(args):
-    """The same few descriptions on every setup whose models are here."""
-    if not args.server.is_file():
-        raise TrialError(f"No generator at {args.server}. See README.md, step 2.")
+    """The same few descriptions on every ACE-Step setup whose models are here."""
+    prompts = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))["compare"]
+    contest(args, SETUPS, prompts, {"ace-step": (AceStep, args.server)})
+
+
+def newer(args):
+    """The best ACE-Step setup against newer models, on descriptions of the full run."""
+    prompts = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
+    chosen = []
+    for kind, numbers in prompts["newer"].items():
+        for n in numbers:
+            p = prompts[kind][n - 1]
+            chosen.append(p | {"id": f"{kind}-{n:02}", "kind": kind, "title": p["text"]})
+    programs = {"ace-step": (AceStep, args.server), "flash": (Flash, args.flash), "stable": (Stable, args.audiocpp)}
+    contest(args, NEWER, chosen, programs)
+
+
+def contest(args, setups, prompts, programs):
     out = args.out
-    out.mkdir(parents=True, exist_ok=True)
     path = out / "results.json"
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"compare": True, "items": {}}
-    if not data.get("compare"):
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"compare": args.command, "items": {}}
+    # The first comparisons wrote true.
+    if {True: "compare"}.get(data.get("compare"), data.get("compare")) != args.command:
         raise TrialError(f"{out} holds another kind of run. Choose another --out.")
     if data["items"] and data["server_args"] != args.server_arg:
         raise TrialError(f"{out} holds a run with other --server-arg settings. Choose another --out.")
     data |= {"system": f"{platform.system()} {platform.machine()}", "server_args": args.server_arg, "stopped": {}}
-    prompts = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))["compare"]
     work = {}
     for setup in args.setups:
-        preset = SETUPS[setup]["preset"]
+        about = setups[setup]
+        exe = programs[about.get("program", "ace-step")][1]
+        preset = about.get("preset", setup)
+        if exe is None:
+            print(f"Leaving out {setup}: its program was not given. See README.md.")
+            continue
+        if not exe.is_file():
+            raise TrialError(f"No generator at {exe}. See README.md.")
         if any(not (args.models / f).exists() for f in preset_files(preset)):
             print(f"Leaving out {setup}: its models are not here. To add it: python trial.py download --preset {preset}")
             continue
-        names = [(f"{p['id']}-{setup}-{v + 1}", i, v, p) for i, p in enumerate(prompts) for v in range(2)]
+        names = [(f"{p['id']}-{setup}-{v + 1}", i, v, p) for i, p in enumerate(prompts)
+                 if p["kind"] in about.get("kinds", VARIATIONS) for v in range(2)]
         work[setup] = [w for w in names if w[0] not in data["items"]]
+        if args.quick:
+            work[setup] = work[setup][:1]
     if not work:
-        raise TrialError("No setup has its models. Run: python trial.py download --preset standard")
+        raise TrialError("No setup has both its program and its models. See README.md.")
+    out.mkdir(parents=True, exist_ok=True)
     total, done = sum(map(len, work.values())), 0
     print(f"{total} pieces to make on {len(work)} setups. Results: {out}")
     for setup, left in work.items():
         if not left:
             continue
-        print(f"\n{setup}: {SETUPS[setup]['about']}", flush=True)
-        # A server of its own, so a setup too big for this computer does not stop the others.
-        server = Server(args.server, args.models, out / f"server-{setup}.log", args.port, args.server_arg)
+        about = setups[setup]
+        print(f"\n{setup}: {about['about']}", flush=True)
+        program, exe = programs[about.get("program", "ace-step")]
+        # A program of its own, so a setup too big for this computer does not stop the others.
+        server = program(exe, args.models, out / f"server-{setup}.log", args.port, args.server_arg if program is AceStep else [])
         try:
             server.ready()
             for name, i, v, p in left:
-                item = one(server, out, name, SETUPS[setup], p, 1000 * (i + 1) + v, args.limit)
+                item = server.make(out, name, about, p, 1000 * (i + 1) + v, args.limit)
                 data["items"][name] = {"kind": p["kind"], "prompt": i, "variation": v, "setup": setup} | item
                 path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
                 done += 1
@@ -418,8 +533,12 @@ def one(server, out, name, setup, p, seed, limit):
         req |= filled | {"output_format": "wav16"}
     body, synth_s = server.job("/synth", req, limit)
     (out / f"{name}.wav").write_bytes(audio_part(body))
-    item = {"text": p["title"], "caption": req["caption"], "lyrics": p.get("lyrics"), "bpm": p["bpm"], "bars": p["bars"],
-            "key_wanted": p.get("key"), "attempts": attempts, "lm_s": round(lm_s, 1), "synth_s": round(synth_s, 1)} | extra
+    return made(out, name, p, req["caption"], lm_s, synth_s, {"attempts": attempts} | extra)
+
+
+def made(out, name, p, caption, lm_s, synth_s, extra={}):
+    item = {"text": p["title"], "caption": caption, "lyrics": p.get("lyrics"), "bpm": p["bpm"], "bars": p["bars"],
+            "key_wanted": p.get("key"), "lm_s": round(lm_s, 1), "synth_s": round(synth_s, 1)} | extra
     measure(out, name, item)
     return item
 
@@ -431,13 +550,17 @@ def compare_report(out, data):
     ratings_path = out / "ratings.json"
     ratings = json.loads(ratings_path.read_text(encoding="utf-8")) if ratings_path.exists() else {}
     lines = []
-    for setup, about in SETUPS.items():
+    for setup, about in (NEWER if data["compare"] == "newer" else SETUPS).items():
         tried = {n: i for n, i in data["items"].items() if i["setup"] == setup}
         made = [i for i in tried.values() if "failed" not in i]
         if made:
             times = sorted(i["lm_s"] + i["synth_s"] for i in made)
-            rated = [ratings[n] for n in tried if n in ratings]
-            lines.append(f"{setup} ({about['about']}): " + (f"usable {rated.count('yes')} of {len(rated)} rated" if rated else "not rated yet")
+            # By kind: not every model makes vocals, so one count for all would not compare.
+            rated = [(kind, [ratings[n] for n, i in tried.items() if n in ratings and i["kind"] == kind]) for kind in VARIATIONS]
+            usable = ", ".join(f"{kind}s {r.count('yes')} of {len(r)}" for kind, r in rated if r)
+            lines.append(f"{setup} ({about['about']}): " + (f"usable {usable} rated" if usable else "not rated yet")
+                         + (f"; loops on the grid {share(loops, 'aligned')}" if (loops := [i for i in made if i["kind"] == "loop"]) else "")
+                         + (f"; melodies in key {share(tunes, 'key_ok')}" if (tunes := [i for i in made if i["kind"] == "melody"]) else "")
                          + f"; median {times[len(times) // 2]:.0f} s; failed {len(tried) - len(made)}")
         elif tried or setup in data["stopped"]:
             lines.append(f"{setup}: made nothing")
@@ -583,26 +706,34 @@ def main():
     results = argparse.ArgumentParser(add_help=False)
     results.add_argument("--out", type=folder)
     making = argparse.ArgumentParser(add_help=False)
-    making.add_argument("--server", type=folder, required=True, help="the built ace-server program")
     making.add_argument("--port", type=int, default=8791)
     making.add_argument("--limit", type=int, default=600, help="seconds allowed for one step of one piece")
     making.add_argument("--server-arg", action="append", default=[], help="passed to ace-server, e.g. --server-arg=--device --server-arg=CPU")
     d = sub.add_parser("download", parents=[models], help="get and verify the model files")
-    d.add_argument("--preset", choices=[*PRESETS, "all"], default="standard")
-    r = sub.add_parser("run", parents=[models, preset, results, making], help="generate, measure and make the report; resumes a stopped run")
-    r.add_argument("--quick", action="store_true", help="one piece of each kind, to check that everything works")
+    d.add_argument("--preset", choices=[*PRESETS, "all", *NEWER_FILES], default="standard",
+                   help="all means every ACE-Step set; the newer models are named one by one")
+    ace = argparse.ArgumentParser(add_help=False)
+    ace.add_argument("--server", type=folder, required=True, help="the built ace-server program")
+    quick = argparse.ArgumentParser(add_help=False)
+    quick.add_argument("--quick", action="store_true", help="one piece of each kind or setup, to check that everything works")
+    r = sub.add_parser("run", parents=[models, preset, results, making, ace, quick], help="generate, measure and make the report; resumes a stopped run")
     r.add_argument("--kinds", nargs="+", choices=VARIATIONS, default=list(VARIATIONS))
     r.add_argument("--gpu", help="the graphics card's name, when it is not an NVIDIA one")
-    c = sub.add_parser("compare", parents=[models, results, making], help="the same jungle and vocal descriptions on several setups")
+    c = sub.add_parser("compare", parents=[models, results, making, ace, quick], help="the same jungle and vocal descriptions on several setups")
     c.add_argument("--setups", nargs="+", choices=SETUPS, default=list(SETUPS))
+    n = sub.add_parser("newer", parents=[models, results, making, quick], help="the best ACE-Step setup against newer models")
+    n.add_argument("--server", type=folder, help="the built ace-server program (ACE-Step 1.5)")
+    n.add_argument("--flash", type=folder, help="the built am-server program (ACE Music V1 Flash)")
+    n.add_argument("--audiocpp", type=folder, help="the audiocpp_cli program (Stable Audio 3)")
+    n.add_argument("--setups", nargs="+", choices=NEWER, default=list(NEWER))
     sub.add_parser("report", parents=[preset, results], help="make the report again, with ratings.json from the page")
     args = ap.parse_args()
-    if args.command == "compare":
-        args.out = args.out or HERE / "runs" / "compare"
+    if args.command in ("compare", "newer"):
+        args.out = args.out or HERE / "runs" / args.command
     elif args.command != "download":
         args.out = args.out or HERE / "runs" / (args.preset + ("-quick" if getattr(args, "quick", False) else ""))
     try:
-        {"download": download, "run": run, "compare": compare, "report": report}[args.command](args)
+        {"download": download, "run": run, "compare": compare, "newer": newer, "report": report}[args.command](args)
     except TrialError as e:
         sys.exit(f"\n{e}")
     except KeyboardInterrupt:

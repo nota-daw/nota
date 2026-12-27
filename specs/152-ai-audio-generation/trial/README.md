@@ -99,6 +99,65 @@ in memory is skipped; `--setups standard sft` picks some. The same command conti
 run. In `runs/compare/report.html` the setup that made a piece shows only after you rate it, and
 the count by setup after you rate them all.
 
+## Newer models
+
+Puts the best setup, `sft`, against two models that came out after ACE-Step 1.5, on 11 descriptions
+of the full run, most of them ones it was weak on. Each makes two pieces of a description.
+
+| Setup | Model | Download | Program | Makes |
+|---|---|---|---|---|
+| `sft` | ACE-Step 1.5 | already here | `ace-server` | loops, melodies, vocals |
+| `flash` | ACE Music V1 Flash, December 2026 | 6.0 GB | `am-server` | loops, melodies, vocals |
+| `stable-audio` | Stable Audio 3 Medium, May 2026 | 3.6 GB | `audiocpp_cli` | loops, melodies |
+
+Neither is under an open-source licence. Read the
+[ACE Music V1 Flash licence](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash) and the
+[Stability AI Community License](https://stability.ai/license) before downloading: using the
+models means accepting them.
+
+```
+python trial.py download --preset flash
+python trial.py download --preset stable-audio
+```
+
+Build [acemusic.cpp](https://github.com/ServeurpersoCom/acemusic.cpp) (MIT) beside acestep.cpp, with
+the same graphics options as above:
+
+```
+git clone https://github.com/ServeurpersoCom/acemusic.cpp
+cd acemusic.cpp
+git checkout 53bc029db12cd8568658e71c077afa3a62274df2
+git submodule update --init --recursive
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release -j 8 --target am-server
+```
+
+[audio.cpp](https://github.com/0xShug0/audio.cpp/releases/tag/v0.9.9) (Apache-2.0) has ready
+programs. For a Mac with Apple silicon:
+
+```
+mkdir audio.cpp
+curl -L -o audio.tar.gz https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-macos-arm64-metal.tar.gz
+shasum -a 256 audio.tar.gz
+tar -xzf audio.tar.gz -C audio.cpp
+```
+
+The checksum must be `bf02f66333e74a22cf30423e9780e4a00f6de9c61ca3236073895c3ef4098e25`. Then, with
+`--quick` first for one piece on each:
+
+```
+python trial.py newer --server PATH_TO/ace-server --flash PATH_TO/am-server --audiocpp PATH_TO/audiocpp_cli --quick
+python trial.py newer --server PATH_TO/ace-server --flash PATH_TO/am-server --audiocpp PATH_TO/audiocpp_cli
+```
+
+That is 60 pieces. A setup whose program or models are missing is left out, so one new model can be
+tried alone. Results are in `runs/newer`, apart from the earlier ones; after rating, put
+`ratings.json` there and run the last command again for the count.
+
+- Stable Audio has no setting for tempo or key: the trial writes them into the description.
+- ACE Music rewords the description itself before it makes the music. That is its default, kept here.
+- The program for Stable Audio starts anew for each piece, so its times include loading the model.
+
 ## 4. Listen
 
 Open `runs/standard/report.html`, rate the variations, press **Save ratings**, put the

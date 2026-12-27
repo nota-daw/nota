@@ -113,6 +113,24 @@ def wav_bytes(x):
     return f.getvalue()
 
 
+def sound(bpm, seconds, key, seed):
+    if key:
+        return chords(bpm, seconds, [(57, 3), (62, 3), (64, 3), (57, 3)])
+    return drums(bpm, seconds, 0.02, seed=seed + 1)
+
+
+def stand_in_stable(argv):
+    """Answers as audiocpp_cli does."""
+    a = dict(zip(argv[::2], argv[1::2]))
+    assert a["--task"] == "gen" and a["--family"] == "stable_audio" and Path(a["--model"]).exists(), a
+    text = a["--text"]
+    assert text.endswith(" BPM"), text
+    if "disco" in text:
+        sys.exit("ggml_metal: out of memory")
+    key = "A minor" if "minor, " in text or "major, " in text else ""
+    Path(a["--out"]).write_bytes(wav_bytes(sound(float(text.split()[-2]), float(a["--duration-seconds"]), key, int(a["--seed"]))))
+
+
 def stand_in(port, broken):
     """Answers as tools/ace-server.cpp does at the pinned commit."""
     jobs = {}
@@ -132,10 +150,16 @@ def stand_in(port, broken):
             q = parse_qs(url.query)
             if url.path == "/health":
                 return self.reply(b'{"status":"ok"}')
-            self.reply(jobs[q["id"][0]] if "result" in q else b'{"status":"done"}')
+            # acemusic.cpp gives the audio only as the job's stream; its result holds none.
+            self.reply(jobs[q["id"][0]] if "result" in q or q.get("stream") == ["0"] else b'{"status":"done"}')
 
         def do_POST(self):
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if broken == "flash":
+                assert self.path == "/synth" and req["output_format"] == "wav16" and "lm_model" not in req
+                assert req["bpm"] and req["timesignature"] == "4" and req["lyrics"] != "[Instrumental]"
+                jobs[str(len(jobs) + 1)] = wav_bytes(sound(req["bpm"], req["duration"], req["keyscale"], req["seed"]))
+                return self.reply(json.dumps({"id": str(len(jobs))}).encode())
             for name in (req["lm_model"], req["synth_model"]):
                 assert name.endswith(".gguf"), name
             if "4B" in req["lm_model"]:
@@ -152,10 +176,7 @@ def stand_in(port, broken):
             else:
                 assert req["output_format"] == "wav16"
                 assert "audio_codes" not in req or max(map(int, req["audio_codes"].split(","))) < 64000
-                if req["keyscale"]:
-                    x = chords(req["bpm"], req["duration"], [(57, 3), (62, 3), (64, 3), (57, 3)])
-                else:
-                    x = drums(req["bpm"], req["duration"], 0.02, seed=req["seed"] + 1)
+                x = sound(req["bpm"], req["duration"], req["keyscale"], req["seed"])
                 mark = b"--ace-batch-boundary"
                 out = (mark + b"\r\nContent-Type: audio/wav\r\n\r\n" + wav_bytes(x) + b"\r\n" + mark
                        + b'\r\nContent-Type: application/octet-stream\r\nContent-Disposition: form-data; name="latent"\r\n\r\n'
@@ -178,13 +199,16 @@ class Run(unittest.TestCase):
         real = subprocess.Popen
 
         def popen(cmd, **kw):
-            if "--models" not in cmd:
+            if "--models" not in cmd and "--lm" not in cmd and "--family" not in cmd:
                 return real(cmd, **kw)
             # The interpreter itself, not a virtual environment's launcher: stopping the launcher
             # on Windows leaves the server running.
             env = os.environ | {"PYTHONPATH": str(Path(np.__file__).parents[1])}
             exe = getattr(sys, "_base_executable", sys.executable)
-            return real([exe, __file__, "--stand-in", cmd[cmd.index("--port") + 1], str(int(broken))], env=env, **kw)
+            if "--family" in cmd:
+                return real([exe, __file__, "--stand-in-stable", *cmd[1:]], env=env, **kw)
+            how = "flash" if "--lm" in cmd else str(int(broken))
+            return real([exe, __file__, "--stand-in", cmd[cmd.index("--port") + 1], how], env=env, **kw)
 
         argv = ["trial.py", *command, "--models", str(models), "--server", __file__,
                 "--out", str(Path(folder) / "out"), "--port", str(port), *extra]
@@ -249,10 +273,38 @@ class Run(unittest.TestCase):
             go(d, "--setups", "compact")
             self.assertEqual(before, (out / "jungle-compact-1.wav").stat().st_mtime_ns)
             summary = (out / "summary.txt").read_text(encoding="utf-8")
-            self.assertIn("usable 1 of 2 rated", summary)
+            self.assertIn("usable loops 0 of 1, vocals 1 of 1 rated", summary)
             self.assertIn('data-s="sft-direct"', (out / "report.html").read_text(encoding="utf-8"))
             if keep := os.environ.get("KEEP_COMPARE"):
                 shutil.copytree(out, keep, dirs_exist_ok=True)
+
+    def newer(self, d, *extra, port=8794, **kw):
+        out = self.go(d, "--flash", __file__, "--audiocpp", __file__, *extra, command=("newer",), port=port, **kw)
+        return out, json.loads((out / "results.json").read_text(encoding="utf-8"))
+
+    def test_newer(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, data = self.newer(d, "--quick", presets=("sft", "flash", "stable-audio"))
+            self.assertEqual(sorted(data["items"]), ["loop-01-flash-1", "loop-01-sft-1", "loop-01-stable-audio-1"])
+            self.assertEqual(data["stopped"], {})
+            self.assertTrue(data["items"]["loop-01-stable-audio-1"]["caption"].endswith("instrumental, 174 BPM"))
+            before = (out / "loop-01-flash-1.wav").stat().st_mtime_ns
+            # Stable Audio stops at the disco loop; what it and the others made stays.
+            out, data = self.newer(d, "--setups", "stable-audio")
+            self.assertEqual(len(data["items"]), 6)
+            self.assertIn("out of memory", data["stopped"]["stable-audio"])
+            self.assertEqual(before, (out / "loop-01-flash-1.wav").stat().st_mtime_ns)
+            with self.assertRaises(SystemExit) as e:
+                self.go(d, command=("compare",), port=8794)
+            self.assertIn("another kind of run", str(e.exception))
+
+    def test_newer_makes_every_kind(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, data = self.newer(d, "--setups", "flash", port=8793, presets=("flash",))
+            kinds = [i["kind"] for i in data["items"].values()]
+            self.assertEqual({k: kinds.count(k) for k in kinds}, {"loop": 8, "melody": 8, "vocal": 6})
+            self.assertTrue(data["items"]["loop-01-flash-1"]["aligned"])
+            self.assertIn("loops on the grid 100 %", (out / "summary.txt").read_text(encoding="utf-8"))
 
     def test_codes(self):
         import trial
@@ -274,6 +326,8 @@ class Run(unittest.TestCase):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--stand-in"]:
-        stand_in(int(sys.argv[2]), sys.argv[3] == "1")
+        stand_in(int(sys.argv[2]), "flash" if sys.argv[3] == "flash" else sys.argv[3] == "1")
+    elif sys.argv[1:2] == ["--stand-in-stable"]:
+        stand_in_stable(sys.argv[2:])
     else:
         unittest.main()
