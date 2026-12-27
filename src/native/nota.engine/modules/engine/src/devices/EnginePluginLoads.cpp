@@ -111,7 +111,9 @@ int32_t DeviceOps::settlePluginResidency() {
     if (restored) recomputePdc(); // the latency of an instance that was never let go
 
     int32_t released = 0;
-    const bool rendering = rt_.io_.isRunning() || rt_.offlineRenderActive_;
+    // A device can report stopped with its last callback still inside a plug-in (a timed-out ASIO stop).
+    const bool rendering =
+        rt_.io_.isRunning() || rt_.offlineRenderActive_ || rt_.rendersInFlight_.load(std::memory_order_seq_cst) > 0;
     std::erase_if(pluginReleases_, [&](const PluginRelease& r) {
         if (rendering && !rt_.graphHist_.passed(r.epoch)) return false;
         forEachTrackDevice(*r.track, [&](Instrument* i, Device* d) {

@@ -362,9 +362,6 @@ class Track {
     // isn't sent again every block. Audio thread only.
     bool sessionSilentReleased = false;
 
-    // The same for a track that is off (specs/153): what it held was released once. Audio thread only.
-    bool offReleased = false;
-
     // Effects on an audio track ring out after the track stops sounding (#449): -1 when there
     // is no tail to play, else how long (frames) the chain's output has been silent. Set to 0
     // by every block the track plays; the chain then runs on silence until its devices have
@@ -385,6 +382,9 @@ class Track {
         std::array<bool, kCtlCount> outputControlSeen{}, outputControlStartSeen{};
         bool outputHasControls = false;
         bool outputStartHasControls = false;
+        // Audio thread: the track is off and what it held was released (specs/153). Shared by the track's
+        // versions and cleared while it is on, so a redo that brings an off version back releases again.
+        bool offReleased = false;
         // Audio thread: the instrument the track's controller lanes were last played to (specs/020);
         // another one (swapped in while playing) is sent every lane's held value once. Identity only.
         const void* laneCtlInstrument = nullptr;

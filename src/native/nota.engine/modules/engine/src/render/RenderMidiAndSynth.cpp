@@ -619,8 +619,8 @@ void EngineRuntime::prepareSessionMidi(Graph* g, int32_t frames, double blockSta
 // sounding for the moment it comes back.
 void EngineRuntime::restOffTrack(Track& t) {
     t.setMeter(0, 0, 0, 0);
-    if (t.offReleased) return;
-    t.offReleased = true;
+    if (t.liveHeld->offReleased) return;
+    t.liveHeld->offReleased = true;
     t.tailQuiet() = -1;
     if (t.instrument) {
         if (t.instrument->kind() == devices::ExternalMidi::kKind)

@@ -4,8 +4,6 @@
 // Deactivated tracks (#545, specs/153): silence, latency, solo, groups, undo, and hosted plug-ins
 // that leave memory while their track is off.
 
-#include "fixtures/MockClapHostBackend.h"
-
 #include "nota/engine/NotaEngine.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
@@ -17,11 +15,15 @@
 #include <fstream>
 #include <memory>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+// Last: on Linux it brings in Xlib, whose macros (None, Status…) break headers read after it.
+#include "fixtures/MockClapHostBackend.h"
 
 namespace {
 
@@ -286,6 +288,22 @@ TEST_CASE("Track activity: hosted plug-ins leave memory and come back as they we
         CHECK_THAT(fx.pluginParameter(0).get(), Catch::Matchers::WithinAbs(0.8f, 1e-6f));
         CHECK_THAT(synth.pluginParameter(0).get(), Catch::Matchers::WithinAbs(0.3f, 1e-6f));
         CHECK(track.latencySamples() == latency);
+    }
+    SECTION("not while a render is still inside one, though no device runs") {
+        std::vector<float> out(512 * 2, 0.0f);
+        diag.renderOffline(out.data(), 512);
+        MockClapInstance::stalling = false;
+        MockClapInstance::stall = true;
+        std::thread callback([&] { eng.audio().renderDeviceBlock(out.data(), 512); });
+        while (!MockClapInstance::stalling) std::this_thread::yield();
+        const bool off = track.setActive(false);
+        diag.servicePluginLoads();
+        const int32_t during = MockClapInstance::alive;
+        MockClapInstance::stall = false;
+        callback.join();
+        CHECK((off && during == 2));
+        diag.servicePluginLoads();
+        CHECK(MockClapInstance::alive == 0);
     }
     SECTION("off and on before the next service keeps the same instances") {
         REQUIRE(track.setActive(false));

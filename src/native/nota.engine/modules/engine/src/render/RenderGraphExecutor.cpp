@@ -379,6 +379,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
             markSkipped();
             continue;
         }
+        t.liveHeld->offReleased = false;
 
         const bool frozenActive = t.frozen() && t.frozenBuf;
         const bool capturing = (t.id() == ctx.capTrackId);

@@ -89,8 +89,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
   `laneId`. `laneIndex` still works in this release and is then removed.
-- **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older
-  versions of Nota can't open them.
+- **Projects are saved in format 41**, for the lane ids and the send lanes below (#636) and for
+  deactivated tracks (#545). Older versions of Nota can't open them.
 
 ### Changed
 

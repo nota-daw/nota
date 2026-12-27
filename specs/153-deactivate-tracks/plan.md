@@ -14,7 +14,7 @@ Background loading (specs/113) already covers the way back.
 
 **Primary Dependencies**: no new ones
 
-**Storage**: `TrackDto.Active`, written only when off
+**Storage**: `TrackDto.Active`, written only when off; project format v41, so an older build refuses the file instead of playing the track
 
 **Audio-Thread Impact**: one flag check per track per block; no allocation, lock or plug-in release on the audio thread
 

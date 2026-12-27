@@ -70,6 +70,7 @@ bool TrackOps::setTracksActive(const int32_t* ids, int32_t n, bool on) {
         if (t->active != on) change.push_back(ids[i]);
     }
     if (change.empty()) return true; // no change, no undo step
+    rt_.trackActivityUsed_ = true;
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *rt_.authoring_);
     g->tracks.reserve(rt_.authoring_->tracks.size());

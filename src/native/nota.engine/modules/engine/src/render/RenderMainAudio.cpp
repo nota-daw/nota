@@ -261,6 +261,7 @@ void EngineRuntime::mixMainAudio(
                 t.stereoFold(0, 0, 0, frames, stereoA);
                 continue;
             }
+            t.liveHeld->offReleased = false;
             // Freeze (M7): a frozen track plays its captured buffer instead of the live
             // instrument + device chain (sounds only while rolling, like an audio clip).
             const bool frozenActive = t.frozen() && t.frozenBuf;

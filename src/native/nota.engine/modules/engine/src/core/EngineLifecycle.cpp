@@ -464,10 +464,7 @@ bool graphNeedsRoutingPlan(const Graph& g) noexcept {
 // Deactivated tracks (specs/153): a track is off when it, or any group above it, isn't active.
 // Worked out here so group moves, undo, paste and project load need no code of their own.
 template <class Own> bool EngineRuntime::settleTrackActivity(std::shared_ptr<Graph>& g, bool restored, Own&& own) {
-    if (!trackActivityUsed_ &&
-        std::none_of(g->tracks.begin(), g->tracks.end(), [](const auto& t) { return t && (!t->active || t->off); }))
-        return false;
-    trackActivityUsed_ = true;
+    if (!trackActivityUsed_) return false; // every edit comes here (perf gate edit-warp-split)
     const auto offIn = [](const Graph& graph, const Track& track) {
         const Track* t = &track;
         for (size_t hops = 0; t && hops <= graph.tracks.size(); ++hops) {

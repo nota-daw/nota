@@ -5,6 +5,7 @@
 // project file, and an export. The engine's own rules are tested in test_track_activity.cpp.
 
 using Nota.Application;
+using Nota.Engine;
 using Nota.Infrastructure;
 
 namespace Nota.SmokeTest;
@@ -15,6 +16,7 @@ internal static class TrackActivityTests
     {
         foreach (var r in State()) yield return r;
         foreach (var r in Persisted()) yield return r;
+        yield return HardwareNote();
     }
 
     private static IEnumerable<(bool, string)> State()
@@ -40,6 +42,33 @@ internal static class TrackActivityTests
         yield return (e.Tracks.SetActive([a.Id], false) && a.IsOff, "it does once the recording ends");
     }
 
+    // The synth is outside, so a note is only let go by a message: the second way off, a redo, sends it too.
+    private static (bool, string) HardwareNote()
+    {
+        const string port = "track-activity";
+        using var e = new Nota.Engine.Engine();
+        e.Midi.AddTestPort(port);
+        var track = e.Tracks.AddInstrument(InstrumentKind.ExternalMidi);
+        track.SetExternalMidi("test:" + port, 1);
+        var buffer = new float[512];
+        List<byte[]> Sent()
+        {
+            for (int i = 0; i < 4; i++) { e.RenderOffline(buffer, 256, 48000); e.Poll(); }
+            return e.Midi.ReadTestOutput(port).Select(m => m.Bytes).ToList();
+        }
+        Sent();
+        e.Tracks.SetActive([track.Id], false);
+        Sent();
+        e.History.Undo();
+        e.Midi.NoteOn(track, 60, 0.8f);
+        bool on = Sent().Any(b => b[0] == 0x90 && b[1] == 60 && b[2] > 0);
+        e.History.Redo();
+        var after = Sent();
+        // A note-off, or all notes off (CC 123).
+        bool released = after.Any(b => (b[0] & 0xf0) == 0x80 && b[1] == 60 || b[0] == 0x90 && b[1] == 60 && b[2] == 0 || b[0] == 0xb0 && b[1] == 123);
+        return (on && track.IsOff && released, $"a redo that switches a track off lets a hardware synth's note go ({on}, {after.Count} messages)");
+    }
+
     private static IEnumerable<(bool, string)> Persisted()
     {
         using var src = new Nota.Engine.Engine();
@@ -52,6 +81,7 @@ internal static class TrackActivityTests
         var doc = ProjectService.Capture(src.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
         yield return (doc.Tracks.Count(t => t.Active == false) == 2 && doc.Tracks.Count(t => t.Active is null) == doc.Tracks.Count - 2,
             "only the tracks switched off themselves write Active");
+        yield return (doc.FormatVersion >= 41, "in a format older builds refuse, or they would play them");
         string dir = Path.Combine(Path.GetTempPath(), "nota-smoke-activity-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
