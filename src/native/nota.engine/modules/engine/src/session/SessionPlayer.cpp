@@ -5,17 +5,33 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <cmath>
 #include <atomic>
 #include <optional>
 
 namespace nota::detail {
 
-void SessionPlayer::requestLaunch(int32_t slot, double quant, bool legato, float g, int32_t gen) {
+void SessionPlayer::requestLaunch(
+    int32_t slot, double quant, bool legato, float g, int32_t gen, double startBeat, double loopBeats) {
     pendingQuant.store(quant, std::memory_order_relaxed);
     pendingLegato.store(legato, std::memory_order_relaxed);
     pendingGain.store(g, std::memory_order_relaxed);
+    pendingStartBeat.store(startBeat, std::memory_order_relaxed);
+    pendingLoopBeats.store(loopBeats, std::memory_order_relaxed);
     request.store(fresh(slot, gen));
+}
+
+double SessionPlayer::takeStartOffset(double beat) {
+    const double start = pendingStartBeat.exchange(std::numeric_limits<double>::quiet_NaN(), std::memory_order_relaxed);
+    if (std::isnan(start)) return 0.0;
+    const double loop = pendingLoopBeats.load(std::memory_order_relaxed);
+    double late = beat - start;
+    if (late < 0.0 && loop > 0.0) late += loop; // the transport loop wrapped since the start
+    // Only a poll's worth of catching up is expected. Anything else is a seek in between: start over.
+    constexpr double kMaxLateBeats = 4.0;
+    const double most = loop > 0.0 ? std::min(kMaxLateBeats, loop * 0.5) : kMaxLateBeats;
+    return late > 0.0 && late < most ? late : 0.0;
 }
 
 SessionPlayer::GenView SessionPlayer::viewGen(int32_t gen) const {
@@ -72,13 +88,14 @@ bool SessionPlayer::maybeApply(double blockStartBeats, double blockBeats, double
                       ? blockStartBeats
                       : std::min(std::ceil(blockStartBeats / quant - 1e-9) * quant, blockStartBeats + blockBeats);
     ++applyCount;
+    const double startOffset = takeStartOffset(appliedBeat);
     if (p == kStop || p == kStopNow) {
         playing.store(-1, std::memory_order_relaxed);
     } else {
         const bool legato =
             pendingLegato.load(std::memory_order_relaxed) && playing.load(std::memory_order_relaxed) >= 0;
         playing.store(p, std::memory_order_relaxed);
-        if (!legato) localBeats = 0.0;
+        if (!legato) localBeats = startOffset;
         appliedPos = localBeats;
         gain = pendingGain.load(std::memory_order_relaxed);
         resetFollowCount();

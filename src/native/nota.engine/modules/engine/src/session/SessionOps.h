@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -154,8 +155,9 @@ class SessionOps {
   private:
     std::shared_ptr<Graph> rebuildScenes(
         int32_t newCount, const std::function<void(std::vector<SessionSlot>&)>& mutate);
-    void launchSlotImpl(
-        Track& t, int32_t scene, float velocity, bool fromScene, int32_t gen = 0, double quantOverride = -1.0);
+    void launchSlotImpl(Track& t, int32_t scene, float velocity, bool fromScene, int32_t gen = 0,
+        double quantOverride = -1.0, double startBeat = std::numeric_limits<double>::quiet_NaN());
+    void relaunchTake(int32_t trackId, int32_t scene, double endBeat);
     template <typename Match> bool aimLaunchCancel(bool wholeScene, Match match);
     SessionSlot slotFromMidiClip(const MidiClip& m) const;
     SessionSlot slotFromAudioClip(const AudioClip& a);

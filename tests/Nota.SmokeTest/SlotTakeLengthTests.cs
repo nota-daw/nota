@@ -40,6 +40,10 @@ internal static class SlotTakeLengthTests
         foreach (var r in FixedSeekPastTheLoop()) yield return r;
         foreach (var r in FixedAcrossTempoChange()) yield return r;
         foreach (var r in FixedFromTheQuantumWithTempoMap()) yield return r;
+        foreach (var r in StoppedByHandStaysOnTheGrid()) yield return r;
+        foreach (var r in FixedLoopsWithoutLag()) yield return r;
+        foreach (var r in RecordingAcrossTheLoop()) yield return r;
+        foreach (var r in BoundaryRightBeforeTheLoopEnd()) yield return r;
         foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
         foreach (var r in StoppedWhileWaiting()) yield return r;
@@ -411,6 +415,116 @@ internal static class SlotTakeLengthTests
             $"a fixed take from the quantum counts its length on the tempo map (pending {pending}, recording {recording}, stopped {stopped}, {seconds:F2} s, want 4)");
         e.Session.StopAll();
         e.Transport.Stop();
+    }
+
+    // How far the playing slot's loop start sits from the grid of one bar, in beats (-2..2).
+    private static double OffGrid(Nota.Engine.Engine e, Track t)
+    {
+        double d = (e.Transport.PositionBeats - e.Session.GetSlotPosition(t)) % 4.0;
+        return d > 2.0 ? d - 4.0 : d < -2.0 ? d + 4.0 : d;
+    }
+
+    // As Beats, polling only every `chunks` blocks, as the app's timer does (~33 ms).
+    private static void BeatsPolled(Nota.Engine.Engine e, double beats, int chunks)
+    {
+        var b = new float[Chunk * 2];
+        int blocks = (int)Math.Round(beats * Spb / Chunk);
+        for (int i = 1; i <= blocks; i++) { e.RenderOffline(b, Chunk, Sr); if (i % chunks == 0) e.Poll(); }
+    }
+
+    // An audio take stopped by hand is cut to whole quanta and waits for the quantum to play on
+    // (#1442 review): starting at the press would leave the clip off the grid for good.
+    private static IEnumerable<(bool, string)> StoppedByHandStaysOnTheGrid()
+    {
+        foreach (double at in new[] { 3.6, 4.3, 7.5 })
+        {
+            using var e = Resampling(out var rec);
+            e.Session.SetSlotTakeLength(rec, 0, Open);
+            e.Transport.SetCountIn(0);
+            e.Session.SetLaunchQuantization(4.0);
+            e.Transport.Seek(0.0);
+            e.Recorder.RecordSlot(rec, 0); // from beat 0, a boundary
+            Beats(e, at);
+            e.Recorder.StopSessionRecording();
+            Beats(e, 5.0);
+            double off = OffGrid(e, rec);
+            yield return (e.Session.GetSlotState(rec, 0) == SlotState.Playing && Near(off, 0.0, 0.03),
+                $"a take stopped by hand at beat {at} plays on the grid (off by {off:F3} beats)");
+            e.Session.StopAll();
+            e.Transport.Stop();
+        }
+    }
+
+    // A fixed take loops at once, and its end is only seen on the next poll (#1442 review): the
+    // clip starts as far in as the playhead has moved on, also when the transport loop wraps there.
+    private static IEnumerable<(bool, string)> FixedLoopsWithoutLag()
+    {
+        foreach (bool loop in new[] { false, true })
+        {
+            using var e = Resampling(out var rec);
+            e.Session.SetSlotTakeLength(rec, 0, Bars(1));
+            e.Transport.SetCountIn(0);
+            e.Session.SetLaunchQuantization(16.0); // at once, not at the quantum
+            if (loop) e.Transport.SetLoop(true, 0.0, 4.0);
+            e.Transport.Seek(0.0);
+            e.Recorder.RecordSlot(rec, 0);
+            BeatsPolled(e, 5.5, 13); // a poll every ~70 ms: 0.14 beats
+            double off = OffGrid(e, rec);
+            yield return (e.Session.GetSlotState(rec, 0) == SlotState.Playing && Near(off, 0.0, 0.03),
+                $"a fixed take loops from its own end, not from the poll that saw it (loop {loop}, off by {off:F3} beats)");
+            e.Session.StopAll();
+            e.Transport.Stop();
+        }
+    }
+
+    // Under a transport loop the playhead comes back before the boundary the take started on
+    // (#1442 review): the slot still records, it does not wait again on every pass.
+    private static IEnumerable<(bool, string)> RecordingAcrossTheLoop()
+    {
+        using var e = Resampling(out var rec);
+        e.Session.SetSlotTakeLength(rec, 0, Open);
+        e.Transport.SetLoop(true, 0.0, 8.0);
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        Beats(e, 2.0); // ~beat 2.5: the boundary at 4 is ahead
+        var before = e.Session.GetSlotState(rec, 0);
+        Beats(e, 3.0); // ~beat 5.5
+        var first = e.Session.GetSlotState(rec, 0);
+        Beats(e, 4.0); // ~beat 1.5 of the next pass
+        var second = e.Session.GetSlotState(rec, 0);
+        yield return (before == SlotState.RecordPending && first == SlotState.Recording && second == SlotState.Recording,
+            $"a take reads as waiting only before its boundary, not on the next pass of the loop ({before}, {first}, {second})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    // The boundary sits right before the loop's end (#1442 review): the playhead crosses it and
+    // wraps between two polls, and the take must still open there — it used to be dropped whole.
+    private static IEnumerable<(bool, string)> BoundaryRightBeforeTheLoopEnd()
+    {
+        int kept = 0;
+        const int n = 8;
+        double worst = 0.0;
+        for (int k = 0; k < n; k++)
+        {
+            using var e = Resampling(out var rec);
+            e.Session.SetSlotTakeLength(rec, 0, Open);
+            e.Transport.SetLoop(true, 0.0, 4.01);
+            Rolling(e);
+            BeatsPolled(e, k * 0.03, 1);
+            double press = e.Transport.PositionBeats;
+            e.Recorder.RecordSlot(rec, 0);
+            BeatsPolled(e, 7.0 - press, 6); // three beats past the boundary at 4
+            e.Recorder.StopSessionRecording();
+            Beats(e, 0.05);
+            double beats = e.Session.TryGetAudioSlot(rec, 0, out var slot) && e.Audio.TryGetSampleInfo(slot.SampleId, out var si) ? si.Frames / Spb : 0.0;
+            if (beats > 0.0) kept++;
+            worst = Math.Max(worst, Math.Abs(beats - 3.0));
+            e.Session.StopAll();
+            e.Transport.Stop();
+        }
+        yield return (kept == n && worst < 0.1,
+            $"a boundary right before the loop's end still opens the take ({kept} of {n} kept, at most {worst:F3} beats off)");
     }
 
     // A retried fixed-length audio take keeps its full length: the frames captured between the

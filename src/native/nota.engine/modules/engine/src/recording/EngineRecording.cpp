@@ -270,6 +270,29 @@ const CaptureLane* RecordingOps::captureLaneOf(int32_t trackId) const {
     return nullptr;
 }
 
+// Where the first frame a lane keeps sits: the take's start (its own for a slot that joined
+// later), or the launch boundary when the lane was already capturing as it was crossed.
+double RecordingOps::laneStartBeat(const CaptureLane& lane) const {
+    const double start = std::isnan(lane.startBeat) ? rt_.audioRecordStartBeat_ : lane.startBeat;
+    if (lane.scene < 0 || std::isnan(rt_.retryStartBeat_)) return start;
+    const bool joinedAfter =
+        retryKeepFrom_ >= 0 && lane.offset > 0 && static_cast<int64_t>(lane.offset) >= retryKeepFrom_;
+    return joinedAfter ? start : std::max(start, rt_.retryStartBeat_);
+}
+
+double RecordingOps::laneEndBeat(const CaptureLane& lane) const {
+    if (lane.lenBeats <= 0.0 || rt_.transport_.uiPastLoopEnd()) return std::numeric_limits<double>::quiet_NaN();
+    const double start = laneStartBeat(lane), end = start + lane.lenBeats;
+    if (!rt_.loopWrapsFrom(start) || end < rt_.loopEnd_) return end;
+    return rt_.loopStart_ + std::fmod(end - rt_.loopEnd_, rt_.loopEnd_ - rt_.loopStart_);
+}
+
+bool RecordingOps::takeWaitsForBoundary() const {
+    // Once crossed it stays crossed: under a transport loop the playhead comes back before it.
+    return !std::isnan(rt_.retryStartBeat_) && retryKeepFrom_ < 0 &&
+           rt_.transport_.uiPositionBeats() < rt_.retryStartBeat_;
+}
+
 double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
     if (!rt_.audioRecording_) return 0.0;
     const CaptureLane* l =
@@ -302,10 +325,7 @@ double RecordingOps::audioRecordLengthBeats(int32_t trackId) const {
     // measured from there on the map, not from the first lane's start.
     double len = 0.0;
     if (captureTempoMap_) {
-        double origin = rt_.audioRecordStartBeat_;
-        if (!std::isnan(l->startBeat)) origin = l->startBeat;
-        if (l->scene >= 0 && !std::isnan(rt_.retryStartBeat_))
-            origin = std::max(origin, rt_.retryStartBeat_);
+        double origin = laneStartBeat(*l);
         if (captureLoop_) origin = captureLoopStartBeat_;
         const double secs = frames / sampleSR;
         // A running transport loop replays the loop region's tempo: elapsed time folds back to the
@@ -494,12 +514,23 @@ void RecordingOps::drainInputQueue() {
     // capture frame where it was crossed now, at the tempo it was crossed at.
     if (rt_.recordSessionAudio_ && !std::isnan(rt_.retryStartBeat_) && retryKeepFrom_ < 0) {
         const double pos = rt_.transport_.uiPositionBeats();
-        if (pos >= rt_.retryStartBeat_) {
-            const double devSR = rt_.transport_.sampleRate();
-            const double fpb = rt_.transport_.samplesPerBeat() * (devSR > 0.0 ? audioRecordSampleRate_ / devSR : 1.0);
-            const int64_t past = static_cast<int64_t>(std::llround((pos - rt_.retryStartBeat_) * fpb));
-            retryKeepFrom_ = std::max<int64_t>(0, static_cast<int64_t>(captureWritePos_) - past);
-        }
+        const double devSR = rt_.transport_.sampleRate();
+        const double fpb = rt_.transport_.samplesPerBeat() * (devSR > 0.0 ? audioRecordSampleRate_ / devSR : 1.0);
+        // The transport loop may have wrapped since the last look, with the boundary in between: the
+        // playhead is then before it again although it was crossed. A seek back looks the same, so
+        // the frames captured since must reach the loop's end (give or take the blocks in flight).
+        constexpr double kSlackSeconds = 0.05;
+        const double last = boundaryLookBeat_;
+        const bool wrapped =
+            pos < last && rt_.loopWrapsFrom(last) && rt_.retryStartBeat_ >= last &&
+            rt_.retryStartBeat_ < rt_.loopEnd_ &&
+            last * fpb + static_cast<double>(frames) + kSlackSeconds * audioRecordSampleRate_ >= rt_.loopEnd_ * fpb;
+        double past = pos - rt_.retryStartBeat_; // beats played since the boundary
+        if (wrapped) past = rt_.loopEnd_ - rt_.retryStartBeat_ + pos - rt_.loopStart_;
+        if (past >= 0.0)
+            retryKeepFrom_ = std::max<int64_t>(
+                0, static_cast<int64_t>(captureWritePos_) - static_cast<int64_t>(std::llround(past * fpb)));
+        boundaryLookBeat_ = pos;
     }
 }
 
@@ -525,6 +556,7 @@ bool RecordingOps::startAudioRecordingLanes(const std::vector<int32_t>& trackIds
     awaitCaptureMarker_ = retryingTake_;                         // a retried take keeps nothing from before its marker
     retryKeepFrom_ = -1;
     rt_.audioRecordStartBeat_ = takePlayhead();
+    boundaryLookBeat_ = rt_.audioRecordStartBeat_;
 
     // Internal resampling: capture another track / send / master output instead of the
     // hardware input. The audio thread feeds the ring from mixGraph; no device is opened.

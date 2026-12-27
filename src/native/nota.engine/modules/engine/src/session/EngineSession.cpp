@@ -205,7 +205,7 @@ void SessionOps::launchSlotVel(int32_t trackId, int32_t scene, float velocity) {
 // legato and launch-velocity gain; Toggle stops a playing slot and Repeat keeps retriggering
 // until releaseSlot (direct launches only — a scene always just starts its clips).
 void SessionOps::launchSlotImpl(
-    Track& t, int32_t scene, float velocity, bool fromScene, int32_t gen, double quantOverride) {
+    Track& t, int32_t scene, float velocity, bool fromScene, int32_t gen, double quantOverride, double startBeat) {
     auto& sp = *t.sessionPlayer;
     const bool inRange = scene >= 0 && scene < static_cast<int32_t>(t.sessionSlots.size());
     const bool hasClip = inRange && t.sessionSlots[static_cast<size_t>(scene)].hasClip;
@@ -223,7 +223,23 @@ void SessionOps::launchSlotImpl(
     const float v = std::clamp(velocity, 0.0f, 1.0f);
     const float gain = 1.0f - std::clamp(s.velocityAmount, 0.0f, 1.0f) * (1.0f - v);
     sp.repeatSlot.store(!fromScene && s.launchMode == LaunchMode::Repeat ? scene : -1, std::memory_order_relaxed);
-    sp.requestLaunch(scene, quantOverride >= 0.0 ? quantOverride : s.quantBeats, s.legato, gain, gen);
+    const double loopBeats =
+        !std::isnan(startBeat) && rt_.loopWrapsFrom(startBeat) ? rt_.loopEnd_ - rt_.loopStart_ : 0.0;
+    sp.requestLaunch(
+        scene, quantOverride >= 0.0 ? quantOverride : s.quantBeats, s.legato, gain, gen, startBeat, loopBeats);
+}
+
+// A landed audio take plays on in its slot (#1440). One that reached its fixed length loops at
+// once: its own end is the loop point, and waiting for the launch quantum (#480) would leave it
+// silent for up to a quantum. The end is only seen on a later poll, so the clip starts as far in
+// as the playhead has moved past `endBeat`. A take stopped by hand has no such end — it was cut to
+// whole quanta — so it waits for the quantum, like any launch, and stays on the grid.
+void SessionOps::relaunchTake(int32_t trackId, int32_t scene, double endBeat) {
+    if (!rt_.takeLengthReached_) {
+        launchSlot(trackId, scene);
+        return;
+    }
+    if (auto t = rt_.findTrackAuthoring(trackId)) launchSlotImpl(*t, scene, 1.0f, false, 0, 0.0, endBeat);
 }
 
 void SessionOps::releaseSlot(int32_t trackId, int32_t scene) {
@@ -617,14 +633,10 @@ void SessionOps::stopSessionRecordSlot(int32_t trackId) {
     if (rt_.recordSessionAudio_ && rt_.audioRecording_ && rt_.captureLanes_.size() > 1) {
         if (const CaptureLane* l = rt_.recorder().captureLaneOf(trackId)) {
             const int32_t scene = l->scene;
+            const double endBeat = rt_.recorder().laneEndBeat(*l);
             rt_.recorder().finishCaptureLane(trackId);
             if (rt_.takeAttempt_.active) rt_.recorder().keepTakeTrack(trackId); // landed: a retry leaves it be
-            // The finished take loops at once, as the last lane's does (finalizeSessionRecord):
-            // going through launchSlot would queue the launch for the launch quantum (#480) —
-            // this lane would stay silent for up to a quantum while the rest of the take records.
-            // quantOverride 0 = now.
-            if (scene >= 0)
-                if (auto trk = rt_.findTrackAuthoring(trackId)) launchSlotImpl(*trk, scene, 1.0f, false, 0, 0.0);
+            if (scene >= 0) relaunchTake(trackId, scene, endBeat);
             return;
         }
     }

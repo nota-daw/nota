@@ -122,6 +122,12 @@ class RecordingOps {
     void finishLoopPass(size_t to);
     const CaptureLane* captureLaneOf(int32_t trackId) const;
     double audioRecordLengthBeats(int32_t trackId = 0) const;
+    // The beat a lane's first kept frame sits on, and the one its fixed length ends on (inside the
+    // loop the transport runs in; NaN without a length).
+    double laneStartBeat(const CaptureLane& lane) const;
+    double laneEndBeat(const CaptureLane& lane) const;
+    // A Session audio take that captures but keeps nothing yet: its launch boundary is still ahead.
+    bool takeWaitsForBoundary() const;
     void drainInputQueue();
     bool startAudioRecording(int32_t trackId);
     bool startAudioRecordingLanes(const std::vector<int32_t>& trackIds);
@@ -228,6 +234,7 @@ class RecordingOps {
     uint32_t hwCaptureEpoch_ = 0;
     bool awaitCaptureMarker_ = false;
     int64_t retryKeepFrom_ = -1;
+    double boundaryLookBeat_ = 0.0; // the playhead when the drain last looked for that boundary
     double takeStartOverride_ = std::numeric_limits<double>::quiet_NaN();
     int takePlayingOverride_ = -1;
     double takeBeatOverride_ = std::numeric_limits<double>::quiet_NaN();
