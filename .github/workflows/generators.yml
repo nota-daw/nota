@@ -16,10 +16,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: generators-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   VULKAN_SDK_VERSION: 1.4.309.0
 
@@ -67,6 +63,10 @@ jobs:
           Start-Process $sdk -Wait -ArgumentList '--root', 'C:\VulkanSDK', '--accept-licenses', '--default-answer', '--confirm-command', 'install'
           "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
           "C:\VulkanSDK\Bin" >> $env:GITHUB_PATH
+          # ggml looks for this package, which the installer leaves out.
+          git clone -q --depth 1 -b "vulkan-sdk-$env:VULKAN_SDK_VERSION" https://github.com/KhronosGroup/SPIRV-Headers "$env:RUNNER_TEMP\spirv"
+          cmake -S "$env:RUNNER_TEMP\spirv" -B "$env:RUNNER_TEMP\spirv\build" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+          cmake --install "$env:RUNNER_TEMP\spirv\build" --config Release --prefix C:\SpirvHeaders
 
       - name: Build
         run: |
@@ -77,7 +77,7 @@ jobs:
             cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
               -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN'
           else
-            cmake -B build -A x64 -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+            cmake -B build -A x64 -DCMAKE_PREFIX_PATH=C:/SpirvHeaders -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
           fi
           cmake --build build --config Release --target ${{ matrix.program.exe }} --parallel 4
 
