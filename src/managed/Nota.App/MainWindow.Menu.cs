@@ -44,7 +44,7 @@ public partial class MainWindow
     public void ShowPreferences()
     {
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        new PreferencesWindow(settings, _vm).Show(this);
+        new PreferencesWindow(settings, _vm) { Generation = Generation }.Show(this);
     }
 
     private void OnStub(object? sender, EventArgs e)

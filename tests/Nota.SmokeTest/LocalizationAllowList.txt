@@ -3222,3 +3222,9 @@ Nota.Application/Palette/BuiltinDeviceCatalog.cs	Nota Transient	# data: device i
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	transientshaper transientdesigner shaper envelope punch snap	# data: device identity and semantic search metadata
 Nota.Application/Palette/BuiltinDeviceCatalog.cs	drums bus guitar	# data: device identity and semantic search metadata
 Nota.Application/Palette/DeviceCategories.cs	Nota Transient	# data: device identity and semantic search metadata
+Nota.App/Generation/GeneratePanel.cs	ACE Music	# data: the name of the model's makers, shown as they ask (specs/152)
+Nota.Application/Generation/PromptIdeas.cs	Jersey club	# data: genre name, goes into the description the model reads
+Nota.Application/Generation/PromptIdeas.cs	Latin pop	# data: genre name, goes into the description the model reads
+Nota.Application/Generation/PromptIdeas.cs	Motown	# data: genre name, goes into the description the model reads
+Nota.Application/Generation/PromptIdeas.cs	More	# data: genre family, in English like the genre names under it
+Nota.Application/Palette/CommandCatalog.cs	ai loop melody vocal voice lyrics make create music	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)

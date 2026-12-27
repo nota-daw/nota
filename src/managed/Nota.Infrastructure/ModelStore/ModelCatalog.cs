@@ -15,6 +15,7 @@
 //   basic-pitch — nmp.onnx straight from spotify/basic-pitch at the v0.4.0 tag.
 //   multilingual-e5-small — intfloat's model (MIT) as the int8 ONNX export and tokenizer published
 //     at Xenova/multilingual-e5-small, pinned to a commit; the Assistant's Manual search (specs/098).
+// Generate audio's models are in GeneratorCatalog.cs.
 
 using System.Runtime.InteropServices;
 using Nota.Application.Localization;
@@ -23,7 +24,7 @@ namespace Nota.Infrastructure;
 
 /// <summary>Where a model's bytes come from and what of them is installed.</summary>
 /// <param name="Archive">"file" (the download is the model), "tar" or "zip".</param>
-/// <param name="Keep">For archives: the paths inside it to install (flat, by file name).</param>
+/// <param name="Keep">For archives: the paths inside it to install (flat, by file name); empty for all.</param>
 /// <param name="Entry">The installed file Nota loads (model or runtime library).</param>
 /// <param name="Legacy">Earlier pins of the same files from another source: an install whose
 /// marker holds one of these still counts as installed, so a moved download doesn't take a
@@ -40,7 +41,11 @@ public sealed record ModelAsset(string Url, string Sha256, long Size, string Arc
 /// <summary>A file installed beside a model, downloaded and verified on its own (a tokenizer).</summary>
 public sealed record ModelFile(string Url, string Sha256, long Size, string Name);
 
-public sealed record CatalogModel(StoreModel Info, ModelAsset Asset);
+/// <param name="Program">The program a generator model runs in; null for a model that runs on ONNX Runtime.</param>
+public sealed record CatalogModel(StoreModel Info, ModelAsset Asset, ModelProgram? Program = null);
+
+/// <summary>A program by name, with its download for this computer: null when there is no build for it.</summary>
+public sealed record ModelProgram(string Name, CatalogModel? Download);
 
 public static class ModelCatalog
 {
@@ -53,7 +58,7 @@ public static class ModelCatalog
 
     /// <summary>The models and this computer's runtime (null when ONNX Runtime has no build for it).</summary>
     public static (IReadOnlyList<CatalogModel> Models, CatalogModel? Runtime) ForThisPlatform()
-        => (Models, RuntimeFor(Rid()));
+        => ([.. Models, .. GeneratorCatalog.For(Rid())], RuntimeFor(Rid()));
 
     public static readonly IReadOnlyList<CatalogModel> Models =
     [

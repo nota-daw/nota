@@ -24,6 +24,21 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Generate audio** (#1527). A new panel makes loops, melodies and vocals from a description, on
+  this computer, and places them in time and in key: the sparkle button in the toolbar, View →
+  Generate audio or the command palette. A key can be set for it in Settings → Shortcuts.
+  - Pick **Loop**, **Melody** or **Vocal** (with lyrics, 1 to 4 variations) and a length in bars or the
+    Arrangement selection. **Suggestions** build the description from 107 genres, sounds and voices.
+  - Every result is cut to whole bars from a downbeat and warped to the project's grid. Melodies
+    and vocals are checked against the key and moved only when their notes clearly do not fit.
+    **Voice only** cuts the voice out of the song.
+  - The first variation lands on a track as one undo step. Play the others in time with the
+    project, press **Replace**, or drag one to a track or Session slot. The files stay in the Generated
+    folder of your samples, so a project opens without the model.
+  - The model is an optional download: **ACE Music V1 Flash** by [ACE Music](https://acemusic.ai), whose
+    terms are shown and accepted first, or **ACE-Step 1.5** (MIT). Change it in the panel or in
+    Settings → Downloads → AI models. Nothing you write or make leaves the computer.
+  - AI tools: `generate_audio` makes and places one piece. Models and their terms stay with you.
 - **Deactivate tracks** (#545). Switch off a track you don't need now and it stops using the
   processor and memory: nothing on it plays, it adds no delay to the other tracks, and its plug-ins
   leave memory. Its clips, devices, settings, mute, solo and arm stay as they are.

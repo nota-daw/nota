@@ -84,6 +84,10 @@ from the [lockfile](../src/web/remote/package-lock.json).
 
 | Dependency | Version | Purpose | License | Status |
 |---|---|---|---|---|
+| ACE Music V1 Flash | GGUF commit ecafd84 | Generate audio's default model by ACE Music (TimeDomain, Inc.) | ACE Music v1 Flash Community License | ⚠️ downloaded, not bundled, after the user accepts its terms — see note 10 |
+| ACE-Step 1.5 (sft) | GGUF commit 666ac70 | Generate audio's other model by ACE Studio and StepFun | MIT | ✅ downloaded, not bundled — see note 10 |
+| acemusic.cpp (`am-server`) | commit 53bc029 | Runs ACE Music V1 Flash in its own process, with ggml | MIT | ✅ downloaded, not bundled — see note 10 |
+| acestep.cpp (`ace-server`) | commit dea01b4 | Runs ACE-Step 1.5 in its own process, with ggml | MIT | ✅ downloaded, not bundled — see note 10 |
 | basic-pitch | 0.4.0 | Convert Melody / Harmony model by Spotify | Apache-2.0 | ✅ downloaded, not bundled — see note 6 |
 | htdemucs | v4 weights, ONNX export | Separate Stems model (Demucs v4 by Meta) | MIT | ✅ downloaded, not bundled — see note 6 |
 | multilingual-e5-small | HF commit 761b726 | Assistant manual search (intfloat model, int8 ONNX export by Xenova) | MIT | ✅ downloaded, not bundled — see note 6 |
@@ -193,6 +197,19 @@ The kit credits the isolated violin pitch estimates to [TinySOL v4.0](https://do
 Joshua Fineberg and Yan Maresz, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Processing included pitch extraction, screening, filtering and training. No source
 recordings are included.
+
+**10 — Generate audio's models and programs are downloaded, not shipped.**
+The user picks one in the panel or in Settings → Downloads → AI models; each file is pinned to a
+size and sha256 in `GeneratorCatalog.cs`. The programs are built by `.github/workflows/generators.yml`
+from the pinned commits of acemusic.cpp and acestep.cpp (both MIT, on ggml, MIT) and published on
+`nota-daw/nota-models` releases with their licenses. Nota starts them as separate processes and talks
+to them over HTTP on this computer; no model code or weights are linked into Nota.
+ACE-Step 1.5 is MIT. **ACE Music V1 Flash is not open source**: its Community License allows commercial
+use of the results, asks companies earning over USD 500,000 a year for their own agreement,
+forbids training other models on the results, and asks products that offer it to link to
+[ACE Music](https://acemusic.ai). Nota shows the terms and downloads the model only after the user
+accepts them, keeps the full text readable, and carries the link in the panel, About Nota, the
+README and the manual. Nothing under that license is part of Nota's own source or builds.
 
 ## Not shipped
 
