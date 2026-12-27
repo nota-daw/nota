@@ -43,14 +43,15 @@ internal sealed class RackRangeBar : Control
     /// <summary>The pointer is over value v (−1 when it leaves).</summary>
     public event Action<int>? Hover;
 
-    private int _dragEdge = -1; // 0 lo, 1 hi
-    private bool _hot;
+    private readonly ValueGrab _grab;
+    private int _dragEdge; // 0 lo, 1 hi
 
     public RackRangeBar()
     {
         Height = 12;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
         ClipToBounds = false;
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); Committed?.Invoke(); });
     }
 
     private double X(int v) => Math.Clamp(v / (double)Max, 0, 1) * Bounds.Width;
@@ -59,7 +60,8 @@ internal sealed class RackRangeBar : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var (lo, hi) = (Lo, Hi);
+        if (!_grab.Take(e, () => Tell(lo, hi))) return;
         double x = e.GetPosition(this).X;
         if (Single) _dragEdge = 0;
         else
@@ -68,53 +70,40 @@ internal sealed class RackRangeBar : Control
             _dragEdge = dl <= dh ? 0 : 1;
             if (Math.Min(dl, dh) > EdgeGrab && Lo == Hi) _dragEdge = x < X(Lo) ? 0 : 1;
         }
-        _hot = true;
-        e.Pointer.Capture(this);
         Move(x);
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
         double x = e.GetPosition(this).X;
-        if (_dragEdge >= 0) Move(x);
+        if (_grab.Held) Move(x);
         else Hover?.Invoke(V(x));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_dragEdge < 0) return;
-        _dragEdge = -1;
-        _hot = false;
-        e.Pointer.Capture(null);
-        InvalidateVisual();
-        Committed?.Invoke();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        base.OnPointerCaptureLost(e);
-        if (_dragEdge < 0) return;
-        _dragEdge = -1;
-        _hot = false;
-        InvalidateVisual();
-        Committed?.Invoke();
+        _grab.LetGo();
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        if (_dragEdge < 0) Hover?.Invoke(-1);
+        if (!_grab.Held) Hover?.Invoke(-1);
     }
 
     private void Move(double x)
     {
         int v = V(x);
-        if (Single) { Lo = Hi = v; }
-        else if (_dragEdge == 0) Lo = Math.Min(v, Hi); // an edge never crosses the other
-        else Hi = Math.Max(v, Lo);
+        if (Single) Tell(v, v);
+        else if (_dragEdge == 0) Tell(Math.Min(v, Hi), Hi); // an edge never crosses the other
+        else Tell(Lo, Math.Max(v, Lo));
+    }
+
+    private void Tell(int lo, int hi)
+    {
+        (Lo, Hi) = (lo, hi);
         InvalidateVisual();
         Changed?.Invoke(Lo, Hi);
     }
@@ -129,7 +118,7 @@ internal sealed class RackRangeBar : Control
         if (Single)
         {
             double x = X(Lo);
-            var ink = _hot ? NotaPalette.Accent : NotaPalette.VizInk; // the accent only while in the hand
+            var ink = _grab.Held ? NotaPalette.Accent : NotaPalette.VizInk; // the accent only while in the hand
             ctx.DrawRectangle(ink, null, new RoundedRect(new Rect(x - 3, -2, 6, size.Height + 4), NotaRadius.FineValue));
         }
         else
@@ -233,12 +222,14 @@ internal sealed class RackMapRangeBar : Control
     public event Action? Began;
     public event Action? Committed;
 
-    private int _drag = -1; // 0 min, 1 max
+    private readonly ValueGrab _grab;
+    private int _drag; // 0 min, 1 max
 
     public RackMapRangeBar()
     {
         Height = 8;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
+        _grab = new ValueGrab(this, () => Committed?.Invoke());
     }
 
     private double F(double x) => Math.Clamp(x / Math.Max(1, Bounds.Width), 0, 1);
@@ -246,41 +237,32 @@ internal sealed class RackMapRangeBar : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var (min, max) = (Min, Max);
+        if (!_grab.Take(e, () => Tell(min, max))) return;
         double f = F(e.GetPosition(this).X);
         _drag = Math.Abs(f - Min) <= Math.Abs(f - Max) ? 0 : 1;
         Began?.Invoke();
-        e.Pointer.Capture(this);
         Move(f);
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_drag >= 0) Move(F(e.GetPosition(this).X));
+        if (_grab.Held) Move(F(e.GetPosition(this).X));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_drag < 0) return;
-        _drag = -1;
-        e.Pointer.Capture(null);
-        Committed?.Invoke();
+        _grab.LetGo();
     }
 
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        base.OnPointerCaptureLost(e);
-        if (_drag < 0) return;
-        _drag = -1;
-        Committed?.Invoke();
-    }
+    // Min may pass max: the response inverts.
+    private void Move(double f) => Tell(_drag == 0 ? f : Min, _drag == 0 ? Max : f);
 
-    private void Move(double f)
+    private void Tell(double min, double max)
     {
-        if (_drag == 0) Min = f; else Max = f; // min may pass max: the response inverts
+        (Min, Max) = (min, max);
         InvalidateVisual();
         Changed?.Invoke(Min, Max);
     }

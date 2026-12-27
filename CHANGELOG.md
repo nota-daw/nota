@@ -24,6 +24,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Nota Transient** shapes the attack and the sustain of a sound without a threshold, so it
+  behaves the same at any level (#670). Attack and Sustain go from −100 to +100 %; Speed,
+  Rise and Release set how the detector follows each hit, and Lookahead delays the sound by
+  20 ms (with delay compensation) so the attack boost or cut is in on the hit's first sample.
+  Focus shapes the full band, only the lows or only the highs around Split. Another track
+  can drive the detector through its sidechain, with a 12 / 24 dB high-pass on the key and
+  Listen. Clip, Gain and Dry/wet follow. The card has S and L sizes: L shows the input with
+  the gain change drawn over it, and the key's spectrum with a draggable high-pass. Includes
+  16 factory presets.
+- **Interface font of your choice** (#1443). Settings → Appearance → Interface font: any font
+  family installed on this computer sets the interface's words, live and saved — over every
+  skin, like a skin's own font.family. The Scripts editor keeps its monospace; under the New
+  look the values and readouts follow the choice, under Classic they stay monospaced.
 - **On-screen controller** (#1483). A MIDI controller on the screen, for playing and shaping sound
   without hardware: the piano-keys button in the toolbar, View → Controller or the command palette
   shows it under the other panels, or in a window of its own.
@@ -82,6 +95,34 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   without losing per-band settings.
 
 ### Fixed
+
+- **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
+  leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
+  Shifter, Transient and the modulation effects. In Prism it also switches the lower zone back off, when the drag had
+  switched it on. Dragging a cursor or the trigger level in Lens is one undo step. Each Fusion, Shifter and Prism
+  keeps its own open tab and selection. A card at rest is no longer drawn again on every tick.
+- **MIDI effects and racks** (#1247). **Esc** takes back a drag in Arp's Groove lanes, on a chord's shifts, on a
+  rack's zones and ranges and on a macro's range, and leaves no undo step, also after a rack's sliders. Arp no
+  longer keeps a step lit without its device. Each Drum Rack keeps its own view and bank, and a new project no
+  longer opens Arp, Chord or a rack on the last project's view.
+- **Instrument cards** (#1247). **Esc** during a drag on any graph of an instrument puts the sound back and
+  leaves no undo step: envelopes, filters, pads, step grids and patch matrices. Each Rhythm keeps its own voice
+  tab and macro view, and a new project no longer opens Twin, Consort, Keys or Mosaic on the last project's tab.
+  A new cable in Consort's matrix is one undo step, and dragging Monolith's filter also records its resonance.
+  A card at rest is no longer drawn again on every tick.
+- **Esc takes back a drag on an EQ or filter graph** (#1247). It now works on the nodes of the EQs and the
+  handles of the filter, compressor and Vocoder graphs, and with automation recording on it also takes back
+  every value the drag recorded. The compressor's gain-reduction graph now shows the four seconds it is
+  marked with. It showed about eight, and joined the time it was hidden for.
+- **Level's loudness graph and Reverb's tail** (#1247). The graph marked **−8 s** shows eight seconds, not
+  sixteen, and a stretch it took no readings in, because the card was out of sight, is a gap. The tail's spectrum falls at one speed however often it is
+  drawn, and is current when it is shown again. **Esc** during a drag of a handle on these graphs puts it back.
+- **Knobs, faders and value bars** (#1247). **Esc** during a drag puts the value back and lets go, with no
+  undo step left, and takes back the automation the drag recorded. A pan knob, a number field or a value bar no longer moves under the right mouse button, a
+  right press during a drag no longer leaves its undo step open, a knob that disappears under the hand ends
+  its undo step and automation, and a value bar's menu offers **Reset to default** again. A click on an audio
+  clip's tempo no longer switches **Warp** on.
+- The horizontal scrollbar in the device chain now sits below the device cards and their selection outlines.
 
 - **Edits by the Assistant, scripts and MCP show at once**. Notes they write appear in the open clip,
   devices they add appear in Modular, and the master volume follows. An open editor stays with its clip when
@@ -437,6 +478,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Envelope points of a trimmed clip sit over the sound they change** (#1456). In the clip editor
   the envelope was spread over the whole sample, so on a trimmed audio clip the points stood
   beside what they changed. On a looped clip they now lie over one pass, as they play.
+- The mouse wheel now scrolls an open drop-down list. Avalonia 12 sends the wheel of a
+  pop-up to the window's overlay instead of the list, so long lists — the interface font
+  picker, for one — could only be moved with their scrollbar.
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
@@ -445,6 +489,24 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   opened a stock number box that cut its text off.
 - Text and number fields across the app share one Nota look: dialogs, inspectors, rack
   names, clip properties, script forms and presets had stock ones left (#1429).
+- **A session take with a Fixed length of a loop's length or more stops after one loop** (#1439).
+  The audio lane's elapsed was measured against the wrapped playhead, so every loop wrap reset it
+  and the take never reached its length; it is measured by the recorder's own captured frames now,
+  which grow monotonically.
+- **A tempo change mid-take no longer moves a fixed-length session take's stop** (#1439). The
+  elapsed beats of a session audio lane were converted from frames at the current tempo only, so a
+  tempo change during the take stretched the clock; the captured frames are now converted through
+  the tempo map, like the arrangement clock.
+- **A looped fixed-length session take stops at its length with a tempo map** (#1441). The
+  elapsed beats were converted through the map as one straight run past the loop end — time the
+  looping transport never plays — so the stop waited for a slower section that never sounded; the
+  elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A take
+  starting before the loop counts its initial stretch on the straight map, and a loop enabled with
+  the playhead already past its end (#981, playing on) never shortens the take. A seek past the
+  loop end during the take keeps the beats counted before it: the count never drops when the
+  transport plays on. A slot
+  that joins a take mid-way also counts its fixed length from its own start on the map, not from
+  the first lane's start.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**

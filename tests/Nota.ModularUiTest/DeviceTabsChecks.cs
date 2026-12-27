@@ -60,6 +60,7 @@ internal static partial class DeviceTabsChecks
         int filterIndex = Insert(devices, AutoFilter), ceilingIndex = Insert(devices, Ceiling);
         int repeatIndex = Insert(devices, 11);
         int shifter = Insert(devices, 30);
+        int transient = Insert(devices, 31);
         var refreshers = new List<Action>();
         var context = new DeviceCardContext(track.Id, refreshers.Add, () => { }, (_, _, _, _) => { }, _ => { }, _ => { },
             () => 0, _ => { }, _ => { }, () => { }, () => { }, _ => { }, () => { },
@@ -79,7 +80,7 @@ internal static partial class DeviceTabsChecks
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
             foreach (var card in cards) row.Children.Add(new Border { Width = 720, Height = 240, Child = card.Root });
             var window = new Window { Width = 2190, Height = 260, Content = row };
-            window.Show();
+            CardStage.ShowWithoutTips(window);
             pump();
             try
             {
@@ -120,6 +121,7 @@ internal static partial class DeviceTabsChecks
             }
             finally { window.Close(); pump(); }
             CheckShifter(context, shifter, refreshers, check, pump, theme);
+            CheckTransient(context, transient, refreshers, check, pump, theme);
         }
         NotaThemeService.Set(new AppearanceChoice(false, "studio-dark", "studio-dark", "studio-dark"));
         MosaicWaveChecks.Run(check, pump);

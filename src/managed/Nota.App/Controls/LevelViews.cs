@@ -7,7 +7,6 @@
 //                   marks the output now. Drag up / down for Target (not while a reference
 //                   drives it); double-click resets it.
 //   LvMeter       — a 3px channel with an optional grey tick (the target, the ceiling, 0 dB).
-//   LvLegend      — the graph legend drawn with NotaGraph's samples, for the panel bar.
 // LevelMath holds the telemetry layout (AutoGain.h) and the unit mappings.
 
 using System;
@@ -15,6 +14,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -49,10 +49,10 @@ internal static class LevelMath
 
 internal sealed class LvHistoryView : Control
 {
-    private const int N = 480;   // ~8 s at the 60 Hz UI tick
-    private readonly float[] _in = new float[N], _out = new float[N], _tar = new float[N];
-    private int _w, _count;
-    private bool _on = true, _dragging, _canDrag = true;
+    private const double Seconds = 8;
+    private readonly RecentReadings<(float In, float Out, float Target)> _levels = new(Seconds);
+    private readonly ValueGrab _grab;
+    private bool _on = true, _canDrag = true;
     private string _lock = "", _targetLabel = "";
     private bool _locked;
     private double _y0, _v0;
@@ -63,20 +63,20 @@ internal sealed class LvHistoryView : Control
     public event Action? GestureEnd;
     public event Action<double>? Changed;
     public event Action? ResetRequested;
-    public bool Dragging => _dragging;
+    public bool Dragging => _grab.Held;
+    /// <summary>The time in seconds, for the readings.</summary>
+    internal Func<double> Now { get; init; } = () => Environment.TickCount64 / 1000.0;
 
     public LvHistoryView()
     {
         ClipToBounds = true; MinHeight = 60;
-        for (int i = 0; i < N; i++) { _in[i] = -120; _out[i] = -120; _tar[i] = -14; }
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
     }
 
-    /// <summary>Push one tick of momentary loudness (in, out) and the target in effect.</summary>
-    public void Push(float inLufs, float outLufs, float target)
-    {
-        _in[_w] = inLufs; _out[_w] = outLufs; _tar[_w] = target;
-        _w = (_w + 1) % N; if (_count < N) _count++;
-    }
+    private (float In, float Out, float Target) Latest => _levels.Count > 0 ? _levels.Last : (-120, -120, -14);
+
+    /// <summary>Push the momentary loudness now (in, out) and the target in effect.</summary>
+    public void Push(float inLufs, float outLufs, float target) => _levels.Add(Now(), (inLufs, outLufs, target));
 
     public void SetState(bool on, bool locked, string lockText, string targetLabel, bool canDrag)
     {
@@ -88,15 +88,21 @@ internal sealed class LvHistoryView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!_canDrag || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(); e.Handled = true; return; }
-        _v0 = Value?.Invoke() ?? 0.611; _y0 = e.GetPosition(this).Y; _dragging = true;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        if (!_canDrag) return;
+        if (!_grab.Held && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0))
+        {
+            ResetRequested?.Invoke(); e.Pointer.Capture(null); e.Handled = true;   // a reset takes no drag
+            return;
+        }
+        double start = Value?.Invoke() ?? 0.611;
+        if (!_grab.Take(e, () => Changed?.Invoke(start))) return;
+        (_v0, _y0) = (start, e.GetPosition(this).Y);
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (!_dragging) return;
+        if (!_grab.Held) return;
         bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         // The line follows the pointer: the graph spans 40 LU, the target 36 LU of 0..1.
         double h = Math.Max(40, Bounds.Height - 20);
@@ -106,16 +112,10 @@ internal sealed class LvHistoryView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (!_dragging) return;
-        _dragging = false; InvalidateVisual(); e.Pointer.Capture(null); GestureEnd?.Invoke();
+        _grab.LetGo();
     }
 
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_dragging) { _dragging = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
-    }
+    private double Y(double lufs) => 1 + Math.Clamp((LevelMath.LTop - lufs) / (LevelMath.LTop - LevelMath.LBot), 0, 1) * (Bounds.Height - 2);
 
     public override void Render(DrawingContext ctx)
     {
@@ -123,26 +123,21 @@ internal sealed class LvHistoryView : Control
         if (w <= 0 || h <= 0) return;
         var frame = new Rect(0, 0, w, h);
         NotaGraph.Window(ctx, frame);
-        double top = 1, bot = h - 1;
-        double Y(double lufs) => top + Math.Clamp((LevelMath.LTop - lufs) / (LevelMath.LTop - LevelMath.LBot), 0, 1) * (bot - top);
-        double X(int i) => 1 + (double)i / (N - 1) * (w - 2);
-        int Idx(int i) => (_w + i) % N;   // oldest → newest
+        var (_, oNow, tNow) = Latest;
 
         foreach (double lu in new[] { -10.0, -20, -30 }) ctx.DrawLine(NotaGraph.GridPen, new Point(0, Y(lu)), new Point(w, Y(lu)));
         for (int k = 1; k < 4; k++) ctx.DrawLine(NotaGraph.GridPen, new Point(w * k / 4, 0), new Point(w * k / 4, h));
 
-        float tNow = _tar[(_w + N - 1) % N];
         // The ±1 LU band around the target now.
         ctx.FillRectangle(NotaPalette.Wash(NotaPalette.VizInk, 0x10), new Rect(0, Y(tNow + 1), w, Math.Max(1, Y(tNow - 1) - Y(tNow + 1))));
 
-        int first = N - _count;
         // Input (ink), under the target and the output.
-        Trace(ctx, _in, first, new Pen(NotaPalette.TextTertiary, 1));
+        Trace(ctx, l => l.In, new Pen(NotaPalette.TextTertiary, 1));
         // Target, dashed grey (steps with a reference).
         var tp = new Pen(NotaPalette.TextSecondary, 1, new DashStyle(new double[] { 4, 3 }, 0));
-        Trace(ctx, _tar, Math.Max(0, first), tp, allowSilent: true);
+        Trace(ctx, l => l.Target, tp, allowSilent: true);
         // Output, neutral ink.
-        Trace(ctx, _out, first, NotaGraph.SecondaryPen(_on ? NotaPalette.VizInk : NotaPalette.TextTertiary, NotaGraph.PrimaryWidth));
+        Trace(ctx, l => l.Out, NotaGraph.SecondaryPen(_on ? NotaPalette.VizInk : NotaPalette.TextTertiary, NotaGraph.PrimaryWidth));
 
         NotaGraph.Title(ctx, frame, "Loudness");
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.TopRight, _lock, _locked ? NotaPalette.TextSecondary : NotaPalette.TextTertiary);
@@ -162,27 +157,27 @@ internal sealed class LvHistoryView : Control
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomLeft, "−8 s");
         NotaGraph.Axis(ctx, frame, NotaGraph.Corner.BottomRight, "now");
 
-        float oNow = _out[(_w + N - 1) % N];
-        if (_on && _count > 0 && oNow > -119) NotaGraph.Node(ctx, new Point(w - 4, Y(oNow)), false, NotaPalette.VizInk);
+        if (_on && oNow > -119) NotaGraph.Node(ctx, new Point(w - 4, Y(oNow)), false, NotaPalette.VizInk);
+    }
 
-        void Trace(DrawingContext dc, float[] src, int from, IPen pen, bool allowSilent = false)
+    private void Trace(DrawingContext ctx, Func<(float In, float Out, float Target), float> level, IPen pen, bool allowSilent = false)
+    {
+        var geo = new StreamGeometry();
+        bool any = false;
+        using (var g = geo.Open())
         {
-            var geo = new StreamGeometry();
-            bool any = false;
-            using (var g = geo.Open())
+            bool open = false;
+            foreach (var (x, reading, apart) in _levels.At(Now()))
             {
-                bool open = false;
-                for (int i = Math.Max(0, from); i < N; i++)
-                {
-                    float v = src[Idx(i)];
-                    if (!allowSilent && v <= -119) { if (open) { g.EndFigure(false); open = false; } continue; }
-                    var p = new Point(X(i), Y(v));
-                    if (!open) { g.BeginFigure(p, false); open = true; any = true; } else g.LineTo(p);
-                }
-                if (open) g.EndFigure(false);
+                float v = level(reading);
+                if (open && (apart || !allowSilent && v <= -119)) { g.EndFigure(false); open = false; }
+                if (!allowSilent && v <= -119) continue;
+                var p = new Point(1 + x * (Bounds.Width - 2), Y(v));
+                if (!open) { g.BeginFigure(p, false); open = true; any = true; } else g.LineTo(p);
             }
-            if (any) dc.DrawGeometry(null, pen, geo);
+            if (open) g.EndFigure(false);
         }
+        if (any) ctx.DrawGeometry(null, pen, geo);
     }
 }
 
@@ -197,7 +192,9 @@ internal sealed class LvMeter : Control
     /// <paramref name="marker"/> (NaN hides it).</summary>
     public void Set(double from, double to, IBrush ink, double marker)
     {
-        _l = Math.Clamp(Math.Min(from, to), 0, 1); _r = Math.Clamp(Math.Max(from, to), 0, 1); _ink = ink; _mark = marker;
+        double l = Math.Clamp(Math.Min(from, to), 0, 1), r = Math.Clamp(Math.Max(from, to), 0, 1);
+        if (l == _l && r == _r && ReferenceEquals(ink, _ink) && marker.Equals(_mark)) return;   // fed at the UI clock
+        (_l, _r, _ink, _mark) = (l, r, ink, marker);
         InvalidateVisual();
     }
 
@@ -216,13 +213,4 @@ internal sealed class LvMeter : Control
         if (!double.IsNaN(_mark))
             ctx.FillRectangle(NotaPalette.TextSecondary, new Rect(Math.Round(Math.Clamp(_mark, 0, 1) * (w - 2)), 0, 2, h), (float)NotaSkin.MapRadius(1));
     }
-}
-
-internal sealed class LvLegend : Control
-{
-    public LvLegend() { Height = 14; Width = 150; }
-
-    public override void Render(DrawingContext ctx)
-        => NotaGraph.Legend(ctx, Bounds.Width, 0, ("input", NotaPalette.TextTertiary, NotaGraph.Mark.Line),
-            ("output", NotaPalette.VizInk, NotaGraph.Mark.Line), ("target", NotaPalette.TextSecondary, NotaGraph.Mark.Dashed));
 }

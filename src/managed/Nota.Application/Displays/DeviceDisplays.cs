@@ -83,4 +83,6 @@ public static partial class DeviceDisplays
     internal static string DbShort(double db) => (db > 0 ? "+" : "") + db.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "DB";
 
     internal static string PctShort(double v01) => Math.Round(v01 * 100).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+
+    internal static string SignedPct(double bi) => (bi > 0 ? "+" : "") + Math.Round(bi * 100).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
 }

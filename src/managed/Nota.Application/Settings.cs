@@ -350,6 +350,10 @@ public sealed class Settings
     /// <summary>Text size step in points (Settings → Appearance, spec 038): one of
     /// <see cref="Application.TextSize.Steps"/>; anything else reads as 0.</summary>
     public int TextSize { get; set; } = Application.TextSize.Default;
+    /// <summary>The interface font family name (Settings → Appearance): any family installed on
+    /// this computer, worn over the app's Geist faces like a skin's font.family. Empty (default) or
+    /// an uninstalled name reads as the app's own font; applied live.</summary>
+    public string UiFont { get; set; } = "";
     /// <summary>Interface language code, lower-case (Settings → Appearance, spec 068): "en" or
     /// "fr". Read at start-up, so a change applies after a restart. An empty, unknown or
     /// hand-edited value reads as English (<see cref="Localization.UiLanguage.Normalize"/>).</summary>

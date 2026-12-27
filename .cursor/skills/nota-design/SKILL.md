@@ -199,8 +199,8 @@ Examples: `specs/072-arrangement-track-sends/mockup.html` (small, one view),
 Reuse before writing: `Knob` (snaps to 34 / 36 / 44 · 24 inline · 28 flat),
 `DeviceCardKit.KnobCell`, `SwitchTrack` / `DeviceCardKit.Switch` (18 × 10),
 `DeviceCardKit.Segments`, `SliderTrack` / `DeviceCardKit.SliderRow` (the value bar),
-`VFader`, `MiniFader`, `PanBar`, `DragNumber`, `PerformWheel`, `MeterBar` / `StereoMeter` /
-`GrMeter`, `ValueEntry` / `ValueText`, `Glyph`, `NaBadge`. Sizes and specs: `DESIGN.md`
+`VFader`, `MiniFader`, `PanBar`, `DragNumber`, `PerformWheel`, `MeterBar`,
+`ValueEntry` / `ValueText`, `Glyph`, `NaBadge`. Sizes and specs: `DESIGN.md`
 § Buttons, § Knobs, sliders, meters and wheels, § Fields.
 
 **Never create a plain `TextBox` or `NumericUpDown`**: without a Nota class it has the stock

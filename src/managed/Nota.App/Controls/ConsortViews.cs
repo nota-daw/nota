@@ -11,7 +11,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -98,10 +100,9 @@ internal static class ConsortJacks
 internal readonly record struct ConsortCable(int Slot, int Src, int Dst, float Depth);
 
 // ---- LFO shape glyphs: 0 sine, 1 ramp up, 2 ramp down, 3 square, 4 S&H, 5 smooth random ----
-internal sealed class ConsortLfoIcon : Control
+internal sealed class ConsortLfoIcon : StrokeIcon
 {
     private readonly int _s;
-    public IBrush Stroke { get; set; } = NotaPalette.TextTertiary;
     public ConsortLfoIcon(int shape, double w = 16, double h = 8) { _s = shape; Width = w; Height = h; }
     public override void Render(DrawingContext ctx)
     {
@@ -167,57 +168,41 @@ internal sealed class ConsortJackDot : Control
 }
 
 // ---- dual transistor-ladder response: L (slate) / R (neutral ink) or the series HP→LP curve ----
-internal sealed class ConsortFilterCurve : FilterGraphBase
+internal sealed class ConsortFilterCurve : CutoffGraph
 {
-    private double _cut = 0.5, _reso, _space, _comp;
+    private double _space, _comp;
     private int _mode = 1;
-    private bool _drag;
-    public Action<double, double>? Changed;
-    public event Action? DragStarted;
-    public event Action? DragEnded;
-    public ConsortFilterCurve() { Cursor = new Cursor(StandardCursorType.Hand); ClipToBounds = true; }
+    public ConsortFilterCurve() { ClipToBounds = true; }
 
     public void Set(double cutNorm, double resoNorm, double spacingOct, int mode, bool bassComp)
-    { _cut = cutNorm; _reso = resoNorm; _space = spacingOct; _mode = mode; _comp = bassComp ? 1 : 0; InvalidateVisual(); }
+    {
+        Put(cutNorm, resoNorm);
+        double comp = bassComp ? 1 : 0;
+        if ((spacingOct, mode, comp) == (_space, _mode, _comp)) return;
+        (_space, _mode, _comp) = (spacingOct, mode, comp);
+        InvalidateVisual();
+    }
 
     // The shared filter graph (#531) over 20 Hz … 20 kHz. The two ladders: the curve is what
     // comes out (HP into LP in series, else the right / second ladder), the first ladder a
     // thin line under it; the axis lights the first ladder's cutoff, the one the handle sets.
     protected override (double Lo, double Hi) Span => (20.0, 20000.0);
     protected override (double Top, double Bottom) DbSpan => (18.0, -42.0);
-    protected override double CutoffHz => 20 * Math.Pow(1000, _cut);
-    private double CutB => Math.Clamp(_cut + _space / 10.0, -0.5, 1.5);   // spacing in decades of the 3-decade axis
-    private static double Xn(double hz) => Math.Log(hz / 20) / Math.Log(1000);
+    protected override double CutoffHz => new LogAxis(20, 20000).Hz(Cut);
+    private double CutB => Math.Clamp(Cut + _space / 10.0, -0.5, 1.5);   // spacing in decades of the 3-decade axis
+    private static double Xn(double hz) => new LogAxis(20, 20000).At(hz);
     private static double Wr(double xn, double cn) => Math.Pow(1000, xn - cn);
     protected override double ResponseDb(double hz)
     {
         double x = Xn(hz);
-        return _mode == 0 ? Db(Mag(Wr(x, _cut), true) * Mag(Wr(x, CutB), false)) : Db(Mag(Wr(x, CutB), false));
+        return _mode == 0 ? Db(Mag(Wr(x, Cut), true) * Mag(Wr(x, CutB), false)) : Db(Mag(Wr(x, CutB), false));
     }
-    private double FirstDb(double hz) => Db(Mag(Wr(Xn(hz), _cut), _mode != 1));
-
-    private void Apply(PointerEventArgs e)
-    {
-        var r = PlotRect; if (r.Width <= 0 || r.Height <= 0) return;
-        var p = e.GetPosition(this);
-        _cut = Math.Clamp((p.X - r.X) / r.Width, 0, 1);
-        _reso = Math.Clamp(1 - (p.Y - r.Y) / r.Height, 0, 1);
-        Changed?.Invoke(_cut, _reso); InvalidateVisual();
-    }
-    protected override void OnPointerPressed(PointerPressedEventArgs e)
-    { base.OnPointerPressed(e); if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; _drag = Dragging = true; DragStarted?.Invoke(); Apply(e); e.Pointer.Capture(this); e.Handled = true; }
-    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_drag) Apply(e); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { base.OnPointerReleased(e); if (_drag) { _drag = Dragging = false; InvalidateVisual(); DragEnded?.Invoke(); e.Pointer.Capture(null); } }
-
-    // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { if (_drag) { _drag = Dragging = false; InvalidateVisual(); DragEnded?.Invoke(); } base.OnPointerCaptureLost(e); }
+    private double FirstDb(double hz) => Db(Mag(Wr(Xn(hz), Cut), _mode != 1));
 
     // |H| of a 4-pole ladder at ω/ωc = wr (resonance k), low-pass or high-pass tap.
     private double Mag(double wr, bool hp)
     {
-        double k = 4.3 * _reso * 0.95;
+        double k = 4.3 * Reso * 0.95;
         double r2 = 1 - wr * wr, i2 = 2 * wr;
         double r4 = r2 * r2 - i2 * i2, i4 = 2 * r2 * i2;
         double dr = r4 + k, di = i4;
@@ -235,7 +220,7 @@ internal sealed class ConsortFilterCurve : FilterGraphBase
         DrawCurve(ctx, FirstDb, NotaPalette.TextTertiary, fill: false, width: 1.2);
         DrawCurve(ctx, ResponseDb);
         string Hz(double n) => NotaNum.Hz(20 * Math.Pow(1000, n));
-        var lt = NotaGraph.AxisText((_mode == 0 ? "HP " : "L ") + Hz(_cut), NotaPalette.TextTertiary);
+        var lt = NotaGraph.AxisText((_mode == 0 ? "HP " : "L ") + Hz(Cut), NotaPalette.TextTertiary);
         var rt = NotaGraph.AxisText((_mode == 0 ? "LP " : "R ") + Hz(CutB), NotaPalette.TextPrimary);
         ctx.DrawText(lt, new Point(40, 3));
         ctx.DrawText(rt, new Point(w - rt.Width - 4, 3));
@@ -253,7 +238,11 @@ internal sealed class ConsortDelayView : Control
     private bool _ping = true, _digital;
     public ConsortDelayView() { ClipToBounds = true; }
     public void Set(double tl, double tr, double fb, double mix, bool ping, bool digital)
-    { _tl = tl; _tr = tr; _fb = fb; _mix = mix; _ping = ping; _digital = digital; InvalidateVisual(); }
+    {
+        if ((tl, tr, fb, mix, ping, digital) == (_tl, _tr, _fb, _mix, _ping, _digital)) return;
+        (_tl, _tr, _fb, _mix, _ping, _digital) = (tl, tr, fb, mix, ping, digital);
+        InvalidateVisual();
+    }
 
     public override void Render(DrawingContext ctx)
     {
@@ -301,39 +290,46 @@ internal sealed class ConsortStepGrid : Control
     private static Typeface NumFace => NotaFonts.Measure;   // values role (spec 091): read live
     private readonly int[] _type = new int[16];
     private int _len = 16, _play = -1, _ratchet = 3;
-    private bool _drag; private int _last = -1;
+    private readonly ValueGrab _grab;
+    private readonly Dictionary<int, int> _found = new();   // the steps this drag painted, and what they were
+    private int _last = -1;
     public event Action<int, bool>? Paint;      // (step, erase = right-button / Alt)
     public event Action? PaintStarted;
+    public event Action<int, int>? PaintedBack; // (step, the type it had): Esc
     public event Action? PaintEnded;
-    public ConsortStepGrid() { Cursor = new Cursor(StandardCursorType.Hand); }
+    public ConsortStepGrid()
+    {
+        Cursor = new Cursor(StandardCursorType.Hand);
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); PaintEnded?.Invoke(); });
+    }
     public void Set(ReadOnlySpan<int> types, int len, int play, int ratchet)
     {
-        for (int i = 0; i < 16; i++) _type[i] = types[i];
+        if (types[..16].SequenceEqual(_type) && (len, play, ratchet) == (_len, _play, _ratchet)) return;
+        types[..16].CopyTo(_type);
         _len = len; _play = play; _ratchet = ratchet; InvalidateVisual();
     }
     private int Hit(Point p) { double cw = Bounds.Width / 16; int i = (int)(p.X / cw); return i >= 0 && i < 16 ? i : -1; }
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        var pp = e.GetCurrentPoint(this).Properties;
-        if (!pp.IsLeftButtonPressed) return;
-        int i = Hit(e.GetPosition(this)); if (i < 0) return;
-        _drag = true; _last = i; PaintStarted?.Invoke();
-        Paint?.Invoke(i, (e.KeyModifiers & KeyModifiers.Alt) != 0);
-        e.Pointer.Capture(this); e.Handled = true;
+        int i = Hit(e.GetPosition(this));
+        if (i < 0 || !_grab.Take(e, () => { foreach (var (step, type) in _found) PaintedBack?.Invoke(step, type); })) return;
+        _found.Clear();
+        PaintStarted?.Invoke();
+        PaintAt(i, e);
+    }
+    private void PaintAt(int step, PointerEventArgs e)
+    {
+        _last = step;
+        _found.TryAdd(step, _type[step]);
+        Paint?.Invoke(step, (e.KeyModifiers & KeyModifiers.Alt) != 0);
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (!_drag) return;
-        int i = Hit(e.GetPosition(this));
-        if (i >= 0 && i != _last) { _last = i; Paint?.Invoke(i, (e.KeyModifiers & KeyModifiers.Alt) != 0); }
+        if (_grab.Held && Hit(e.GetPosition(this)) is var i and >= 0 && i != _last) PaintAt(i, e);
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { base.OnPointerReleased(e); if (_drag) { _drag = false; InvalidateVisual(); PaintEnded?.Invoke(); e.Pointer.Capture(null); } }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { if (_drag) { _drag = false; InvalidateVisual(); PaintEnded?.Invoke(); } base.OnPointerCaptureLost(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
 
     public override void Render(DrawingContext ctx)
     {
@@ -369,10 +365,17 @@ internal sealed class ConsortPitchLane : Control
     public event Action<int, int>? PitchChanged;   // (step, semitones)
     public event Action<int>? DragStarted;
     public event Action<int>? DragEnded;
-    public ConsortPitchLane() { Cursor = new Cursor(StandardCursorType.SizeNorthSouth); ClipToBounds = true; }
+    private readonly ValueGrab _grab;
+    public ConsortPitchLane()
+    {
+        Cursor = new Cursor(StandardCursorType.SizeNorthSouth); ClipToBounds = true;
+        _grab = new ValueGrab(this, () => { int step = _dragStep; _dragStep = -1; InvalidateVisual(); DragEnded?.Invoke(step); });
+    }
     public void Set(ReadOnlySpan<int> pitch, ReadOnlySpan<int> types, int len, int play, bool arp)
     {
-        for (int i = 0; i < 16; i++) { _p[i] = pitch[i]; _t[i] = types[i]; }
+        if (pitch[..16].SequenceEqual(_p) && types[..16].SequenceEqual(_t) && (len, play, arp) == (_len, _play, _arp)) return;
+        pitch[..16].CopyTo(_p);
+        types[..16].CopyTo(_t);
         _len = len; _play = play; _arp = arp; InvalidateVisual();
     }
     private double Top => 14;
@@ -380,26 +383,19 @@ internal sealed class ConsortPitchLane : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         var pt = e.GetPosition(this);
-        double cw = Bounds.Width / 16; int i = Math.Clamp((int)(pt.X / cw), 0, 15);
+        int i = Math.Clamp((int)(pt.X / (Bounds.Width / 16)), 0, 15), found = _p[i];
+        if (!_grab.Take(e, () => Put(i, found))) return;
         _dragStep = i; DragStarted?.Invoke(i);
-        int v = e.ClickCount == 2 ? 0 : PitchAt(pt.Y);
-        _p[i] = v; PitchChanged?.Invoke(i, v); InvalidateVisual();
-        e.Pointer.Capture(this); e.Handled = true;
+        Put(i, e.ClickCount == 2 ? 0 : PitchAt(pt.Y));
     }
+    private void Put(int step, int pitch) { _p[step] = pitch; PitchChanged?.Invoke(step, pitch); InvalidateVisual(); }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_dragStep < 0) return;
-        int v = PitchAt(e.GetPosition(this).Y);
-        if (v != _p[_dragStep]) { _p[_dragStep] = v; PitchChanged?.Invoke(_dragStep, v); InvalidateVisual(); }
+        if (_grab.Held && PitchAt(e.GetPosition(this).Y) is var v && v != _p[_dragStep]) Put(_dragStep, v);
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { base.OnPointerReleased(e); if (_dragStep >= 0) { DragEnded?.Invoke(_dragStep); _dragStep = -1; InvalidateVisual(); e.Pointer.Capture(null); } }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { if (_dragStep >= 0) { DragEnded?.Invoke(_dragStep); _dragStep = -1; InvalidateVisual(); } base.OnPointerCaptureLost(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
 
     public override void Render(DrawingContext ctx)
     {
@@ -453,6 +449,7 @@ internal sealed class ConsortJackField : Control
     private readonly bool _list;
     private readonly Dictionary<(bool, int), Point> _pos = new();
     private IReadOnlyList<ConsortCable> _cables = Array.Empty<ConsortCable>();
+    private readonly ValueGrab _grab;
     private ConsortJacks.Jack? _from; private Point _drag; private bool _moved;
     private (bool, int)? _hover;
 
@@ -461,9 +458,12 @@ internal sealed class ConsortJackField : Control
     public event Action<ConsortJacks.Jack, Control>? Context;  // right-click
 
     public ConsortJackField(List<List<Group>> rowsOrColumns, bool listMode)
-    { _rows = rowsOrColumns; _list = listMode; ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); }
+    {
+        _rows = rowsOrColumns; _list = listMode; ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand);
+        _grab = new ValueGrab(this, () => { _from = null; InvalidateVisual(); });
+    }
 
-    public void SetCables(IReadOnlyList<ConsortCable> cables) { _cables = cables; InvalidateVisual(); }
+    public void SetCables(IReadOnlyList<ConsortCable> cables) { if (cables.SequenceEqual(_cables)) return; _cables = cables; InvalidateVisual(); }
 
     private void Layout()
     {
@@ -515,12 +515,11 @@ internal sealed class ConsortJackField : Control
         base.OnPointerPressed(e);
         var pt = e.GetCurrentPoint(this);
         var j = HitJack(e.GetPosition(this));
-        if (j is null) return;
+        if (j is null || _grab.Held) return;
         if (pt.Properties.IsRightButtonPressed) { Context?.Invoke(j.Value, this); e.Handled = true; return; }
-        if (!pt.Properties.IsLeftButtonPressed) return;
-        if ((e.KeyModifiers & KeyModifiers.Alt) != 0) { Pull?.Invoke(j.Value); e.Handled = true; return; }
-        _from = j; _drag = e.GetPosition(this); _moved = false;
-        e.Pointer.Capture(this); e.Handled = true; InvalidateVisual();
+        if (pt.Properties.IsLeftButtonPressed && (e.KeyModifiers & KeyModifiers.Alt) != 0) { Pull?.Invoke(j.Value); e.Handled = true; return; }
+        if (!_grab.Take(e, () => { })) return;   // a loose cable has changed nothing yet
+        _from = j; _drag = e.GetPosition(this); _moved = false; InvalidateVisual();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -536,16 +535,10 @@ internal sealed class ConsortJackField : Control
     {
         base.OnPointerReleased(e);
         if (_from is not { } f) return;
+        _grab.LetGo();
         var t = HitJack(e.GetPosition(this));
         if (t is { } to && to.Out != f.Out) { if (f.Out) Connect?.Invoke(f.Index, to.Index); else Connect?.Invoke(to.Index, f.Index); }
         else if (!_moved) Context?.Invoke(f, this);
-        _from = null; e.Pointer.Capture(null); InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_from is not null) { _from = null; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
     }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); if (_hover != null) { _hover = null; InvalidateVisual(); } }
 
@@ -658,7 +651,7 @@ internal sealed class ConsortPatchMatrix : Control, IValueEntryHost
     private int[] _rows = Array.Empty<int>(), _cols = Array.Empty<int>();
     private IReadOnlyList<ConsortCable> _cables = Array.Empty<ConsortCable>();
     private const double HeadH = 16, RowHdrW = 78;
-    private (int r, int c)? _drag; private double _dragY, _dragV;
+    private readonly RouteDrag _drag;
 
     public event Action<int, int, float>? DepthChanged;   // (src, dst, depth) — creates the cable when missing
     public event Action<int, int>? Removed;               // (src, dst)
@@ -666,7 +659,12 @@ internal sealed class ConsortPatchMatrix : Control, IValueEntryHost
     public event Action<int, int>? GestureEnd;
     public event Action<bool, int, Rect>? HeaderClicked;  // (isRow, index, rect)
 
-    public ConsortPatchMatrix() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); ValueEntry.AttachHost(this); }
+    public ConsortPatchMatrix()
+    {
+        ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); ValueEntry.AttachHost(this);
+        _drag = new RouteDrag(this, (s, d) => Find(s, d)?.Depth, (s, d, v) => DepthChanged?.Invoke(s, d, v), (s, d) => Removed?.Invoke(s, d),
+            (s, d) => GestureBegin?.Invoke(s, d), (s, d) => GestureEnd?.Invoke(s, d));
+    }
 
     // ---- typed entry ------------------------------------------------------------
     private readonly Dictionary<(int s, int d), ValueField> _fields = new();
@@ -712,7 +710,11 @@ internal sealed class ConsortPatchMatrix : Control, IValueEntryHost
             return list;
         }
     }
-    public void Set(int[] rows, int[] cols, IReadOnlyList<ConsortCable> cables) { _rows = rows; _cols = cols; _cables = cables; InvalidateVisual(); }
+    public void Set(int[] rows, int[] cols, IReadOnlyList<ConsortCable> cables)
+    {
+        if (rows.AsSpan().SequenceEqual(_rows) && cols.AsSpan().SequenceEqual(_cols) && cables.SequenceEqual(_cables)) return;
+        _rows = rows; _cols = cols; _cables = cables; InvalidateVisual();
+    }
 
     private double RowH => _rows.Length == 0 ? 0 : (Bounds.Height - HeadH) / _rows.Length;
     private double ColW => _cols.Length == 0 ? 0 : (Bounds.Width - RowHdrW) / _cols.Length;
@@ -729,35 +731,10 @@ internal sealed class ConsortPatchMatrix : Control, IValueEntryHost
         if (p.X < RowHdrW || p.Y < HeadH) return;
         int ri = (int)((p.Y - HeadH) / RowH), ci = (int)((p.X - RowHdrW) / ColW);
         if (ri < 0 || ri >= _rows.Length || ci < 0 || ci >= _cols.Length) return;
-        int s = _rows[ri], d = _cols[ci];
-        var cur = Find(s, d);
-        _drag = (ri, ci); _dragY = p.Y; _dragV = cur?.Depth ?? 0;
-        GestureBegin?.Invoke(s, d);
-        if (cur == null) { _dragV = 0.5; DepthChanged?.Invoke(s, d, 0.5f); }
-        e.Pointer.Capture(this); e.Handled = true;
+        _drag.Press(e, _rows[ri], _cols[ci]);
     }
-    protected override void OnPointerMoved(PointerEventArgs e)
-    {
-        base.OnPointerMoved(e);
-        if (_drag is not { } dg) return;
-        double y = e.GetPosition(this).Y;
-        bool fine = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0;
-        _dragV = Math.Clamp(_dragV + (_dragY - y) / (fine ? 1000.0 : 100.0), -1, 1); _dragY = y;
-        DepthChanged?.Invoke(_rows[dg.r], _cols[dg.c], (float)Math.Round(_dragV * 100) / 100f);
-    }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        base.OnPointerReleased(e);
-        if (_drag is not { } dg) return;
-        GestureEnd?.Invoke(_rows[dg.r], _cols[dg.c]);
-        _drag = null; InvalidateVisual(); e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag is { } dg) { GestureEnd?.Invoke(_rows[dg.r], _cols[dg.c]); _drag = null; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); _drag.Move(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _drag.LetGo(); }
 
     public override void Render(DrawingContext ctx)
     {
