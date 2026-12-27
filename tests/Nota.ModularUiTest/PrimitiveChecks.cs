@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nota.App;
+using Nota.App.Features.Preferences;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Samples;
@@ -24,6 +25,7 @@ internal static class PrimitiveChecks
         Switches(check, pump);
         Keys(check, pump);
         Colours(check, pump);
+        Accents(check, pump);
         Sleeping(check, pump);
         Searching(check, pump);
         Texts(check, pump);
@@ -242,6 +244,62 @@ internal static class PrimitiveChecks
             s.Window.MouseUp(s.At(surface, 120, 8), MouseButton.Left);
             surface.RemoveHandler(InputElement.PointerPressedEvent, Pressed);
         }
+    }
+
+    // Esc on a drag in the Custom popover: closing it then keeps the accent that was accepted before the drag.
+    private static void Accents(Action<bool, string> check, Action pump)
+    {
+        var worn = NotaThemeService.Accent;
+        try
+        {
+            foreach (bool picked in new[] { false, true })
+            {
+                var settings = new Remembered();
+                NotaThemeService.SetAccent(new AccentChoice("aqua"));
+                var anchor = new Button { Content = "Custom" };
+                using var s = new Stage(anchor, pump);
+                var popover = new AccentPopover(settings);
+                popover.Open(anchor);
+                pump();
+                var body = popover.Body;
+                var picker = body.GetVisualDescendants().OfType<ColourPicker>().Single();
+                var top = TopLevel.GetTopLevel(body)!;
+                Point At(double x, double y) => picker.Children[0].TranslatePoint(new Point(x, y), top)!.Value;
+                string Shown() => string.Join(" ", body.GetVisualDescendants().Select(v => v switch
+                {
+                    TextBox t => t.Text, TextBlock t => t.Text, Border { Background: ISolidColorBrush b } => $"{b.Color}", _ => null,
+                }).Where(t => t is not null));
+                if (picked) { top.MouseDown(At(150, 40), MouseButton.Left); top.MouseUp(At(150, 40), MouseButton.Left); pump(); }
+                var (was, shown) = (NotaThemeService.Accent, Shown());
+                top.MouseDown(At(90, 20), MouseButton.Left);
+                top.MouseMove(At(190, 30), RawInputModifiers.LeftMouseButton);
+                pump();
+                bool moved = NotaThemeService.Accent != was;
+                // Here the popover is a layer of the window and its keys never reach one. On a desktop it is a window itself.
+                foreach (var key in new[] { InputElement.KeyDownEvent, InputElement.KeyUpEvent })
+                    top.RaiseEvent(new KeyEventArgs { RoutedEvent = key, Key = Key.Escape, PhysicalKey = PhysicalKey.Escape });
+                bool open = popover.IsOpen;
+                if (open) top.MouseUp(At(190, 30), MouseButton.Left);
+                pump();
+                string who = picked ? "a colour picked before" : "a preset";
+                check(moved && open && NotaThemeService.Accent == was && Shown() == shown, $"Accent: Esc on a drag goes back to {who} ({moved}, open {open}, {was} -> {NotaThemeService.Accent}; {shown} -> {Shown()})");
+                popover.Close();
+                pump();
+                check(NotaThemeService.Accent == was && settings.Saves == (picked ? 1 : 0), $"Accent: and closing keeps it ({NotaThemeService.Accent}, {settings.Saves} saved)");
+            }
+        }
+        finally { NotaThemeService.SetAccent(worn); pump(); }
+    }
+
+    private sealed class Remembered : ISettingsService
+    {
+        public int Saves;
+        public Settings Current { get; } = new() { CustomAccent = "#3366CC" };
+        public event Action? Changed { add { } remove { } }
+        public void Save() => Saves++;
+        public string ResolvedSamplesFolder() => "";
+        public string ResolvedProjectsFolder() => "";
+        public string PresetsFolder() => "";
     }
 
     // A section that is switched off and on again across a theme change has the colours of a fresh one.

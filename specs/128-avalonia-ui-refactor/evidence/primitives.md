@@ -11,6 +11,7 @@ A shared control takes one pick for one press, and keeps it when the theme or th
 | Whether a switch is on, and who is told | ToggleSwitch | `--primitives` |
 | The key and mode that are picked | KeyPicker | `--primitives` |
 | A drag in the colour picker, its end and Esc | ValueGrab (a copy in ColourPicker before) | `--primitives` |
+| The accent the Custom popover keeps when it closes | AccentPopover (taken out of PreferencesWindow), AccentPreview | `--primitives`, DisplayTests |
 | Swapping a whole list with one notification | BulkObservableCollection | PrimitivesTests |
 | A text in XAML: the language, then English, then the key | Loc, through TExtension | `--primitives` |
 
@@ -32,6 +33,10 @@ Five checks failed on the base.
   move, in the area and in the hue strip.
 - `BulkObservableCollection.ReplaceAll` cleared the list before it read the new items. A list could not be swapped for a
   part of itself, and one whose source failed was left empty with nobody told. No caller does either today.
+
+Two more came from the review. Esc on a drag in the Custom popover took the picker's own colour for a pick: with a
+preset worn and an earlier custom colour remembered, closing the popover then saved that colour. It now goes back to
+what was accepted before the drag. Two checks failed on the code before.
 
 ## Read, and left as it is
 

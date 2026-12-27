@@ -29,6 +29,8 @@ internal sealed class ColourPicker : StackPanel
 
     /// <summary>Raised on every step of a drag, with the colour (0xRRGGBB).</summary>
     public event Action<uint>? ColourChanged;
+    /// <summary>A drag begins, before its first colour; Esc took one back, after the colour from before it.</summary>
+    public event Action? DragStarted, DragTakenBack;
 
     public ColourPicker()
     {
@@ -140,7 +142,9 @@ internal sealed class ColourPicker : StackPanel
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
             var (h, s, v) = (Owner._h, Owner._s, Owner._v);
-            if (_grab.Take(e, () => Owner.Picked(h, s, v))) PickAt(e.GetPosition(this));
+            if (!_grab.Take(e, () => { Owner.Picked(h, s, v); Owner.DragTakenBack?.Invoke(); })) return;
+            Owner.DragStarted?.Invoke();
+            PickAt(e.GetPosition(this));
         }
 
         protected override void OnPointerMoved(PointerEventArgs e)
