@@ -102,7 +102,9 @@ svg text{font-family:Geist;font-feature-settings:"tnum"}
 .steps div{display:flex;justify-content:space-between}.steps .now{color:var(--TextPrimary)}.steps .done{color:var(--TextSecondary)}
 .note{color:var(--TextMuted)}.err{color:var(--DangerBright)}
 .foot{border-top:1px solid var(--Seam);padding:8px 12px;display:flex;align-items:center;gap:8px;color:var(--TextTertiary);font-size:10px;flex:none}
-.foot b{color:var(--TextSecondary);font-weight:500}
+.made{color:var(--TextSecondary);font-size:11px}.made a{color:var(--TextPrimary);text-decoration:underline;text-underline-offset:2px}.foot .link:disabled{color:var(--TextDisabled)}
+.terms{display:grid;gap:6px;color:var(--TextMuted)}.terms b{color:var(--TextPrimary);font-weight:500}.terms ul{margin:0;padding-left:14px;display:grid;gap:4px}.terms .link{margin:0;justify-self:start}
+.legal{height:auto;min-height:300px;overflow:auto}.legal p{margin:8px 0 0}.legal b{font-weight:500}
 .opt{border-radius:7px;background:var(--SurfaceDeep);padding:9px 10px;display:grid;gap:3px;outline:1px solid transparent;text-align:left;width:100%}
 .opt.on{outline-color:var(--TextPrimary)}.opt b{font-weight:600}.opt span{color:var(--TextMuted)}
 </style>
@@ -146,7 +148,8 @@ svg text{font-family:Geist;font-feature-settings:"tnum"}
 </div>
 <script>
 const q=new URLSearchParams(location.search);
-const S={theme:q.get('theme')||'dark',kind:q.get('kind')||'loop',state:q.get('state')||'results',bars:+(q.get('bars')||4),sel:0,play:-1,only:true,group:+(q.get('group')||0),desc:q.get('desc')||'typical',sug:q.has('sug')?q.get('sug')==='1':null,find:q.get('find')||'',text:{}};
+const S={theme:q.get('theme')||'dark',kind:q.get('kind')||'loop',state:q.get('state')||'results',bars:+(q.get('bars')||4),sel:0,play:-1,only:true,group:+(q.get('group')||0),desc:q.get('desc')||'typical',sug:q.has('sug')?q.get('sug')==='1':null,find:q.get('find')||'',text:{},model:q.get('model')==='step'?'step':'flash'};
+S.pick=q.get('pick')||S.model;S.made=S.model;S.have=q.has('have')?q.get('have').split(',').filter(Boolean):['setup','terms'].includes(S.state)?[]:[S.model];
 const KINDS={
  loop:{n:'Loop',p:'Jungle, chopped amen, dusty, fast, ghost snares',file:'Jungle break',track:'Break',col:5,mode:'Beats'},
  melody:{n:'Melody',p:'Synth arpeggio, warm, hopeful, soft attack',file:'Analog arp',track:'Arp',col:6,mode:'Complex'},
@@ -233,11 +236,23 @@ function drawEd(){
  $('edw').innerHTML=s}
 const seg=(o,v,k,fill)=>`<div class="seg ${fill?'fill':''}" data-k="${k}">${o.map(([a,b])=>`<button data-v="${a}" class="${String(a)===String(v)?'on':''}">${b}</button>`).join('')}</div>`;
 const caret='<svg class="i" style="width:10px;height:10px" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg>';
+const VIEWS=['setup','models','terms'];
+/* The two models. `terms`: has to be accepted before the download. */
+const MODELS={
+ flash:{n:'ACE Music V1 Flash',size:'6.0 GB',need:'8 GB of graphics memory',about:'Best for loops and melodies.',lic:'Its own terms',terms:1},
+ step:{n:'ACE-Step 1.5',size:'5.6 GB',need:'12 GB of graphics memory',about:'Open license. Weaker at melodies.',lic:'MIT license'}};
+const foot=m=>m==='flash'?'<span class="made"><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> V1 Flash</span>':`<span class="made">${MODELS[m].n}</span>`;
+function models(){
+ const first=S.state==='setup',m=MODELS[S.pick],have=S.have.includes(S.pick);
+ let h=first?'<div>Audio is made by an AI model on this computer. Your prompts, lyrics and audio stay here.</div>':'<div class="lab" style="margin:0">Model<button class="link" data-go="ready">Back</button></div>';
+ h+=`<div class="res" role="radiogroup" aria-label="Model">${Object.entries(MODELS).map(([k,x])=>`<button class="opt ${k===S.pick?'on':''}" role="radio" aria-checked="${k===S.pick}" data-m="${k}"><b>${x.n}</b><span>${x.about}</span><span>Needs ${x.need}</span><span>${S.have.includes(k)?(k===S.model&&!first?'In use':'Installed'):x.size+' to download'}, ${x.lic[0]==='I'?'its own terms':x.lic}</span></button>`).join('')}</div><div class="kv">This computer<b>GeForce RTX 3060, 12 GB</b></div>`;
+ if(have)return h+(S.pick===S.model?'':`<button class="go" data-use>Use this model</button>`)+'<div class="note">Your description and settings stay when you change the model.</div>';
+ if(m.terms)h+=`<div class="terms"><b>Before you download</b><ul><li>You can use the results commercially.</li><li>A company earning over $500,000 a year needs its own agreement with the authors.</li><li>Do not train other AI models on the results.</li><li>Do not imitate a real singer without their consent.</li></ul><button class="link" data-go="terms">Read the full terms</button></div>`;
+ return h+`<button class="go" data-use>${m.terms?'Accept and download':'Download'}</button><div class="note">${first?'You can change or remove the model later in Settings, Downloads, AI models.':MODELS[S.model].n+' stays in use until the download is complete.'}</div>`}
+const terms=()=>`<div class="lab" style="margin:0">ACE Music V1 Flash terms<button class="link" data-go="${S.have.length?'models':'setup'}">Back</button></div><div class="field legal" tabindex="0"><b>ACE Music v1 Flash Community License Agreement</b><p>The full text is shown here, as the authors publish it.</p>${['Definitions','Grant of rights','Distribution and attribution','Commercial use','Restrictions','Intellectual property and outputs','Disclaimer and limitation of liability','Term and termination','Governing law','Third-party components','Versions'].map((x,i)=>`<p>${i+1}. ${x}</p>`).join('')}<p>Exhibit A: Acceptable Use Policy</p><p>Exhibit B: Third-party notices</p></div>${S.have.includes('flash')?'<div class="note">You accepted these terms on 27 Dec 2026.</div>':'<button class="go" data-use>Accept and download</button>'}`;
 function body(){
  const k=KINDS[S.kind],v=S.kind==='vocal';let h='';
- if(S.state==='setup'){
-  $('body').innerHTML=`<div>Audio is made by an AI model on this computer. Your prompts, lyrics and audio stay here.</div><div class="res"><button class="opt on"><b>Standard, 5.6 GB</b><span>Loops, melodies and vocals. Needs a graphics card with 8 GB, or a Mac with 16 GB.</span></button><button class="opt"><b>Compact, 3.3 GB</b><span>The same features, simpler results. Needs 6 GB.</span></button></div><div class="kv">This computer<b>GeForce RTX 3060, 12 GB</b></div><button class="go">Download</button><div class="note">You can remove the model later in Settings, Downloads, AI models.</div>`;
-  $('foot').innerHTML='ACE-Step 1.5, MIT license';return}
+ if(VIEWS.includes(S.state)){$('body').innerHTML=S.state==='terms'?terms():models();$('foot').innerHTML=foot(S.state==='models'?S.model:S.pick);return}
  h+=seg(Object.entries(KINDS).map(([a,b])=>[a,b.n]),S.kind,'kind',1);
  h+=`<div><div class="lab">Description<button class="link ${open()?'on':''}" data-sug aria-pressed="${open()}">Suggestions</button></div><textarea class="field" id="desc" rows="3" aria-label="Description" placeholder="Describe the sound, or pick from the suggestions">${S.text[S.kind].replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>${open()?`<div class="sug">${seg(IDEAS[S.kind].map((g,i)=>[i,g.n]),S.group,'group',1)}<div id="chips">${chips()}</div></div>`:''}</div>`;
  if(v)h+=`<div><div class="lab">Lyrics</div><textarea class="field" rows="5" aria-label="Lyrics">[Verse]\nCity lights are falling slow\nHold me where the rivers go\n[Chorus]\nStay until the morning</textarea></div><div class="rows"><div class="row"><span>Language</span><button class="drop">English ${caret}</button></div><div class="row"><span>Voice only</span><div class="val"><button class="sw ${S.only?'on':''}" data-t="only" aria-label="Voice only"></button><i>${S.only?'A cappella, no backing':'Keeps the backing music'}</i></div></div></div>`;
@@ -246,20 +261,24 @@ function body(){
  h+=`<div class="row"><span>Variations</span>${seg([[1,1],[2,2],[4,4]],4,'n',1)}</div></div>`;
  if(S.state==='generating')h+=`<button class="go">Cancel</button><div class="prog"><div style="width:42%"></div></div><div class="steps"><div class="done"><span>Composing</span><span>Done</span></div><div class="now"><span>Making audio</span><span>2 of 4</span></div>${v&&S.only?'<div><span>Separating the voice</span></div>':''}<div><span>Fitting to the grid</span></div></div>`;
  else h+=`<button class="go" ${words().length?'':'disabled'}>${S.state==='results'?'Generate again':'Generate'}</button>`;
- if(S.state==='error')h+=`<div class="err">The graphics card ran out of memory. Close other apps that use it, or switch to the Compact model.</div><button class="link" style="margin:0;justify-self:start">Switch to Compact</button>`;
- if(S.state==='results'){h+='<div class="hr"></div><div class="res">';for(let i=0;i<4;i++)h+=`<div class="card ${i===S.sel?'sel':''}" data-i="${i}"><div class="top"><button class="play ${i===S.play?'on':''}" data-p="${i}" aria-label="Play variation ${i+1}"><svg class="i f" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="${i===S.play?'M6 6h12v12H6z':'M7 4l13 8-13 8z'}"/></svg></button><svg class="w" viewBox="0 0 270 34" preserveAspectRatio="none">${Array.from({length:bars()+1},(_,b)=>`<path d="M${b*270/bars()} 0V34" stroke="${C('GridBar')}"/>`).join('')}${wave(0,2,270,30,i+2,S.kind,C(i===S.play?'Accent':'VizInk'),135)}</svg></div><div class="meta"><span class="ok">${bars()} bars</span><span>Heard ${HEARD[S.kind][i]}</span><button>${i===S.sel?'Placed':'Replace'}</button></div></div>`;h+='</div><div class="note">Drag a variation to any track or Session slot.</div>'}
- $('body').innerHTML=h;$('foot').innerHTML='<b>Standard</b><span>On this computer</span><button class="link">Model</button>'}
-function strip(){const g=(l,k,o)=>`<div>${l}${seg(o,S[k],k)}</div>`;$('strip').innerHTML=g('Theme','theme',[['dark','Dark'],['light','Light']])+g('State','state',[['setup','First use'],['ready','Ready'],['generating','Generating'],['results','Results'],['error','Error']])+g('Kind','kind',Object.entries(KINDS).map(([a,b])=>[a,b.n]))+g('Description','desc',[['empty','Empty'],['typical','Typical'],['long','Long']])}
+ if(S.state==='error')h+=`<div class="err">The graphics card ran out of memory. ${S.model==='flash'?'Close other apps that use it, or choose a shorter length.</div>':'Close other apps that use it, choose a shorter length, or switch to ACE Music V1 Flash, which needs less.</div><button class="link" style="margin:0;justify-self:start" data-go="models">Change model</button>'}`;
+ if(S.state==='results'){h+='<div class="hr"></div><div class="res">';for(let i=0;i<4;i++)h+=`<div class="card ${i===S.sel?'sel':''}" data-i="${i}"><div class="top"><button class="play ${i===S.play?'on':''}" data-p="${i}" aria-label="Play variation ${i+1}"><svg class="i f" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="${i===S.play?'M6 6h12v12H6z':'M7 4l13 8-13 8z'}"/></svg></button><svg class="w" viewBox="0 0 270 34" preserveAspectRatio="none">${Array.from({length:bars()+1},(_,b)=>`<path d="M${b*270/bars()} 0V34" stroke="${C('GridBar')}"/>`).join('')}${wave(0,2,270,30,i+2,S.kind,C(i===S.play?'Accent':'VizInk'),135)}</svg></div><div class="meta"><span class="ok">${bars()} bars</span><span>Heard ${HEARD[S.kind][i]}</span><button>${i===S.sel?'Placed':'Replace'}</button></div></div>`;h+=`</div><div class="note">Made with ${MODELS[S.made||S.model].n}. `+'Drag a variation to any track or Session slot.</div>'}
+ $('body').innerHTML=h;$('foot').innerHTML=foot(S.model)+`<button class="link" data-go="models" ${S.state==='generating'?'disabled':''}>Model</button>`}
+function strip(){const g=(l,k,o)=>`<div>${l}${seg(o,S[k],k)}</div>`;$('strip').innerHTML=g('Theme','theme',[['dark','Dark'],['light','Light']])+g('State','state',[['setup','First use'],['terms','Terms'],['models','Change model'],['ready','Ready'],['generating','Generating'],['results','Results'],['error','Error']])+g('Model','model',[['flash','Flash'],['step','ACE-Step']])+g('Kind','kind',Object.entries(KINDS).map(([a,b])=>[a,b.n]))+g('Description','desc',[['empty','Empty'],['typical','Typical'],['long','Long']])}
 function draw(){document.documentElement.dataset.theme=S.theme;strip();const t=$('body').scrollTop,gl=$('glist')?$('glist').scrollTop:0;body();$('body').scrollTop=t;if($('glist'))$('glist').scrollTop=gl;drawArr();drawEd();
  const r=S.state==='results';$('gcount').textContent=r?4:0;$('gfiles').innerHTML=r?[1,2,3,4].map(i=>`<div class="li sub" style="padding-left:34px">${KINDS[S.kind].file} ${i}</div>`).join(''):''}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-v]'),p=e.target.closest('[data-p]'),c=e.target.closest('[data-i]'),t=e.target.closest('[data-t]'),go=e.target.closest('.go');
- if(b){const k=b.parentNode.dataset.k,v=b.dataset.v;if(k==='bars')S.bars=v==='sel'?4:+v;else if(k==='group')S.group=+v;else if(k in S)S[k]=v;if(k==='kind'){S.group=0;S.find=''}if(k==='desc')setText()}
+ if(b){const k=b.parentNode.dataset.k,v=b.dataset.v;if(k==='bars')S.bars=v==='sel'?4:+v;else if(k==='group')S.group=+v;else if(k in S)S[k]=v;if(k==='kind'){S.group=0;S.find=''}if(k==='desc')setText();
+  if(k==='state'||k==='model'){S.from=null;S.made=S.model;S.have=['setup','terms'].includes(S.state)?[]:[S.model];S.pick=S.state==='terms'?'flash':S.model}}
+ else if(e.target.closest('[data-m]'))S.pick=e.target.closest('[data-m]').dataset.m;
+ else if(e.target.closest('[data-go]')){const to=e.target.closest('[data-go]').dataset.go;if(!VIEWS.includes(S.state))S.from=S.state==='results'?'results':'ready';S.state=to==='ready'?S.from||'ready':to;if(S.state==='models'&&!S.have.includes(S.model))S.have.push(S.model)}
+ else if(e.target.closest('[data-use]')){if(!S.have.includes(S.pick))S.have.push(S.pick);S.model=S.pick;S.state=S.from||'ready'}
  else if(e.target.closest('[data-c]'))pick(e.target.closest('[data-c]').dataset.c);
  else if(e.target.closest('[data-sug]'))S.sug=!open();
  else if(p)S.play=S.play===+p.dataset.p?-1:+p.dataset.p;
  else if(c)S.sel=+c.dataset.i;
  else if(t)S.only=!S.only;
- else if(go)S.state={setup:'ready',generating:'ready'}[S.state]||'generating';
+ else if(go){S.state=S.state==='generating'?'ready':'generating';S.made=S.model}
  else return;draw();if(b&&['group','kind','state','desc'].includes(b.parentNode.dataset.k))show()});
 document.addEventListener('input',e=>{
  if(e.target.id==='find'){S.find=e.target.value;$('glist').innerHTML=genres();$('glist').scrollTop=0;return}

@@ -8,7 +8,7 @@
 
 **Input**: Issue [#1527](https://github.com/nota-daw/nota/issues/1527) "Generate loops, melodies and vocals from a description, fitted to the project's grid, tempo and key".
 
-**Mockup**: [`mockup.html`](mockup.html): the Generate audio panel in the main window, with its first-use, ready, generating, results and error states for Loop, Melody and Vocal, in Studio Dark and Studio Light. Agreed on 2026-12-26; the Sound kind it first showed was then removed, because sound effects are outside the issue's scope. Suggestions under the description were added and agreed on 2026-12-27, with the genre list widened to all of Nota's genre skills at the same time.
+**Mockup**: [`mockup.html`](mockup.html): the Generate audio panel in the main window, with its first-use, ready, generating, results and error states for Loop, Melody and Vocal, in Studio Dark and Studio Light. Agreed on 2026-12-26; the Sound kind it first showed was then removed, because sound effects are outside the issue's scope. Suggestions under the description were added and agreed on 2026-12-27, with the genre list widened to all of Nota's genre skills at the same time. The choice of model, its terms and the ACE Music link were added and agreed on 2026-12-27.
 
 ## Nota Context *(fill in — drives plan and tasks)*
 
@@ -68,15 +68,17 @@ download one and start generating.
 **Why this priority**: nothing can be generated without it, and the download is several
 gigabytes, so the choice must be informed.
 
-**Independent Test**: on a clean profile open the panel, install a model, generate a loop
-with the network off, then remove the model in Settings.
+**Independent Test**: on a clean profile open the panel, read and accept the terms, install the
+default model, generate a loop with the network off, then remove the model in Settings.
 
 **Acceptance Scenarios**:
 
-1. **Given** no model is installed, **When** I open the panel, **Then** I see each choice's download size and hardware need, and nothing downloads until I press Download.
+1. **Given** no model is installed, **When** I open the panel, **Then** I see each choice's download size, hardware need and license, ACE Music V1 Flash is picked, and nothing downloads until I press the download button.
 2. **Given** a download is running, **When** I cancel it, **Then** it stops and no partial model counts as installed.
 3. **Given** the model is installed and the computer is offline, **When** I generate, **Then** it works.
 4. **Given** the computer is below what a choice needs, **When** I look at that choice, **Then** the panel says so before I download.
+5. **Given** ACE Music V1 Flash is picked, **When** I look at it, **Then** I see that it has its own terms, can open them in full, and the button reads Accept and download.
+6. **Given** ACE-Step 1.5 is picked, **When** I press Download, **Then** it downloads without a further agreement, because its license is MIT.
 
 ---
 
@@ -133,7 +135,7 @@ listen to it alone and with the project.
 **Acceptance Scenarios**:
 
 1. **Given** lyrics, a language and a description, **When** I generate a vocal, **Then** the voice sings those lyrics in the project's tempo and key.
-2. **Given** Voice only is on, **When** the result arrives, **Then** it holds the voice without the backing.
+2. **Given** Voice only is on, **When** the result arrives, **Then** it holds the voice without the backing, cut out of a whole song, with either model.
 3. **Given** Voice only is off, **When** the result arrives, **Then** it holds the voice with its backing.
 4. **Given** Voice only needs a further model that is not installed, **When** I turn it on, **Then** I am told its size and asked before it downloads.
 5. **Given** the lyrics are too long for the chosen length, **When** I am about to generate, **Then** the panel warns me and suggests a longer length.
@@ -177,6 +179,28 @@ suggestions, edit it by hand, and generate from it.
 5. **Given** a genre that is not in the list, **When** I type it in the description, **Then** I can generate with it.
 6. **Given** results are shown, **When** I look at the panel, **Then** the suggestions are folded away, and one press brings them back.
 
+---
+
+### User Story 8 - Change the model (Priority: P2)
+
+The default model does not give me the sound I want. I open Model in the panel, switch to the
+other one and generate again from the same description.
+
+**Why this priority**: the two models sound different and have different licenses, so the
+choice belongs to the user. One model is enough for everything else to work.
+
+**Independent Test**: install both models, generate the same loop with each, restart Nota and
+check that the last choice is still in use.
+
+**Acceptance Scenarios**:
+
+1. **Given** both models are installed, **When** I pick the other one, **Then** the next generation uses it, and my description, lyrics and settings stay as they were.
+2. **Given** the other model is not installed, **When** I pick it, **Then** I see its size, hardware need and license, and the current model stays in use until the download is complete.
+3. **Given** I picked a model, **When** I restart Nota or open another project, **Then** it is still picked.
+4. **Given** results from one model are shown, **When** I switch, **Then** they stay, and each result still says which model made it.
+5. **Given** a generation is running, **When** I look at Model, **Then** it cannot be changed until the generation ends or is cancelled.
+6. **Given** I remove the model in use and the other is installed, **When** I return to the panel, **Then** the other is in use and the panel says so.
+
 ### Edge Cases
 
 - **The chosen length is shorter than the model can make**: a longer piece is generated and the best run of whole bars is cut from it.
@@ -186,10 +210,12 @@ suggestions, edit it by hand, and generate from it.
 - **The project tempo changes while generating**: the clip still fills the chosen bars at the new tempo.
 - **The project has a Tempo lane or another time signature**: length is counted in the project's bars at the target position, and the clip follows the tempo map.
 - **The project is closed while generating**: the user is asked whether to cancel.
-- **The graphics card runs out of memory, or the generator crashes**: the panel explains it and offers the smaller model; the project, playback and unsaved work are untouched.
+- **The graphics card runs out of memory, or the generator crashes**: the panel explains it and suggests closing other apps, a shorter length, or the model that needs less memory when that is not the one in use; the project, playback and unsaved work are untouched.
 - **The disk is full**: generation stops with a clear message and leaves no partial files.
 - **A second generation is started while one is running**: not possible; Generate becomes Cancel.
 - **An empty description**: Generate is unavailable.
+- **The chosen language is one the picked model cannot sing**: the language list holds only what the model supports; after a switch an unsupported language is cleared and the panel asks for another.
+- **The terms of a model change in a later version**: that version is not downloaded or used until its terms are accepted; the installed one keeps working under the terms it came with.
 
 ## Requirements *(mandatory)*
 
@@ -216,12 +242,13 @@ suggestions, edit it by hand, and generate from it.
 - **FR-010**: For Melody and Vocal the system MUST check the result's key and transpose it to the chosen key only when the detection is confident and the mode matches.
 - **FR-011**: The panel MUST show for each variation what was heard and what was changed.
 - **FR-012**: A loop MUST repeat without a click or gap at its boundary.
+- **FR-027**: Voice only MUST make a whole song and cut the voice out of it, with every model, using the same separation as Separate Stems. It MUST NOT rely on asking the model for a voice alone.
 
 **Results**
 
 - **FR-013**: When generation finishes, the first variation MUST be placed at the target as one undo step; a placeholder with progress MUST mark the target until then.
 - **FR-014**: Users MUST be able to audition variations in time with the project, replace the placed one, and drag any to a track or Session slot.
-- **FR-015**: Results MUST be kept as audio files in a Generated folder shown in the browser's Files tab, with their description, settings and seed.
+- **FR-015**: Results MUST be kept as audio files in a Generated folder shown in the browser's Files tab, with their description, settings, seed and the model that made them.
 - **FR-016**: A project using generated audio MUST reopen with it on a computer that has no model installed.
 
 **Running**
@@ -231,31 +258,53 @@ suggestions, edit it by hand, and generate from it.
 - **FR-019**: Generation MUST show progress by step, be cancellable at any time, and leave the rest of Nota usable, including playback and editing.
 - **FR-020**: A generator failure MUST NOT stop audio, close Nota or change the project.
 - **FR-021**: Errors MUST say what happened and what the user can do next.
-- **FR-022**: Loop, Melody and Vocal generation MUST be available over MCP with the same fit; MCP MUST NOT be able to download models.
+- **FR-022**: Loop, Melody and Vocal generation MUST be available over MCP with the same fit; MCP MUST NOT be able to download models, accept their terms or change the model the user picked.
+
+**Choice of model and its terms**
+
+- **FR-028**: Users MUST be able to choose between two models: ACE Music V1 Flash, the default, and ACE-Step 1.5. Both MUST make all three kinds. The choice MUST be reachable from the panel and from Settings → Downloads → AI models, apply to every project, and survive a restart.
+- **FR-029**: Either model MUST work without the other installed, and both MAY be installed at once.
+- **FR-030**: Before ACE Music V1 Flash is downloaded, the user MUST be shown its license and Acceptable Use Policy, with the full text one press away, and MUST accept them. Nota MUST remember which version was accepted and when. The text MUST stay readable offline after the download.
+- **FR-031**: The summary beside the terms MUST say at least that results may be used commercially, that a company earning over USD 500,000 a year needs its own agreement with the model's authors, that results must not train other AI models, and that imitating a real singer without consent is not allowed.
+- **FR-032**: While ACE Music V1 Flash is the model in use, the panel MUST show the words "ACE Music" as a link to https://acemusic.ai, always visible without scrolling or hovering, and no smaller than the panel's ordinary secondary text. It MUST NOT be shown as the maker of results from ACE-Step 1.5.
+- **FR-033**: About Nota, the README and the download page MUST carry the same link whichever model is picked, because Nota offers the model. The assistant tools' documentation MUST name it with the address.
 
 ### Key Entities
 
 - **Generation request**: kind, description, lyrics and language, length in bars, tempo, key, number of variations, target track and position.
-- **Variation**: one generated audio file with its seed, detected tempo and key, the corrections made, and whether it is placed.
-- **Generator model**: a downloadable choice with its size, hardware need, license and installed state.
+- **Variation**: one generated audio file with the model that made it, its seed, detected tempo and key, the corrections made, and whether it is placed.
+- **Generator model**: a downloadable choice with its size, hardware need, license, languages, installed state, whether it is the one in use, and, where it has terms, the version accepted and when.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: With a model installed, a user goes from opening the panel to a loop playing in time in under 2 minutes on a computer that meets the Standard choice's stated need.
+- **SC-001**: With a model installed, a user goes from opening the panel to a loop playing in time in under 2 minutes on a computer that meets the default model's stated need.
 - **SC-002**: In a fixed set of 40 loop descriptions across 90–180 BPM, 100% of placed clips have exactly the chosen number of bars, and at least 90% have their downbeats within 15 ms of the bar lines with no manual edit.
 - **SC-003**: In a fixed set of 40 melody descriptions, at least 80% of placed clips are in the chosen key or its relative.
 - **SC-004**: In a listening test on the loop set, at least one of four variations is judged usable for at least 70% of the descriptions.
 - **SC-005**: Playing a typical project during generation causes no audible dropouts on a computer that meets the stated need.
 - **SC-006**: No request, lyric or audio is sent over the network during generation.
+- **SC-007**: In a fixed set of 20 vocal descriptions with Voice only on, at least one of two variations is judged a usable a cappella for at least 80% of them.
+- **SC-008**: SC-002 to SC-004 and SC-007 are measured for each model separately. The default model meets them all; where the other one falls short, the panel's description of it says what it is weaker at.
 
 ## Assumptions
 
-- **Quality is unproven.** No model has been run for this spec. Before the plan is approved, a trial on a computer with a graphics card generates breaks, melodies and vocals and measures SC-002 to SC-004; if they are missed by a wide margin, the scope or the model changes first.
+- **What the trial showed.** Both models were run on a Mac on 2026-12-27 and rated by one listener ([`trial/`](trial/README.md)). Usable results:
+
+  | | ACE Music V1 Flash | ACE-Step 1.5 (sft) |
+  |---|---|---|
+  | Loops | 8 of 8 | 6 of 8 |
+  | Melodies | 7 of 7 | 3 of 8 |
+  | Vocals, voice cut out of a song | 12 of 12 | 12 of 12 |
+  | Vocals, asked for a cappella | 3 of 12 | 11 of 12 |
+
+  Loops and melodies come from four descriptions each, vocals from six. In a longer run of ACE-Step 1.5 alone, 44 of 63 loops and 14 of 24 melodies were usable. So this ranks the models but does not prove SC-004 or SC-007. Timing, grid and key accuracy (SC-001 to SC-003) have not been read from the trial yet and are needed before the plan is approved.
 - **Suggestions are not a promise of quality.** Most of the 107 genres have not been tried with the model, and some that were tried gave few usable results. The listening test for SC-004 includes descriptions made only from suggestions.
-- **Candidate model**: ACE-Step 1.5 (MIT code and weights), which takes tempo, key, length and lyrics. The final choice belongs to the plan.
-- **Sizes and hardware needs in the mockup are provisional** (about 3.3 GB and 5.6 GB to download) until the trial.
+- **The models**: ACE Music V1 Flash under the [ACE Music v1 Flash Community License](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) (read on 2026-12-27), and ACE-Step 1.5 (sft) under MIT. How each is run belongs to the plan.
+- **The Flash license still needs the team's agreement before release.** It asks for a separate license for applications "built mainly for music generation". Nota is a DAW where generation is one tool among many, so this probably does not apply, but nobody has confirmed it with the authors. It also counts the Nota project's own yearly revenue against USD 500,000. If the answer is no, ACE-Step 1.5 becomes the default and the rest of this spec stands.
+- If Nota hosts the Flash files itself, a copy of the license and the NOTICE text it prescribes go with them.
+- **Sizes**: 6.0 GB for ACE Music V1 Flash and 5.6 GB for ACE-Step 1.5, as downloaded in the trial, plus 0.2 GB for Voice only unless Separate Stems is already installed. **Hardware needs are provisional**: 8 GB and 12 GB of graphics memory are the authors' guidance, and the need on a Mac has not been measured.
 - A computer without a supported graphics card may still generate, with a warning that it will be slow; the trial decides whether this is worth offering.
 - Voice only builds on Nota's existing stem separation; faint traces of the backing are acceptable.
 - The user is responsible for the rights to lyrics they enter and for how they use the results.

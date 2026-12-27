@@ -31,5 +31,5 @@
 
 ## Notes
 
-- "Feature meets measurable outcomes" stays open: SC-002 to SC-004 depend on a model nobody has run for this spec. The trial described in Assumptions settles it before the plan is approved.
-- The candidate model is named only in Assumptions, as a dependency; no requirement relies on it.
+- "Feature meets measurable outcomes" stays open: the trial of 2026-12-27 rated how usable the results are, on few descriptions. Its timing, grid and key measurements (SC-001 to SC-003) have not been read yet, and are needed before the plan is approved.
+- Requirements name the two models because the user chooses between them and one license prescribes the wording of its link. How they are run is left to the plan.
