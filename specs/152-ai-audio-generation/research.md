@@ -23,7 +23,7 @@ A port of `trial/fit.py` to C# without its numpy: onset strength every 5 ms, com
 The file holds exactly the cut. Markers go on every bar line of the even grid; all 16 trial loops were within 15 ms of it.
 
 ## R5. Key
-Share of the peak chroma energy on the chosen key's scale. Shift only if it is below 0.80 **and** another shift gains at least 0.10; among shifts within 0.02 of the best, the smallest. "Fits" is 0.80 and above. The shift is the clip's own pitch setting, so the user can take it back.
+Share of the peak chroma energy on the chosen key's scale. Shift only if it is below 0.80 **and** another shift reaches 0.80 and gains at least 0.10; among shifts within 0.02 of the best, the smallest. "Fits" is 0.80 and above. The shift is the clip's own pitch setting, so the user can take it back.
 
 ## R6. Audition in time
 The engine's preview plays a file as it is, so the panel plays a copy stretched to the project tempo and shifted (`AuditionCopy`, WSOLA). While the project plays it starts at the matching place in the bar.

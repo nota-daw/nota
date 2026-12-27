@@ -24,6 +24,12 @@ public static class GeneratorCatalog
     // Size and sha256 of the archives, by program and platform. A platform without a row has no build.
     private static readonly Dictionary<string, (long Size, long Unpacked, string Sha)> Builds = new()
     {
+        ["am-server-osx-arm64"] = (2685984, 9290172, "10297e9c456c19555af2212648466daef5fceadac524816b5fe66604ce5cf460"),
+        ["am-server-linux-x64"] = (20757293, 64134532, "f553b4377f71c80d82faea7c3c02405dee21eca028ca31c73690a6d91ec42262"),
+        ["am-server-win-x64"] = (15960511, 52910121, "dc8bdb4284d561def5e101b96ea3890a80142022163c5630acd519428f325158"),
+        ["ace-server-osx-arm64"] = (2665951, 9258203, "b452f00c245d943a0bdfaf5870b18f519c494b6758719c2079ed81a2c0610945"),
+        ["ace-server-linux-x64"] = (20738635, 64084995, "0434a9d9c7426db0593bbd1e9b6b44b0001a491b2c80391b0323d64a207c009b"),
+        ["ace-server-win-x64"] = (15920271, 52808232, "268d1f7a582f52759c9084ae8475578e6965b2644fa724def495ab0a7e4f8c56"),
     };
 
     public static readonly IReadOnlyList<GeneratorModel> Models =

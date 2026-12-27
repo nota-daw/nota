@@ -2,10 +2,10 @@
  "_": "SPDX-License-Identifier: AGPL-3.0-only. Copyright (c) 2026 Nota DAW Team and contributors. Words offered under the description in Generate audio (specs/152). They go to the model as they are, in English.",
  "kinds": {
   "loop": [
-   { "name": "Genre", "one": true, "lead": true, "genres": true },
-   { "name": "Sound", "words": ["Dusty", "Clean", "Dry", "Distorted", "Live kit", "Vinyl"] },
+   { "name": "genre", "one": true, "lead": true, "genres": true },
+   { "name": "sound", "words": ["Dusty", "Clean", "Dry", "Distorted", "Live kit", "Vinyl"] },
    {
-    "name": "Details",
+    "name": "details",
     "words": ["Ghost snares", "Open hats", "Claps", "Shakers", "Congas"],
     "by": {
      "Jungle": ["Chopped amen", "Ghost snares", "Ride cymbal"],
@@ -29,11 +29,11 @@
    }
   ],
   "melody": [
-   { "name": "Genre", "one": true, "genres": true },
-   { "name": "Instrument", "one": true, "lead": true, "words": ["Synth arpeggio", "Plucked synth", "Pad", "Piano", "Acoustic guitar", "Funk guitar", "String quartet", "Music box"] },
-   { "name": "Character", "words": ["Warm", "Dark", "Dreamy", "Melancholic", "Uplifting", "Gentle", "Wide"] },
+   { "name": "genre", "one": true, "genres": true },
+   { "name": "instrument", "one": true, "lead": true, "words": ["Synth arpeggio", "Plucked synth", "Pad", "Piano", "Acoustic guitar", "Funk guitar", "String quartet", "Music box"] },
+   { "name": "character", "words": ["Warm", "Dark", "Dreamy", "Melancholic", "Uplifting", "Gentle", "Wide"] },
    {
-    "name": "Playing",
+    "name": "playing",
     "words": ["Chords", "Riff", "Simple", "Slow"],
     "by": {
      "Synth arpeggio": ["Soft attack", "Fast", "Slow"],
@@ -48,9 +48,9 @@
    }
   ],
   "vocal": [
-   { "name": "Genre", "one": true, "genres": true },
-   { "name": "Voice", "one": true, "lead": true, "words": ["Female voice", "Male voice"] },
-   { "name": "Delivery", "words": ["Breathy", "Soft", "Airy", "Intimate", "Close", "Melancholic"] }
+   { "name": "genre", "one": true, "genres": true },
+   { "name": "voice", "one": true, "lead": true, "words": ["Female voice", "Male voice"] },
+   { "name": "delivery", "words": ["Breathy", "Soft", "Airy", "Intimate", "Close", "Melancholic"] }
   ]
  },
  "families": [

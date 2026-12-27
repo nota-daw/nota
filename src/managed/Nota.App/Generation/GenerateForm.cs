@@ -175,14 +175,14 @@ internal sealed class GenerateForm(GenerateAudioViewModel model)
 
     private static string GroupName(string name) => name switch
     {
-        "Genre" => Loc.T("generate.group.genre"),
-        "Sound" => Loc.T("generate.group.sound"),
-        "Details" => Loc.T("generate.group.details"),
-        "Instrument" => Loc.T("generate.group.instrument"),
-        "Character" => Loc.T("generate.group.character"),
-        "Playing" => Loc.T("generate.group.playing"),
-        "Voice" => Loc.T("generate.group.voice"),
-        "Delivery" => Loc.T("generate.group.delivery"),
+        "genre" => Loc.T("generate.group.genre"),
+        "sound" => Loc.T("generate.group.sound"),
+        "details" => Loc.T("generate.group.details"),
+        "instrument" => Loc.T("generate.group.instrument"),
+        "character" => Loc.T("generate.group.character"),
+        "playing" => Loc.T("generate.group.playing"),
+        "voice" => Loc.T("generate.group.voice"),
+        "delivery" => Loc.T("generate.group.delivery"),
         _ => name,
     };
 

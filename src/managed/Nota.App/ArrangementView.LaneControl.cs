@@ -1539,10 +1539,8 @@ public sealed partial class ArrangementView
                 if (take) DrawHeldNotes(ctx, rp!, _o._tracks[i].ColorIndex, y, rh, w, pitches);
                 if (_o.TakesOpen(_o._tracks[i])) DrawTakeLanes(ctx, _o._tracks[i], y + rh, w);
                 // Imports still decoding: a translucent placeholder whose waveform fills in.
-                using (ctx.PushOpacity(0.5))
-                    foreach (var c in _o.PendingClipsFor(tid))
-                        DrawClipBody(ctx, _o._tracks[i].ColorIndex, _o._tracks[i].Name, c, y, rh, false, pitches: pitches);
-                _o.DrawPendingProgress(ctx, tid, y, rh);
+                PendingImport.Draw(_o, ctx, tid, y + rh, c =>
+                    DrawClipBody(ctx, _o._tracks[i].ColorIndex, _o._tracks[i].Name, c, y, rh, false, pitches: pitches));
             }
 
             // In-progress audio take (M-fix): audio clips only materialise on stop,

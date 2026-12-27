@@ -14,28 +14,26 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Microsoft.Extensions.DependencyInjection;
-using Nota.Application;
-using Nota.Application.Localization;
 using Nota.App.Generation;
+using Nota.Application;
 using Nota.Application.Generation;
+using Nota.Application.Localization;
 
 namespace Nota.App;
 
-public sealed partial class PreferencesWindow
+/// <summary>The AI Models page of a Preferences window. With <paramref name="generation"/>, the
+/// models of Generate audio among them can be picked, and may have terms (specs/152).</summary>
+internal sealed class ModelsPage(PreferencesWindow window, IModelStore models, GenerateServices? generation)
 {
-    private readonly IModelStore _models = App.Services.GetRequiredService<IModelStore>();
     private ContentControl? _modelList;              // null while another pane is showing
 
-    /// <summary>The models of Generate audio among them can be picked, and may have terms (specs/152).</summary>
-    public GenerateServices? Generation { get; init; }
-
+    private static DownloadJobs Jobs => DownloadJobs.Shared;
     private static string ModelKey(string id) => "model:" + id;
 
-    private static readonly string ModelsIntro = Loc.T("preferences.models.ai_models_that_run_on");
+    internal static readonly string ModelsIntro = Loc.T("preferences.models.ai_models_that_run_on");
 
     // The AI Models third of Downloads (PreferencesWindow.Downloads.cs). No toolbar: the list is short.
-    private (Control? Toolbar, Control Body) ModelParts()
+    internal (Control? Toolbar, Control Body) Build()
     {
         var list = _modelList = new ContentControl();
         var body = new StackPanel { Spacing = 14, Children = { list } };
@@ -44,23 +42,23 @@ public sealed partial class PreferencesWindow
         return (null, body);
     }
 
-    private void RenderModelList()
+    internal void RenderModelList()
     {
         if (_modelList is null) return;
         var rows = new List<Control>();
-        foreach (var m in _models.Models) rows.Add(ModelRow(m, runtime: false));
-        if (_models.Runtime is { } rt) rows.Add(ModelRow(rt, runtime: true));
+        foreach (var m in models.Models) rows.Add(ModelRow(m, runtime: false));
+        if (models.Runtime is { } rt) rows.Add(ModelRow(rt, runtime: true));
         else rows.Add(new TextBlock
         {
             Text = Loc.T("preferences.models.onnx_runtime_has_no_build"),
-            FontSize = 11, Foreground = TextTertiary, Margin = new Thickness(16, 14),
+            FontSize = 11, Foreground = NotaPalette.TextTertiary, Margin = new Thickness(16, 14),
         });
-        _modelList.Content = Table(rows);
+        _modelList.Content = PreferencesWindow.Table(rows);
     }
 
     private Control ModelRow(StoreModel m, bool runtime)
     {
-        bool installed = _models.IsInstalled(m.Id);
+        bool installed = models.IsInstalled(m.Id);
         var text = new StackPanel
         {
             Spacing = 4,
@@ -70,45 +68,45 @@ public sealed partial class PreferencesWindow
                 {
                     Children =
                     {
-                        new TextBlock { Text = m.Name, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center },
-                        new TextBlock { Text = m.Feature, FontSize = 9, FontFamily = NotaFonts.ValuesFamily, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = m.Name, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = NotaPalette.TextPrimary, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = m.Feature, FontSize = 9, FontFamily = NotaFonts.ValuesFamily, Foreground = NotaPalette.TextMuted, VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
-                new TextBlock { Text = $"{m.Author} · {m.License}", FontSize = 9, FontFamily = NotaFonts.ValuesFamily, Foreground = TextTertiary },
-                new TextBlock { Text = m.Description, FontSize = 11, LineHeight = 18, Foreground = TextSecondary, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = $"{m.Author} · {m.License}", FontSize = 9, FontFamily = NotaFonts.ValuesFamily, Foreground = NotaPalette.TextTertiary },
+                new TextBlock { Text = m.Description, FontSize = 11, LineHeight = 18, Foreground = NotaPalette.TextSecondary, TextWrapping = TextWrapping.Wrap },
             },
         };
 
         var actions = new StackPanel { Spacing = 8, MinWidth = 96, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
         bool busy = Jobs.BusyId is not null;
         if (Jobs.BusyId == ModelKey(m.Id))
-            actions.Children.Add(StoreButton(installed ? Loc.T("preferences.models.removing") : Loc.T("preferences.installing"), enabled: false, () => { }));
+            actions.Children.Add(PreferencesWindow.StoreButton(installed ? Loc.T("preferences.models.removing") : Loc.T("preferences.installing"), enabled: false, () => { }));
         else if (installed)
         {
             actions.Children.Add(new StackPanel
             {
                 Orientation = Orientation.Horizontal, Spacing = 6, Height = 26, HorizontalAlignment = HorizontalAlignment.Right,
-                Children = { Dot(Brass), new TextBlock { Text = Loc.T("preferences.installed"), FontSize = 10, FontWeight = FontWeight.Medium, Foreground = Brass, VerticalAlignment = VerticalAlignment.Center } },
+                Children = { PreferencesWindow.Dot(NotaPalette.Accent), new TextBlock { Text = Loc.T("preferences.installed"), FontSize = 10, FontWeight = FontWeight.Medium, Foreground = NotaPalette.Accent, VerticalAlignment = VerticalAlignment.Center } },
             });
-            if (Generation?.Choice is { } choice && choice.Find(m.Id) is { } generator) AddGeneratorActions(actions, choice, generator);
-            if (!runtime) actions.Children.Add(StoreLink(Loc.T("preferences.remove"), null, busy ? null : () => RemoveModel(m)));
+            if (generation?.Choice is { } choice && choice.Find(m.Id) is { } generator) AddGeneratorActions(actions, choice, generator);
+            if (!runtime) actions.Children.Add(PreferencesWindow.StoreLink(Loc.T("preferences.remove"), null, busy ? null : () => RemoveModel(m)));
         }
         else if (!runtime)
-            actions.Children.Add(StoreButton(Loc.T("preferences.install"), enabled: !busy && _models.IsAvailable(m.Id), () => InstallModel(m)));
+            actions.Children.Add(PreferencesWindow.StoreButton(Loc.T("preferences.install"), enabled: !busy && models.IsAvailable(m.Id), () => InstallModel(m)));
         else
-            actions.Children.Add(new TextBlock { Text = Loc.T("preferences.models.comes_with_a_model"), FontSize = 10, Foreground = TextTertiary, HorizontalAlignment = HorizontalAlignment.Right, Height = 26 });
+            actions.Children.Add(new TextBlock { Text = Loc.T("preferences.models.comes_with_a_model"), FontSize = 10, Foreground = NotaPalette.TextTertiary, HorizontalAlignment = HorizontalAlignment.Right, Height = 26 });
 
-        long download = runtime || installed || !_models.IsAvailable(m.Id) ? m.Size : _models.DownloadSize(m.Id);
+        long download = runtime || installed || !models.IsAvailable(m.Id) ? m.Size : models.DownloadSize(m.Id);
         var size = new TextBlock
         {
-            Text = installed ? Megabytes(m.UnpackedSize) : Megabytes(download),
-            FontSize = 9, FontFamily = NotaFonts.UiFamily, Foreground = TextTertiary, HorizontalAlignment = HorizontalAlignment.Right,
+            Text = installed ? PreferencesWindow.Megabytes(m.UnpackedSize) : PreferencesWindow.Megabytes(download),
+            FontSize = 9, FontFamily = NotaFonts.UiFamily, Foreground = NotaPalette.TextTertiary, HorizontalAlignment = HorizontalAlignment.Right,
         };
         ToolTip.SetTip(size, installed ? Loc.T("preferences.models.on_disk")
-            : download > m.Size && Generation?.Choice.Find(m.Id) is null ? Loc.F("preferences.models.model_ai_runtime_downloaded_once", Megabytes(m.Size), Megabytes(download - m.Size))
+            : download > m.Size && generation?.Choice.Find(m.Id) is null ? Loc.F("preferences.models.model_ai_runtime_downloaded_once", PreferencesWindow.Megabytes(m.Size), PreferencesWindow.Megabytes(download - m.Size))
             : Loc.T("common.download"));
         actions.Children.Add(size);
-        var source = StoreLink(Loc.T("preferences.source"), GlyphKind.PopOut, () => _ = Launcher.LaunchUriAsync(new Uri(m.Source)));
+        var source = PreferencesWindow.StoreLink(Loc.T("preferences.source"), GlyphKind.PopOut, () => _ = window.Launcher.LaunchUriAsync(new Uri(m.Source)));
         ToolTip.SetTip(source, Loc.T("preferences.models.open_the_models_project_page"));
         actions.Children.Add(source);
 
@@ -123,28 +121,28 @@ public sealed partial class PreferencesWindow
     private void AddGeneratorActions(StackPanel actions, GeneratorChoice choice, GeneratorModel m)
     {
         bool used = choice.InUse == m.Id;
-        actions.Children.Add(StoreLink(used ? Loc.T("generate.model.in_use") : Loc.T("generate.model.use"), null,
+        actions.Children.Add(PreferencesWindow.StoreLink(used ? Loc.T("generate.model.in_use") : Loc.T("generate.model.use"), null,
             used ? null : () => { choice.Pick(m.Id); RenderModelList(); }));
-        if (Generation!.Generator.TermsOf(m.Id) is { } terms)
-            actions.Children.Add(StoreLink(Loc.T("generate.terms.read"), null, () => _ = new ModelTermsWindow(m.Name, terms, null).ShowDialog<bool>(this)));
+        if (generation!.Generator.TermsOf(m.Id) is { } terms)
+            actions.Children.Add(PreferencesWindow.StoreLink(Loc.T("generate.terms.read"), null, () => _ = new ModelTermsWindow(m.Name, terms, null).ShowDialog<bool>(window)));
     }
 
     private async void InstallModel(StoreModel m)
     {
         bool generator = false;
-        if (Generation is { } g && g.Choice.Find(m.Id) is { } info)
+        if (generation is { } g && g.Choice.Find(m.Id) is { } info)
         {
             generator = true;
             if (g.Choice.NeedsAcceptance(m.Id))
             {
-                if (!await new ModelTermsWindow(info.Name, g.Generator.TermsOf(m.Id)!, Loc.T("generate.terms.accept")).ShowDialog<bool>(this)) return;
+                if (!await new ModelTermsWindow(info.Name, g.Generator.TermsOf(m.Id)!, Loc.T("generate.terms.accept")).ShowDialog<bool>(window)) return;
                 g.Choice.Accept(m.Id);
             }
         }
         // Size 0: the model and the runtime download one after the other, each reporting its own
         // fraction, so a byte count would mix two files.
         Jobs.Install(ModelKey(m.Id), source: 2, m.Name, 0, new StoreProgress(0, Loc.F("preferences.downloading", m.Name)),
-            (progress, ct) => _models.InstallAsync(m.Id, progress, ct),
+            (progress, ct) => models.InstallAsync(m.Id, progress, ct),
             () => Task.FromResult(generator ? Loc.F("generate.model.is_installed", m.Name) : m.Id == AiModels.Stems
                 ? Loc.F("preferences.models.is_installed_right_click_an", m.Name)
                 : Loc.F("preferences.models.is_installed_convert_melody_and", m.Name)));
@@ -153,15 +151,15 @@ public sealed partial class PreferencesWindow
     private async void RemoveModel(StoreModel m)
     {
         if (Jobs.Busy) return;
-        bool last = Generation?.Choice.Find(m.Id) is null
-            && _models.Models.Count(x => _models.IsInstalled(x.Id) && Generation?.Choice.Find(x.Id) is null) == 1;
+        bool last = generation?.Choice.Find(m.Id) is null
+            && models.Models.Count(x => models.IsInstalled(x.Id) && generation?.Choice.Find(x.Id) is null) == 1;
         var ok = await new ConfirmWindow(Loc.T("preferences.models.remove_ai_model"),
             Loc.F("preferences.models.remove_will_offer_to_download", m.Name, m.Feature) + (last ? Loc.T("preferences.models.the_ai_runtime_goes_too") : ""),
-            Loc.T("preferences.remove"), Loc.T("common.cancel")).ShowDialog<bool>(this);
+            Loc.T("preferences.remove"), Loc.T("common.cancel")).ShowDialog<bool>(window);
         if (!ok) return;
         Jobs.Remove(ModelKey(m.Id), source: 2, Loc.F("preferences.removing", m.Name), async () =>
         {
-            await Task.Run(() => _models.Uninstall(m.Id));
+            await Task.Run(() => models.Uninstall(m.Id));
             return Loc.F("preferences.was_removed", m.Name);
         });
     }

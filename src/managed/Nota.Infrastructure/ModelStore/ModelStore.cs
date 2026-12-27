@@ -93,7 +93,7 @@ public sealed class ModelStore : IModelStore
     {
         var model = Find(id) ?? throw new StoreException(Loc.F("model_store.unknown_ai_model", id));
         if (!IsAvailable(id))
-            throw new StoreException(Loc.T(model.Program is null ? "model_store.ai_models_arent_available_for" : "generate.not_available"));
+            throw new StoreException(model.Program is null ? Loc.T("model_store.ai_models_arent_available_for") : Loc.T("generate.not_available"));
         await _installGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {

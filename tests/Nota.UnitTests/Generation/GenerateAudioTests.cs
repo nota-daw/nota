@@ -19,17 +19,17 @@ public class PromptIdeasTests
     [Fact]
     public void PickingAWordAddsItAndPickingItAgainRemovesIt()
     {
-        string text = Toggle(GenerationKind.Loop, "Sound", "Jungle", "Dusty");
+        string text = Toggle(GenerationKind.Loop, "sound", "Jungle", "Dusty");
         Assert.Equal("Jungle, dusty", text);
-        Assert.Equal("Jungle", Toggle(GenerationKind.Loop, "Sound", text, "Dusty"));
+        Assert.Equal("Jungle", Toggle(GenerationKind.Loop, "sound", text, "Dusty"));
     }
 
     [Fact]
     public void ANewGenreReplacesTheOldWithItsDetailsAndKeepsOwnWords()
     {
-        string text = Toggle(GenerationKind.Loop, "Details", "Jungle, my own words", "Chopped amen");
+        string text = Toggle(GenerationKind.Loop, "details", "Jungle, my own words", "Chopped amen");
         Assert.Equal("Jungle, my own words, chopped amen", text);
-        Assert.Equal("House, my own words", Toggle(GenerationKind.Loop, "Genre", text, "House"));
+        Assert.Equal("House, my own words", Toggle(GenerationKind.Loop, "genre", text, "House"));
     }
 
     [Fact]

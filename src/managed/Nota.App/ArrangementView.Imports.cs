@@ -27,6 +27,18 @@ public sealed partial class ArrangementView
         /// <summary>How far a generation is (specs/152), drawn as a bar; null for an import, whose
         /// waveform shows it.</summary>
         public double? Progress;
+
+        /// <summary>The placeholders of a track, each with its progress bar along the bottom edge.</summary>
+        internal static void Draw(ArrangementView view, Avalonia.Media.DrawingContext ctx, int trackId, double bottom, System.Action<ClipVM> body)
+        {
+            foreach (var c in view.PendingClipsFor(trackId))
+            {
+                using (ctx.PushOpacity(0.5)) body(c);
+                if (c.Progress is not { } done) continue;
+                double x = view.BeatToX(c.StartBeat), w = view.BeatToX(c.StartBeat + c.LengthBeats) - x;
+                ctx.FillRectangle(NotaPalette.Accent, new Avalonia.Rect(x + 1, bottom - 6, System.Math.Max(0, (w - 2) * done), 3));
+            }
+        }
         /// <summary>The real clip is on the track (now warping): stop drawing the placeholder.</summary>
         public bool ClipPlaced;
     }
@@ -58,16 +70,6 @@ public sealed partial class ArrangementView
         return false;
     }
 
-    private void DrawPendingProgress(Avalonia.Media.DrawingContext ctx, int trackId, double y, double height)
-    {
-        foreach (var p in _pendingImports)
-            if (p is { Progress: { } done } && p.TrackId == trackId)
-            {
-                double x = BeatToX(p.StartBeat), w = BeatToX(p.StartBeat + p.LengthBeats) - x;
-                ctx.FillRectangle(NotaPalette.Accent, new Avalonia.Rect(x + 1, y + height - 6, System.Math.Max(0, (w - 2) * done), 3));
-            }
-    }
-
     // Placeholder clips on a track, as throwaway VMs the normal clip painter can draw. Not in
     // TrackVM.Clips, so they're never hit-tested, selected or sent to the engine.
     private IEnumerable<ClipVM> PendingClipsFor(int trackId)
@@ -77,7 +79,7 @@ public sealed partial class ArrangementView
                 yield return new ClipVM
                 {
                     ClipIndex = -1, StartBeat = p.StartBeat, LengthBeats = p.LengthBeats,
-                    Peaks = p.Peaks, PeakCount = p.PeakCount, Name = p.Label,
+                    Peaks = p.Peaks, PeakCount = p.PeakCount, Name = p.Label, Progress = p.Progress,
                 };
     }
 }

@@ -17,6 +17,10 @@ The smoke part runs a fake generator over HTTP, so it covers the process, the pr
 6. Turn the network off and repeat step 4.
 
 ## Before release
-- Publish the programs of `generators.yml` as a release of nota-daw/nota-models at the pinned address.
+- Publish the programs of `generators.yml` as release `generators-1` of nota-daw/nota-models. They must be the very archives
+  whose checksums are in `GeneratorCatalog.cs`: `ace-server-osx-arm64` from
+  [run 52091926543](https://github.com/nota-daw/nota/actions/runs/52091926543), the other five from
+  [run 52092419890](https://github.com/nota-daw/nota/actions/runs/52092419890) (kept until 2027-03-27). A new build has other checksums.
+  Until then the download of a model fails at its program.
 - Get the team's answer on the Flash license.
 - Measure SC-002 to SC-004 and SC-007 for each model, and SC-005 on a Mac.

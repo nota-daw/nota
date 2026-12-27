@@ -62,7 +62,7 @@ public partial class MainWindow
             else { _model?.StopPlaying(); window.Timeline.Focus(); }
             window.GenerateSide.IsVisible = shown;
             _tick.IsEnabled = shown;
-            window.LayoutSide();
+            window.Side.Apply();
             SyncToggle();
             if (services.Settings.Current.GenerateShown == shown) return;
             services.Settings.Current.GenerateShown = shown;

@@ -345,13 +345,7 @@ public partial class App : Avalonia.Application
                 catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
                 // Every audio restart may open another device (the system default changed):
                 // its own input names and switched-off inputs (specs/086).
-                vm.AudioApplied += () =>
-                {
-                    try { InputSetupAccess.Push(vm.Engine.Audio); }
-                    catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
-                    try { OutputSetupAccess.Push(vm.Engine.Audio, vm.Engine.Transport); }
-                    catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
-                };
+                vm.AudioApplied += () => PushIoSetup(vm.Engine, log);
                 var main = new MainWindow { DataContext = vm, PendingRecovery = pending, Generation = Services.GetRequiredService<GenerateServices>() };
                 desktop.MainWindow = main;
 
@@ -373,6 +367,14 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void PushIoSetup(Nota.Engine.Engine engine, ILogSink log)
+    {
+        try { InputSetupAccess.Push(engine.Audio); }
+        catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
+        try { OutputSetupAccess.Push(engine.Audio, engine.Transport); }
+        catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
     }
 
     /// <summary>App exit, the one place that decides what the app releases as it quits, in order:
