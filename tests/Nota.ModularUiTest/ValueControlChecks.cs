@@ -584,6 +584,10 @@ internal static class ValueControlChecks
             && FaderScale.Gain(0) == 0 && FaderScale.Gain(1) == FaderScale.Max, "a place read back is the same place, silence and the top included");
         check(FaderScale.Moved(0.0009, 0) && FaderScale.Moved(1e-12, 0) && !FaderScale.Moved(1, 1.0001), "a fade is followed down to silence");
 
+        string marks = string.Join(" ", FaderMarks.Places(214, 9).Select(m => $"{m.Text}@{m.Y:0}"));
+        check(marks == "0@32 −12@97 −48@179 +3.5@7", $"the Mixer's marks stand level with the cap at their volume ({marks})");
+        check(FaderMarks.Places(60, 9).Select(m => m.Text).SequenceEqual(["0", "−12", "−48"]), "and a short fader leaves out the mark that has no room");
+
         var bar = new MiniFader(Gain(-20)) { Volume = true, Width = 200 };
         var tall = new VFader(Gain(-20), Brushes.White) { Height = 214 };   // 200 of travel under its cap
         double from = FaderScale.Frac(Gain(-20));

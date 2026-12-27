@@ -63,13 +63,15 @@ internal sealed class VFader : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
+    /// <summary>Where the middle of the cap stands at a gain, on a fader <paramref name="height"/> high.</summary>
+    internal static double CapMiddle(double gain, double height) => (height - CapH) * (1 - FaderScale.Frac(gain)) + CapH / 2;
+
     public override void Render(DrawingContext ctx)
     {
         AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height, cx = w / 2;
         ctx.DrawRectangle(Track, null, new Rect(cx - 2, 0, 4, h), NotaRadius.FineValue, NotaRadius.FineValue);
-        double frac = FaderScale.Frac(_value);
-        double capY = (h - CapH) * (1 - frac);
+        double capY = CapMiddle(_value, h) - CapH / 2;
         var cap = new Rect(cx - 13, capY, 26, CapH);
         ctx.DrawRectangle(Cap, CapBorder, cap, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
         ctx.FillRectangle(_capLine, new Rect(cx - 9, capY + 5, 18, 2));

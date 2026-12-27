@@ -78,7 +78,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **Volume faders have room for quiet levels** (#452). In the track headers, the Session mixer, the
   Mixer, the Master and Cue faders and the Stereo Map, −20 dB now stands at 41 % of the travel
-  instead of 7 %, and one level stands at the same point in every view. Saved volumes don't change.
+  instead of 7 %, and one level stands at the same point in every view. The marks beside a Mixer fader now stand level with its cap at 0, −12 and
+  −48 dB, and the top one reads +3.5. Saved volumes don't change.
 - **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
   `laneId`. `laneIndex` still works in this release and is then removed.
 - **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older

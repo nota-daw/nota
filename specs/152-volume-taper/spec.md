@@ -88,6 +88,7 @@ fader that shows it, down to silence.
 - **FR-004**: A drag MUST keep moving at any level, including fine drags close to silence.
 - **FR-005**: A fader MUST follow a volume changed elsewhere to within 0.1% of its travel, and reach the bottom at silence.
 - **FR-006**: Sends, the A–B crossfader, quantize strength and every other slider MUST stay linear. The Mixer's compact strips MUST keep their meter's dB scale.
+- **FR-008**: The decibel marks beside a full-size Mixer fader MUST stand level with the middle of its cap at that volume: +3.5 (the top of the travel), 0, −12 and −48. A mark with no room on a short fader is left out, +3.5 first.
 - **FR-007**: Look, size, read-outs, double-click reset to 0 dB, typed values, undo steps, automation recording, MIDI mapping, stored volumes and the gain range MUST not change.
 
 ## Success Criteria

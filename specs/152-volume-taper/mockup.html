@@ -62,7 +62,8 @@
   .strip .nm { font-size:11px; text-align:center; display:block; }
   .strip .db { margin:6px auto 8px; width:52px; height:18px; line-height:18px; text-align:center; border-radius:6px; background:var(--Well); font-size:10.5px; }
   .v { height:180px; display:flex; }
-  .marks { width:16px; display:flex; flex-direction:column; justify-content:space-between; font-size:7px; color:var(--TextDisabled); text-align:right; }
+  .marks span { position:absolute; right:0; line-height:14px; }
+  .marks { width:16px; position:relative; font-size:7px; color:var(--TextDisabled); text-align:right; }
   .vf { flex:1; position:relative; cursor:ns-resize; touch-action:none; }
   .vf .rail { position:absolute; left:50%; margin-left:-2px; width:4px; top:0; bottom:0; border-radius:2px; background:var(--BgSunken); }
   .vf .capk { position:absolute; left:50%; margin-left:-13px; width:26px; height:14px; border-radius:4px; background:var(--SurfaceHover); border:1px solid var(--TextDisabled); }
@@ -164,10 +165,11 @@ function column(c) {
 function mixer(c) {
   const m = el('<div class="mix"></div>');
   [...V, F[1]].forEach(tr => {
-    const s = el(`<div class="strip"><span class="nm">${tr.n}</span><div class="db"></div><div class="v"><div class="marks"><span>+6</span><span>0</span><span>−12</span><span>−48</span></div>
+    const s = el(`<div class="strip"><span class="nm">${tr.n}</span><div class="db"></div><div class="v"><div class="marks"><span data-g="1.5">+3.5</span><span data-g="1">0</span><span data-g="0.2512">−12</span><span data-g="0.00398">−48</span></div>
       <div class="vf"><div class="rail"></div><div class="capk" style="--c:var(${tr.c})"><i></i></div></div>${mtr(tr.g)}</div></div>`);
     const vf = s.querySelector('.vf'), k = s.querySelector('.capk'), span = () => vf.clientHeight - 14;
-    painters.push(() => { k.style.top = span() * (1 - c.p(tr.g)) + 'px'; s.querySelector('.db').textContent = txt(tr.g, true); });
+    painters.push(() => { k.style.top = span() * (1 - c.p(tr.g)) + 'px'; s.querySelector('.db').textContent = txt(tr.g, true);
+      s.querySelectorAll('.marks span').forEach(x => x.style.top = span() * (1 - c.p(+x.dataset.g)) + 'px'); });
     vf.addEventListener('dblclick', () => { tr.g = 1; repaint(); });
     drag(vf, () => c.p(tr.g), p => tr.g = c.g(p), false, span); m.append(s);
   });

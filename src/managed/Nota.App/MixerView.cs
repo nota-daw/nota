@@ -1152,18 +1152,8 @@ public sealed partial class MixerView : UserControl
         db = dbNum;
 
         meter = new MeterBar();   // the almanac stereo meter: 11 + 5 + 11
-        var scaleGrid = new Grid { Width = 16, RowDefinitions = new RowDefinitions("*,*,*,*") };
-        string[] marks = { "+6", "0", "−12", "−48" };
-        for (int i = 0; i < 4; i++)
-        {
-            var t = new TextBlock { Text = marks[i], FontSize = 7, Foreground = TextDisabled, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = i == 0 ? VerticalAlignment.Top : i == 3 ? VerticalAlignment.Bottom : VerticalAlignment.Center };
-            t.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
-            Grid.SetRow(t, i);
-            scaleGrid.Children.Add(t);
-        }
-
         var grid = new Grid { Height = _faderH, ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(7, 8) };
-        grid.Children.Add(scaleGrid);
+        grid.Children.Add(new FaderMarks());
         Grid.SetColumn(fader, 1); grid.Children.Add(fader);
         // Channels lettered under the meter (almanac § level meters), one letter per 11px column.
         var letters = new Grid { ColumnDefinitions = new ColumnDefinitions($"{MeterScale.ChannelW},{MeterScale.Step},{MeterScale.ChannelW}"), Margin = new Thickness(0, 3, 0, 0) };
