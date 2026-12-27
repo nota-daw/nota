@@ -50,8 +50,8 @@ void registerBuiltinFormatBackends() {
     static std::once_flag once;
     std::call_once(once, [] {
         detail::registerJuceFormatBackends(PluginFormatRegistry::instance());
-        detail::registerVst2FormatBackend(PluginFormatRegistry::instance());
         detail::registerClapFormatBackend(PluginFormatRegistry::instance());
+        detail::registerVst2FormatBackend(PluginFormatRegistry::instance());
     });
 }
 

@@ -97,8 +97,8 @@ void registerBuiltinHostBackends() {
     std::call_once(once, [] {
         auto& reg = PluginHostBackendRegistry::instance();
         detail::registerJuceHostBackends(reg);
-        detail::registerVst2HostBackend(reg);
         detail::registerClapHostBackend(reg);
+        detail::registerVst2HostBackend(reg);
     });
 }
 
