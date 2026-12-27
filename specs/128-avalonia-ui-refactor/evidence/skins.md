@@ -32,7 +32,8 @@ Four checks of `--skins` failed on the base.
 - A part that failed while its window was being filled left that window open, off screen and transparent.
 
 Also corrected here, from the review: Esc in an Arp Groove lane (058) put all 16 steps back, so it overwrote one that a
-controller had moved meanwhile. It puts back the steps the drag moved. `--midi-views` checks it.
+controller had moved meanwhile. It puts back the steps the drag moved. Its undo step covers the same ones: it counted the controller's step too, so
+a drag that was taken back still left an undo step and cleared Redo. `--midi-views` checks both.
 
 ## Read, and left as it is
 

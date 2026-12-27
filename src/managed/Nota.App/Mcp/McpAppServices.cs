@@ -46,7 +46,7 @@ public sealed class MidiLearnAccess(MidiLearnService svc) : IMidiLearnAccess
         {
             var m = src[i];
             list.Add(new MidiMappingInfo(i, m.DisplayName, m.SourceKind.ToString(), m.Channel, m.Number,
-                m.RangeMin, m.RangeMax, m.Invert, m.SourceLabel));
+                m.RangeMin, m.RangeMax, m.Invert, m.SourceLabel.Full));
         }
         return list;
     }

@@ -1,0 +1,321 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specs/154 · MIDI Map redesign — mockup</title>
+<style>
+  @font-face { font-family:"Geist"; font-weight:400; src:url("../../assets/fonts/Geist-Regular.ttf"); }
+  @font-face { font-family:"Geist"; font-weight:500; src:url("../../assets/fonts/Geist-Medium.ttf"); }
+  @font-face { font-family:"Geist"; font-weight:600; src:url("../../assets/fonts/Geist-SemiBold.ttf"); }
+
+  /* Tokens copied from src/managed/Nota.App/Theme/Themes/*.json. */
+  [data-theme=dark] { color-scheme:dark; --Accent:#FF9F1C; --AccentSoft:#4A3B28; --BgSunken:#17181A; --BorderStrong:#45484E; --CanvasBg:#1E1F22; --Gutter:#141517; --Panel:#26282C; --Rule:#45484E; --Seam:#141517; --SurfaceDeep:#1B1C1F; --SurfaceInset:#232427; --SurfaceRaised:#303237; --TextDisabled:#757981; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --Track1:#7FB87A; --Track2:#5FB3A8; --Track3:#5AA6C4; --Track4:#6A9FD8; --Track5:#E0A84A; --Track6:#9D90C9; --Track7:#D77A8F; --Track8:#B3B45E; --Track9:#8E9DB0; --Well:#FFFFFF0E; --WellTrack:#FFFFFF17; --PickedInk:#FFB547; }
+  [data-theme=light] { color-scheme:light; --Accent:#EF8A0C; --AccentSoft:#FBE3C4; --BgSunken:#D6D8DB; --BorderStrong:#B3B6BB; --CanvasBg:#C9CBCF; --Gutter:#9DA0A6; --Panel:#E4E5E7; --Rule:#B3B6BB; --Seam:#9DA0A6; --SurfaceDeep:#CFD1D4; --SurfaceInset:#DCDEE0; --SurfaceRaised:#EEEFF1; --TextDisabled:#797C81; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --Track1:#4A7F46; --Track2:#3A8A7F; --Track3:#357C99; --Track4:#3F78B8; --Track5:#B8862F; --Track6:#7363A8; --Track7:#B4566B; --Track8:#7E7F2F; --Track9:#5D6C80; --Well:#0000000F; --WellTrack:#0000001C; --PickedInk:#8A4A00; }
+  [data-theme=graphite] { color-scheme:dark; --Accent:#D8A03D; --AccentSoft:#2F281B; --BgSunken:#100F0D; --BorderStrong:#3A362D; --CanvasBg:#121110; --Gutter:#0C0B09; --Panel:#141310; --Rule:#3A362D; --Seam:#0C0B09; --SurfaceDeep:#131210; --SurfaceInset:#1A1815; --SurfaceRaised:#1C1A16; --TextDisabled:#646054; --TextPrimary:#E9E4D8; --TextSecondary:#A39D8F; --TextTertiary:#716D60; --Track1:#58B368; --Track2:#4E9E7A; --Track3:#3E8E8E; --Track4:#5AA0B8; --Track5:#C77F55; --Track6:#7A6FB0; --Track7:#B05A7A; --Track8:#9AA64A; --Track9:#7FA88E; --Well:#FFFFFF0E; --WellTrack:#FFFFFF17; --PickedInk:#F0C060; }
+  [data-theme=paper] { color-scheme:light; --Accent:#AD7716; --AccentSoft:#E8DDCA; --BgSunken:#E4DFD1; --BorderStrong:#BDB5A0; --CanvasBg:#E6E1D3; --Gutter:#E0DAC9; --Panel:#EAE5D7; --Rule:#BDB5A0; --Seam:#E0DAC9; --SurfaceDeep:#E7E2D4; --SurfaceInset:#E9E4D6; --SurfaceRaised:#F8F5EC; --TextDisabled:#8D866F; --TextPrimary:#241F17; --TextSecondary:#5E5849; --TextTertiary:#7E786C; --Track1:#328140; --Track2:#306F53; --Track3:#256464; --Track4:#317187; --Track5:#985127; --Track6:#4B4082; --Track7:#7F3450; --Track8:#6C752C; --Track9:#598C69; --Well:#0000000F; --WellTrack:#0000001C; --PickedInk:#5C3C04; }
+
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px 24px; background:var(--Gutter); color:var(--TextPrimary);
+         font:11px "Geist", system-ui, sans-serif; font-variant-numeric:tabular-nums; }
+  svg.g { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  svg.g .f { fill:currentColor; stroke:none; }
+
+  /* mockup controls */
+  .strip { display:flex; flex-wrap:wrap; gap:10px 18px; padding:10px 12px; margin-bottom:18px; background:var(--Panel); border-radius:7px; }
+  .strip > div { display:flex; align-items:center; gap:7px; color:var(--TextTertiary); }
+  .seg { display:inline-flex; gap:1px; padding:2px; border-radius:7px; background:var(--Well); }
+  .seg button { all:unset; height:20px; line-height:20px; padding:0 8px; border-radius:5px; color:var(--TextSecondary); cursor:pointer; white-space:nowrap; }
+  .seg button:hover { background:var(--Well); }
+  .seg button.on { background:var(--AccentSoft); color:var(--PickedInk); }
+  .seg button:focus-visible { outline:1px solid var(--Accent); }
+  .stage { display:flex; gap:28px; align-items:flex-start; flex-wrap:wrap; }
+  .cap { margin:0 0 7px; padding:3px 8px; width:max-content; border-radius:5px; background:var(--Panel); color:var(--TextSecondary); }
+
+  /* the window around the tab */
+  .win { display:flex; height:660px; background:var(--CanvasBg); outline:1px solid var(--Seam); overflow:hidden; }
+  .win.right { flex-direction:row-reverse; }
+  .canvas { width:150px; background:repeating-linear-gradient(to bottom, var(--CanvasBg) 0 63px, var(--Seam) 63px 64px); }
+  .browser { display:flex; flex:none; background:var(--Panel); border-right:1px solid var(--Seam); }
+  .right .browser { flex-direction:row-reverse; border-right:0; border-left:1px solid var(--Seam); }
+  .rail { width:40px; flex:none; display:flex; flex-direction:column; align-items:center; padding:5px 0 6px; background:var(--SurfaceDeep); border-right:1px solid var(--Seam); }
+  .right .rail { border-right:0; border-left:1px solid var(--Seam); }
+  .rail .k { position:relative; width:39px; height:34px; display:grid; place-items:center; color:var(--TextSecondary); }
+  .rail .k.sep { border-top:1px solid var(--Seam); }
+  .rail .k span { width:28px; height:28px; border-radius:7px; display:grid; place-items:center; }
+  .rail .k.on span { background:var(--AccentSoft); color:var(--PickedInk); }
+  .rail .k.on::before { content:""; position:absolute; left:0; width:2px; height:14px; background:var(--Accent); }
+  .right .rail .k.on::before { left:auto; right:0; }
+  .rail .end { margin-top:auto; }
+
+  /* ---- the tab ---- */
+  .tab { flex:1; min-width:0; display:flex; flex-direction:column; container-type:inline-size; }
+  .head { flex:none; height:38px; padding:0 8px 0 12px; display:flex; align-items:center; gap:4px; }
+  .head b { flex:1; min-width:0; font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .list { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; scrollbar-color:var(--Rule) transparent; padding-bottom:8px; }
+  .foot { flex:none; height:30px; padding:0 12px; display:flex; align-items:center; border-top:1px solid var(--Seam); color:var(--TextTertiary); white-space:nowrap; overflow:hidden; }
+
+  .group { display:flex; align-items:center; gap:7px; height:28px; padding:0 12px; border-top:1px solid var(--Seam); background:var(--SurfaceInset); color:var(--TextSecondary); position:sticky; top:0; z-index:1; }
+  .group i { width:8px; height:8px; border-radius:2px; flex:none; }
+  .group span { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .group em { margin-left:auto; font-style:normal; font-size:10px; color:var(--TextTertiary); }
+
+  .win { user-select:none; }
+  .row { position:relative; padding:5px 6px 6px 12px; transition:background .12s ease-out; }
+  .row:hover, .row.hover { background:var(--Well); }
+  .link { display:flex; align-items:center; gap:7px; min-height:22px; }
+  /* source: what you move */
+  .src { flex:none; width:106px; height:20px; padding:0 7px; border-radius:6px; background:var(--Well); color:var(--TextSecondary);
+         display:flex; align-items:center; gap:6px; font-size:10.5px; white-space:nowrap; overflow:hidden; }
+  .src span { overflow:hidden; text-overflow:ellipsis; }
+  .src small { font-size:10px; color:var(--TextTertiary); }
+  .arrow { flex:none; color:var(--TextTertiary); }
+  /* target: what moves */
+  .dst { flex:1; min-width:0; display:flex; align-items:baseline; gap:6px; white-space:nowrap; }
+  .dst b { font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; flex:0 1 auto; min-width:0; }
+  .dst small { font-size:10px; color:var(--TextTertiary); overflow:hidden; text-overflow:ellipsis; flex:0 3 auto; min-width:0; }
+  .ib { all:unset; flex:none; width:20px; height:20px; border-radius:7px; display:grid; place-items:center; color:var(--TextTertiary); cursor:pointer; transition:background .12s ease-out,color .12s ease-out; }
+  .ib:hover, .ib.hover { background:var(--Well); color:var(--TextPrimary); }
+  .ib:focus-visible { outline:1px solid var(--Accent); }
+
+  /* the output range */
+  .adj { display:flex; align-items:center; gap:6px; min-height:22px; padding-right:4px; }
+  .num { flex:none; width:36px; font-size:10.5px; color:var(--TextPrimary); cursor:ns-resize; border-bottom:1px solid transparent; }
+  .num.min { text-align:right; }
+  .num u { text-decoration:none; color:var(--TextTertiary); }
+  .num.edit { border-bottom-color:var(--Accent); cursor:text; }
+  .num.edit mark { background:var(--AccentSoft); color:var(--PickedInk); }
+  .num.live { color:var(--PickedInk); }
+  .bar { position:relative; flex:1; min-width:36px; height:16px; border-radius:4px; background:var(--BgSunken); overflow:hidden; cursor:ew-resize; touch-action:none; }
+  .bar svg { position:absolute; inset:0; width:100%; height:100%; }
+  .bar polygon { fill:color-mix(in srgb, var(--TextTertiary) 40%, var(--BgSunken)); }
+  .bar .h { position:absolute; top:0; bottom:0; width:2px; background:var(--TextSecondary); }
+  .bar.live polygon { fill:var(--AccentSoft); }
+  .bar.live .h.cur { background:var(--Accent); width:3px; }
+  .inv { all:unset; flex:none; display:flex; align-items:center; gap:6px; color:var(--TextSecondary); cursor:pointer; margin-left:4px; }
+  .sw { position:relative; width:18px; height:10px; border-radius:3px; background:var(--WellTrack); box-shadow:inset 0 1px 2px #00000040; }
+  .sw::after { content:""; position:absolute; left:1.5px; top:1.5px; width:7px; height:7px; border-radius:2px; background:var(--TextTertiary); }
+  .on > .sw { background:var(--TextSecondary); }
+  .on > .sw::after { left:9.5px; background:var(--SurfaceDeep); }
+  .inv:focus-visible { outline:1px solid var(--Accent); outline-offset:2px; border-radius:3px; }
+
+  /* narrow: the source goes above its target, the values and Invert under the range */
+  @container (max-width:250px) {
+    .row { padding-top:6px; padding-bottom:8px; }
+    .link { flex-wrap:wrap; gap:2px 4px; }
+    .src { width:auto; flex:0 1 auto; min-width:0; max-width:calc(100% - 24px); }
+    .show-later .src { max-width:calc(100% - 52px); }
+    .arrow { display:none; }
+    .dst { order:3; flex:1 0 100%; padding-right:4px; }
+    .del { margin-left:auto; }
+    .show-later .sw2 { margin-left:auto; } .show-later .del { margin-left:0; }
+    .adj { flex-wrap:wrap; gap:3px 4px; }
+    .adj .bar { order:-1; flex:1 0 100%; }
+    .num { width:auto; } .num.min { text-align:left; }
+    .num.min::after { content:"\2002\2013"; color:var(--TextTertiary); }
+    .inv { margin-left:auto; }
+  }
+  @container (max-width:190px) {
+    .row { padding-left:8px; } .group, .head, .foot { padding-left:8px; }
+    .src, .show-later .src { flex:1 0 100%; max-width:100%; height:16px; padding:0; gap:4px; background:none; }
+    .dst { order:0; flex:1 1 0; flex-direction:column; gap:0; align-items:stretch; }
+    .link { align-items:flex-start; }
+    .inv { margin-left:0; }
+  }
+
+  /* empty */
+  .empty { flex:1; display:grid; place-content:center; padding:0 20px; color:var(--TextTertiary); line-height:16px; }
+  .empty p { margin:0 0 12px; text-align:center; color:var(--TextSecondary); font-size:12px; font-weight:600; }
+  .empty ol { list-style:none; margin:0; padding:0; max-width:220px; display:grid; gap:9px; }
+  .empty li { display:grid; grid-template-columns:14px 1fr; gap:6px; }
+  .empty li > span { color:var(--TextDisabled); }
+  .empty b { font-weight:600; color:var(--TextSecondary); }
+
+  /* room for the requests that come later: drawn only by the mockup's switch */
+  .later { display:none; }
+  .show-later .later { display:grid; }
+  .later.ib, .later .ib { outline:1px dashed var(--TextTertiary); outline-offset:-1px; }
+  .later.key { display:none; }
+  .show-later .later.key { display:block; }
+  .later.sw2 { flex:none; width:22px; height:14px; place-items:center; outline:1px dashed var(--TextTertiary); border-radius:3px; }
+  .later.sw2 .sw { transform:scale(.9); }
+  .later.curve { flex:none; }
+
+  /* today's tab, for comparison */
+  .old .list { padding:4px 8px; }
+  .old .t { font-size:9px; color:var(--TextTertiary); margin:12px 12px 2px; }
+  .old .card { background:var(--SurfaceRaised); border:1px solid var(--BorderStrong); border-radius:6px; padding:8px 10px; margin-bottom:6px; display:grid; gap:6px; }
+  .old .card > div { display:flex; justify-content:space-between; align-items:center; }
+  .old .card b { font-weight:600; } .old .card small { font-size:9px; color:var(--TextSecondary); }
+  .old .chk { display:flex; gap:6px; align-items:center; font-size:9px; color:var(--TextSecondary); }
+  .old .chk i { width:18px; height:18px; border:1px solid var(--TextTertiary); border-radius:3px; }
+  .old .chk i.on { background:var(--Accent); border-color:var(--Accent); }
+  .old .mm { justify-content:flex-start !important; gap:16px; font-size:10px; }
+  .old .mm span { font-size:8.5px; color:var(--TextTertiary); margin-right:4px; }
+
+  .notes { max-width:330px; padding:12px 14px; background:var(--Panel); border-radius:7px; color:var(--TextSecondary); line-height:1.5; }
+  .notes h2 { font-size:12px; font-weight:600; margin:0 0 6px; color:var(--TextPrimary); }
+  .notes ul { margin:0; padding-left:15px; } .notes li { margin-bottom:5px; }
+</style>
+</head>
+<body>
+<div class="strip" id="strip"></div>
+<div class="stage" id="stage"></div>
+
+<script>
+/* Glyphs copied from Controls/Glyph.cs: [stroked, filled] on a 24-unit grid. */
+const G = {"List": ["M4 6 H20 M4 12 H20 M4 18 H20", null], "Close": ["M4.3 4.3 L19.7 19.7 M19.7 4.3 L4.3 19.7", null], "CardKnob": ["M5 12 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 M12 12 L15.5 8.5", null], "Keyboard": ["M3.5 6 h17 v12 h-17 zM9.2 6 v12 M14.801 6 v12 M6.3 6 v5 M12 6 v5 M17.7 6 v5", null], "Gamepad": ["M7 8 H17 A4 4 0 0 1 21 12 V13 A4 4 0 0 1 14 16 H10 A4 4 0 0 1 3 13 V12 A4 4 0 0 1 7 8 ZM7 11 V13 M6 12 H8 M16 11.5 H16.009 M18 12.5 H18.011", null], "Phone": ["M8 3 H16 A1.5 1.5 0 0 1 17.5 4.5 V19.5 A1.5 1.5 0 0 1 16 21 H8 A1.5 1.5 0 0 1 6.5 19.5 V4.5 A1.5 1.5 0 0 1 8 3 ZM11 18 H13", null], "CaretRight": [null, "M8.25 4.5 L17.25 12 L8.25 19.5 Z"], "LineTool": ["M6.5 17.5 L17.5 6.5 M4 17.5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M15 6.5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0", null], "Options": ["M4 7 H20 M7 12 H17 M10 17 H14", null], "Sliders": ["M7 4.5 v15 M12 4.5 v15 M17 4.5 v15 M5 9 h4 M10 14.5 h4 M15 7.5 h4", null], "Midi": ["M6 17.201 a2.599 2.4 0 1 0 5.2 0 a2.599 2.4 0 1 0 -5.2 0 M11.2 17.201 V5 c3 0.9 5.599 2.4 5.599 5.599", null], "Folder": ["M4 7 a1.5 1.5 0 0 1 1.5 -1.5 h4.2 l2 2 h6.8 a1.5 1.5 0 0 1 1.5 1.5 v8 a1.5 1.5 0 0 1 -1.5 1.5 h-13 a1.5 1.5 0 0 1 -1.5 -1.5 z", null], "Bookmark": ["M6.5 4 h11 v16 l-5.5 -4.399 l-5.5 4.399 z", null], "Doc": ["M6 3.5 h7.601 l4.8 4.8 v12.199 h-12.4 zM13.601 3.5 v4.8 h4.8 M9.2 13.399 h6 M9.2 16.8 h6", null], "Map": ["M3.401 17.599 a2.599 2.599 0 1 0 5.2 0 a2.599 2.599 0 1 0 -5.2 0 M15.4 6.401 a2.599 2.599 0 1 0 5.2 0 a2.599 2.599 0 1 0 -5.2 0 M7.901 15.701 L16.099 8.3", null], "History": ["M4.601 9.2 A8 8 0 1 1 4 12 M4.601 9.2 L3.6 5.8 M4.601 9.2 L8 8.599 M12 7.601 V12 L15 14", null], "Track": ["M4 7 H20 M4 12 H20 M4 17 H13", null], "Sidebar": ["M3.5 5.5 h17 v13 h-17 zM9.5 5.5 v13", null]};
+const g = (k, s = 16) => `<svg class="g" width="${s}" height="${s}" viewBox="0 0 24 24">${G[k][0] ? `<path d="${G[k][0]}"/>` : ''}${G[k][1] ? `<path class="f" d="${G[k][1]}"/>` : ''}</svg>`;
+
+const OPTS = {
+  theme: ['Theme', { dark:'Studio Dark', light:'Studio Light', graphite:'Ember Graphite', paper:'Ember Paper' }],
+  state: ['State', { typical:'Typical', crowded:'Crowded', empty:'Empty', hover:'Hover', drag:'Dragging a range', type:'Typing a value' }],
+  width: ['Browser width', { 344:'344 default', 240:'240', 160:'160 minimum' }],
+  side:  ['Side', { left:'Left', right:'Right' }],
+  today: ['Today', { on:'Show', off:'Hide' }],
+  later: ['Room for later', { off:'Hide', on:'Show' }],
+};
+const S = { theme:'dark', state:'typical', width:'344', side:'left', today:'on', later:'off' };
+for (const [k, v] of new URLSearchParams(location.search)) if (OPTS[k] && OPTS[k][1][v]) S[k] = v;
+
+/* kind: cc | note | pad | phone. A row without `r` is an on/off target: it has no range, as today. */
+const m = (kind, src, ch, name, dev, r, inv) => ({ kind, src, ch, name, dev, r: r && [...r], inv: !!inv });
+const TYPICAL = [
+  ['Transport and master', null, [
+    m('note','Note 94','ch1','Play','Transport'),
+    m('note','Note 95','ch1','Record','Transport'),
+    m('cc','CC 7','ch16','Master Volume','',[0,.8]),
+  ]],
+  ['Bass', 'Track1', [
+    m('cc','CC 74','ch1','Cutoff','Auto Filter',[.2,.85]),
+    m('cc','CC 71','ch1','Resonance','Auto Filter',[0,.6],true),
+    m('phone','XY ←→ · Bass','','Wavetable position','Aurora',[0,1]),
+    m('note','Note 36','ch10','Mute',''),
+  ]],
+  ['Pads', 'Track6', [
+    m('pad','Right trigger','','Dry/wet','Reverb',[0,.45]),
+    m('pad','Left stick ←→','','Track Pan','',[.25,.75]),
+    m('phone','Macro 3','','Macro 3 · Shimmer','Instrument Rack',[0,1]),
+  ]],
+  ['Session', null, [
+    m('note','Note 48','ch10','Launch · Drums · Verse',''),
+    m('pad','D-pad ↑','','Launch · Chorus',''),
+  ]],
+];
+const CROWDED = [...TYPICAL.slice(0, 3),
+  ['Drums', 'Track5', Array.from({ length: 8 }, (_, i) => m('cc', `CC ${20 + i}`, 'ch10', ['Kick level','Snare level','Hat decay','Clap tone','Tom pitch','Ride level','Room send','Bus drive'][i], ['Drum Rack','Drum Rack','Drum Rack','Drum Rack','Drum Rack','Drum Rack','','Saturator'][i], [0, 1 - i * .07], i === 2))],
+  ['Lead vocal with a very long track name', 'Track7', [
+    m('cc','CC 102','ch16','Formant shift amount, upper voice','Third-party Vocal Processor Pro',[.4,.6]),
+    m('phone','Tilt ↑↓ · Lead vocal','','Delay feedback','Delay',[0,.7]),
+    m('note','Note 127','ch16','Solo',''),
+  ]],
+  ['Keys', 'Track4', Array.from({ length: 6 }, (_, i) => m('cc', `CC ${80 + i}`, 'ch2', `Macro ${i + 1} · ${['Tone','Air','Width','Drive','Motion','Space'][i]}`, 'Instrument Rack', [0, 1]))],
+  TYPICAL[3],
+];
+const clone = d => d.map(([n, c, r]) => [n, c, r.map(x => ({ ...x, r: x.r && [...x.r] }))]);
+let data;
+const load = () => data = S.state === 'empty' ? [] : clone(S.state === 'crowded' ? CROWDED : TYPICAL);
+
+const ICON = { cc:'CardKnob', note:'Keyboard', pad:'Gamepad', phone:'Phone' };
+const KIND = { cc:'MIDI control change', note:'MIDI note', pad:'Gamepad', phone:'Nota Remote' };
+const pct = v => `${Math.round(v * 100)}<u>\u2009%</u>`;
+
+/* The wedge shows which way the target goes as the control goes up: it rises towards the
+   value the control reaches at full travel. */
+function wedge(r, inv) {
+  const from = 100 * (inv ? r[1] : r[0]), to = 100 * (inv ? r[0] : r[1]);
+  return `<svg viewBox="0 0 100 16" preserveAspectRatio="none"><polygon points="${from},16 ${to},16 ${to},2 ${from},14"/></svg>`;
+}
+function range(x, id) {
+  const live = S.state === 'drag' && x.name === 'Cutoff', edit = S.state === 'type' && x.name === 'Cutoff';
+  return `<div class="adj" data-id="${id}">
+    <span class="num min" title="Minimum: drag, or double-click to type">${pct(x.r[0])}</span>
+    <div class="bar${live ? ' live' : ''}" title="Output range: drag either end">${wedge(x.r, x.inv)}
+      <span class="h" data-h="0" style="left:min(calc(100% - 2px),${x.r[0] * 100}%)"></span><span class="h${live ? ' cur' : ''}" data-h="1" style="left:min(calc(100% - 3px),${x.r[1] * 100}%)"></span></div>
+    <span class="num max${live ? ' live' : ''}${edit ? ' edit' : ''}" title="Maximum: drag, or double-click to type">${edit ? '<mark>85</mark><u>\u2009%</u>' : pct(x.r[1])}</span>
+    <span class="later ib curve" title="#860 Response curve">${g('LineTool', 14)}</span>
+    <button class="inv${x.inv ? ' on' : ''}" role="switch" aria-checked="${x.inv}"><span class="sw"></span>Invert</button>
+  </div>`;
+}
+function row(x, id) {
+  const hov = S.state === 'hover' && x.name === 'Resonance';
+  return `<div class="row${hov ? ' hover' : ''}">
+    <div class="link">
+      <div class="src" title="${KIND[x.kind]}: ${x.src}${x.ch ? ' · ' + x.ch : ''}">${g(ICON[x.kind], 12)}<span>${x.src}${x.ch ? ` <small>${x.ch}</small>` : ''}</span></div>
+      <span class="arrow">${g('CaretRight', 10)}</span>
+      <div class="dst" title="${x.name}${x.dev ? ' · ' + x.dev : ''}"><b>${x.name}</b>${x.dev ? `<small>${x.dev}</small>` : ''}</div>
+      <span class="later sw2 on" title="#722 Enable or disable this mapping"><span class="sw"></span></span>
+      <button class="ib del${hov ? ' hover' : ''}" data-id="${id}" title="Delete mapping" aria-label="Delete mapping">${g('Close', 12)}</button>
+    </div>${x.r ? range(x, id) : ''}</div>`;
+}
+function rail() {
+  const t = [['Keyboard'],['Sliders'],['Midi'],['Folder',1],['Bookmark'],['Doc'],['Map',1],['History'],['Track',1]];
+  return `<div class="rail">${t.map(([k, s]) => `<div class="k${s ? ' sep' : ''}${k === 'Map' ? ' on' : ''}"><span>${g(k)}</span></div>`).join('')}<div class="k end"><span>${g('Sidebar')}</span></div></div>`;
+}
+function tab() {
+  const n = data.reduce((a, d) => a + d[2].length, 0);
+  const body = n ? `<div class="list">${data.map(([name, col, rows], gi) => rows.length ? `
+      <div class="group">${col ? `<i style="background:var(--${col})"></i>` : ''}<span title="${name}">${name}</span><em>${rows.length}</em></div>
+      ${rows.map((x, i) => row(x, gi + '.' + i)).join('')}` : '').join('')}</div>`
+    : `<div class="empty"><p>No mappings yet</p><ol>
+        <li><span>1</span><div>Turn on <b>MIDI</b> at the top right.</div></li>
+        <li><span>2</span><div>Click a highlighted control in Nota.</div></li>
+        <li><span>3</span><div>Move a knob or press a button on your controller, gamepad or phone.</div></li></ol></div>`;
+  return `<div class="tab"><div class="head"><b>MIDI mappings</b>
+      <span class="later ib" title="#837 Sort">${g('List', 14)}</span><span class="later ib" title="#742 Select and remove several">${g('Options', 14)}</span></div>
+    ${body}<div class="foot">${n === 0 ? 'No mappings' : n === 1 ? '1 mapping' : n + ' mappings'}</div></div>`;
+}
+function old() {
+  const rows = data.flatMap(d => d[2]);
+  const label = x => ({ pad:'Pad · ', phone:'Phone · ' }[x.kind] || '') + x.src + (x.ch ? ' · ' + x.ch : '');
+  return `<div class="tab old">${`<div class="t">MIDI mappings</div>`}<div class="list">${rows.length ? rows.map(x => `<div class="card"><div><b>${x.name}</b>${g('Close', 10)}</div>
+    <div><small>${label(x)}</small>${x.r ? `<span class="chk"><i class="${x.inv ? 'on' : ''}"></i>Invert</span>` : ''}</div>
+    ${x.r ? `<div class="mm"><div><span>Min</span>${x.r[0].toFixed(2)}</div><div><span>Max</span>${x.r[1].toFixed(2)}</div></div>` : ''}</div>`).join('')
+    : `<div style="font-size:10px;line-height:16px;margin:10px 6px;color:var(--TextTertiary)">No mappings yet.<br><br>Click MIDI (top-right), then click any highlighted control and move a knob or fader on your controller — or press a button or move a stick on a gamepad.</div>`}</div></div>`;
+}
+const win = (inner, side) => `<div class="win ${side}"><div class="browser" style="width:${S.width}px">${rail()}${inner}</div><div class="canvas"></div></div>`;
+
+function draw() {
+  const keep = document.querySelector('.tab:not(.old) .list')?.scrollTop || 0;
+  document.documentElement.dataset.theme = S.theme;
+  document.body.classList.toggle('show-later', S.later === 'on');
+  document.getElementById('strip').innerHTML = Object.entries(OPTS).map(([k, [l, o]]) =>
+    `<div>${l}<span class="seg">${Object.entries(o).sort((a, b) => k === 'width' ? b[0] - a[0] : 0).map(([v, t]) => `<button data-k="${k}" data-v="${v}" class="${S[k] === v ? 'on' : ''}">${t}</button>`).join('')}</span></div>`).join('');
+  document.getElementById('stage').innerHTML =
+    `<div><p class="cap">New</p>${win(tab(), S.side)}</div>` +
+    (S.today === 'on' ? `<div><p class="cap">Today</p>${win(old(), S.side)}</div>` : '') +
+    `<div class="later key notes"><h2>Room for later, not part of #1495</h2><ul>
+      <li>#837 sorting and #742 removing several: two icon buttons in the title row.</li>
+      <li>#722 disabling a mapping: a switch before the delete button.</li>
+      <li>#860 response curve: a button beside the range; the wedge's sloped edge becomes the curve.</li></ul></div>`;
+  const l = document.querySelector('.tab:not(.old) .list'); if (l) l.scrollTop = keep;
+}
+const at = id => { const [a, b] = id.split('.'); return data[a][2][b]; };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-k]');
+  if (b) { S[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'state') load(); history.replaceState(null, '', '?' + new URLSearchParams(S)); return draw(); }
+  const d = e.target.closest('.del');
+  if (d) { const [a, i] = d.dataset.id.split('.'); data[a][2].splice(i, 1); return draw(); }
+  const v = e.target.closest('.inv');
+  if (v) { const x = at(v.parentNode.dataset.id); x.inv = !x.inv; draw(); }
+});
+/* Drag the nearer end of a range. A click alone never moves it. */
+document.addEventListener('pointerdown', e => {
+  const bar = e.target.closest('.tab:not(.old) .bar'); if (!bar || e.button) return;
+  const box = bar.getBoundingClientRect(), id = bar.parentNode.dataset.id, x = at(id), p = (e.clientX - box.left) / box.width;
+  const h = Math.abs(p - x.r[0]) < Math.abs(p - x.r[1]) ? 0 : 1, start = x.r[h], x0 = e.clientX;
+  const move = ev => {
+    x.r[h] = Math.max(0, Math.min(1, start + (ev.clientX - x0) / box.width));
+    draw();
+    const a = document.querySelector(`.adj[data-id="${id}"]`);
+    a.querySelector('.bar').classList.add('live'); a.querySelectorAll('.h')[h].classList.add('cur'); a.querySelectorAll('.num')[h].classList.add('live');
+  };
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); draw(); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+load(); draw();
+</script>
+</body>
+</html>
