@@ -18,6 +18,7 @@ set(NOTA_C_ABI_SOURCES
     src/nota_engine_rack_midi.cpp
     src/nota_engine_import.cpp
     src/nota_engine_audition.cpp
+    src/nota_engine_ara.cpp
     src/nota_engine_custom.cpp
     src/nota_engine_sf2.cpp
     src/nota_encoder.cpp

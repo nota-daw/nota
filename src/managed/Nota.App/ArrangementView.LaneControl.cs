@@ -1388,8 +1388,10 @@ public sealed partial class ArrangementView
             var audio = new List<Control>();
             if (!clip.IsMidi)
             {
+                _o.Ara.AddEditIn(audio, trackId, idx);
                 audio.Add(MenuKit.Item(Loc.T("arrangement.lane_control.separate_stems"), GlyphKind.Stems, () => _o.SeparateStemsRequested?.Invoke(trackId, idx)));
                 var convert = MenuKit.Item(Loc.T("arrangement.lane_control.convert"), GlyphKind.Arrow);
+                _o.Ara.AddPluginNotes(convert, trackId, idx);
                 MenuItem ConvItem(string header, ClipConvertMode mode)
                     => MenuKit.Item(header, null, () => _o.ConvertClipRequested?.Invoke(trackId, idx, mode));
                 // Melody / Harmony are only offered on the AI model: the DSP fallback's results
@@ -2093,7 +2095,7 @@ public sealed partial class ArrangementView
             // The name sits on a band in the track colour (specs/148); a short row keeps a thin
             // band and drops the name.
             new ClipTitleBand(TrackBrush(colorIndex), NameBandH, NotaType.ClipName, 7, selected ? 1.5 : 0)
-                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > NameMinClipH, ShownName(c, label));
+                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > NameMinClipH, ShownName(c, label), ClipMarks.Title(c.Ara));
 
             // Resize-edge affordance: a bright bar on the edge a drag would trim.
             if (edgeHi != Drag.None)
@@ -2110,7 +2112,7 @@ public sealed partial class ArrangementView
             else DrawWaveform(ctx, c, contentRect, content, trackId);
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
-            DrawSourceLink(ctx, c, rect, content);
+            ClipMarks.Draw(ctx, c, rect, content);
 
             // Deactivated clip (key 0): grey it out with a dark scrim so it reads as "off"
             // while still showing its content/geometry. Inset so the (selection) border stays.
@@ -2220,12 +2222,6 @@ public sealed partial class ArrangementView
             return shape;
         }
 
-        private static void DrawSourceLink(DrawingContext ctx, ClipVM clip, Rect rect, IBrush ink)
-        {
-            if (!clip.SharesSource || rect.Width < 22 || rect.Height < 16) return;
-            Glyph.Draw(ctx, GlyphKind.ChainLink, new Rect(rect.X + 5, rect.Bottom - 12, 8, 8), ink);
-        }
-
         // The Solid clip style (0.59, spec 091): a flat body in the track colour with no outline,
         // its notes and waveform in a deeper shade of it, and a title band across the top — the
         // colour mixed 30 % toward black, the accent when selected — with the name in readable
@@ -2250,10 +2246,10 @@ public sealed partial class ArrangementView
             else DrawWaveform(ctx, c, contentRect, content, trackId);
 
             new ClipTitleBand(selected ? NotaPalette.Accent : ClipBand(colorIndex), TitleBandH, NotaType.Eyebrow, 5)
-                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > TitleBandH * 2.5, ShownName(c, label));
+                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > TitleBandH * 2.5, ShownName(c, label), ClipMarks.Title(c.Ara));
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
-            DrawSourceLink(ctx, c, rect, content);
+            ClipMarks.Draw(ctx, c, rect, content);
             if (!c.Active || _o.Activity.IsOff(trackId))
                 ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
         }

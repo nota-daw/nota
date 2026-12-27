@@ -22,6 +22,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_track_add_effect_plugin")]
     internal static partial int AddTrackEffectPlugin(EngineHandle engine, int trackId, int catalogIndex);
 
+    [LibraryImport(Library, EntryPoint = "nota_track_add_missing_effect_plugin", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int AddMissingTrackEffectPlugin(EngineHandle engine, int trackId, string identifier, string name);
+
     // Hosted plug-ins load after they are inserted (#979, specs/113).
     [LibraryImport(Library, EntryPoint = "nota_engine_plugin_loads_service")]
     internal static partial int PluginLoadsService(EngineHandle engine);

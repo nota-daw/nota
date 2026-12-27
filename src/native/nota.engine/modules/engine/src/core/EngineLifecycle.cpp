@@ -576,6 +576,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             g->masterTrack = std::move(fresh);
         }
     }
+    ara_.settleLinks(g, restored, own); // specs/155
     // A pipeline edit invalidates its old post-FX note ownership. Stamp a fresh
     // immutable revision, including undo/redo, without writing to a retained Track.
     // Compare lineage rather than pointers: rack parameter forks share runtime and
@@ -799,7 +800,8 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         }
     }
     if (g) g->routingRevision.store(++nextGraphRevision_);
-    graphHist_.publish(g); // frees the graphs no render can still be walking
+    if (g) ara_.arrange(*g); // the plug-ins know the clips before they are to play them (specs/155)
+    graphHist_.publish(g);   // frees the graphs no render can still be walking
     if (hybrid_ && hybrid_->mode() != HybridBufferMode::Off) hybrid_->onGraphChanged(g);
     busState_.requestInvalidate();
     recorder().updateMonitorInput(); // a monitoring track may have come or gone (undo, delete, load)

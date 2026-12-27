@@ -130,6 +130,7 @@ internal static class RenderPoolTests
     {
         foreach (var result in HostedRenderPoolTests.RunIsolated()) yield return result;
         foreach (var result in PluginLoadTests.RunIsolated()) yield return result;
+        yield return AraTests.RunIsolated();
         int par = ParallelThreads();
 
         // 1. Idle: render threads park. A spinning pool costs ~1 s of CPU per thread per second.

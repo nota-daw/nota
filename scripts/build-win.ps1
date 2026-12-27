@@ -43,6 +43,8 @@ Write-Host "==> Headless device patch editor"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-patch
 Write-Host "==> Headless saved custom devices"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --saved-devices
+Write-Host "==> Headless ARA2 plug-in card, panel and menus"
+dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --ara
 Write-Host "==> Headless skill downloads and approval"
 dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skill-downloads
 Write-Host "==> Headless Generate audio panel"

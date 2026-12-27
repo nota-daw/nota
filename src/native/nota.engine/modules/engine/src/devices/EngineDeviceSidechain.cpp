@@ -223,6 +223,20 @@ void DeviceOps::openTrackEditor(int32_t trackId, int32_t deviceIndex) {
     if (rt_.hybrid_ && rt_.hybrid_->mode() == HybridBufferMode::Auto) rt_.hybrid_->invalidate(true);
 }
 
+Device* DeviceOps::editorDevice(int32_t trackId, int32_t deviceIndex) const {
+    const auto t = rt_.findTrackAuthoring(trackId);
+    if (!t || deviceIndex < 0 || deviceIndex >= static_cast<int32_t>(t->devices.size())) return nullptr;
+    return t->devices[static_cast<size_t>(deviceIndex)].get();
+}
+
+bool DeviceOps::attachTrackEditor(
+    int32_t trackId, int32_t deviceIndex, void* parentWindow, int32_t& width, int32_t& height) {
+    auto* d = editorDevice(trackId, deviceIndex);
+    const bool attached = d != nullptr && d->attachEditor(parentWindow, width, height);
+    if (attached && rt_.hybrid_ && rt_.hybrid_->mode() == HybridBufferMode::Auto) rt_.hybrid_->invalidate(true);
+    return attached;
+}
+
 void DeviceOps::closeTrackEditor(int32_t trackId, int32_t deviceIndex) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;

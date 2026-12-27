@@ -89,7 +89,7 @@ template <class Fn> void forEachTrackDevice(const Track& t, Fn fn) {
 // plug-in was made, so one made on a track that is off is never loaded. Undo snapshots share the
 // device objects, which is why the instance is let go inside them.
 int32_t DeviceOps::settlePluginResidency() {
-    if (!rt_.trackActivityUsed_ || !rt_.authoring_) return 0;
+    if ((!rt_.trackActivityUsed_ && !rt_.ara().used()) || !rt_.authoring_) return 0;
     bool restored = false;
     const auto settle = [&](const std::shared_ptr<Track>& t) {
         if (!t) return;
@@ -100,7 +100,8 @@ int32_t DeviceOps::settlePluginResidency() {
         };
         forEachTrackDevice(*t, [&](Instrument* i, Device* d) {
             if (i) note(i->setPluginResident(!t->off));
-            if (d) note(d->setPluginResident(!t->off));
+            // One that gets or loses the track's clips is made anew (specs/155).
+            if (d) note(d->setPluginResident(!t->off && !d->araNeedsReload()));
         });
         const auto queued = [&](const PluginRelease& r) { return r.track == t; };
         if (release && std::none_of(pluginReleases_.begin(), pluginReleases_.end(), queued))
@@ -126,12 +127,14 @@ int32_t DeviceOps::settlePluginResidency() {
 }
 
 int32_t DeviceOps::servicePluginLoads() {
+    rt_.ara().chooseDevices();
     const int32_t released = settlePluginResidency();
     const dsp::PluginLoadsServiced s = pluginhost::sharedPluginHost().servicePluginLoads();
     if (s.attached > 0) recomputePdc(); // the plug-in's latency arrived with it
     // Every tick, not only on an attach: an undo can bring back a track whose lanes were made
     // before its plug-in loaded. Only a lane that now resolves is republished.
     resolveLoadedPluginLanes();
+    rt_.ara().service();
     return s.changed + released;
 }
 

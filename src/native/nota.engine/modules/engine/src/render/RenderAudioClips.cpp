@@ -15,6 +15,7 @@
 #include "render/RenderRoutingPlan.h"
 #include "core/TempoMap.h"
 #include "model/TimelineIndex.h"
+#include "nota/dsp/AraContracts.h"
 #include "core/EnginePrelude.h"
 
 #include <algorithm>
@@ -38,6 +39,23 @@ void EngineRuntime::renderAudioClipsRaw(
 
 void EngineRuntime::renderTrackAudioClipsRaw(
     const Track& t, float* dst, int32_t frames, double blockStart, double spb) {
+    // Clips an ARA plug-in plays give it their gain; it adds the sound in the device chain.
+    auto* player = araPlayerFor(t);
+    float* gain = player != nullptr ? player->beginClipGain(frames) : nullptr;
+    if (gain != nullptr) {
+        std::fill_n(dst, static_cast<size_t>(frames) * 2, 0.0f);
+        std::fill_n(gain, static_cast<size_t>(frames) * 2, 0.0f);
+        const bool onMap = transport_.hasTempoMap();
+        const double from = onMap ? transport_.playheadSamples() : blockStart;
+        for (const AudioClip& clip : t.clips.read()) {
+            if (araPlays(clip, *player)) mixAraClipGain(clip, gain, frames, from, spb, transport_);
+            else if (onMap)
+                mixAudioClip<true>(clip, dst, frames, from, spb, 1.0f, transport_);
+            else
+                mixAudioClip(clip, dst, frames, from, spb, 1.0f, transport_);
+        }
+        return;
+    }
     if (!t.timelineIndex || spb <= 0.0) {
         renderAudioClipsRaw(t.clips.read(), dst, frames, blockStart, spb);
         return;

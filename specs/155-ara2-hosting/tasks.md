@@ -1,0 +1,66 @@
+# Tasks: ARA2 plug-ins on audio clips
+
+**Input**: [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/c-abi.md](contracts/c-abi.md)
+
+`[P]`: can run beside its neighbours. Paths are under `src/native/nota.engine/modules` or `src/managed` unless given in full.
+
+## Phase 1: Setup
+
+- [X] T001 Pin `ARA_API` and `ARA_Library` 2.3.0 in `cmake/dependencies.cmake`; turn ARA on in `pluginhost` and `pluginscanner`
+- [X] T002 [P] Licence row, note and text in `LICENSES/`; the Nix pin
+- [X] T003 ARA test plug-in in `pluginhost/tests/AraProbe.cpp`
+
+## Phase 2: Foundation
+
+- [X] T004 `dsp/AraContracts.h` and `Device::araPlayer()`
+- [X] T005 ARA document in `pluginhost/src/ara/`: sources, versions, regions, musical context, analysis
+- [X] T006 Archives and the state container (R8)
+- [X] T007 Region gate and output mixing in `PluginEffect` (R4, R5); host block flush on a jump (R6)
+- [X] T008 `AudioClip::ara` and link upkeep on publish (R3)
+
+## Phase 3: US1 and US3 – edit in place, keep arranging
+
+- [X] T009 `engine/src/ara/AraOps`: clips to regions, loops, reverse, transpose, takes
+- [X] T010 Gain curve and as-recorded clips in `RenderAraClips.cpp`; ARA device first in the chain
+- [X] T011 Native tests: unchanged audio, positions, move, trim, split, copy, undo, unready clips
+
+## Phase 4: US4 – projects
+
+- [X] T012 C ABI and `Nota.Engine` API
+- [X] T013 `AraId` in the project, format version, tests with the plug-in and without it
+- [X] T014 Export, stems, freeze and bounce wait for analysis and can be cancelled
+
+## Phase 5: US2 – interface
+
+- [X] T015 Embedded editor in `pluginhost/src/ara/`: attach, size, viewport, clip, keys, close
+- [X] T016 `NativeControlHost` wrapper in `Nota.App`: clipping, hiding under overlays, closing order
+- [X] T017 S / L / ARA2 on the plug-in card; card or panel; own window
+- [X] T018 **Edit in** in the clip menu; the plug-in follows the selected clip
+- [X] T019 Clip mark and analysis bar; the missing plug-in's card
+
+## Phase 6: US5 – stretching
+
+- [X] T020 Warp spans as stretched regions; plug-ins that cannot stretch
+- [X] T021 Warp section of the clip editor
+
+## Phase 7: US6 – notes
+
+- [X] T022 Notes to a new MIDI track under **Convert**
+
+## Phase 8: Finish
+
+- [X] T023 Smoke test and `--ara` UI test
+- [X] T024 CHANGELOG, FEATURES, user manual (EN, RU), ARCHITECTURE
+- [X] T025 `clang-format`, `scripts/build-win.ps1`, converge
+- [X] T026 Screenshots and pull request
+
+**Order**: phases 1 and 2 first. Phase 3 before 4 to 7, which are independent of each other except that T017 to T019 and T021 need T012.
+
+## Converge
+
+Compared spec, plan and code on 2026-12-28. Two gaps were found and closed:
+
+- A clip the plug-in couldn't read had no sign of it. Its title now has a cross and the card says that it plays as recorded.
+- SC-006 had no check. `--ara-window` now opens and closes the editor twenty times, half of them during an analysis, and closes the project in the middle of one.
+
+Left out, not in the spec: the mockup's line "is analysing 2 clips" in the track header. The clip's bar and the card ("2 of 3 clips ready") show the same.

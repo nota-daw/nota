@@ -31,6 +31,10 @@
 #include <string>
 #include <vector>
 
+namespace nota::dsp {
+struct AraVersion;
+}
+
 namespace nota::detail {
 
 using io::audio::kMaxInputChannels;
@@ -166,6 +170,9 @@ struct AudioClip {
     // The take this clip plays a section of (specs/067), 0 = none. Drives the take lanes'
     // highlight and flatten only; playback never looks at it.
     int32_t takeId = 0;
+    // The edited version an ARA plug-in on the track has of it (specs/155); shared with the parts
+    // split off the clip. Null: no such plug-in ever had it. Settled on publish (AraOps).
+    std::shared_ptr<dsp::AraVersion> ara;
     // The ends that join the clip meeting them (bit 1 head, bit 2 tail): take sections of one
     // recording, or a join that outlived its takes (flatten, delete). Kept while the clips
     // meet, silent or not, so deactivating a side does not lose it; the project saves it
@@ -234,6 +241,7 @@ struct AudioTake {
     // tempo's mapping when they were placed. A tempo change re-places both (placeTakesForTempo).
     double beatsPerFrame = 0.0;
     std::shared_ptr<const class TempoMap> tempoMap;
+    std::shared_ptr<dsp::AraVersion> ara; // the edits its sections have (specs/155)
     double beatAtFrame(double frame) const;
     double frameAtBeat(double beat) const;
 };

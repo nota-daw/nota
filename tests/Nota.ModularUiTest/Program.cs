@@ -23,7 +23,9 @@ using static Nota.App.ModularView;
 
 string scratch = Path.Combine(Path.GetTempPath(), "nota-modular-ui-" + Guid.NewGuid().ToString("N"));
 Environment.SetEnvironmentVariable("NOTA_DATA_DIR", scratch);
-AppBuilder.Configure<App>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = false }).WithNotaFonts().SetupWithoutStarting();
+bool realWindows = OperatingSystem.IsWindows() && args.Contains("--ara-window");   // a plug-in's editor needs one
+var builder = AppBuilder.Configure<App>().UseSkia();
+(realWindows ? builder.UsePlatformDetect() : builder.UseHeadless(new() { UseHeadlessDrawing = false })).WithNotaFonts().SetupWithoutStarting();
 
 int failures = 0;
 void Check(bool value, string label) { Console.WriteLine($"[{(value ? "PASS" : "FAIL")}] {label}"); if (!value) ++failures; }
@@ -255,6 +257,19 @@ if (args.Contains("--tempo-hand"))
 {
     int at = Array.IndexOf(args, "--tempo-hand");
     TempoHandChecks.Run(Check, Pump, args.ElementAtOrDefault(at + 1), args.ElementAtOrDefault(at + 2));
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--ara") || realWindows)
+{
+    int at = Array.IndexOf(args, realWindows ? "--ara-window" : "--ara");
+    string? captures = at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null;
+    if (realWindows)
+    {
+        AraChecks.RunWindow(Check, captures);
+        return AraChecks.Leave(failures == 0 ? 0 : 1);
+    }
+    AraChecks.Run(Check, Pump, captures);
     return failures == 0 ? 0 : 1;
 }
 

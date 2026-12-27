@@ -279,6 +279,7 @@ bool RecordingOps::compTake(int32_t trackId, int32_t takeId, double startBeat, d
     clip.sourceOffsetFrames = f0;
     clip.lengthFrames = static_cast<int64_t>(f1 - f0);
     clip.takeId = k->id;
+    clip.ara = k->ara;
     clipsW.push_back(std::move(clip));
     rt_.republishWithTrack(trackId, nt);
     return true;

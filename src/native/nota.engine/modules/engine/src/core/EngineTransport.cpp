@@ -182,6 +182,10 @@ double EngineRuntime::bpm() const {
     return transport_.uiBpm();
 }
 void EngineRuntime::setTimeSignature(int num, int denom) {
+    if (num > 0 && denom > 0) {
+        authoringTsNum_ = num;
+        authoringTsDenom_ = denom;
+    }
     Command c;
     c.type = CommandType::SetTimeSignature;
     c.i0 = num;

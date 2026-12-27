@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <unordered_set>
 #include <cstdint>
 #include <cstddef>
 #include <utility>
@@ -84,6 +85,25 @@ void EngineRuntime::pushUndo() {
     redoStack_.clear(); // a new edit invalidates the redo branch
 }
 
+// A device that leaves the project closes its plug-in's window, as deleting it does.
+void EngineRuntime::closeDroppedEditors(const Graph& before) {
+    std::unordered_set<const void*> kept;
+    const auto each = [](const Graph& g, const auto& f) {
+        const auto of = [&f](const std::shared_ptr<Track>& t) {
+            if (!t) return;
+            if (t->instrument) f(*t->instrument);
+            for (const auto& d : t->devices)
+                if (d) f(*d);
+        };
+        for (const auto& t : g.tracks) of(t);
+        of(g.masterTrack);
+    };
+    if (authoring_) each(*authoring_, [&kept](auto& d) { kept.insert(&d); });
+    each(before, [&kept](auto& d) {
+        if (kept.count(&d) == 0) d.closeEditor();
+    });
+}
+
 // Undo/redo: a snapshot entry swaps the graph (the current state becomes the opposite
 // stack's target); then its mix changes write their before (undo) / after (redo) values —
 // after the graph, so a restored track gets its value. An entry that changes nothing (all
@@ -109,7 +129,9 @@ bool EngineRuntime::undo() {
                 undoStack_.push_back(std::move(e));
                 return false;
             }
+            const auto before = authoring_;
             publishRaw(std::move(e.graph), true);
+            if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
@@ -209,7 +231,9 @@ bool EngineRuntime::redo() {
                 redoStack_.push_back(std::move(e));
                 return false;
             }
+            const auto before = authoring_;
             publishRaw(std::move(e.graph), true);
+            if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();

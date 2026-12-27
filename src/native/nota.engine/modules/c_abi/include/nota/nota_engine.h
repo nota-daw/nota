@@ -2588,6 +2588,10 @@ NOTA_API NotaResult nota_track_clear_instrument(NotaEngine* engine, int32_t trac
  * device chain. Returns the new device index (>=0), or <0 on failure. The device is
  * there at once but its plug-in is still loading (see nota_device_plugin_load_state). */
 NOTA_API int32_t nota_track_add_effect_plugin(NotaEngine* engine, int32_t track_id, int32_t catalog_index);
+/* The same for a plug-in of a project that the catalog doesn't have (specs/155): a device that
+ * couldn't load, passes audio through and keeps the state it is given. Try again looks it up. */
+NOTA_API int32_t nota_track_add_missing_effect_plugin(
+    NotaEngine* engine, int32_t track_id, const char* identifier, const char* name);
 
 /* ---- hosted plug-ins load after they are inserted (#979, specs/113) ------------------
  * Every way a hosted plug-in gets into a project (insert, instrument, rack chain, project
@@ -2616,7 +2620,7 @@ NOTA_API int32_t nota_device_plugin_load_state(const NotaEngine* engine, int32_t
  * name), 2 not responding (arg: this plug-in's name), 3 given up, 4 a load that never
  * returned blocks loading until a restart, 5 it was loading when the app last ended (held
  * back on project open), 6 failed to load (arg: the format's message, may be empty), 7 it
- * left the project while it loaded. */
+ * left the project while it loaded, 8 it isn't installed on this computer. */
 NOTA_API int32_t nota_device_plugin_load_reason_code(const NotaEngine* engine, int32_t track_id, int32_t device_index);
 
 /* The reason's argument (see above); empty when it has none. Valid until the next call. */
@@ -3527,6 +3531,67 @@ NOTA_API NotaResult nota_plugin_close_editor(NotaEngine* engine, int32_t track_i
 /* 1 while the plugin's editor window is on screen, else 0 (never opened, hidden by its close
  * button, failed to open, or not a hosted plugin). Call from the UI/main thread. */
 NOTA_API int32_t nota_plugin_editor_is_open(const NotaEngine* engine, int32_t track_id, int32_t device_index);
+
+/* Plug-ins that work on a track's clips through ARA (specs/155). Such a plug-in on an audio
+ * track gets the track's clips and usually plays them itself, with the edits made in its editor.
+ * Message thread. */
+typedef struct NotaAraInfo {
+    int32_t capable;      /* 1 = the plug-in supports ARA in a format Nota offers it for */
+    int32_t has_document; /* 1 = it has this track's clips; one device per audio track can */
+    int32_t plays_clips;  /* 1 = and plays them, 0 = it still processes the track's sound */
+    int32_t can_stretch;
+    int32_t shares_notes;
+    int32_t clips;
+    int32_t analysing; /* clips it still analyses */
+} NotaAraInfo;
+typedef struct NotaAraClipInfo {
+    int32_t version;   /* the edited version the clip has, 0 = none; parts of one clip share it */
+    int32_t state;     /* 0 as recorded, 1 analysing, 2 played by the plug-in, 3 couldn't be read */
+    float progress;    /* 0..1 while analysing */
+    int32_t stretches; /* 1 = the plug-in follows the clip's warp */
+    int32_t plays;     /* 1 = the track has a plug-in that is on and plays clips */
+} NotaAraClipInfo;
+typedef struct NotaAraNote {
+    double start_beat; /* from the clip's start */
+    double length_beats;
+    int32_t pitch;
+    float velocity;
+} NotaAraNote;
+/* The track's device that has its clips, -1 for none. */
+NOTA_API int32_t nota_ara_device(const NotaEngine* engine, int32_t track_id);
+NOTA_API NotaResult nota_ara_info(const NotaEngine* engine, int32_t track_id, int32_t device_index, NotaAraInfo* out);
+NOTA_API NotaResult nota_ara_clip_info(
+    const NotaEngine* engine, int32_t track_id, int32_t clip_index, NotaAraClipInfo* out);
+/* The notes the plug-in found in the clip, with its edits. Writes up to `capacity`, returns how
+ * many there are. */
+NOTA_API int32_t nota_ara_clip_notes(
+    const NotaEngine* engine, int32_t track_id, int32_t clip_index, NotaAraNote* out, int32_t capacity);
+/* Clips in the whole project still being analysed: an export or a freeze waits for them. */
+NOTA_API int32_t nota_ara_pending(const NotaEngine* engine);
+/* Counts up when something the clips show changes. */
+NOTA_API int32_t nota_ara_revision(const NotaEngine* engine);
+/* Selects the clip in the plug-in's editor. */
+NOTA_API NotaResult nota_ara_show_clip(NotaEngine* engine, int32_t track_id, int32_t clip_index);
+/* The edited version a clip or a take has, for project files. The edits themselves are in the
+ * plug-in's state. Restoring makes no undo step. */
+NOTA_API int32_t nota_ara_clip_version(const NotaEngine* engine, int32_t track_id, int32_t clip_index);
+NOTA_API NotaResult nota_ara_restore_clip_version(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, int32_t version);
+NOTA_API int32_t nota_ara_take_version(const NotaEngine* engine, int32_t track_id, int32_t take_id);
+NOTA_API NotaResult nota_ara_restore_take_version(
+    NotaEngine* engine, int32_t track_id, int32_t take_id, int32_t version);
+/* The plug-in's editor inside a native window of the app (HWND, NSView), in that window's pixels.
+ * Closes the plug-in's own window, and opening that one closes this. Fails where a plug-in can't
+ * be shown in another window. width/height: what is asked for in, what the editor took out; 0 in
+ * resize only reads the size. clip shows only that part of the parent window. */
+NOTA_API NotaResult nota_ara_editor_attach(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, void* parent_window, int32_t* width, int32_t* height);
+NOTA_API NotaResult nota_ara_editor_resize(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t* width, int32_t* height);
+NOTA_API NotaResult nota_ara_editor_clip(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t x, int32_t y, int32_t width, int32_t height);
+NOTA_API void nota_ara_editor_detach(NotaEngine* engine, int32_t track_id, int32_t device_index);
+
 /* The computer keyboard over plug-in editor windows (#221). The app names the keys it plays
  * with (note map, octave, velocity) by key code: a character key's character ('A'-'Z',
  * '0'-'9', punctuation), a named key's AppKit code (F1 = 0xF704 ... F24, arrows 0xF700-0xF703,
@@ -3766,6 +3831,9 @@ typedef struct NotaPluginCatalogEntry {
 /* Copy metadata from one catalog entry. Returns NOTA_OK on success. The
  * borrowed UTF-8 strings are valid until the next metadata call on this thread. */
 NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaPluginCatalogEntry* entry);
+
+/* 1 when catalog entry `index` works on audio clips through ARA, else 0. */
+NOTA_API int32_t nota_pluginhost_plugin_has_ara(int32_t index);
 
 /* Stable identifier for catalog entry `index` (JUCE createIdentifierString),
  * used by project save to reference a plugin across machines/scans. UTF-8,

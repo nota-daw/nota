@@ -250,6 +250,7 @@ public partial class MainWindow : Window
         Timeline.PasteBouncedRequested += (track, beat) => _ = PasteBouncedAsync(track, beat);
         Timeline.ConvertClipRequested += OnConvertClip;   // audio clip → MIDI (Convert / Slice)
         Timeline.SeparateStemsRequested += OnSeparateStems;   // audio clip → stem tracks (AI model)
+        _ara = new(this);   // ARA plug-ins (specs/155)
         Timeline.CanTranscribe = () => Ai.CanTranscribe;
         Timeline.TranscriptionModelRequested += async () =>
         {

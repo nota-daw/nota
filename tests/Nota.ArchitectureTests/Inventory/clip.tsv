@@ -105,3 +105,4 @@ src/managed/Nota.App/EnvelopeCleanUpSection.cs	EnvelopeCleanUpSection	044-wavefo
 src/managed/Nota.App/EnvelopeCommands.cs	EnvelopeCommands	044-waveform	added	verified	EnvelopeCommands	EnvelopeSelectionChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	retained
 src/managed/Nota.App/ClipEnvelopeEditor.cs	AudioClipEnvelope	044-waveform	added	verified	ClipEnvelopes	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	moved:src/managed/Nota.App/ClipEnvelopes.cs#ClipEnvelopes
 src/managed/Nota.App/ClipEnvelopeEditor.cs	EnvelopeFrame	044-waveform	added	verified	EnvelopeFrame	EnvelopeEditingChecks	specs/128-avalonia-ui-refactor/evidence/waveform.md	moved:src/managed/Nota.App/ClipEnvelopeDrawing.cs#EnvelopeFrame
+src/managed/Nota.App/AraWarpNote.cs	AraWarpNote	044-waveform	added	verified	AraWarpNote	AraChecks	specs/155-ara2-hosting/plan.md	extracted
