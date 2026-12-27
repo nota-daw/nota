@@ -50,7 +50,7 @@ Tests are part of each story: the constitution asks for a green smoke test, and 
 
 ## Phase 8: Finish
 
-- [ ] T024 [P] CHANGELOG, FEATURES, `LICENSES/third-party.md`, BUILD.md, nota-docs EN and RU, shortcuts
-- [ ] T025 Build script green; converge; pull request with screenshots
+- [x] T024 [P] CHANGELOG, FEATURES, `LICENSES/third-party.md`, BUILD.md, nota-docs EN and RU, shortcuts
+- [x] T025 The build script's steps green; converge; pull request with screenshots
 
 **Order**: Phase 1 blocks the rest; the panel needs phases 2 to 5.
