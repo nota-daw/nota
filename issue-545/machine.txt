@@ -1,0 +1,6 @@
+date: 2026-12-26T16:07:27Z
+os: Windows 10 Pro 19045
+cpu: AMD Ryzen 7 5700G with Radeon Graphics, 4 threads
+runs: 5, interleaved
+build: before=6e8b1ce6 (develop)
+build: after=1b7f4ab3 (this PR)
