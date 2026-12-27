@@ -94,6 +94,23 @@ public class GenerateAudioViewModelTests
     }
 
     [Fact]
+    public void TheLimitGoesByTheTempoAskedFor()
+    {
+        _f.Installed.Add(AiModels.Flash);
+        var m = Model();
+        m.Input.Description = "Pad";
+        _f.Bpm = 30;
+        m.SetBars(32);
+        Assert.False(m.CanGenerate);
+        m.SetOwnBpm(120);
+        Assert.True(m.CanGenerate);
+        Assert.Contains(64.0.ToString("0.00", System.Globalization.CultureInfo.CurrentCulture), m.LengthNote(m.Spot));
+        _f.Bpm = 120;
+        m.SetOwnBpm(30);
+        Assert.False(m.CanGenerate);
+    }
+
+    [Fact]
     public void AFailedDownloadStaysAtSetup()
     {
         var m = Model();
@@ -245,7 +262,7 @@ public class GenerateAudioViewModelTests
         public List<string> Calls { get; } = [];
         public string? Downloading;
         public bool VoiceModel = true;
-        public double Selection;
+        public double Selection, Bpm = 174;
         public TaskCompletionSource? Hold;
         public Exception? Fails;
         public GenerationRequest? Asked;
@@ -289,7 +306,7 @@ public class GenerateAudioViewModelTests
         event Action? ISettingsService.Changed { add { } remove { } }
 
         // The window
-        public GenerateSpot Spot(bool selection) => new(16, Selection, 4, "4", 5, 174, new MusicalKey(9, KeyMode.Minor), -1);
+        public GenerateSpot Spot(bool selection) => new(16, Selection, 4, "4", 5, Bpm, new MusicalKey(9, KeyMode.Minor), -1);
         public void Begin(GenerateSpot spot, double lengthBeats) => Calls.Add($"begin {lengthBeats}");
         public void ShowProgress(double fraction) { }
         public void End(GeneratedAudio? result) => Calls.Add("end " + (result?.Name ?? "nothing"));

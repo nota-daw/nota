@@ -122,7 +122,7 @@ public sealed class GenerateAudioViewModel : ObservableObject
     {
         double beats = LengthBeats(spot), bars = beats / spot.BeatsPerBar;
         if (beats <= 0) return Loc.T("generate.length.select_first");
-        double seconds = beats * 60 / spot.Bpm;
+        double seconds = beats * 60 / Bpm(spot);
         if (seconds > MaxSeconds) return Loc.F("generate.length.too_long", MaxSeconds / 60);
         return Loc.F("generate.length.note", BarsText(bars), seconds.ToString("0.00", System.Globalization.CultureInfo.CurrentCulture), spot.Bar);
     }
@@ -145,7 +145,7 @@ public sealed class GenerateAudioViewModel : ObservableObject
 
     public bool CanGenerate => View is GenerateView.Ready or GenerateView.Results or GenerateView.Error && _choice.InUse is not null
         && Input.Description.Trim().Length > 0 && !LanguageMissing
-        && LengthBeats(Spot) is > 0 and var beats && beats * 60 / Spot.Bpm <= MaxSeconds;
+        && Spot is var spot && LengthBeats(spot) is > 0 and var beats && beats * 60 / Bpm(spot) <= MaxSeconds;
 
     // ---- the model -----------------------------------------------------------------------------
 
@@ -212,6 +212,12 @@ public sealed class GenerateAudioViewModel : ObservableObject
         if (_choice.InUse is null) _view = View == GenerateView.Terms ? View : GenerateView.Setup;
         else if (View == GenerateView.Setup) _view = GenerateView.Ready;
         Redraw();
+    }
+
+    /// <summary>Another model was picked: its name, link and languages are drawn again.</summary>
+    public void ChoiceChanged()
+    {
+        if (View != GenerateView.Generating) Redraw();
     }
 
     private void Go(GenerateView view) { _view = view; Redraw(); }
@@ -307,6 +313,7 @@ public sealed class GenerateAudioViewModel : ObservableObject
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
         {
             _log?.Warn($"Generate audio: could not play {Results[index].Path}: {e.Message}");
+            if (PlayingIndex != index) return;   // another one was started meanwhile
             PlayingIndex = -1;
             Redraw();
         }

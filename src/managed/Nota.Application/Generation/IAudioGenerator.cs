@@ -63,6 +63,9 @@ public sealed class GeneratorChoice(ISettingsService settings, IModelStore store
     public string Picked => generator.Models.Any(m => m.Id == settings.Current.GenerateModel)
         ? settings.Current.GenerateModel : generator.Models[0].Id;
 
+    /// <summary>Another model was picked, in the panel or in Settings.</summary>
+    public event Action? Changed;
+
     /// <summary>The picked model if it is installed, otherwise another that is, or null.</summary>
     public string? InUse => store.IsInstalled(Picked) ? Picked
         : generator.Models.FirstOrDefault(m => store.IsInstalled(m.Id))?.Id;
@@ -74,6 +77,7 @@ public sealed class GeneratorChoice(ISettingsService settings, IModelStore store
         if (settings.Current.GenerateModel == id) return;
         settings.Current.GenerateModel = id;
         settings.Save();
+        Changed?.Invoke();
     }
 
     /// <summary>When this version of the terms was accepted; null when it has not been.</summary>

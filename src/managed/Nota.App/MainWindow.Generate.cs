@@ -38,7 +38,8 @@ public partial class MainWindow
         private GeneratedClips.Placed? _placed;
         private ArrangementView.PendingImport? _pending;
         private Task _run = Task.CompletedTask;
-        private int _play;   // counts the plays, so a copy that is ready late doesn't start
+        private int _play;       // counts the plays and stops, so a copy that is ready late doesn't start
+        private bool _copying;   // the last play still waits for its copy
 
         public bool Shown => window.GenerateSide.IsVisible;
         internal GenerateAudioViewModel? Model => _model;
@@ -79,6 +80,7 @@ public partial class MainWindow
             window.GeneratePaneHost.Content = _panel;
             var jobs = DownloadJobs.Shared;
             window._bindings.Listen(() => _model.ModelsChanged(jobs.BusyId), h => jobs.Changed += h, h => jobs.Changed -= h);
+            window._bindings.Listen(_model.ChoiceChanged, h => s.Choice.Changed += h, h => s.Choice.Changed -= h);
             window._bindings.Listen(() => _panel.ShowDownload(jobs.Progress), h => jobs.ProgressChanged += h, h => jobs.ProgressChanged -= h);
         }
 
@@ -86,7 +88,7 @@ public partial class MainWindow
         {
             _panel!.Tick();
             // The browser's player and this one share the engine's voice: whoever starts last has it.
-            if (_model!.PlayingIndex >= 0 && _play == 0 && (!window.Engine.Preview.IsPlaying || window.Browser.Preview.IsPlaying))
+            if (_model!.PlayingIndex >= 0 && !_copying && (!window.Engine.Preview.IsPlaying || window.Browser.Preview.IsPlaying))
                 _model.PlayingEnded();
         }
 
@@ -193,6 +195,7 @@ public partial class MainWindow
         public async Task PlayAsync(GeneratedAudio audio)
         {
             int turn = ++_play;
+            _copying = true;
             double start = _placed?.StartBeat ?? 0;
             string path = await window.Generation!.Audition.CopyAsync(audio, window.Engine.Transport.TempoAt(start));
             if (turn != _play || _model!.PlayingIndex < 0) return;
@@ -207,12 +210,13 @@ public partial class MainWindow
             }
             window.Engine.Preview.SetLoop(true);
             window.Engine.Preview.PlayFile(path, from);
-            _play = 0;
+            _copying = false;
         }
 
         public void StopPlaying()
         {
-            _play = 0;
+            _play++;
+            _copying = false;
             window.Engine.Preview.Stop();
         }
 

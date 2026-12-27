@@ -100,6 +100,10 @@ public sealed record GeneratedAudio
     [JsonIgnore] public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
     [JsonIgnore] public bool FitsKey => NotesFit >= KeyFit.Fits;
 
+    // The file may have been edited or be another program's: a clip is shaped by these numbers.
+    private bool CanShape => Enum.IsDefined(Kind) && LengthBeats > 0 && BeatsPerBar > 0 && LengthBeats / BeatsPerBar <= 4096
+        && Semitones is >= -48 and <= 48;
+
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     public static string SidecarOf(string audio) => audio + ".json";
@@ -113,7 +117,7 @@ public sealed record GeneratedAudio
         {
             var file = SidecarOf(audio);
             return File.Exists(file) && File.Exists(audio)
-                ? JsonSerializer.Deserialize<GeneratedAudio>(File.ReadAllText(file), Json)! with { Path = audio } : null;
+                && JsonSerializer.Deserialize<GeneratedAudio>(File.ReadAllText(file), Json) is { } known && known.CanShape ? known with { Path = audio } : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }

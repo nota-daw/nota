@@ -28,7 +28,8 @@ internal static class GenerateAudioChecks
         var fake = new Fake(real.Generator);
         var folder = Directory.CreateTempSubdirectory("nota-generate-ui-").FullName;
         fake.Folder = folder;
-        var services = real with { Generator = fake, Store = fake, Choice = new GeneratorChoice(real.Settings, fake, fake) };
+        var copies = new Copies();
+        var services = real with { Audition = copies, Generator = fake, Store = fake, Choice = new GeneratorChoice(real.Settings, fake, fake) };
         var vm = App.Services.GetRequiredService<MainWindowViewModel>();
         var engine = vm.Engine;
         engine.Audio.Stop();
@@ -94,6 +95,25 @@ internal static class GenerateAudioChecks
             model.Replace(1); Settle();
             Until(Drawn);
             check(Drawn() && model.PlacedIndex == 1 && track.Clips.TryGetSnapshot(0, out _) && !track.Clips.TryGetSnapshot(1, out _), $"G5 Replace swaps the clip for another variation ({Drawn()}, {model.PlacedIndex}, {track.Clips.TryGetSnapshot(0, out _)}, {track.Clips.TryGetSnapshot(1, out _)})");
+
+            // A copy asked for first and ready first belongs to a play that was stopped.
+            var early = model.TogglePlayAsync(0);
+            _ = model.TogglePlayAsync(0);
+            var late = model.TogglePlayAsync(1);
+            copies.Asked[0].SetResult(model.Results[0].Path);
+            Until(() => early.IsCompleted);
+            check(!engine.Preview.IsPlaying && model.PlayingIndex == 1, "G5 A stopped play does not start when its copy is ready");
+            copies.Asked[1].SetResult(model.Results[1].Path);
+            Until(() => late.IsCompleted);
+            check(late.IsCompletedSuccessfully && model.PlayingIndex == 1, "G5 …and the one asked for last does");
+            model.StopPlaying();
+
+            fake.Have.Add(AiModels.AceStep);
+            services.Choice.Pick(AiModels.AceStep); Settle();
+            check(Texts().Contains("ACE-Step 1.5") && !Texts().Contains("ACE Music"), "G6 A model picked in Settings shows in the open panel at once");
+            services.Choice.Pick(AiModels.Flash); Settle();
+            check(Texts().Contains("ACE Music"), "G6 …and so does going back");
+            fake.Have.Remove(AiModels.AceStep);
 
             model.ShowModels(); Settle();
             check(Texts().Contains(model.Models[1].Name), "G6 The model can be changed from the panel");
@@ -167,6 +187,16 @@ internal static class GenerateAudioChecks
         window.UpdateLayout();
         using (var frame = window.CaptureRenderedFrame()!) frame.Save(Path.Combine(folder, name + ".png"), new PngBitmapEncoderOptions());
         NotaThemeService.Set(new AppearanceChoice(false, "studio-dark", "studio-dark", "studio-dark"));
+    }
+
+    private sealed class Copies : IAuditionCopies
+    {
+        public List<TaskCompletionSource<string>> Asked { get; } = [];
+        public Task<string> CopyAsync(GeneratedAudio audio, double bpm, CancellationToken ct = default)
+        {
+            Asked.Add(new TaskCompletionSource<string>());
+            return Asked[^1].Task;
+        }
     }
 
     private sealed class Fake(IAudioGenerator real) : IAudioGenerator, IModelStore

@@ -149,9 +149,23 @@ internal static class GenerateAudioTests
         yield return (!GeneratedClips.IsFree(placed.Track, 8, 16) && GeneratedClips.IsFree(placed.Track, 16, 16)
             && clips.Place(results[1], placed.Track, 8).Track != placed.Track, "generate: a clip in the way is never covered");
 
+        string known = GeneratedAudio.SidecarOf(results[1].Path), good = File.ReadAllText(known);
+        bool Refused(string text) { File.WriteAllText(known, text); return GeneratedAudio.Load(results[1].Path) is null; }
+        yield return (Refused("null") && Refused("[]") && Refused(good.Replace("\"BeatsPerBar\": 4", "\"BeatsPerBar\": 0")) && Refused(good.Replace("\"BeatsPerBar\": 4", "\"BeatsPerBar\": -4"))
+            && Refused(good.Replace("\"BeatsPerBar\": 4", "\"BeatsPerBar\": 1e-9")) && !Refused(good), "generate: a file whose notes are broken is an ordinary sample");
+
         int count = e.Tracks.Count;
         clips.Abandon(clips.Begin(null, 0, 16));
         yield return (e.Tracks.Count == count, "generate: a cancelled run takes its empty track away");
+        target = clips.Begin(null, 0, 16);
+        target.Track.Devices.AddAudioEffect(0);
+        clips.Abandon(target);
+        yield return (e.Tracks.Contains(target.Track) && target.Track.Devices.AudioEffectCount == 1, "generate: …but not one that got an effect meanwhile");
+        target = clips.Begin(null, 0, 16);
+        e.Session.AddAudioFile(target.Track, 0, results[0].Path);
+        clips.Abandon(target);
+        yield return (e.Tracks.Contains(target.Track) && e.Session.GetSlotState(target.Track, 0) == Nota.Engine.SlotState.Filled, "generate: …nor one that got a Session slot");
+        count = e.Tracks.Count;
         target = clips.Begin(null, 0, 16);
         var edited = e.Tracks.AddAudio();
         placed = clips.Finish(target, results[0]);

@@ -42,11 +42,11 @@ public sealed class GeneratedClips(TrackCollection tracks, EditHistory history, 
         finally { history.EndGroup(); }
     }
 
-    /// <summary>Nothing came of it: an added track goes, unless something was put on it.</summary>
+    /// <summary>Nothing came of it: an added track goes. After any edit it stays, because it may
+    /// hold work that isn't a clip: effects, Session slots, automation, routing.</summary>
     public void Abandon(Target target)
     {
-        if (!target.Own || !tracks.Contains(target.Track) || TakeBack(target)) return;
-        if (target.Track.TryGetSnapshot(out var info) && info.ClipCount == 0) tracks.Remove(target.Track);
+        if (target.Own) TakeBack(target);
     }
 
     private bool TakeBack(Target target)
