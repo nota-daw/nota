@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
+using Nota.Application.Generation;
 using Nota.Mcp;
 
 namespace Nota.App;
@@ -70,6 +71,7 @@ public sealed class MidiLearnAccess(MidiLearnService svc) : IMidiLearnAccess
 public sealed class ProjectKeyAccess(Nota.Presentation.TransportViewModel transport) : IProjectKeyAccess
 {
     public int KeyCode { get => transport.KeyCode; set => transport.KeyCode = value; }
+    public (int Numerator, int Denominator) TimeSignature => (Math.Max(1, transport.TimeSigNumerator), Math.Max(1, transport.TimeSigDenominator));
 }
 
 /// <summary>Hands the version-history tools the main window, which registers itself once it
@@ -98,7 +100,8 @@ public sealed class McpService(
     ProjectVersionsBridge projectVersions, IProjectHistory projectHistory, IModelStore models, IClipAi clipAi,
     ISampleIndex sampleIndex, Nota.Presentation.TransportViewModel transport, IMosaicPacks mosaicPacks,
     IProcessCpu processCpu, Nota.App.Controllers.ControllerService controllers, Nota.App.Controllers.ControlApplier applier,
-    ISkillStore skillStore, IPluginStore pluginStore, ISampleStore sampleStore, IInstallApproval installApproval, IPluginRescan pluginRescan)
+    ISkillStore skillStore, IPluginStore pluginStore, ISampleStore sampleStore, IInstallApproval installApproval, IPluginRescan pluginRescan,
+    IAudioGenerator generator, GeneratorChoice generatorChoice, GeneratedClips generatedClips)
 {
     private readonly NotaMcpServer _server = new();
     private readonly SemaphoreSlim _serverChanges = new(1, 1);
@@ -185,6 +188,10 @@ public sealed class McpService(
         s.AddSingleton(pluginStore);
         s.AddSingleton(sampleStore);
         s.AddSingleton(pluginRescan);
+        // Generate audio (specs/152).
+        s.AddSingleton(generator);
+        s.AddSingleton(generatorChoice);
+        s.AddSingleton(generatedClips);
     }
 
     /// <summary>A service provider over <see cref="RegisterToolServices"/>, for the Assistant.</summary>

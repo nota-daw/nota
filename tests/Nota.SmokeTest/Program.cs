@@ -9,6 +9,9 @@ using Nota.Application.Samples;
 using Nota.Infrastructure;
 using Nota.SmokeTest;
 
+// Generate audio's tests start this program again as the model's (specs/152).
+if (Environment.GetEnvironmentVariable(FakeGenerator.Variable) is { } fake && args.Contains("--port")) return FakeGenerator.Run(fake, args);
+
 int failures = 0;
 void Check(bool cond, string label)
 {
@@ -19,6 +22,12 @@ void Check(bool cond, string label)
 if (args is ["--plugin-profile-serum", var profileCatalog])
 {
     PluginProfileTests.RunSerum(profileCatalog, Check);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--generate-audio"))
+{
+    foreach (var (ok, label) in GenerateAudioTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 
@@ -17742,6 +17751,10 @@ foreach (var (ok, label) in SmartSampleTests.Run()) Check(ok, label);
 // --- ai models: model + runtime install/uninstall from local assets ---
 Console.WriteLine("-- ai models: store --");
 foreach (var (ok, label) in ModelStoreTests.Run()) Check(ok, label);
+
+// --- generate audio: fit, files, failures, placement, the assistant tool ---
+Console.WriteLine("-- generate audio --");
+foreach (var (ok, label) in GenerateAudioTests.Run()) Check(ok, label);
 
 // --- self-update: release parsing, download + verify, install helpers ---
 Console.WriteLine("-- self-update --");

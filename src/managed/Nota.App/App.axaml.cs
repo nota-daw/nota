@@ -11,6 +11,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
+using Nota.Application.Generation;
 using Nota.Application.Localization;
 using Nota.Infrastructure;
 using Nota.Presentation;
@@ -80,6 +81,15 @@ public partial class App : Avalonia.Application
         services.AddSingleton<LanguageCatalog>();
         services.AddSingleton<IAppUpdater>(_ => new AppUpdater(AppInfo.Version));
         services.AddSingleton<IClipAi, ClipAi>();
+        // Generate audio (specs/152): the models, the choice between them, and the clips made.
+        services.AddSingleton<IAudioGenerator>(sp => new Nota.Infrastructure.Generation.AudioGenerator(
+            sp.GetRequiredService<IModelStore>(), sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogSink>()));
+        services.AddSingleton<GeneratorChoice>();
+        services.AddSingleton<GeneratedClips>();
+        services.AddSingleton<IAuditionCopies, Nota.Infrastructure.Generation.AuditionCopies>();
+        services.AddSingleton(_ => new PromptIdeas(Nota.Mcp.Skills.SkillLibrary.Shared.List("genre")
+            .Select(s => (s.Id, s.Title, s.Tags))));
+        services.AddSingleton<GenerateServices>();
         services.AddSingleton<IPresetLibrary, PresetLibrary>();
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Audio);
         services.AddSingleton(sp => new ProjectReset(sp.GetRequiredService<Nota.Engine.Engine>().Reset));
@@ -342,7 +352,7 @@ public partial class App : Avalonia.Application
                     try { OutputSetupAccess.Push(vm.Engine.Audio, vm.Engine.Transport); }
                     catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
                 };
-                var main = new MainWindow { DataContext = vm, PendingRecovery = pending };
+                var main = new MainWindow { DataContext = vm, PendingRecovery = pending, Generation = Services.GetRequiredService<GenerateServices>() };
                 desktop.MainWindow = main;
 
                 // Keep the splash up for a short minimum so it doesn't just flash on a fast

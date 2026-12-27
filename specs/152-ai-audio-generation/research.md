@@ -29,7 +29,7 @@ Share of the peak chroma energy on the chosen key's scale. Shift only if it is b
 The engine's preview plays a file as it is, so the panel plays a copy stretched to the project tempo and shifted (`AuditionCopy`, WSOLA). While the project plays it starts at the matching place in the bar.
 
 ## R7. One undo step with a placeholder on a new track
-The track for the placeholder is made with history suspended and removed the same way; the real track and clip are then added in one group. If something was put on that track meanwhile, it stays and is used.
+Undo entries are snapshots of the whole project, so a track hidden from the history would come back when the user undoes an edit made meanwhile. The track is therefore added as an ordinary step. When the result arrives and nothing was edited since, that step is taken back and the track and the clip are added together in one group. If something was edited, the clip is placed as its own step.
 
 ## R8. Suggestions
 The words are data in one JSON file. Genres come from the genre skills built into Nota; the file only gives family and display name to those it knows. A new skill lands in "More".

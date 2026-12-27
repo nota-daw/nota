@@ -24,6 +24,9 @@ public sealed partial class ArrangementView
         public float[]? Peaks;
         public int PeakCount;
         public string Label = "";
+        /// <summary>How far a generation is (specs/152), drawn as a bar; null for an import, whose
+        /// waveform shows it.</summary>
+        public double? Progress;
         /// <summary>The real clip is on the track (now warping): stop drawing the placeholder.</summary>
         public bool ClipPlaced;
     }
@@ -53,6 +56,16 @@ public sealed partial class ArrangementView
     {
         foreach (var p in _pendingImports) if (p.OwnsTrack && p.TrackId == trackId) return true;
         return false;
+    }
+
+    private void DrawPendingProgress(Avalonia.Media.DrawingContext ctx, int trackId, double y, double height)
+    {
+        foreach (var p in _pendingImports)
+            if (p is { Progress: { } done } && p.TrackId == trackId)
+            {
+                double x = BeatToX(p.StartBeat), w = BeatToX(p.StartBeat + p.LengthBeats) - x;
+                ctx.FillRectangle(NotaPalette.Accent, new Avalonia.Rect(x + 1, y + height - 6, System.Math.Max(0, (w - 2) * done), 3));
+            }
     }
 
     // Placeholder clips on a track, as throwaway VMs the normal clip painter can draw. Not in

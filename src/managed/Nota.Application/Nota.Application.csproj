@@ -14,6 +14,7 @@
          English is there before a language is installed and in every project using Loc. -->
     <EmbeddedResource Include="Localization\en.json" LogicalName="Nota.Localization.en.json" />
     <EmbeddedResource Include="Controllers\DevicePages.json" LogicalName="Nota.ControllerPages.json" />
+    <EmbeddedResource Include="Generation\PromptIdeas.json" LogicalName="Nota.PromptIdeas.json" />
   </ItemGroup>
 
   <ItemGroup>

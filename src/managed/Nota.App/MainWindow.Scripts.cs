@@ -86,15 +86,20 @@ public partial class MainWindow
     }
 
     /// <summary>The side area's narrowest width: the Scripts panel needs more than the Assistant.</summary>
-    private double SideMinWidth => ScriptsSide.IsVisible ? ScriptsMinWidth : AssistantMinWidth;
+    private double SideMinWidth => ScriptsSide.IsVisible ? ScriptsMinWidth : GenerateSide.IsVisible ? GenerateMinWidth : AssistantMinWidth;
+    private const double GenerateMinWidth = 320;
 
     /// <summary>Lay out the right-hand area for what is shown: nothing (the column closes), one
-    /// panel (full height) or both (split top and bottom at the remembered ratio).</summary>
+    /// panel (full height) or several (Scripts over the Assistant at the remembered ratio, Generate
+    /// audio under them).</summary>
     private void LayoutSide()
     {
         bool scripts = ScriptsSide.IsVisible, assistant = AssistantPanel.IsVisible;
         var col = WorkGrid.ColumnDefinitions[2];
-        SideDock.IsVisible = scripts || assistant;
+        bool upper = scripts || assistant, generate = GenerateSide.IsVisible;
+        SideDock.IsVisible = upper || generate;
+        SideUpper.IsVisible = upper;
+        GenerateSplitter.IsVisible = upper && generate;
         AssistantSplitter.IsVisible = SideDock.IsVisible;
         SideSplitter.IsVisible = scripts && assistant;
         if (!SideDock.IsVisible)
@@ -106,20 +111,25 @@ public partial class MainWindow
         col.MinWidth = SideMinWidth;
         col.MaxWidth = AssistantMaxWidth;
         col.Width = new GridLength(Math.Clamp(AssistantSettings.Current.AssistantWidth, SideMinWidth, AssistantMaxWidth));
-        var rows = SideDock.RowDefinitions;
+        LayoutRows(SideDock.RowDefinitions, upper, generate, 0.5);
         double split = Math.Clamp(AssistantSettings.Current.ScriptsSplit, 0.2, 0.8);
-        rows[0].Height = !scripts ? new GridLength(0) : assistant ? new GridLength(split, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
-        rows[2].Height = !assistant ? new GridLength(0) : scripts ? new GridLength(1 - split, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
-        rows[0].MinHeight = scripts && assistant ? 160 : 0;
-        rows[2].MinHeight = scripts && assistant ? 160 : 0;
+        LayoutRows(SideUpper.RowDefinitions, scripts, assistant, split);
         FitAssistant();
+    }
+
+    // Two panels over each other with a splitter between; one alone takes the full height.
+    private static void LayoutRows(RowDefinitions rows, bool top, bool bottom, double split)
+    {
+        rows[0].Height = !top ? new GridLength(0) : new GridLength(bottom ? split : 1, GridUnitType.Star);
+        rows[2].Height = !bottom ? new GridLength(0) : new GridLength(top ? 1 - split : 1, GridUnitType.Star);
+        rows[0].MinHeight = rows[2].MinHeight = top && bottom ? 160 : 0;
     }
 
     private void RestoreScripts()
     {
         SideSplitter.DragCompleted += (_, _) =>
         {
-            var rows = SideDock.RowDefinitions;
+            var rows = SideUpper.RowDefinitions;
             double top = rows[0].ActualHeight, bottom = rows[2].ActualHeight;
             if (top + bottom <= 0) return;
             var settings = AssistantSettings;

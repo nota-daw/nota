@@ -1542,6 +1542,7 @@ public sealed partial class ArrangementView
                 using (ctx.PushOpacity(0.5))
                     foreach (var c in _o.PendingClipsFor(tid))
                         DrawClipBody(ctx, _o._tracks[i].ColorIndex, _o._tracks[i].Name, c, y, rh, false, pitches: pitches);
+                _o.DrawPendingProgress(ctx, tid, y, rh);
             }
 
             // In-progress audio take (M-fix): audio clips only materialise on stop,

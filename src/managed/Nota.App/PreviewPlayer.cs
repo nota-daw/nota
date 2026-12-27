@@ -120,6 +120,9 @@ public sealed class PreviewPlayer : UserControl
     private readonly List<Task> _previewWork = new();
     private string? _playWhenReady;       // audition key to start once its render lands
 
+    /// <summary>It is the one playing through the engine's audition voice.</summary>
+    public bool IsPlaying => _playing;
+
     /// <summary>Audition failed or started — for the status line.</summary>
     public event Action<string>? StatusChanged;
 

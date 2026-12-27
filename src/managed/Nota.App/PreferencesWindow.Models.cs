@@ -17,6 +17,8 @@ using Avalonia.Media;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.App.Generation;
+using Nota.Application.Generation;
 
 namespace Nota.App;
 
@@ -24,6 +26,9 @@ public sealed partial class PreferencesWindow
 {
     private readonly IModelStore _models = App.Services.GetRequiredService<IModelStore>();
     private ContentControl? _modelList;              // null while another pane is showing
+
+    /// <summary>The models of Generate audio among them can be picked, and may have terms (specs/152).</summary>
+    public GenerateServices? Generation { get; init; }
 
     private static string ModelKey(string id) => "model:" + id;
 
@@ -85,21 +90,22 @@ public sealed partial class PreferencesWindow
                 Orientation = Orientation.Horizontal, Spacing = 6, Height = 26, HorizontalAlignment = HorizontalAlignment.Right,
                 Children = { Dot(Brass), new TextBlock { Text = Loc.T("preferences.installed"), FontSize = 10, FontWeight = FontWeight.Medium, Foreground = Brass, VerticalAlignment = VerticalAlignment.Center } },
             });
+            if (Generation?.Choice is { } choice && choice.Find(m.Id) is { } generator) AddGeneratorActions(actions, choice, generator);
             if (!runtime) actions.Children.Add(StoreLink(Loc.T("preferences.remove"), null, busy ? null : () => RemoveModel(m)));
         }
         else if (!runtime)
-            actions.Children.Add(StoreButton(Loc.T("preferences.install"), enabled: !busy && _models.Runtime is not null, () => InstallModel(m)));
+            actions.Children.Add(StoreButton(Loc.T("preferences.install"), enabled: !busy && _models.IsAvailable(m.Id), () => InstallModel(m)));
         else
             actions.Children.Add(new TextBlock { Text = Loc.T("preferences.models.comes_with_a_model"), FontSize = 10, Foreground = TextTertiary, HorizontalAlignment = HorizontalAlignment.Right, Height = 26 });
 
-        long download = runtime || installed || _models.Runtime is null ? m.Size : _models.DownloadSize(m.Id);
+        long download = runtime || installed || !_models.IsAvailable(m.Id) ? m.Size : _models.DownloadSize(m.Id);
         var size = new TextBlock
         {
             Text = installed ? Megabytes(m.UnpackedSize) : Megabytes(download),
             FontSize = 9, FontFamily = NotaFonts.UiFamily, Foreground = TextTertiary, HorizontalAlignment = HorizontalAlignment.Right,
         };
         ToolTip.SetTip(size, installed ? Loc.T("preferences.models.on_disk")
-            : download > m.Size ? Loc.F("preferences.models.model_ai_runtime_downloaded_once", Megabytes(m.Size), Megabytes(download - m.Size))
+            : download > m.Size && Generation?.Choice.Find(m.Id) is null ? Loc.F("preferences.models.model_ai_runtime_downloaded_once", Megabytes(m.Size), Megabytes(download - m.Size))
             : Loc.T("common.download"));
         actions.Children.Add(size);
         var source = StoreLink(Loc.T("preferences.source"), GlyphKind.PopOut, () => _ = Launcher.LaunchUriAsync(new Uri(m.Source)));
@@ -113,13 +119,33 @@ public sealed partial class PreferencesWindow
         return grid;
     }
 
-    private void InstallModel(StoreModel m)
+    // Which of the installed models makes the audio, and the terms it came with (FR-028, FR-030).
+    private void AddGeneratorActions(StackPanel actions, GeneratorChoice choice, GeneratorModel m)
     {
+        bool used = choice.InUse == m.Id;
+        actions.Children.Add(StoreLink(used ? Loc.T("generate.model.in_use") : Loc.T("generate.model.use"), null,
+            used ? null : () => { choice.Pick(m.Id); RenderModelList(); }));
+        if (Generation!.Generator.TermsOf(m.Id) is { } terms)
+            actions.Children.Add(StoreLink(Loc.T("generate.terms.read"), null, () => _ = new ModelTermsWindow(m.Name, terms, null).ShowDialog<bool>(this)));
+    }
+
+    private async void InstallModel(StoreModel m)
+    {
+        bool generator = false;
+        if (Generation is { } g && g.Choice.Find(m.Id) is { } info)
+        {
+            generator = true;
+            if (g.Choice.NeedsAcceptance(m.Id))
+            {
+                if (!await new ModelTermsWindow(info.Name, g.Generator.TermsOf(m.Id)!, Loc.T("generate.terms.accept")).ShowDialog<bool>(this)) return;
+                g.Choice.Accept(m.Id);
+            }
+        }
         // Size 0: the model and the runtime download one after the other, each reporting its own
         // fraction, so a byte count would mix two files.
         Jobs.Install(ModelKey(m.Id), source: 2, m.Name, 0, new StoreProgress(0, Loc.F("preferences.downloading", m.Name)),
             (progress, ct) => _models.InstallAsync(m.Id, progress, ct),
-            () => Task.FromResult(m.Id == AiModels.Stems
+            () => Task.FromResult(generator ? Loc.F("generate.model.is_installed", m.Name) : m.Id == AiModels.Stems
                 ? Loc.F("preferences.models.is_installed_right_click_an", m.Name)
                 : Loc.F("preferences.models.is_installed_convert_melody_and", m.Name)));
     }
@@ -127,7 +153,8 @@ public sealed partial class PreferencesWindow
     private async void RemoveModel(StoreModel m)
     {
         if (Jobs.Busy) return;
-        bool last = _models.Models.Count(x => _models.IsInstalled(x.Id)) == 1;
+        bool last = Generation?.Choice.Find(m.Id) is null
+            && _models.Models.Count(x => _models.IsInstalled(x.Id) && Generation?.Choice.Find(x.Id) is null) == 1;
         var ok = await new ConfirmWindow(Loc.T("preferences.models.remove_ai_model"),
             Loc.F("preferences.models.remove_will_offer_to_download", m.Name, m.Feature) + (last ? Loc.T("preferences.models.the_ai_runtime_goes_too") : ""),
             Loc.T("preferences.remove"), Loc.T("common.cancel")).ShowDialog<bool>(this);

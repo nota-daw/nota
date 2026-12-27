@@ -355,6 +355,7 @@ public partial class MainWindow
             RememberAssistantWidth(AssistantDefaultWidth);
         };
         RestoreScripts();
+        Generate.Restore();
         if (AssistantSettings.Current.AssistantShown) ShowAssistant(focus: false);
         SyncAssistantToggle();
     }
