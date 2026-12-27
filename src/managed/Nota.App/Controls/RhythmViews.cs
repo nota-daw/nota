@@ -17,6 +17,7 @@
 //                     right-click asks the card for the step menu.
 
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -52,35 +53,37 @@ internal sealed class RhythmHitView : Control
     /// <summary>Drag gesture: begin, a change (Δdecay, Δtune in normalized units), end.</summary>
     public Action? DragBegin, DragEnd;
     public Action<double, double>? Dragged;
+    /// <summary>Esc: put back what <see cref="DragBegin"/> found.</summary>
+    public Action? PutBack;
 
+    private readonly ValueGrab _grab;
     private Point _last;
-    private bool _dragging;
 
     public RhythmHitView()
     {
         Cursor = new Cursor(StandardCursorType.SizeAll);
         ClipToBounds = true;
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); DragEnd?.Invoke(); });
     }
 
     public void Set(string name, double decaySec, double pitchSec, double windowSec, double punch, double flash, string caption)
     {
-        _name = name; _decaySec = decaySec; _pitchSec = pitchSec; _windowSec = Math.Max(0.05, windowSec);
-        _punch = punch; _flash = flash; _caption = caption;
+        windowSec = Math.Max(0.05, windowSec);
+        if ((name, decaySec, pitchSec, windowSec, punch, flash, caption) == (_name, _decaySec, _pitchSec, _windowSec, _punch, _flash, _caption)) return;
+        (_name, _decaySec, _pitchSec, _windowSec, _punch, _flash, _caption) = (name, decaySec, pitchSec, windowSec, punch, flash, caption);
         InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        _last = e.GetPosition(this); _dragging = true;
-        e.Pointer.Capture(this);
+        if (!_grab.Take(e, () => PutBack?.Invoke())) return;
+        _last = e.GetPosition(this);
         DragBegin?.Invoke();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_dragging) return;
+        if (!_grab.Held) return;
         var p = e.GetPosition(this);
         double fine = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? 0.25 : 1.0;
         double dx = (p.X - _last.X) / Math.Max(40, Bounds.Width) * fine;
@@ -91,17 +94,7 @@ internal sealed class RhythmHitView : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (!_dragging) return;
-        _dragging = false; InvalidateVisual();
-        e.Pointer.Capture(null);
-        DragEnd?.Invoke();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_dragging) { _dragging = false; InvalidateVisual(); DragEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     public override void Render(DrawingContext ctx)
@@ -176,12 +169,20 @@ internal sealed class RhythmSampleView : Control, IValueHandles
     /// <summary>A handle drag: which (0 Start, 1 End), then its new place 0..1 of the file.</summary>
     public Action<int>? DragBegin, DragEnd;
     public Action<int, double>? Dragged;
+    /// <summary>Esc: put back what <see cref="DragBegin"/> found.</summary>
+    public Action? PutBack;
     /// <summary>Double-click: load a file.</summary>
     public Action? LoadRequested;
 
     private int _drag = -1;
 
-    public RhythmSampleView() { ClipToBounds = true; }
+    private readonly ValueGrab _grab;
+
+    public RhythmSampleView()
+    {
+        ClipToBounds = true;
+        _grab = new ValueGrab(this, () => { int d = _drag; _drag = -1; InvalidateVisual(); DragEnd?.Invoke(d); });
+    }
 
     public void SetSamples(float[] interleaved, int channels)
     {
@@ -205,7 +206,8 @@ internal sealed class RhythmSampleView : Control, IValueHandles
 
     public void Set(string name, IBrush hue, double start, double end, bool reverse, double pos, string caption)
     {
-        _name = name; _hue = hue; _start = start; _end = end; _reverse = reverse; _pos = pos; _caption = caption;
+        if (ReferenceEquals(hue, _hue) && (name, start, end, reverse, pos, caption) == (_name, _start, _end, _reverse, _pos, _caption)) return;
+        (_name, _hue, _start, _end, _reverse, _pos, _caption) = (name, hue, start, end, reverse, pos, caption);
         InvalidateVisual();
     }
 
@@ -231,24 +233,15 @@ internal sealed class RhythmSampleView : Control, IValueHandles
         e.Handled = true;
         if (e.ClickCount >= 2 || !_has) { LoadRequested?.Invoke(); return; }
         var p = e.GetPosition(this);
+        if (!_grab.Take(e, () => PutBack?.Invoke())) return;
         _drag = Math.Abs(p.X - X(_start)) <= Math.Abs(p.X - X(_end)) ? 0 : 1;
-        e.Pointer.Capture(this);
         DragBegin?.Invoke(_drag);
         Dragged?.Invoke(_drag, F(p.X));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (_drag < 0) return;
-        int d = _drag; _drag = -1; InvalidateVisual();
-        e.Pointer.Capture(null);
-        DragEnd?.Invoke(d);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag >= 0) { int d = _drag; _drag = -1; InvalidateVisual(); DragEnd?.Invoke(d); }
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     public override void Render(DrawingContext ctx)
@@ -308,6 +301,8 @@ internal sealed class RhythmStepStrip : Control
     /// <summary>Right-click on a step: the card shows its menu.</summary>
     public Action<int>? StepMenu;
 
+    private readonly ValueGrab _grab;
+    private readonly Dictionary<int, (bool On, float Vel, bool Acc)> _found = new();   // the steps this drag changed, and what they were
     private int _pressStep = -1, _lastPaint = -1;
     private bool _paintOn, _velMode;
     private Point _pressAt;
@@ -317,6 +312,7 @@ internal sealed class RhythmStepStrip : Control
     {
         Cursor = new Cursor(StandardCursorType.Hand);
         ToolTip.SetTip(this, Loc.T("device.rhythm.click_step_on_off_shift"));
+        _grab = new ValueGrab(this, () => { _pressStep = -1; InvalidateVisual(); });
     }
 
     public void SetHead(int head) { if (head != _head) { _head = head; InvalidateVisual(); } }
@@ -328,6 +324,7 @@ internal sealed class RhythmStepStrip : Control
     private void Put(int s, bool on, float vel, bool acc)
     {
         if (On[s] == on && Math.Abs(Vel[s] - vel) < 1e-4f && Acc[s] == acc) return;
+        if (_grab.Held) _found.TryAdd(s, (On[s], Vel[s], Acc[s]));
         On[s] = on; Vel[s] = vel; Acc[s] = acc && on;
         Commit?.Invoke(s);
         InvalidateVisual();
@@ -340,6 +337,7 @@ internal sealed class RhythmStepStrip : Control
         var pt = e.GetCurrentPoint(this);
         int s = StepAt(pt.Position.X);
         e.Handled = true;
+        if (_grab.Held) return;
         if (pt.Properties.IsRightButtonPressed) { StepMenu?.Invoke(s); return; }
         if (!pt.Properties.IsLeftButtonPressed) return;
         var mods = e.KeyModifiers;
@@ -355,11 +353,17 @@ internal sealed class RhythmStepStrip : Control
             Put(s, true, quiet ? RhythmModel.NormalVel : RhythmModel.QuietVel, false);
             return;
         }
+        if (!_grab.Take(e, PutBack)) return;
+        _found.Clear();
         _paintOn = !On[s];
         Put(s, _paintOn, OnVel(s), Acc[s]);
         _pressStep = s; _lastPaint = s; _velMode = false;
         _pressAt = pt.Position; _pressVel = Vel[s];
-        e.Pointer.Capture(this);
+    }
+
+    private void PutBack()
+    {
+        foreach (var (s, was) in _found) Put(s, was.On, was.Vel, was.Acc);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -384,15 +388,7 @@ internal sealed class RhythmStepStrip : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (_pressStep < 0) return;
-        _pressStep = -1;
-        e.Pointer.Capture(null);
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_pressStep >= 0) { _pressStep = -1; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _grab.LetGo();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

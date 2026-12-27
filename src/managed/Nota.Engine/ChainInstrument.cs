@@ -17,6 +17,9 @@ public sealed class ChainInstrument
         _chain = chain;
     }
 
+    internal int RackAddress => _rack.DeviceAddress;
+    internal long ChainId => _rack.GetChainId(_chain);
+
     public DeviceEditTarget Target { get; }
     public InstrumentEdit Edit() => _rack.EditInstrument(this);
     public string Name => Target.IsAvailable ? _rack.GetChainInstrumentName(_chain) : "";

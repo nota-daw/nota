@@ -21,10 +21,12 @@ namespace Nota.App;
     internal sealed class VoltFilter : FilterGraphBase, IMidiLearnRegions, IValueEntryHost
     {
         private readonly InstrumentCardEditing _edit;
+        private readonly DrawnFrom<int> _drawn;
         private (int i, string id) _freq, _reso;
         private int _type;
         private string _title = "FILTER 1";
         private readonly ValueGrab _grab;
+        private readonly ValueHold _hold = new();
 
         /// <summary>The instrument's own cutoff map, lo → hi in Hz (Volt's is the default).
         /// The readout and the frequency scale both come from it, so the graph says what the
@@ -34,10 +36,11 @@ namespace Nota.App;
         protected override double CutoffHz => FreqRange.Lo * Math.Pow(FreqRange.Hi / FreqRange.Lo, G(_freq));
         protected override double ResponseDb(double hz) => MagDb(hz, CutoffHz, G(_reso));
 
-        public VoltFilter(InstrumentCardEditing edit) { _edit = edit; _grab = new ValueGrab(this, () => { Dragging = false; InvalidateVisual(); Gest(false); }); MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this); }
+        public VoltFilter(InstrumentCardEditing edit) { _edit = edit; _drawn = new DrawnFrom<int>(edit.Get); _grab = new ValueGrab(this, () => { Dragging = false; InvalidateVisual(); _hold.Close(); }); MinWidth = 150; MinHeight = 96; ValueEntry.AttachHost(this); }
         public void Target(string title, (int, string) freq, (int, string) reso, int type)
         {
-            if (title != _title || freq != _freq || reso != _reso) _fields = null;
+            if (title == _title && freq == _freq && reso == _reso && type == _type) return;
+            _fields = null;
             _title = title; _freq = freq; _reso = reso; _type = type; InvalidateVisual();
         }
 
@@ -56,8 +59,8 @@ namespace Nota.App;
             var (x0, x1, top, _) = Geo();
             return ValueEntry.Near(new Point(x0 + G(_freq) * (x1 - x0), top), Bounds.Size);
         }
-        public void Refresh() => InvalidateVisual();
-        private float G((int i, string id) p) => p.i >= 0 ? _edit.Get(p.i) : 0f;
+        public void Refresh() { if (_drawn.Changed()) InvalidateVisual(); }
+        private float G((int i, string id) p) => p.i >= 0 ? _drawn.Get(p.i) : 0f;
 
         // MIDI-learn: cutoff (X) and resonance (Y) are only set by dragging this pad, so
         // expose them as left (Cutoff) / right (Reso) halves that each learn one param.
@@ -72,22 +75,17 @@ namespace Nota.App;
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
-            float freq = G(_freq), reso = G(_reso);
-            if (!_grab.Take(e, () => Put(freq, reso))) return;   // right-click: the parameter menu
-            Dragging = true; Gest(true); Apply(e.GetPosition(this));
+            if (!_grab.Take(e, () => { _hold.PutBack(); InvalidateVisual(); })) return;   // right-click: the parameter menu
+            Dragging = true; _hold.Add(_edit, _freq, _reso); Apply(e.GetPosition(this));
         }
         protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_grab.Held) Apply(e.GetPosition(this)); }
         protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
-        private void Gest(bool begin)
-        {
-            void G1((int i, string id) p) { if (p.i < 0) return; if (begin) _edit.Begin(p.id); else _edit.End(p.id); }
-            G1(_freq); G1(_reso);
-        }
         private const double DbTop = 12, DbBot = -48;   // the +12 … −48 dB range the graph has always shown
 
         /// <summary>24 dB/oct: the response is drawn squared (two poles more), like Auto Filter's.</summary>
-        public bool Slope24 { get; set; }
+        public bool Slope24 { get => _slope24; set { if (value == _slope24) return; _slope24 = value; InvalidateVisual(); } }
+        private bool _slope24;
 
         /// <summary>Kept for the cards that set it; the cutoff now lives on the axis (#531).</summary>
         public bool ShowCutoff { get; set; } = true;
@@ -129,7 +127,9 @@ namespace Nota.App;
             return 20 * Math.Log10(Math.Max(m, 1e-5));
         }
 
-        public override void Render(DrawingContext ctx)
+        public override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
+
+        private void Paint(DrawingContext ctx)
         {
             double w = Bounds.Width, h = Bounds.Height; if (w <= 0 || h <= 0) return;
             DrawBack(ctx);

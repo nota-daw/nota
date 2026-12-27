@@ -207,26 +207,27 @@ internal sealed class Eq3DeviceBody : IDeviceBody
         {
             var v = Mono("", 8, TextPrimary);
             var box = new Border { Background = Brushes.Transparent, Padding = new Thickness(2, 0), Cursor = new Cursor(StandardCursorType.SizeNorthSouth), Child = v, VerticalAlignment = VerticalAlignment.Center };
-            bool drag = false; double y0 = 0, v0 = 0;
+            double y0 = 0, v0 = 0;
+            var grab = new ValueGrab(box, () => End(Gain));
             box.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(box).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
                 if (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) { SetP(Gain, 0.5); RefreshAll(); return; }
-                drag = true; y0 = e.GetPosition(box).Y; v0 = P(Gain);
-                e.Pointer.Capture(box); Begin(Gain);
+                if (!grab.Take(e, () => { })) return;   // EffectCardEditing puts the value back
+                y0 = e.GetPosition(box).Y; v0 = P(Gain);
+                Begin(Gain);
             };
             box.PointerMoved += (_, e) =>
             {
-                if (!drag) return;
+                if (!grab.Held) return;
                 bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
                 double y = e.GetPosition(box).Y;
                 double db = Math.Round(OutDb(Math.Clamp(v0 + (y0 - y) / 140.0 * (fine ? 0.2 : 1), 0, 1)) * 10) / 10;   // 0.1 dB steps
                 y0 = y; v0 = 0.5 + db / 48;
                 Raw(Gain, v0); RefreshAll();
             };
-            box.PointerReleased += (_, e) => { if (!drag) return; drag = false; e.Pointer.Capture(null); End(Gain); };
-            box.PointerCaptureLost += (_, _) => { if (!drag) return; drag = false; End(Gain); };
+            box.PointerReleased += (_, _) => grab.LetGo();
             readouts.Add(() =>
             {
                 double db = OutDb(P(Gain));

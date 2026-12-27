@@ -96,6 +96,20 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
+  leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
+  Shifter, Transient and the modulation effects. In Prism it also switches the lower zone back off, when the drag had
+  switched it on. Dragging a cursor or the trigger level in Lens is one undo step. Each Fusion, Shifter and Prism
+  keeps its own open tab and selection. A card at rest is no longer drawn again on every tick.
+- **MIDI effects and racks** (#1247). **Esc** takes back a drag in Arp's Groove lanes, on a chord's shifts, on a
+  rack's zones and ranges and on a macro's range, and leaves no undo step, also after a rack's sliders. Arp no
+  longer keeps a step lit without its device. Each Drum Rack keeps its own view and bank, and a new project no
+  longer opens Arp, Chord or a rack on the last project's view.
+- **Instrument cards** (#1247). **Esc** during a drag on any graph of an instrument puts the sound back and
+  leaves no undo step: envelopes, filters, pads, step grids and patch matrices. Each Rhythm keeps its own voice
+  tab and macro view, and a new project no longer opens Twin, Consort, Keys or Mosaic on the last project's tab.
+  A new cable in Consort's matrix is one undo step, and dragging Monolith's filter also records its resonance.
+  A card at rest is no longer drawn again on every tick.
 - **Esc takes back a drag on an EQ or filter graph** (#1247). It now works on the nodes of the EQs and the
   handles of the filter, compressor and Vocoder graphs, and with automation recording on it also takes back
   every value the drag recorded. The compressor's gain-reduction graph now shows the four seconds it is

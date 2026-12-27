@@ -151,6 +151,11 @@ internal static class MeterChecks
         now += 60;
         Tail(0.001);
         check(Math.Abs(Top() + 60) < 2, $"shown again after a minute, it is the tail's now ({Top():0.0} dB)");
+        Tail(1);
+        CardStage.Frame(window);
+        for (int i = 0; i < 40; i++) { now += 0.033; Tail(0); pump(); }
+        string? stale = CardStage.Stale(window, pump);
+        check(stale is null, $"after a sudden stop the tail's spectrum fades out to the end (stale at {stale})");
         window.Close();
         pump();
     }
@@ -164,7 +169,7 @@ internal static class MeterChecks
             add(() => ticks++);
             return new DeviceWindowPage(new Border { Width = 300, Height = 100 }, 300, 100);
         });
-        window.Show();
+        CardStage.ShowWithoutTips(window);
         pump();
         void Wait()
         {
@@ -200,7 +205,7 @@ internal static class MeterChecks
         var panel = new StackPanel { Margin = new Thickness(20), Spacing = 10 };
         foreach (var control in controls) { control.HorizontalAlignment = HorizontalAlignment.Left; panel.Children.Add(control); }
         var window = new Window { Width = 380, Height = 420, Content = panel, Background = NotaPalette.BgSunken };
-        window.Show();
+        CardStage.ShowWithoutTips(window);
         pump();
         return window;
     }

@@ -43,20 +43,21 @@ internal sealed class GrainWaveViz : Control
     private int _headN;
     private float[] _cloud = Array.Empty<float>();   // (position, pan, level) triples
     private int _grainN;
-    private bool _drag;
+    private readonly ValueGrab _grab;
 
     public Action<double>? ValueChanged;
     public Action? GestureBegin;
     public Action? GestureEnd;
     /// <summary>Double-click: put Position back on its default.</summary>
     public Action? Reset;
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
 
     public GrainWaveViz()
     {
         MinHeight = 40; ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
         DoubleTapped += (_, e) => { Reset?.Invoke(); e.Handled = true; };
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
     }
 
     public void SetPeaks(float[] peaks, double durationSec)
@@ -85,28 +86,24 @@ internal sealed class GrainWaveViz : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles
         if (e.ClickCount > 1) return;                                           // DoubleTapped resets
-        _drag = true; GestureBegin?.Invoke();
-        e.Pointer.Capture(this);
+        double found = _pos;
+        if (!_grab.Take(e, () => Tell(found))) return;                          // right-click bubbles
+        GestureBegin?.Invoke();
         Apply(e.GetPosition(this));
-        e.Handled = true;
     }
-    protected override void OnPointerMoved(PointerEventArgs e) { if (_drag) Apply(e.GetPosition(this)); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (_drag) { _drag = false; InvalidateVisual(); e.Pointer.Capture(null); GestureEnd?.Invoke(); }
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-    }
+    protected override void OnPointerMoved(PointerEventArgs e) { if (_grab.Held) Apply(e.GetPosition(this)); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
     private void Apply(Point p)
     {
         double w = Bounds.Width - 2 * Inset;
         if (w <= 0) return;
-        _pos = Math.Clamp((p.X - Inset) / w, 0, 1);
-        ValueChanged?.Invoke(_pos);
+        Tell(Math.Clamp((p.X - Inset) / w, 0, 1));
+    }
+    private void Tell(double pos)
+    {
+        _pos = pos;
+        ValueChanged?.Invoke(pos);
         InvalidateVisual();
     }
 
@@ -162,7 +159,7 @@ internal sealed class GrainWaveViz : Control
         }
 
         // The set read Position — where scanning centres and grains seed.
-        if (_mode != 2) ctx.DrawLine(_drag ? PosPenHot : PosPen, new Point(px, 1), new Point(px, H - 1));
+        if (_mode != 2) ctx.DrawLine(_grab.Held ? PosPenHot : PosPen, new Point(px, 1), new Point(px, H - 1));
 
         // Each held voice's read head.
         for (int i = 0; i < _headN && i < _heads.Length; i++)

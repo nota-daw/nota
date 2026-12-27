@@ -12,6 +12,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -26,6 +27,8 @@ namespace Nota.App;
 // really does to the repeats (the filter, the tape, the diffuser) reads against the set ones.
 internal sealed class DelayTaps : Control
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private const int MaxTaps = 32;
     private const double FloorDb = -48, TopRow = 16, AxisRow = 15, X0 = 22;
 
@@ -39,7 +42,7 @@ internal sealed class DelayTaps : Control
     private readonly System.Collections.Generic.List<(double Sec, double Db)> _live = new();
     private double _liveWin = 1;
     private int _drag = -1, _hover = -1;   // lane: 0 L, 1 R
-    private Point _grab;
+    private Point _from;
 
     /// <summary>Lane (0 L / 1 R) and the pointer's place across the window, 0..1.</summary>
     public event Action<int, double>? TimeDragged;
@@ -52,7 +55,7 @@ internal sealed class DelayTaps : Control
 
     private static readonly IBrush LiveWash = NotaPalette.Wash(NotaPalette.TextTertiary, 0x40);
 
-    public DelayTaps() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); }
+    public DelayTaps() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; Cursor = new Cursor(StandardCursorType.Hand); }
 
     /// <summary>Feed the window: each lane's first echo as a fraction of its width, the
     /// feedback, ping-pong / freeze / link, the lane labels and the time grid.</summary>
@@ -63,7 +66,8 @@ internal sealed class DelayTaps : Control
         _fracR = Math.Clamp(fracR, 0.005, 1.0);
         _fb = feedback; _ping = ping; _freeze = freeze; _linked = linked;
         _labelL = labelL; _labelR = labelR; _ticks = ticks;
-        InvalidateVisual();
+        if (_last.Start().Add(_fracL).Add(_fracR).Add(_fb).Add(_ping).Add(_freeze).Add(_linked).Add(_labelL).Add(_labelR)
+            .Add(string.Join("|", ticks)).Changed) InvalidateVisual();
     }
 
     /// <summary>Feed the level history (at <paramref name="off"/> in the scope; <paramref name="has"/>
@@ -152,11 +156,12 @@ internal sealed class DelayTaps : Control
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        _grab = e.GetPosition(this);
-        _drag = _linked && !_ping ? 0 : LaneAt(_grab);   // linked: both lanes move L's time
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
+        _from = e.GetPosition(this);
+        _drag = _linked && !_ping ? 0 : LaneAt(_from);   // linked: both lanes move L's time
         GestureBegin?.Invoke(_drag);
-        e.Pointer.Capture(this);
-        TimeDragged?.Invoke(_drag, Math.Clamp((_grab.X - X0) / Math.Max(1, X1 - X0), 0, 1));
+        TimeDragged?.Invoke(_drag, Math.Clamp((_from.X - X0) / Math.Max(1, X1 - X0), 0, 1));
         e.Handled = true;
         InvalidateVisual();
     }
@@ -167,7 +172,7 @@ internal sealed class DelayTaps : Control
         if (_drag >= 0)
         {
             TimeDragged?.Invoke(_drag, Math.Clamp((p.X - X0) / Math.Max(1, X1 - X0), 0, 1));
-            FeedbackDragged?.Invoke(_drag, _grab.Y - p.Y);
+            FeedbackDragged?.Invoke(_drag, _from.Y - p.Y);
             return;
         }
         int h = LaneAt(p);
@@ -175,16 +180,10 @@ internal sealed class DelayTaps : Control
     }
     protected override void OnPointerExited(PointerEventArgs e)
     { base.OnPointerExited(e); if (_hover >= 0) { _hover = -1; InvalidateVisual(); } }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (_drag < 0) return;
-        GestureEnd?.Invoke(_drag); _drag = -1; e.Pointer.Capture(null); InvalidateVisual();
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag >= 0) { GestureEnd?.Invoke(_drag); _drag = -1; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        int lane = _drag; _drag = -1; InvalidateVisual(); GestureEnd?.Invoke(lane);
     }
 
     private static FormattedText Text(string t, IBrush ink, double size = NotaType.Axis)
@@ -284,6 +283,8 @@ internal sealed class DelayTaps : Control
 // 20 kHz); double-click or ⌥-click resets it.
 internal sealed class DelayBandCurve : FilterGraphBase, IValueHandles
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private double _lowHz = 20, _highHz = 20000;
     private bool _lowOff = true, _highOff = true;   // a cut at its end stop is off: no filter there
     private int _drag, _hover;   // 0 none, 1 low, 2 high
@@ -295,7 +296,7 @@ internal sealed class DelayBandCurve : FilterGraphBase, IValueHandles
 
     public new bool Dragging => _drag != 0;
 
-    public DelayBandCurve() { MinHeight = 60; ClipToBounds = true; Cursor = new Cursor(StandardCursorType.SizeWestEast); }
+    public DelayBandCurve() { _grab = new ValueGrab(this, Ended); MinHeight = 60; ClipToBounds = true; Cursor = new Cursor(StandardCursorType.SizeWestEast); }
 
     protected override (double Lo, double Hi) Span => (20.0, 20000.0);
     protected override (double Top, double Bottom) DbSpan => (6.0, -36.0);
@@ -320,7 +321,7 @@ internal sealed class DelayBandCurve : FilterGraphBase, IValueHandles
     public void Set(double lowHz, double highHz, bool lowOff, bool highOff)
     {
         _lowHz = lowHz; _highHz = highHz; _lowOff = lowOff; _highOff = highOff;
-        InvalidateVisual();
+        if (_last.Start().Add(lowHz).Add(highHz).Add(lowOff).Add(highOff).Changed) InvalidateVisual();
     }
 
     private int Nearest(double x) => Math.Abs(x - XOf(_lowHz)) <= Math.Abs(x - XOf(_highHz)) ? 1 : 2;
@@ -341,7 +342,9 @@ internal sealed class DelayBandCurve : FilterGraphBase, IValueHandles
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         int h = Nearest(e.GetPosition(this).X);
         if (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) { Reset?.Invoke(h - 1); e.Handled = true; return; }
-        _drag = h; base.Dragging = true; GestureBegin?.Invoke(h - 1); e.Pointer.Capture(this); Apply(e.GetPosition(this)); e.Handled = true;
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
+        _drag = h; base.Dragging = true; GestureBegin?.Invoke(h - 1); Apply(e.GetPosition(this)); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -351,16 +354,10 @@ internal sealed class DelayBandCurve : FilterGraphBase, IValueHandles
         if (h != _hover) { _hover = h; InvalidateVisual(); }
     }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = 0; InvalidateVisual(); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
+    private void Ended()
     {
-        base.OnPointerReleased(e);
-        if (_drag == 0) return;
-        GestureEnd?.Invoke(_drag - 1); _drag = 0; base.Dragging = false; e.Pointer.Capture(null); InvalidateVisual();
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag != 0) { GestureEnd?.Invoke(_drag - 1); _drag = 0; base.Dragging = false; InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        int h = _drag; _drag = 0; base.Dragging = false; InvalidateVisual(); GestureEnd?.Invoke(h - 1);
     }
 
     public override void Render(DrawingContext ctx)

@@ -10,6 +10,7 @@
 using System;
 using System.Globalization;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -17,10 +18,9 @@ using Avalonia.Media;
 namespace Nota.App;
 
 // 0 saw, 1 pulse, 2 triangle, 3 square.
-internal sealed class PentadWaveIcon : Control
+internal sealed class PentadWaveIcon : StrokeIcon
 {
     private readonly int _w;
-    public IBrush Stroke { get; set; } = NotaPalette.TextTertiary;
     public PentadWaveIcon(int wave, double w = 14, double h = 7) { _w = wave; Width = w; Height = h; }
 
     public override void Render(DrawingContext ctx)
@@ -55,48 +55,31 @@ internal sealed class PentadWaveIcon : Control
 
 // 24 dB/oct low-pass magnitude over 20 Hz..20 kHz (log X), with the resonant peak and the
 // CEM-style passband loss at high resonance (unless bass compensation is on). Drag to edit.
-internal sealed class PentadFilterCurve : FilterGraphBase
+internal sealed class PentadFilterCurve : CutoffGraph
 {
-    private double _cut = 0.5, _reso, _comp;
-    private bool _drag;
+    private double _comp;
 
-    public Action<double, double>? Changed;   // (cutoffNorm, resoNorm) while dragging
-    public event Action? DragStarted;
-    public event Action? DragEnded;
+    public PentadFilterCurve() { ClipToBounds = true; }
 
-    public PentadFilterCurve() { Cursor = new Cursor(StandardCursorType.Hand); ClipToBounds = true; }
-
-    public void Set(double cutoffNorm, double resoNorm, bool bassComp) { _cut = cutoffNorm; _reso = resoNorm; _comp = bassComp ? 1 : 0; }
+    public void Set(double cutoffNorm, double resoNorm, bool bassComp) 
+    {
+        Put(cutoffNorm, resoNorm);
+        if ((_comp > 0) == bassComp) return;
+        _comp = bassComp ? 1 : 0;
+        InvalidateVisual();
+    }
 
     // The shared filter graph (#531) over 20 Hz … 20 kHz, the cutoff's own map.
     protected override (double Lo, double Hi) Span => (20.0, 20000.0);
     protected override (double Top, double Bottom) DbSpan => (18.0, -42.0);
-    protected override double CutoffHz => 20 * Math.Pow(1000, _cut);
-    protected override double ResponseDb(double hz) => Db(Math.Log(hz / 20) / Math.Log(1000));
-
-    private void Apply(PointerEventArgs e)
-    {
-        var r = PlotRect; if (r.Width <= 0 || r.Height <= 0) return;
-        var p = e.GetPosition(this);
-        _cut = Math.Clamp((p.X - r.X) / r.Width, 0, 1);
-        _reso = Math.Clamp(1 - (p.Y - r.Y) / r.Height, 0, 1);
-        Changed?.Invoke(_cut, _reso); InvalidateVisual();
-    }
-    protected override void OnPointerPressed(PointerPressedEventArgs e)
-    { base.OnPointerPressed(e); if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; _drag = Dragging = true; DragStarted?.Invoke(); Apply(e); e.Pointer.Capture(this); e.Handled = true; }
-    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); if (_drag) Apply(e); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { base.OnPointerReleased(e); if (_drag) { _drag = Dragging = false; InvalidateVisual(); DragEnded?.Invoke(); e.Pointer.Capture(null); } }
-
-    // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { if (_drag) { _drag = Dragging = false; InvalidateVisual(); DragEnded?.Invoke(); } base.OnPointerCaptureLost(e); }
+    protected override double CutoffHz => new LogAxis(20, 20000).Hz(Cut);
+    protected override double ResponseDb(double hz) => Db(new LogAxis(20, 20000).At(hz));
 
     // dB at normalized x (0..1 across 20 Hz..20 kHz): 4 identical poles with feedback k.
     private double Db(double x)
     {
-        double k = 4.6 * _reso * 0.97;                     // stay just below the self-osc singularity
-        double wr = Math.Pow(1000, x - _cut);              // ω / ωc
+        double k = 4.6 * Reso * 0.97;                     // stay just below the self-osc singularity
+        double wr = Math.Pow(1000, x - Cut);              // ω / ωc
         // H = G⁴ / (1 + k G⁴), G = 1 / (1 + j wr); input scaled by (1 + comp k).
         double re = 1, im = wr;                            // 1 + j wr
         double r2 = re * re - im * im, i2 = 2 * re * im;
@@ -126,9 +109,16 @@ internal sealed class PentadVoiceStrip : Control
 
     public void Set(int count, ReadOnlySpan<float> levels)
     {
-        _n = Math.Clamp(count, 1, 16);
-        for (int i = 0; i < 16; i++) _lv[i] = i < levels.Length ? levels[i] : 0f;
-        InvalidateVisual();
+        int n = Math.Clamp(count, 1, 16);
+        bool moved = n != _n;
+        _n = n;
+        for (int i = 0; i < 16; i++)
+        {
+            float level = i < levels.Length ? levels[i] : 0f;
+            moved |= level != _lv[i];
+            _lv[i] = level;
+        }
+        if (moved) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)

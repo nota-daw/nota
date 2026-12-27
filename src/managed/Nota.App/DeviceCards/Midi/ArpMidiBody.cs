@@ -54,8 +54,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
 
     // Per-card editor state that survives rebuilds (tab + Groove lane) — UI only, not persisted.
     private sealed class Ui { public bool Groove; public int Lane; }
-    private static readonly Dictionary<(int, int), Ui> UiState = new();
-    private static Ui UiFor(int track, int mi) { if (!UiState.TryGetValue((track, mi), out var u)) UiState[(track, mi)] = u = new Ui(); return u; }
+    private static readonly CardState<Ui> UiState = new();
 
     public double Width => 700;
     public bool FullBleed => true;
@@ -116,7 +115,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
         void End(int p) => automation.EndWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
         void Learn(Control c, int p, string name) => MidiLearn.Bind(c, MidiTarget.MidiDeviceParam(track, mi, p), name);
 
-        var ui = UiFor(track, mi);
+        var ui = UiState.At(ctx.PlaceOf(mi));
         bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }

@@ -80,7 +80,7 @@ internal static partial class DeviceTabsChecks
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
             foreach (var card in cards) row.Children.Add(new Border { Width = 720, Height = 240, Child = card.Root });
             var window = new Window { Width = 2190, Height = 260, Content = row };
-            window.Show();
+            CardStage.ShowWithoutTips(window);
             pump();
             try
             {
