@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 import fit
+import voice
 
 SR = 48000
 
@@ -113,6 +114,68 @@ def wav_bytes(x):
     return f.getvalue()
 
 
+class Voice(unittest.TestCase):
+    def test_the_spectrum_is_the_one_nota_computes(self):
+        # DemucsSpec.Forward, sample by sample.
+        def reflect(i, n):
+            i %= 2 * (n - 1)
+            return i if i < n else 2 * (n - 1) - i
+
+        x = np.random.default_rng(1).normal(size=9000)
+        ours, padded = voice.spectrum(x), 9 * 1024 + 2 * 1536
+        self.assertEqual(ours.shape, (2048, 9))
+        for t in (0, 4, 8):
+            frame = [x[reflect(reflect((t + 2) * 1024 - 2048 + n, padded) - 1536, 9000)] * voice.WINDOW[n] for n in range(4096)]
+            np.testing.assert_allclose(ours[:, t], np.fft.fft(frame)[:2048] / 64, atol=1e-9)
+
+    def test_the_way_back(self):
+        t = np.arange(50000) / 44100
+        x = np.sin(2 * np.pi * 440 * t) + 0.3 * np.sin(2 * np.pi * 5000 * t)
+        spec = voice.spectrum(x)
+        back = voice.signal(spec, len(x))
+        # Demucs fades the outer frames, which the network's other branch makes up for.
+        np.testing.assert_allclose(back[4096:-4096], x[4096:-4096], atol=1e-6)
+        # The ends as DemucsSpec.Inverse has them.
+        le = spec.shape[1]
+        ola, env = np.zeros(4096 + 1024 * (le + 3)), np.zeros(4096 + 1024 * (le + 3))
+        for f in range(le + 4):
+            for n in range(0, 4096, 64):
+                env[f * 1024 + n] += voice.WINDOW[n] ** 2
+            if 0 <= f - 2 < le:
+                half = np.append(spec[:, f - 2], 0)
+                half[0] = half[0].real
+                whole = np.concatenate([half, np.conj(half[-2:0:-1])])
+                ola[f * 1024:f * 1024 + 4096] += np.fft.ifft(whole).real * 64 * voice.WINDOW
+        for i in [*range(0, 4096, 64), *range(48000, 50000)]:
+            if (at := 2048 + 1536 + i) % 64 == 0 and env[at] > 1e-11:
+                self.assertAlmostEqual(back[i], ola[at] / env[at], places=9)
+
+    def test_the_voice_comes_out_whole_and_in_place(self):
+        # A network that puts the left channel into the voice and the right into the bass, half
+        # through each of its two branches; more than one segment long.
+        class Network:
+            def run(self, names, feed):
+                assert names == ["spec", "wave"] and feed["mag"].shape == (1, 4, 2048, 336)
+                spec, wave = np.zeros((1, 4, 4, 2048, 336)), np.zeros((1, 4, 2, voice.SEGMENT))
+                for stem, side in ((3, 0), (1, 1)):
+                    spec[0, stem, 2 * side:2 * side + 2] = feed["mag"][0, 2 * side:2 * side + 2] / 2
+                    wave[0, stem, side] = feed["mix"][0, side] / 2
+                return spec, wave
+
+        separator = voice.Separator.__new__(voice.Separator)
+        separator.session = Network()
+        t = np.arange(44100 * 10) / 44100
+        x = np.stack([0.5 * np.sin(2 * np.pi * 300 * t), 0.05 * np.sin(2 * np.pi * 90 * t)], 1)
+        sung, rest = separator.split(x, 44100)
+        np.testing.assert_allclose(sung[4096:-4096, 0], x[4096:-4096, 0], atol=1e-3)
+        np.testing.assert_allclose(rest[4096:-4096, 1], x[4096:-4096, 1], atol=1e-3)
+        self.assertAlmostEqual(voice.level(rest) - voice.level(sung), -20, delta=0.5)
+
+    def test_resample(self):
+        at = lambda rate: np.sin(2 * np.pi * 1000 * np.arange(rate) / rate)[:, None]  # noqa: E731
+        np.testing.assert_allclose(voice.resample(at(48000), 48000, 44100), at(44100), atol=1e-6)
+
+
 def sound(bpm, seconds, key, seed):
     if key:
         return chords(bpm, seconds, [(57, 3), (62, 3), (64, 3), (57, 3)])
@@ -157,6 +220,7 @@ def stand_in(port, broken):
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if broken == "flash":
                 assert self.path == "/synth" and req["output_format"] == "wav16" and "lm_model" not in req
+                assert req.get("use_cot_caption", True) != req["caption"].startswith("A cappella"), req
                 assert req["bpm"] and req["timesignature"] == "4" and req["lyrics"] != "[Instrumental]"
                 jobs[str(len(jobs) + 1)] = wav_bytes(sound(req["bpm"], req["duration"], req["keyscale"], req["seed"]))
                 return self.reply(json.dumps({"id": str(len(jobs))}).encode())
@@ -305,6 +369,44 @@ class Run(unittest.TestCase):
             self.assertEqual({k: kinds.count(k) for k in kinds}, {"loop": 8, "melody": 8, "vocal": 6})
             self.assertTrue(data["items"]["loop-01-flash-1"]["aligned"])
             self.assertIn("loops on the grid 100 %", (out / "summary.txt").read_text(encoding="utf-8"))
+
+    def test_voice(self):
+        class Halves:
+            def __init__(self, model):
+                assert model.name == "htdemucs.onnx" and model.exists()
+
+            def split(self, x, rate):
+                y = voice.resample(np.repeat(x, 2, axis=1)[:, :2], rate, 44100)
+                return y / 2, y / 20
+
+        def go(d, *extra, presets=()):
+            with mock.patch.object(voice, "Separator", Halves):
+                return self.go(d, "--flash", __file__, *extra, command=("voice",), port=8792, presets=presets)
+
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(SystemExit) as e:
+                go(d)
+            self.assertIn("download --preset voice", str(e.exception))
+            out = go(d, "--quick", presets=("sft", "flash", "voice"))
+            data = json.loads((out / "results.json").read_text(encoding="utf-8"))
+            items = data["items"]
+            self.assertEqual(data["stopped"], {})
+            self.assertEqual(sorted(items), [f"vocal-01-{s}-1" for s in ("flash-alone", "flash-cut", "sft-alone", "sft-cut")])
+            # A cut piece keeps its song beside it; the caption is the user's words or asks for the voice alone.
+            self.assertTrue((out / "vocal-01-flash-cut-1.song.wav").exists())
+            self.assertFalse((out / "vocal-01-flash-alone-1.song.wav").exists())
+            self.assertEqual(fit.read_wav(out / "vocal-01-flash-cut-1.wav")[1], 44100)
+            self.assertTrue(items["vocal-01-flash-cut-1"]["caption"].startswith("breathy female voice"))
+            self.assertTrue(items["vocal-01-sft-alone-1"]["caption"].startswith("A cappella, breathy female voice"))
+            self.assertEqual(items["vocal-01-flash-alone-1"]["backing_db"], -20)
+            page = (out / "report.html").read_text(encoding="utf-8")
+            self.assertEqual((page.count("<audio"), page.count(".loop.wav"), page.count(".song.wav")), (4, 0, 0))
+            self.assertIn("without its backing", page)
+            self.assertIn("backing against the voice -20 dB", (out / "summary.txt").read_text(encoding="utf-8"))
+            # Made pieces are kept.
+            before = (out / "vocal-01-flash-cut-1.wav").stat().st_mtime_ns
+            go(d, "--quick", "--setups", "flash-cut")
+            self.assertEqual(before, (out / "vocal-01-flash-cut-1.wav").stat().st_mtime_ns)
 
     def test_codes(self):
         import trial

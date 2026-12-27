@@ -158,6 +158,30 @@ tried alone. Results are in `runs/newer`, apart from the earlier ones; after rat
 - ACE Music rewords the description itself before it makes the music. That is its default, kept here.
 - The program for Stable Audio starts anew for each piece, so its times include loading the model.
 
+## Voice without backing
+
+The other runs play vocals with their backing, so their ratings say little about Voice only. This
+one gives the voice alone, made in two ways, for all six vocal descriptions:
+
+| Setup | How the voice is made |
+|---|---|
+| `flash-cut`, `sft-cut` | the model makes a song, then the voice is cut out of it |
+| `flash-alone`, `sft-alone` | the model is asked for a cappella; nothing is cut |
+
+The voice is cut out with the file and the steps of Nota's Separate Stems. That needs Python 3.11 or
+newer, one more package and 0.2 GB:
+
+```
+python -m pip install onnxruntime
+python trial.py download --preset voice
+python trial.py voice --server PATH_TO/ace-server --flash PATH_TO/am-server --quick
+python trial.py voice --server PATH_TO/ace-server --flash PATH_TO/am-server
+```
+
+That is 48 pieces, in `runs/voice`. The song a voice was cut from is beside it, as `.song.wav`. For
+the pieces asked for alone, `summary.txt` says how loud the backing still is against the voice:
+0 dB is as loud as the voice, and the lower the better.
+
 ## 4. Listen
 
 Open `runs/standard/report.html`, rate the variations, press **Save ratings**, put the
@@ -169,8 +193,8 @@ python trial.py report --preset standard
 
 The result is `runs/standard/summary.txt`; `results.json` has the detail.
 
-Vocals are heard here with their backing. To judge Voice only, drag a few of them into Nota and
-use Separate Stems, which is what the feature will build on.
+Vocals are heard here with their backing. To judge Voice only, use
+[Voice without backing](#voice-without-backing).
 
 ## What the numbers mean
 

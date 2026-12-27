@@ -4,7 +4,7 @@
 # The model trial of specs/152: runs a fixed set of descriptions through ACE-Step 1.5 the way
 # Nota would (acestep.cpp in a process of its own), measures how well the results fit a grid
 # and a key, and makes a page for judging them by ear. `newer` puts the best ACE-Step set
-# against models that came out after it. See README.md for the steps.
+# against models that came out after it; `voice` tries two ways to a voice without backing. See README.md for the steps.
 
 import argparse
 import hashlib
@@ -63,11 +63,24 @@ NEWER_FILES = {
     "stable-audio": {
         "stable-audio-3-medium-q8_0.gguf": (3582601408, "d239eba564bd049b6fc0b103ee51cf179dc1a836ac7904c0d50088c6d45018a3", STABLE),
     },
+    # The file Nota's own Separate Stems uses.
+    "voice": {
+        "htdemucs.onnx": (174264717, "04c2b1a149788d048f710a6140446a72f7b4bab3171bc42189176a64ed609c78",
+                          "https://github.com/nota-daw/nota-models/releases/download/htdemucs-v1/"),
+    },
 }
 NEWER = {
     "sft": {"preset": "sft", "about": "ACE-Step 1.5, the best set of the first comparison"},
     "flash": {"program": "flash", "about": "ACE Music V1 Flash, December 2026"},
     "stable-audio": {"program": "stable", "kinds": ("loop", "melody"), "about": "Stable Audio 3 Medium, May 2026; no vocals"},
+}
+# Two ways to a voice without backing: cut it out of a whole song, or ask for it alone.
+ALONE = "A cappella, {}, solo voice only, dry studio recording, no instruments, no drums, no backing music"
+VOICES = {
+    "flash-cut": {"program": "flash", "preset": "flash", "voice": "cut", "about": "ACE Music V1 Flash, the voice cut out of a song"},
+    "flash-alone": {"program": "flash", "preset": "flash", "voice": "alone", "about": "ACE Music V1 Flash, asked for a cappella"},
+    "sft-cut": {"preset": "sft", "voice": "cut", "about": "ACE-Step 1.5, the voice cut out of a song"},
+    "sft-alone": {"preset": "sft", "voice": "alone", "about": "ACE-Step 1.5, asked for a cappella"},
 }
 VARIATIONS = {"loop": 4, "melody": 2, "vocal": 2}
 AROUND = {
@@ -116,7 +129,7 @@ def download(args):
     args.models.mkdir(parents=True, exist_ok=True)
     todo = [f for f in preset_files(args.preset) if not (args.models / f).exists()]
     need = sum(source(f)[0] for f in todo)
-    print(f"{len(todo)} files to download, {need / 1e9:.1f} GB, from huggingface.co")
+    print(f"{len(todo)} files to download, {need / 1e9:.1f} GB")
     if shutil.disk_usage(args.models).free < need * 1.05:
         raise TrialError("Not enough free disk space for the models.")
     for name in todo:
@@ -230,6 +243,9 @@ class Flash(Server):
         # Its own names for the fields; tempo, key and metre are binding for the model's plan.
         body = {k: req[k] for k in ("caption", "bpm", "keyscale", "timesignature", "duration", "seed", "lm_seed")}
         body |= {"lyrics": p.get("lyrics", ""), "language": p.get("language", ""), "output_format": "wav16"}
+        if setup.get("voice") == "alone":
+            # Its own rewording could bring the instruments back.
+            body["use_cot_caption"] = False
         # The audio is the job's first track, not its result.
         audio, seconds = self.job("/synth", body, limit, "stream=0")
         if audio[:4] != b"RIFF":
@@ -459,7 +475,37 @@ def newer(args):
     contest(args, NEWER, chosen, programs)
 
 
-def contest(args, setups, prompts, programs):
+def voice(args):
+    """The voice alone, cut out of a song or asked for a cappella, on every vocal description."""
+    model = args.models / next(iter(NEWER_FILES["voice"]))
+    if not model.exists():
+        raise TrialError("The model that separates the voice is not here. Get it: python trial.py download --preset voice")
+    try:
+        import voice as splitter
+        separator = splitter.Separator(model)
+    except ImportError as e:
+        raise TrialError(f"Separating the voice needs one more package: python -m pip install onnxruntime ({e})") from e
+
+    def only_voice(out, name, item, how):
+        path = out / f"{name}.wav"
+        began = time.monotonic()
+        sung, rest = separator.split(*fit.read_wav(path))
+        item["separate_s"] = round(time.monotonic() - began, 1)
+        item["backing_db"] = round(splitter.level(rest) - splitter.level(sung), 1)
+        # The cut loops hold the song, not the voice.
+        for ext in (".loop.wav", ".click.wav"):
+            (out / f"{name}{ext}").unlink(missing_ok=True)
+        if how == "cut":
+            path.replace(out / f"{name}.song.wav")
+            fit.write_wav(path, sung, splitter.RATE)
+
+    prompts = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))["vocal"]
+    chosen = [p | {"id": f"vocal-{n:02}", "kind": "vocal", "title": p["text"]} for n, p in enumerate(prompts, 1)]
+    programs = {"ace-step": (AceStep, args.server), "flash": (Flash, args.flash)}
+    contest(args, VOICES, chosen, programs, only_voice)
+
+
+def contest(args, setups, prompts, programs, finish=None):
     out = args.out
     path = out / "results.json"
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"compare": args.command, "items": {}}
@@ -503,7 +549,11 @@ def contest(args, setups, prompts, programs):
         try:
             server.ready()
             for name, i, v, p in left:
+                if about.get("voice") == "alone":
+                    p = p | {"caption": ALONE.format(p["text"])}
                 item = server.make(out, name, about, p, 1000 * (i + 1) + v, args.limit)
+                if finish and "failed" not in item:
+                    finish(out, name, item, about["voice"])
                 data["items"][name] = {"kind": p["kind"], "prompt": i, "variation": v, "setup": setup} | item
                 path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
                 done += 1
@@ -550,7 +600,7 @@ def compare_report(out, data):
     ratings_path = out / "ratings.json"
     ratings = json.loads(ratings_path.read_text(encoding="utf-8")) if ratings_path.exists() else {}
     lines = []
-    for setup, about in (NEWER if data["compare"] == "newer" else SETUPS).items():
+    for setup, about in {"newer": NEWER, "voice": VOICES}.get(data["compare"], SETUPS).items():
         tried = {n: i for n, i in data["items"].items() if i["setup"] == setup}
         made = [i for i in tried.values() if "failed" not in i]
         if made:
@@ -561,13 +611,15 @@ def compare_report(out, data):
             lines.append(f"{setup} ({about['about']}): " + (f"usable {usable} rated" if usable else "not rated yet")
                          + (f"; loops on the grid {share(loops, 'aligned')}" if (loops := [i for i in made if i["kind"] == "loop"]) else "")
                          + (f"; melodies in key {share(tunes, 'key_ok')}" if (tunes := [i for i in made if i["kind"] == "melody"]) else "")
+                         + (f"; backing against the voice {backing[len(backing) // 2]:.0f} dB, median"
+                            if about.get("voice") == "alone" and (backing := sorted(i["backing_db"] for i in made)) else "")
                          + f"; median {times[len(times) // 2]:.0f} s; failed {len(tried) - len(made)}")
         elif tried or setup in data["stopped"]:
             lines.append(f"{setup}: made nothing")
     (out / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     # The page hides which setup made a piece until it is rated, so their order must not tell.
     blind = dict(sorted(items.items(), key=lambda x: (x[1]["prompt"], hashlib.sha256(x[0].encode()).digest())))
-    page(out, blind, lines)
+    page(out, blind, lines, data["compare"] == "voice")
     print("\n" + "\n".join(lines))
     print(f"\nListen and rate: {out / 'report.html'}")
 
@@ -632,7 +684,7 @@ def report(args):
     print(f"\nListen and rate: {args.out / 'report.html'}")
 
 
-def page(out, items, lines):
+def page(out, items, lines, voices=False):
     groups = {}
     for name, i in items.items():
         groups.setdefault((i["kind"], i["prompt"]), []).append((name, i))
@@ -646,7 +698,9 @@ def page(out, items, lines):
         for n, (name, i) in enumerate(members):
             players = "".join(
                 f'<label>{label}<audio controls preload="none" src="{name}{ext}"></audio></label>'
-                for label, ext in ([("Cut, played twice", ".loop.wav"), ("With a click", ".click.wav")] if i["fit"] else []) + [("As generated", ".wav")])
+                # One player for a voice: the others would tell how it was made.
+                for label, ext in ([("Voice", ".wav")] if voices else
+                                   ([("Cut, played twice", ".loop.wav"), ("With a click", ".click.wav")] if i["fit"] else []) + [("As generated", ".wav")]))
             errors = ", ".join("no hit" if e is None else f"{e:g}" for e in i.get("bar_errors_ms", []))
             body.append(
                 f'<div class="v" data-n="{name}" data-s="{i.get("setup", "")}"><b>Variation {n + 1 if "setup" in i else i["variation"] + 1}</b> <span class="who"></span><div class="p">{players}</div>'
@@ -656,6 +710,8 @@ def page(out, items, lines):
                 + (f"<br>Description used: {html.escape(i['caption'])}" if i.get("caption") else "") + "</details></div>")
         body.append("</section>")
     text = PAGE.replace("@SUMMARY@", "".join(f"<li>{html.escape(s)}</li>" for s in lines)).replace("@BODY@", "\n".join(body))
+    text = text.replace("@ASK@", "Would you put this voice in a track, without its backing? Faint traces of the backing are fine."
+                        if voices else "Would you put this in a track, perhaps after an edit?")
     (out / "report.html").write_text(text.replace("@ID@", json.dumps(out.name)), encoding="utf-8")
 
 
@@ -674,7 +730,7 @@ button.on{background:#4A3B28;color:#FFB547}
 .bar{position:sticky;top:0;background:#1E1F22;padding:12px 0;display:flex;gap:16px;align-items:center}
 </style>
 <h1>Generate audio: model trial</h1>
-<p>Judge by ear first: would you put this in a track, perhaps after an edit? The measurements are folded away so they do not sway you.</p>
+<p>Judge by ear first. @ASK@ The measurements are folded away so they do not sway you.</p>
 <div class="bar"><button id="save">Save ratings</button><span id="n"></span></div>
 @BODY@
 <section id="tally" hidden></section>
@@ -726,14 +782,18 @@ def main():
     n.add_argument("--flash", type=folder, help="the built am-server program (ACE Music V1 Flash)")
     n.add_argument("--audiocpp", type=folder, help="the audiocpp_cli program (Stable Audio 3)")
     n.add_argument("--setups", nargs="+", choices=NEWER, default=list(NEWER))
+    v = sub.add_parser("voice", parents=[models, results, making, quick], help="a voice without backing: cut out of a song, or asked for alone")
+    v.add_argument("--server", type=folder, help="the built ace-server program (ACE-Step 1.5)")
+    v.add_argument("--flash", type=folder, help="the built am-server program (ACE Music V1 Flash)")
+    v.add_argument("--setups", nargs="+", choices=VOICES, default=list(VOICES))
     sub.add_parser("report", parents=[preset, results], help="make the report again, with ratings.json from the page")
     args = ap.parse_args()
-    if args.command in ("compare", "newer"):
+    if args.command in ("compare", "newer", "voice"):
         args.out = args.out or HERE / "runs" / args.command
     elif args.command != "download":
         args.out = args.out or HERE / "runs" / (args.preset + ("-quick" if getattr(args, "quick", False) else ""))
     try:
-        {"download": download, "run": run, "compare": compare, "newer": newer, "report": report}[args.command](args)
+        {"download": download, "run": run, "compare": compare, "newer": newer, "voice": voice, "report": report}[args.command](args)
     except TrialError as e:
         sys.exit(f"\n{e}")
     except KeyboardInterrupt:
