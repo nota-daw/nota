@@ -181,6 +181,29 @@ internal static class GenerateAudioTests
         placed = clips.Finish(target, results[0]);
         yield return (clips.IndexOf(placed) >= 0 && e.Tracks.Contains(placed.Track), "generate: a target that is gone gets a new track");
 
+        // What the panel plays has to sound like the clip: the same tone, shifted up and down, both ways.
+        string tone = Path.Combine(Path.GetDirectoryName(results[0].Path)!, "tone.wav");
+        double secondsAt = 16 * 60 / 174.0;
+        var sine = Enumerable.Range(0, (int)(secondsAt * 44100)).Select(i => 0.5f * MathF.Sin(2 * MathF.PI * 440 * i / 44100f)).ToArray();
+        new AudioData(44100, [sine, sine]).Save(tone);
+        // From the zero crossings of the second in the middle.
+        static double Pitch(Func<int, float> at) => Enumerable.Range(88200, 44100).Count(i => at(i - 1) < 0 && at(i) >= 0);
+        foreach (int shift in new[] { 5, -4 })
+        {
+            var shifted = results[0] with { Path = tone, Kind = GenerationKind.Melody, Semitones = shift };
+            var preview = AuditionCopies.Render(AudioData.FromWav(File.ReadAllBytes(tone))!, secondsAt, shift).Channels[0];
+            var shiftedClip = clips.Place(shifted, null, 400);
+            var played = new float[44100 * 4 * 2];
+            e.Transport.Seek(400);
+            e.Transport.Play();
+            e.RenderOffline(played, played.Length / 2, sampleRate: 44100);
+            e.Transport.Stop();
+            e.Tracks.Remove(shiftedClip.Track);
+            double wanted = 440 * Math.Pow(2, shift / 12.0), inPreview = Pitch(i => preview[i]), inClip = Pitch(i => played[i * 2]);
+            yield return (Math.Abs(inPreview / wanted - 1) < 0.015 && Math.Abs(inClip / wanted - 1) < 0.015,
+                $"generate: the panel and the clip move the pitch alike ({shift:+0;-0} st: {inPreview:0} and {inClip:0} Hz, {wanted:0} due)");
+        }
+
         var slot = e.Tracks.AddAudio();
         yield return (e.Session.AddAudioFile(slot, 0, results[0].Path) != 0, "generate: a Session slot takes the file");
         int index = Nota.Engine.Session.AudioClipIndex(0);
