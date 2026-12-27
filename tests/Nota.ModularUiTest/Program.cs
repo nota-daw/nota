@@ -360,6 +360,12 @@ if (args.Contains("--curves"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--effect-views"))
+{
+    EffectViewChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--midi-views"))
 {
     MidiViewChecks.Run(Check, Pump);

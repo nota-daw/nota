@@ -15,11 +15,16 @@ internal sealed class EffectCardEditing(DeviceCardContext ctx, int index, Device
     private int Track => ctx.TrackId;
     private DeviceChain? Devices => ctx.Devices;
     private ChainAudioEffect? ChainEffect => target?.AudioEffect;
+    private readonly Dictionary<int, float> _found = [];   // what each value in hand was before the drag
+    private readonly List<int> _along = [];
 
     public bool IsChainEffect => ctx.IsChainEffect;
     public bool IsAvailable => target?.IsAvailable ?? Devices is not null;
     public double SampleRate => ctx.Audio?.SampleRate ?? 44100.0;
     public ulong RackEffectIdentity => target?.Identity ?? 0;
+    /// <summary>What a card's own view is remembered under: this very effect, wherever it is moved on its track.</summary>
+    public InstrumentPlace Place => ctx.PlaceOf(IsChainEffect ? -2 : -1) with
+        { Chain = IsChainEffect ? (long)RackEffectIdentity : Devices?.GetAudioEffectId(index) ?? 0 };
     public bool IsBypassed => target?.IsBypassed ?? Devices?.IsAudioEffectBypassed(index) ?? false;
     public int ParameterCount => target?.ParameterCount ?? Devices?.GetAudioEffectParameterCount(index) ?? 0;
     public string Name(int parameter) => target?.GetParameterName(parameter) ?? Devices?.GetAudioEffectParameterName(index, parameter) ?? "";
@@ -41,14 +46,31 @@ internal sealed class EffectCardEditing(DeviceCardContext ctx, int index, Device
 
     public void Begin(int parameter)
     {
+        if (!ValueGrab.TakingBack) _found.TryAdd(parameter, Get(parameter));
         if (target is null && ctx.TargetTrack is { IsAvailable: true } track)
             track.Automation.BeginWrite(Nota.Engine.AutomationTarget.DeviceParameter, index, parameter, "");
     }
 
+    /// <summary>Esc ends a drag too: then the value goes back to what it was at <see cref="Begin"/>.</summary>
     public void End(int parameter)
     {
+        if (_found.Remove(parameter, out float found) && ValueGrab.TakingBack) Set(parameter, found);
         if (target is null && ctx.TargetTrack is { IsAvailable: true } track)
             track.Automation.EndWrite(Nota.Engine.AutomationTarget.DeviceParameter, index, parameter, "");
+        if (_along.Count == 0) return;
+        int[] along = [.. _along];
+        _along.Clear();
+        foreach (int other in along) End(other);
+    }
+
+    /// <summary>A value the drag that is beginning needs, such as the switch of what it moves. It ends with the
+    /// drag, and Esc puts it back too.</summary>
+    public void SetAlong(int parameter, float value)
+    {
+        if (Get(parameter).Equals(value)) return;
+        Begin(parameter);
+        Set(parameter, value);
+        _along.Add(parameter);
     }
 
     public void BeginUndoGroup() => ctx.History?.BeginGroup();

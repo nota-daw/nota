@@ -68,7 +68,7 @@ internal sealed class PrismDevicePanels
 
         bool BandOff() => !_s.On(BandOn(b));
         bool BelowOff() => BandOff() || !_s.On(BP(b, BelowOn));
-        void EnableBelow() { if (!_s.On(BP(b, BelowOn))) _s.SetP(BP(b, BelowOn), 1f); }
+        void EnableBelow() { if (!_s.On(BP(b, BelowOn))) _edit.SetAlong(BP(b, BelowOn), 1f); }
         var bCap = new TextBlock { FontSize = 8.5, Foreground = Txt2, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         _s.AddReadout(() =>
         {
@@ -131,7 +131,7 @@ internal sealed class PrismDevicePanels
             dragRat = BP(b, h == 1 ? AboveRatio : BelowRatio);
             lo0 = _s.P(BP(b, BelowThresh)); hi0 = _s.P(BP(b, AboveThresh)); rat0 = _s.P(dragRat);
             _s.Begin(BP(b, BelowThresh)); _s.Begin(BP(b, AboveThresh)); _s.Begin(dragRat);
-            if (h == 2 && !_s.On(BP(b, BelowOn))) _s.SetP(BP(b, BelowOn), 1f);
+            if (h == 2 && !_s.On(BP(b, BelowOn))) _edit.SetAlong(BP(b, BelowOn), 1f);
         };
         tr.Dragged += (h, dx, dy) =>
         {

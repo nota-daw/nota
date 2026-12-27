@@ -4,8 +4,6 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
-using Avalonia.Input;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Engine;
@@ -26,84 +24,11 @@ internal static class MidiViewChecks
         Remembered(check, pump);
     }
 
-    private sealed class Card : IDisposable
-    {
-        public readonly Window Window = new() { Width = 780, Height = 300 };
-        public readonly Track Track;
-        public Control Body = null!;
-        private readonly Engine _engine;
-        private readonly Action _pump;
-        private readonly Func<DeviceCardContext, Control> _build;
-        private readonly Func<EffectRack?>? _nested;
-        private readonly List<Action> _ticks = [];
-        private bool _again;
-
-        public Card(Engine engine, Track track, Action pump, Func<DeviceCardContext, Control> build, Func<EffectRack?>? nested = null)
-        {
-            (_engine, Track, _pump, _build, _nested) = (engine, track, pump, build, nested);
-            Build();
-            Window.Show();
-            pump();
-            Tick();
-        }
-
-        public void Build()
-        {
-            _again = false;
-            _ticks.Clear();
-            Body = _build(new DeviceCardContext(Track.Id, _ticks.Add, () => { }, (_, _, _, _) => { }, _ => { }, _ => { }, () => 0, _ => { },
-                _ticks.Add, () => { }, () => _again = true, _ => { }, () => { }, targetTrack: Track, nestedDrumRack: _nested?.Invoke(), tracks: _engine.Tracks, midi: _engine.Midi,
-                transport: _engine.Transport, audio: _engine.Audio, mixer: _engine.Mixer, history: _engine.History));
-            Window.Content = new Border { Width = 700, Height = 240, Margin = new Thickness(20), Child = Body };
-        }
-
-        public void Tick()
-        {
-            foreach (var tick in _ticks.ToArray()) tick();
-            _pump();
-            if (!_again) return;
-            Build();
-            _pump();
-        }
-
-        public T Find<T>(Func<T, bool>? which = null) where T : Control =>
-            Body.GetVisualDescendants().OfType<T>().First(c => c.IsEffectivelyVisible && (which is null || which(c)));
-
-        public string[] Dirtied()
-        {
-            using (Window.CaptureRenderedFrame()) { }
-            var renderer = typeof(TopLevel).GetProperty("Renderer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Window)!;
-            var dirty = (System.Collections.IEnumerable)renderer.GetType().GetField("_dirty", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(renderer)!;
-            foreach (var tick in _ticks.ToArray()) tick();
-            var found = dirty.Cast<Visual>().Select(v => v.GetType().Name).ToArray();
-            _pump();
-            return found;
-        }
-
-        public Point At(Control c, double x, double y) => c.TranslatePoint(new Point(c.Bounds.Width * x, c.Bounds.Height * y), Window)!.Value;
-        public void Press(Point at) { Thread.Sleep(550); Window.MouseDown(at, MouseButton.Left); _pump(); }
-        public void Move(Point at) { Window.MouseMove(at, RawInputModifiers.LeftMouseButton); _pump(); }
-        public void Release(Point at) { Window.MouseUp(at, MouseButton.Left); _pump(); Tick(); }
-        public void Esc() { Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None); Window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None); _pump(); }
-        public void Click(string text)
-        {
-            // A tab or a button, not a caption of the same name.
-            var title = Body.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Text == text && t.IsEffectivelyVisible)
-                .OrderBy(t => t.GetVisualAncestors().OfType<Border>().FirstOrDefault()?.Cursor is null).First();
-            var at = At(title, 0.5, 0.5);
-            Window.MouseDown(at, MouseButton.Left); Window.MouseUp(at, MouseButton.Left);
-            Window.MouseMove(new Point(2, 2), RawInputModifiers.None);
-            _pump();
-            Tick();
-        }
-        public void Dispose() { Window.Close(); _pump(); }
-    }
-
-    private static Card Device(Engine engine, int kind, Action pump, Track? track = null)
+    private static CardStage Device(Engine engine, int kind, Action pump, Track? track = null)
     {
         track ??= engine.Tracks.AddInstrument(InstrumentKind.BassSynth);
         int index = track.Devices.MidiEffectCount == 0 ? track.Devices.AddMidiEffect(kind) : 0;
-        return new Card(engine, track, pump, ctx => new MidiDeviceCardFactory().Resolve(kind).Build(ctx, index));
+        return new CardStage(engine, track, pump, ctx => new MidiDeviceCardFactory().Resolve(kind).Build(ctx, index));
     }
 
     private static Engine Quiet()
@@ -194,7 +119,7 @@ internal static class MidiViewChecks
     }
 
     // One drag taken back and one kept. What it changed is read by `sound`.
-    private static void Drag(Card card, Engine engine, string name, Func<Control> control, Func<string> sound, (double X, double Y) from, Vector by, Action<bool, string> check, int steps = 1)
+    private static void Drag(CardStage card, Engine engine, string name, Func<Control> control, Func<string> sound, (double X, double Y) from, Vector by, Action<bool, string> check, int steps = 1)
     {
         engine.History.Clear();
         string was = sound();
@@ -252,7 +177,7 @@ internal static class MidiViewChecks
         track.Rack.AddChain(0); track.Rack.AddChain(0);
         var access = new InstrumentRackAccess(track.Rack);
         access.SetChainZone(0, 24, 96, 10, 120);
-        using var card = new Card(engine, track, pump, ctx => new RackCardView(ctx).BuildInstrumentRackBody(out _));
+        using var card = new CardStage(engine, track, pump, ctx => new RackCardView(ctx).BuildInstrumentRackBody(out _));
         string Zone() { access.ChainZone(0, out int a, out int b, out int c, out int d); return $"{a}-{b} {c}-{d}"; }
         card.Click("Zones");
         Drag(card, engine, "A key zone", () => card.Find<RackRangeBar>(b => !b.Single && b.Hi == 96), Zone, (24 / 127.0, 0.5), new Vector(40, 0), check);
@@ -296,7 +221,7 @@ internal static class MidiViewChecks
         effects.AddChain(-1); effects.AddChain(-1);
         effects.SetRackMode(RackKindProfile.Select);
         effects.SetRackVolume(1.1f);
-        using var effect = new Card(engine, audio, pump, ctx => new RackCardView(ctx).BuildEffectRackBody(at5));
+        using var effect = new CardStage(engine, audio, pump, ctx => new RackCardView(ctx).BuildEffectRackBody(at5));
         string All() => $"{effects.Selector():R} {effects.RackDryWet():R} {effects.RackVolume():R} {effects.ChainGain(0):R} {effects.ChainPan(0):R}";
         foreach (string tab in new[] { "Zones", "Select", "Ranges" })
             if (effect.Body.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == tab && t.IsEffectivelyVisible)) { effect.Click(tab); break; }
@@ -352,13 +277,13 @@ internal static class MidiViewChecks
             check(kept && card.Track.Id == id && !card.Find<ArpGrid>().Groove, $"Arp: Groove stays through a rebuild, and the next project starts on Pattern (track {id}, {card.Track.Id}; {kept})");
 
         engine.Reset();
-        Card Rack() 
+        CardStage Rack() 
         {
             var track = engine.Tracks.AddInstrument(InstrumentKind.InstrumentRack);
             track.Rack.AddChain(0);
-            return new Card(engine, track, pump, ctx => new RackCardView(ctx).BuildInstrumentRackBody(out _));
+            return new CardStage(engine, track, pump, ctx => new RackCardView(ctx).BuildInstrumentRackBody(out _));
         }
-        bool Zones(Card card) => card.Body.GetVisualDescendants().OfType<RackRangeBar>().Any();
+        bool Zones(CardStage card) => card.Body.GetVisualDescendants().OfType<RackRangeBar>().Any();
         using (var card = Rack())
         {
             id = card.Track.Id;
@@ -372,12 +297,12 @@ internal static class MidiViewChecks
             check(kept && card.Track.Id == id && !Zones(card), $"Rack: its tab stays through a rebuild, and the next project starts on Chains (track {id}, {card.Track.Id}; {kept})");
 
         engine.Reset();
-        Card Drums()
+        CardStage Drums()
         {
             var track = engine.Tracks.AddInstrument(InstrumentKind.DrumRack);
-            return new Card(engine, track, pump, ctx => new RackCardView(ctx).BuildDrumRackBody(out _));
+            return new CardStage(engine, track, pump, ctx => new RackCardView(ctx).BuildDrumRackBody(out _));
         }
-        int Bank(Card card) => card.Body.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text?.Contains("C3", StringComparison.Ordinal) == true);
+        int Bank(CardStage card) => card.Body.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text?.Contains("C3", StringComparison.Ordinal) == true);
         using (var one = Drums())
         using (var other = Drums())
         {
@@ -394,7 +319,7 @@ internal static class MidiViewChecks
         while (host.Rack.ChainCount > 0 && host.Rack.RemoveChain(0)) { }
         host.Rack.AddChain((int)InstrumentKind.DrumRack);
         host.Rack.AddChain((int)InstrumentKind.DrumRack);
-        Card Inside(int chain) => new(engine, host, pump, ctx => new RackCardView(ctx).BuildDrumRackBody(out _), () => host.Rack.GetNestedDrumRack(chain));
+        CardStage Inside(int chain) => new(engine, host, pump, ctx => new RackCardView(ctx).BuildDrumRackBody(out _), () => host.Rack.GetNestedDrumRack(chain));
         int plain, picked, moved;
         using (var second = Inside(1)) plain = Bank(second);
         using (var first = Inside(0)) { first.Click("C3"); first.Build(); pump(); picked = Bank(first); }

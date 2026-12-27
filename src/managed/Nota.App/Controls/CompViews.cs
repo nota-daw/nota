@@ -307,17 +307,15 @@ internal sealed class CompMotionView : Control
 // Framed in accent while Listen is on (the key is what you hear).
 internal sealed class CompKeyView : Control, IValueHandles
 {
-    private const int FftN = 2048, Bins = FftN / 2;
-    private const double FMin = 20, FMax = 20000;
-    private readonly double[] _re = new double[FftN], _im = new double[FftN], _hann = new double[FftN], _db = new double[Bins];
-    private double _sr = 48000, _hp = 20, _lp = 20000, _q = 0.707;
-    private bool _listen, _has;
+    private readonly KeySpectrum _key = new();
+    private double _hp = 20, _lp = 20000, _q = 0.707;
+    private bool _listen;
     private readonly ValueGrab _grab;
     private int _drag, _hover;       // 0 none, 1 HP, 2 LP
     private double _startY, _startQ;
     private bool _qGesture;
 
-    public double PeakHz { get; private set; }
+    public double PeakHz => _key.PeakHz;
     public event Action<int, double>? FreqChanged;     // handle (0 HP / 1 LP), Hz
     public event Action<double>? QChanged;
     public event Action<int>? GestureBegin;            // 0 HP, 1 LP, 2 Q
@@ -338,8 +336,6 @@ internal sealed class CompKeyView : Control, IValueHandles
         });
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.SizeAll);
-        for (int i = 0; i < FftN; i++) _hann[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftN - 1));
-        Array.Fill(_db, -120);
     }
 
     public void SetFilter(double hpHz, double lpHz, double q, bool listen)
@@ -348,44 +344,17 @@ internal sealed class CompKeyView : Control, IValueHandles
         InvalidateVisual();
     }
 
-    private const double Kept = 1;          // seconds
-    private double _heardAt;
     /// <summary>The time in seconds, for how long a silent key stays shown.</summary>
     internal Func<double> Now { get; init; } = () => Environment.TickCount64 / 1000.0;
 
-    /// <summary>Analyse the key samples (oldest→newest, at least 2048). A silent frame keeps the
-    /// last frame that had signal for about a second, so a drum key does not blink out between hits.</summary>
+    /// <summary>Show the key samples (<see cref="KeySpectrum.Hear"/>).</summary>
     public void SetKey(float[] src, int offset, int count, double sampleRate)
     {
-        if (count < FftN) { _has = false; InvalidateVisual(); return; }
-        _sr = sampleRate > 0 ? sampleRate : 48000;
-        int s0 = offset + count - FftN;
-        double energy = 0;
-        for (int i = 0; i < FftN; i++) { double v = src[s0 + i]; energy += v * v; _re[i] = v * _hann[i]; _im[i] = 0; }
-        if (energy <= 1e-10)
-        {
-            if (_has && Now() - _heardAt > Kept) { _has = false; PeakHz = 0; InvalidateVisual(); }
-            return;
-        }
-        _heardAt = Now();
-        _has = true;
-        Fft(_re, _im);
-        double refMag = FftN / 4.0, best = -200; int bestK = 0;
-        for (int k = 1; k < Bins; k++)
-        {
-            double mag = Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]);
-            double db = 20 * Math.Log10(mag / refMag + 1e-9);
-            _db[k] = db;
-            double hz = k * _sr / FftN;
-            if (hz >= FMin && db > best) { best = db; bestK = k; }
-        }
-        PeakHz = bestK * _sr / FftN;
-        InvalidateVisual();
+        if (_key.Hear(src, offset, count, sampleRate, Now())) InvalidateVisual();
     }
 
-    private static readonly LogAxis Axis = new(FMin, FMax);
-    private static double XOf(double hz, double w) => Axis.Within(hz) * w;
-    private static double HzOf(double x, double w) => Axis.Hz(x / Math.Max(1, w));
+    private static double XOf(double hz, double w) => KeySpectrum.XOf(hz, w);
+    private static double HzOf(double x, double w) => KeySpectrum.HzOf(x, w);
     private int Nearest(double x) => Math.Abs(x - XOf(_hp, Bounds.Width)) <= Math.Abs(x - XOf(_lp, Bounds.Width)) ? 1 : 2;
 
     // Typed entry: handle 0 = HP, 1 = LP (the nearer one, as a drag picks it).
@@ -448,27 +417,8 @@ internal sealed class CompKeyView : Control, IValueHandles
         double w = Bounds.Width, h = Bounds.Height;
         if (w < 20 || h < 20) return;
         var rect = new Rect(0, 0, w, h);
-        NotaGraph.Window(ctx, rect);
-        if (_listen) ctx.DrawRectangle(null, new Pen(NotaPalette.BorderBrass, 1), new RoundedRect(rect.Deflate(0.5), NotaGraph.Radius));
         double top = NotaGraph.PlotTop, bot = h - NotaGraph.PlotFloor;
-        const double floor = -84, ceil = 0;
-        double Y(double db) => top + Math.Clamp((ceil - db) / (ceil - floor), 0, 1) * (bot - top);
-        foreach (double f in new[] { 100.0, 1000, 10000 }) { double gx = XOf(f, w); ctx.DrawLine(NotaGraph.GridPen, new Point(gx, top), new Point(gx, bot)); }
-        for (int i = 1; i <= 3; i++) { double gy = top + (bot - top) * i / 4.0; ctx.DrawLine(NotaGraph.GridPen, new Point(2, gy), new Point(w - 2, gy)); }
-
-        if (_has)
-        {
-            var pts = new List<Point>();
-            int cols = Math.Max(8, (int)(w / 2));
-            for (int c = 0; c <= cols; c++)
-            {
-                double f0 = HzOf((c - 0.5) * w / cols, w), f1 = HzOf((c + 0.5) * w / cols, w);
-                int k0 = Math.Max(1, (int)(f0 * FftN / _sr)), k1 = Math.Min(Bins - 1, Math.Max(k0, (int)(f1 * FftN / _sr)));
-                double db = -120; for (int k = k0; k <= k1; k++) db = Math.Max(db, _db[k]);
-                pts.Add(new Point(c * w / cols, Y(db)));
-            }
-            CompDraw.Polyline(ctx, NotaGraph.PrimaryPen, pts);
-        }
+        var Y = _key.Draw(ctx, rect, _listen);
 
         // The key filter response, pinned at 0 dB = the top grid line.
         bool hpOn = _hp > 20.5, lpOn = _lp < 19999;
@@ -495,7 +445,7 @@ internal sealed class CompKeyView : Control, IValueHandles
 
         NotaGraph.Title(ctx, rect, "Sidechain key");
         NotaGraph.Legend(ctx, w - 6, 3, ("key", NotaPalette.VizInk, NotaGraph.Mark.Line), ("key filter", NotaPalette.TextSecondary, NotaGraph.Mark.Dashed));
-        if (!_has)
+        if (!_key.Has)
         {
             // Under the filter's pass-band line (which runs high in the window), not on it.
             var ft = CompDraw.Text(Loc.T("device.comp.no_key_signal"), NotaPalette.TextTertiary, NotaGraph.AxisSize);

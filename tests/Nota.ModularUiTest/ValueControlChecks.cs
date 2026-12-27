@@ -118,7 +118,7 @@ internal static class ValueControlChecks
             Panel = new StackPanel { Margin = new Thickness(60), Children = { probe.Control, new TextBox { Width = 80, Classes = { "field" } } } };
             Window = new Window { Width = 360, Height = 360, Content = Panel };
             Window.KeyDown += (_, e) => Keys.Add(e.Key);
-            Window.Show();
+            CardStage.ShowWithoutTips(Window);
             pump();
             _from = probe.Control.TranslatePoint(new Point(probe.Control.Bounds.Width * 0.5, probe.Control.Bounds.Height / 2), Window)!.Value;
         }
@@ -264,7 +264,7 @@ internal static class ValueControlChecks
         var engine = vm.Engine;
         engine.Audio.Stop();
         var window = new MainWindow { DataContext = vm };
-        window.Show();
+        CardStage.ShowWithoutTips(window);
         pump();
         var track = engine.Tracks.AddInstrument();
         int lane = track.Automation.Add(AutomationTarget.Volume, -1, -1);
@@ -476,7 +476,7 @@ internal static class ValueControlChecks
             typeof(AudioClipEditorView).GetMethod("SyncTempo", Private)!.Invoke(editor, null);
             var tempo = (DragNumber)typeof(AudioClipEditorView).GetField("_tempo", Private)!.GetValue(editor)!;
             var window = new Window { Width = 1300, Height = 1000, Content = editor };
-            window.Show();
+            CardStage.ShowWithoutTips(window);
             pump();
             tempo.BringIntoView();
             pump();
@@ -540,7 +540,7 @@ internal static class ValueControlChecks
                     midi: engine.Midi, transport: engine.Transport, samples: new Nota.Application.Samples.SampleProvenance(engine.Tracks));
                 var body = new InstrumentCardFactory().Resolve(track.Devices.InstrumentKind, true).Build(context);
                 var window = new Window { Width = 900, Height = 260, Content = body };
-                window.Show();
+                CardStage.ShowWithoutTips(window);
                 pump();
                 foreach (var tick in ticks) tick();
                 pump();
@@ -577,7 +577,7 @@ internal static class ValueControlChecks
     {
         var bar = new ValueBar(0.5, v => v.ToString("0.00", CultureInfo.InvariantCulture)) { Width = 80, Default = 0.25 };
         var window = new Window { Width = 200, Height = 100, Content = bar };
-        window.Show();
+        CardStage.ShowWithoutTips(window);
         pump();
         var reset = ValueEntry.MenuItems(bar).OfType<MenuItem>().Last();
         check(reset.IsEnabled, $"ValueBar: Reset to default is there in the menu ({reset.IsEnabled})");
@@ -592,7 +592,7 @@ internal static class ValueControlChecks
         var fader = new MiniFader(0.5, 1) { Width = 120, VerticalAlignment = VerticalAlignment.Center };
         row.Children.AddRange([knob, fader]);
         var window = new Window { Width = 260, Height = 90, Content = row };
-        window.Show();
+        CardStage.ShowWithoutTips(window);
         pump();
         void Shot(string name) { pump(); window.CaptureRenderedFrame()?.Save(Path.Combine(shots, name + ".png")); }
         var at = fader.TranslatePoint(new Point(60, 8), window)!.Value;
