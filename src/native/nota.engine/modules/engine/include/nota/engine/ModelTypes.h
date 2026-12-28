@@ -193,6 +193,29 @@ struct MidiInputRouteSpec {
     uint16_t channels = 0xFFFF;
 };
 
+// An audio track's device and its clips (specs/155).
+struct AraDeviceInfo {
+    bool capable = false;     // its plug-in can work on clips
+    bool hasDocument = false; // it does, on this track
+    bool playsClips = false;  // and plays them, rather than process the track's sound
+    bool canStretch = false;
+    bool sharesNotes = false;
+    int32_t clips = 0, analysing = 0;
+    bool editsUnsaved = false; // the plug-in failed to store its edits in the last saved state
+};
+struct AraClipInfo {
+    int32_t version = 0; // 0 = none
+    int32_t state = 0;   // 0 as recorded, 1 analysing, 2 played by the plug-in, 3 couldn't be read
+    float progress = 0.0f;
+    bool stretches = false; // the plug-in follows the clip's warp
+    bool plays = false;     // the track has a plug-in that is on and plays clips
+};
+struct AraClipNote {
+    double startBeat = 0.0, lengthBeats = 0.0; // from the clip's start
+    int32_t pitch = 60;
+    float velocity = 0.8f;
+};
+
 // Track main output edit result (nota_track_set_main_output).
 enum class MainOutputResult : int32_t { Ok, InvalidSource, InvalidDestination, IncompatibleDestination, Cycle };
 

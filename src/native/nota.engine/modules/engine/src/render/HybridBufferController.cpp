@@ -275,6 +275,7 @@ bool HybridBufferController::isTrackAnticipativeEligible(
     }
     for (const auto& d : t.devices) {
         if (!d) continue;
+        if (const auto* p = d->araPlayer(); p != nullptr && p->playsClips()) return false; // specs/155
         const auto* rack = d->asRack();
         if (deviceHasDynamicKeyOrNonParallel(*d) || d->editorOpen() || (rack && rack->chainsHaveOpenEditor(false)))
             return false;

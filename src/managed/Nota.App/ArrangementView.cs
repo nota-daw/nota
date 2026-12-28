@@ -289,6 +289,8 @@ public sealed partial class ArrangementView : UserControl
     public event Action<BrowserItem, int, double>? ItemDropped;
     /// <summary>Audio-clip context-menu "Convert / Slice to New MIDI Track" (track id, clip index, mode).</summary>
     public event Action<int, int, ClipConvertMode>? ConvertClipRequested;
+    /// <summary>ARA plug-ins on audio clips: menu items and marks (specs/155).</summary>
+    internal readonly ArrangementAra Ara = new();
     /// <summary>Audio-clip context-menu "Separate Stems" (track id, clip index).</summary>
     public event Action<int, int>? SeparateStemsRequested;
     /// <summary>The Convert submenu's offer to download the basic-pitch model.</summary>
@@ -962,6 +964,7 @@ public sealed partial class ArrangementView : UserControl
     {
         if (_engine is not { } live) return;
         Activity.Follow();
+        Ara.Follow(live.AraRevision, live.Tracks, _tracks, _lanes);   // clip marks (specs/155)
         _meterBatch.Refresh(live.Mixer);
         foreach (var (id, bar) in _meters)
         {
@@ -1007,12 +1010,6 @@ public sealed partial class ArrangementView : UserControl
         if (fader is null || fader.Dragging || !FaderScale.Moved(fader.Value, volume)) return;
         fader.Value = volume;
         if (db is not null) db.Text = VolumeDbText(volume);
-    }
-
-    private static void FollowVolume(MiniFader? fader, double volume)
-    {
-        if (fader is null || fader.Dragging || !FaderScale.Moved(fader.Value, volume)) return;
-        fader.Value = volume;
     }
 
     private void Zoom(double factor)
@@ -1224,6 +1221,7 @@ public sealed partial class ArrangementView : UserControl
                         cvm.Gain = ai.Gain;
                         cvm.SetShape(clips.GetVolumeEnvelope(c), clips.GetAdsr(c));
                         cvm.TakeId = track?.GetClipTakeId(c) ?? 0;
+                        cvm.Ara = track?.GetAraClipInfo(c) ?? default;
                         cvm.SourceOffsetFrames = ai.SourceOffsetFrames;
                     }
                     tvm.Clips.Add(cvm);

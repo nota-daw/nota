@@ -46,6 +46,7 @@ class NOTA_ENGINE_CORE_API Engine {
     class GamepadIo;
     class History;
     class Diagnostics;
+    class Ara;
 
     struct Impl;
 
@@ -98,6 +99,9 @@ class NOTA_ENGINE_CORE_API Engine {
 
     Diagnostics diagnostics();
     const Diagnostics diagnostics() const;
+
+    Ara ara();
+    const Ara ara() const;
 
   private:
     friend struct engine::internal::EngineDirect;

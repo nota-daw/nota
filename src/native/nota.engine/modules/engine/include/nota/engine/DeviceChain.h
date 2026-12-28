@@ -43,6 +43,7 @@ class NOTA_ENGINE_CORE_API Engine::DeviceChain {
     int32_t add(std::string_view slug);
     int32_t addBuiltin(int32_t kind);
     int32_t addPlugin(int32_t catalogIndex);
+    int32_t addMissingPlugin(const std::string& identifier, const std::string& name);
     float builtinParamDefault(int32_t kind, int32_t paramIndex) const;
     uint32_t builtinParamFlags(int32_t kind, int32_t paramIndex) const;
     bool move(int32_t fromIndex, int32_t toIndex);

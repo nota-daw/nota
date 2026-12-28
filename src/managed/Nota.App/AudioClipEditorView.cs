@@ -47,6 +47,7 @@ public sealed class AudioClipEditorView : UserControl
     private readonly TextBlock _pitchText = Mono("");
     private readonly TextBlock _fileText = Meta("—");
     private readonly TextBlock _warpModeText = new() { FontSize = NotaType.Body };
+    private readonly AraWarpNote _araNote;
     private readonly TextBlock _detectedText = Mono("—");
     private readonly TextBlock _markerCount = Meta("");
     private readonly ClipStatusLine _status = new();
@@ -171,7 +172,7 @@ public sealed class AudioClipEditorView : UserControl
         ToolTip.SetTip(transients, Loc.T("audio_clip_editor.pin_a_marker_on_every"));
         var detected = KeyValue(Loc.T("audio_clip_editor.detected"), _detectedText);
         detected.Height = 20;
-        var warp = new StackPanel { Spacing = 8, Children = { TempoRow(), Pair(detect, transients), detected } };
+        var warp = new StackPanel { Spacing = 8, Children = { TempoRow(), Pair(detect, transients), detected, (_araNote = new AraWarpNote(mode)) } };
 
         // The side panel: Clip, Playback, Warp, and what is picked in the envelope list first.
         _panel = new ClipSidePanel(ClipPanelKind.Audio,
@@ -395,7 +396,7 @@ public sealed class AudioClipEditorView : UserControl
             _syncWarp();
             _warpModeText.Text = WarpModes[_warpMode];
             _warpModeText.Foreground = _warpEnabled ? NotaPalette.TextPrimary : NotaPalette.TextDisabled;
-            PaintHint();
+            _araNote.Show(_engine.AraRevision, _track, ClipIndex, _warpEnabled);
             if (ai.SampleId != 0 && _engine.Audio.TryGetSampleInfo(ai.SampleId, out var si) && si.SampleRate > 0)
             {
                 double secs = si.Frames / si.SampleRate;
@@ -470,6 +471,7 @@ public sealed class AudioClipEditorView : UserControl
     public void OnPlayhead(double beats, bool playing)
     {
         if (!_track.IsAvailable) return;
+        _araNote.Follow(_engine.AraRevision, _track, ClipIndex, _warpEnabled);
         double frac;
         int scene = Nota.Engine.Session.AudioClipScene(ClipIndex);
         if (scene >= 0)
@@ -594,8 +596,7 @@ public sealed class AudioClipEditorView : UserControl
             ShowDetected();
         }
         else return;
-        Reload();
-        _onChanged();
+        Changed();
     }
 
     /// <summary>Set by the host: runs the engine's background warp build after a warp edit.</summary>
@@ -618,8 +619,7 @@ public sealed class AudioClipEditorView : UserControl
         // Warped clips own a musical target length; unwarped clips trim the source.
         if (_warpEnabled) WarpEdit(() => _clips.SetWarpLength(ClipIndex, len));
         else _clips.Trim(ClipIndex, _startBeat, len);
-        Reload();
-        _onChanged();
+        Changed();
     }
 
     private void SetGain(double g)
@@ -641,13 +641,14 @@ public sealed class AudioClipEditorView : UserControl
         _onChanged();
     }
 
+    private void Changed() { Reload(); _onChanged(); }
+
     private void ToggleWarp()
     {
         if (!_track.IsAvailable) return;
         _warpEnabled = !_warpEnabled;
         WarpEdit(() => _clips.SetWarp(ClipIndex, _warpEnabled, (WarpMode)_warpMode));
-        Reload();
-        _onChanged();
+        Changed();
     }
 
     private void SetWarpMode(int mode)
@@ -655,8 +656,7 @@ public sealed class AudioClipEditorView : UserControl
         if (!_track.IsAvailable) return;
         _warpMode = Math.Clamp(mode, 0, WarpModes.Length - 1);
         WarpEdit(() => _clips.SetWarp(ClipIndex, _warpEnabled, (WarpMode)_warpMode));
-        Reload();
-        _onChanged();
+        Changed();
     }
 
     // Detect the file's tempo and snap the clip's length to the beat grid so it
@@ -667,8 +667,7 @@ public sealed class AudioClipEditorView : UserControl
         if (!_track.IsAvailable) return;
         WarpEdit(() => _detectedBpm = _clips.AutoWarp(ClipIndex));
         ShowDetected();
-        Reload();
-        _onChanged();
+        Changed();
     }
 
     // Beats-mode warp: detect transients and pin grid-snapped markers at each hit so
@@ -678,8 +677,7 @@ public sealed class AudioClipEditorView : UserControl
         if (!_track.IsAvailable) return;
         WarpEdit(() => _detectedBpm = _clips.BeatWarp(ClipIndex));
         ShowDetected();
-        Reload();
-        _onChanged();
+        Changed();
     }
 
     private void ShowDetected()

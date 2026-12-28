@@ -240,7 +240,7 @@ public partial class MainWindow
         if (endBeats <= 0.0) return null;
 
         bool ok = false;
-        if (await _vm.TryBeginRenderAsync() is not { } render) return null;
+        if (await _ara.BeginRenderAsync(title) is not { } render) return null;
         using (render)
         try
         {

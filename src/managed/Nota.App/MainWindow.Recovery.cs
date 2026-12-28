@@ -61,6 +61,7 @@ public partial class MainWindow
         }
 
         StopScriptsOnQuit();     // a running script stops (specs/127)
+        _deviceChain?.Ara.CloseEditor();   // a plug-in's window must go before the one it is in (specs/155)
         CloseFloatingDetail();   // tear down the popped-out Devices/Clip window, if any
         if (!_recoveryOpenFailed) _recovery.EndSessionClean();
     }

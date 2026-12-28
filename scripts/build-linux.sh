@@ -74,6 +74,8 @@ if [ "$part" != 2 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-patch
   echo "==> Headless saved custom devices"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --saved-devices
+  echo "==> Headless ARA2 plug-in card, panel and menus"
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --ara
   echo "==> Headless skill downloads and approval"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skill-downloads
   echo "==> Headless Generate audio panel"

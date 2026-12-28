@@ -114,7 +114,7 @@ public enum PluginLoadAction { KeepWaiting = 1, GiveUp = 2, TryAgain = 3 }
 public enum PluginLoadReason
 {
     None = 0, WaitingFor = 1, NotResponding = 2, GaveUp = 3, RestartRequired = 4,
-    FrozeNota = 5, Failed = 6, Removed = 7,
+    FrozeNota = 5, Failed = 6, Removed = 7, NotInstalled = 8,
 }
 
 /// <summary>Auto-sleep policy for hosted plugins and instruments (matches native NotaPluginSleepMode).</summary>

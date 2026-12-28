@@ -187,7 +187,7 @@ public sealed partial class DeviceChainView : UserControl
 
     /// <summary>Forgets every card's remembered preset label + A/B slots (a project was
     /// opened / created, so track ids no longer mean the same tracks).</summary>
-    public void ForgetCardState() { _cardExtra.Clear(); CloseDeviceWindows(); }
+    public void ForgetCardState() { _cardExtra.Clear(); Ara.CloseEditor(); CloseDeviceWindows(); }
 
     /// <summary>Forgets the instrument card's remembered preset label + A/B slots on a
     /// track (its instrument was just swapped in place, possibly for one of the same kind).</summary>
@@ -242,7 +242,7 @@ public sealed partial class DeviceChainView : UserControl
         _instrumentRackView = null;
         _refresh.Clear();
         int devCount = CurrentDevices?.AudioEffectCount ?? 0;
-        _xlIndex = ResolveXl();
+        Ara.ResolvePanel();
         BuildXl(devCount);
         if (_trackId <= 0) { _row.Children.Add(Hint(Loc.T("device_chain.select_a_track"))); return; }
 
@@ -282,6 +282,7 @@ public sealed partial class DeviceChainView : UserControl
         bool bypassed = d.IsAudioEffectBypassed(index);
         string name = d.GetAudioEffectName(index);
         if (d.IsDeviceFolded(index)) return FoldedStrip(ChainKind.Effect, index, name, bypassable: true, bypassed);   // built-in or plug-in
+        if (index == Ara.Index) return Ara.Card(index, count, name, bypassed);   // its editor is in the card, the panel or its own window (specs/155)
         if (index == _xlIndex) return XlPlaceholder(index, count, kind, name, bypassed);   // its editor is in the XL panel (specs/085)
         if (kind >= 0 && InWindow(index)) return WindowPlaceholder(index, count, kind, name, bypassed);   // ... or in its own window
 

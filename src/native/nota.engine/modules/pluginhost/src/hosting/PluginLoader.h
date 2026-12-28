@@ -45,7 +45,14 @@ enum class LoadReason : int32_t {
     FrozeNota = 5,
     Failed = 6,
     Removed = 7,
+    NotInstalled = 8, // known only by its identifier: the catalog doesn't have it (specs/155)
 };
+
+/// A plug-in of a project that this computer doesn't have: its descriptor is an identifier and a
+/// name, without the format every catalog entry has.
+inline bool isMissing(const dsp::PluginDescriptor& d) {
+    return d.formatName.empty() && d.fileOrIdentifier.empty();
+}
 
 class PluginLoader;
 

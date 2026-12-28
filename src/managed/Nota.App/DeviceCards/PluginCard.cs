@@ -57,7 +57,13 @@ internal static class PluginCard
     private const double InfoW = 196, ScW = 128, CellW = 58, CellH = 53;
 
     /// <summary>Per-card view state the chain view keeps across rebuilds.</summary>
-    internal sealed class ViewState { public bool Mini = true; public int Page; public string Filter = ""; }
+    internal sealed class ViewState
+    {
+        public bool Mini = true; public int Page; public string Filter = "";
+        public bool Ara;       // ARA2: the plug-in's editor is open in the card or the panel (specs/155)
+        public bool AraTall;   // ... in the panel, as it didn't fit the card when it opened
+        public bool AraOwnWindow;   // ... in its own window only, as it can't be shown in either
+    }
 
     public static Control Build(DeviceCardContext ctx, int di, PluginInfo info, ViewState state)
     {
@@ -113,8 +119,18 @@ internal static class PluginCard
         PluginLoadReason.Failed when arg.Length > 0 => Loc.F("device.plugin.load.reason.failed_n", arg),
         PluginLoadReason.Failed => Loc.T("device.plugin.load.reason.failed"),
         PluginLoadReason.Removed => Loc.T("device.plugin.load.reason.removed"),
+        PluginLoadReason.NotInstalled => Loc.T("device.plugin.load.reason.not_installed"),
         _ => "",
     };
+
+    // Clips with edits of an ARA plug-in while no plug-in has the track's clips: this one's, as far as can be told.
+    private static int EditedClips(DeviceCardContext ctx)
+    {
+        if (ctx.TargetTrack is not { IsAvailable: true, AraDeviceIndex: < 0 } track) return 0;
+        int edited = 0;
+        for (int c = 0; track.Clips.TryGetAudioClipInfo(c, out _); c++) if (track.GetClipAraVersion(c) > 0) edited++;
+        return edited;
+    }
 
     private static Control LoadColumn(DeviceCardContext ctx, DeviceChain? devices, int di, PluginInfo info, PluginLoadState shown)
     {
@@ -139,12 +155,14 @@ internal static class PluginCard
             Foreground = trouble ? NotaPalette.Warning : TextSecondary,
         };
         string reason = "";
+        bool installed = true;
         if (devices is not null)
         {
             try
             {
                 var status = devices.GetPluginLoadStatus(di);
                 reason = ReasonText((PluginLoadReason)status.ReasonCode, status.ReasonArgument ?? "");
+                installed = (PluginLoadReason)status.ReasonCode != PluginLoadReason.NotInstalled;
             }
             catch { }
         }
@@ -155,6 +173,13 @@ internal static class PluginCard
             FontSize = NotaType.Body, Foreground = TextTertiary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0),
         };
         var top = new StackPanel { Spacing = 1, Children = { name, title, detail } };
+        if (!installed) title.Text = Loc.T("device.ara.not_installed");
+        if (shown == PluginLoadState.Failed && di >= 0 && EditedClips(ctx) is > 0 and var edited)   // specs/155
+            top.Children.Add(new TextBlock
+            {
+                Text = Loc.Plural("device.ara.edits_kept", edited), FontSize = NotaType.Body, Foreground = TextTertiary,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
+            });
 
         var actions = new StackPanel { Spacing = 5 };
         void Act(PluginLoadAction a)
@@ -264,6 +289,7 @@ internal static class PluginCard
         save.Click += (_, _) => ctx.RequestPresetSave(di);
 
         var top = new StackPanel { Spacing = 1, Children = { name, vendor, tags, facts } };
+        AddAra(ctx, di, tags, facts, top);
         var actions = new StackPanel { Spacing = 5, Children = { open, save } };
         if (mini && di >= 0 && devices?.DoesAudioEffectAcceptSidechain(di) == true)
             actions.Children.Insert(0, SidechainLine(ctx.Tracks, devices, di));
@@ -272,6 +298,25 @@ internal static class PluginCard
         col.Children.Add(actions);
         col.Children.Add(top);
         return col;
+    }
+
+    // A plug-in with the track's clips says how many; one that found another there says why it has none (specs/155).
+    private static void AddAra(DeviceCardContext ctx, int di, StackPanel tags, Grid facts, StackPanel top)
+    {
+        if (di < 0 || ctx.Tracks?.FindById(ctx.TrackId) is not { } track) return;
+        var ara = track.GetAraInfo(di);
+        if (ara.HasClips)
+        {
+            tags.Children.Add(Tag("ARA2"));
+            facts.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            Fact(facts, 2, Loc.T("device.ara.clips"), ara.Clips.ToString(NotaNum.Culture));
+        }
+        else if (ara.Capable && track.AraDeviceIndex >= 0)
+            top.Children.Add(new TextBlock
+            {
+                Text = Loc.T("device.ara.another_has_the_clips"), FontSize = NotaType.Caption, Foreground = TextTertiary,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
+            });
     }
 
     // S has no room for the sidechain controls: it names the source; L edits it.

@@ -24,6 +24,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **ARA2 plug-ins** (#668). VST3 plug-ins that support ARA2, such as pitch and timing editors, work on
+  the audio clips of a track directly: no recording into the plug-in and no playing the song through first.
+  - **Edit in** in an audio clip's menu lists them and puts the picked one first in the track's chain, with
+    all of the track's audio clips. Adding one from the browser does the same.
+  - Its card has the sizes **S**, **L** and **ARA2**. In ARA2 the plug-in's own editor is in the card.
+    One that needs more height opens in a panel above the chain, and either can move to its own window.
+    The editor follows the clip you select.
+  - Move, trim, split, loop, copy and warp clips as before: the edits stay with them. A clip plays as
+    recorded until its analysis is done, with a thin bar for the progress. Export, freeze and bounce wait
+    for it, and you can cancel.
+  - A warped clip is stretched by the plug-in when it can; the Warp section says so.
+  - **Convert** in the clip menu can put the notes the plug-in found on a new MIDI track.
+  - Edits are saved with the project.
 - **Generate audio** (#1527). A new panel makes loops, melodies and vocals from a description, on
   this computer, and places them in time and in key: the sparkle button in the toolbar, View →
   Generate audio or the command palette. A key can be set for it in Settings → Shortcuts.
@@ -102,6 +115,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- A project opened without one of its effect plug-ins keeps the plug-in's place and settings instead of
+  dropping it (#668). The card says it isn't installed, and **Try again** loads it after you install and
+  scan it.
 - **Volume faders have room for quiet levels** (#452). In the track headers, the Session mixer, the
   Mixer, the Master and Cue faders and the Stereo Map, −20 dB now stands at 41 % of the travel
   instead of 7 %, and one level stands at the same point in every view. The marks
