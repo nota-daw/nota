@@ -94,6 +94,7 @@ public sealed class Engine : IDisposable
     {
         EngineHandle handle = Handle;
         NativeMethods.Reset(handle);
+        Samples.DeleteRetainedTempFiles();
         Interlocked.Increment(ref _projectGeneration);
     }
 
@@ -127,7 +128,10 @@ public sealed class Engine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
             _handle.CloseAndDestroy();
+            Samples.DeleteRetainedTempFiles();
+        }
     }
 
     private static int FramesIn(Span<float> stereo)

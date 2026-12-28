@@ -380,12 +380,17 @@ void StreamingAudioSource::fillPageSync(int64_t page) const {
 
 bool StreamingAudioSource::ensurePageLocked(int64_t page) const {
     if (isPageResident(page)) return true;
-    if (!syncDec_) {
+    IAudioDecoder* dec = syncDec_.get();
+    if (!dec) {
         syncDec_ = AudioCodecRegistry::instance().openDecoder(path_);
-        if (!syncDec_) return false;
+        dec = syncDec_.get();
     }
+    // If path_ was unlinked or moved after open (POSIX keeps the inode alive on asyncDec_),
+    // reuse asyncDec_ under ioMu_ rather than failing offline reads with silence.
+    if (!dec) dec = asyncDec_.get();
+    if (!dec) return false;
     auto* mut = const_cast<StreamingAudioSource*>(this);
-    return mut->fillPageLocked(*syncDec_, page, false);
+    return mut->fillPageLocked(*dec, page, false);
 }
 
 bool StreamingAudioSource::servicePrefetchStep() {
@@ -548,18 +553,23 @@ int64_t StreamingAudioSource::readAllInterleaved(float* out, int64_t capFloats) 
     const int64_t total = frames_ * static_cast<int64_t>(channels_);
     if (!out || capFloats <= 0) return total;
 
-    auto dec = AudioCodecRegistry::instance().openDecoder(path_);
-    if (!dec) return 0;
-
     const int64_t wantFrames = std::min<int64_t>(frames_, capFloats / std::max<int32_t>(1, channels_));
-    int64_t done = 0;
-    while (done < wantFrames) {
-        const int64_t chunk = std::min<int64_t>(16384, wantFrames - done);
-        const int64_t got = dec->readFrames(chunk, out + done * channels_);
-        if (got <= 0) break;
-        done += got;
-    }
-    return total;
+    auto readFrom = [&](IAudioDecoder& dec) -> int64_t {
+        if (!dec.seekToFrame(0)) return 0;
+        int64_t done = 0;
+        while (done < wantFrames) {
+            const int64_t chunk = std::min<int64_t>(16384, wantFrames - done);
+            const int64_t got = dec.readFrames(chunk, out + done * channels_);
+            if (got <= 0) break;
+            done += got;
+        }
+        return done * static_cast<int64_t>(channels_);
+    };
+
+    if (auto dec = AudioCodecRegistry::instance().openDecoder(path_)) { return readFrom(*dec); }
+    // Fallback when path_ was unlinked or moved while asyncDec_ still holds an open handle.
+    std::lock_guard<std::mutex> lk(ioMu_);
+    return asyncDec_ ? readFrom(*asyncDec_) : 0;
 }
 
 StreamRuntimeStats StreamingAudioSource::runtimeStats() const noexcept {

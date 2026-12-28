@@ -134,6 +134,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Separate Stems, Freeze and Flatten keep audio on long clips** (#1549). Separated stems and
+  frozen or flattened tracks longer than the disk-streaming threshold (~44 s stereo at 48 kHz)
+  could save, reload or export as silence because their temporary WAV files were deleted while
+  still disk-streamed. Temporary files backing disk-streamed samples now stay alive until the
+  project resets or closes, and saving no longer writes silent zero buffers if a sample read fails.
 - **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
   corners or typefaces, the interface font or the text size changes, wears the change when it is opened. It used to keep the corners,
   typefaces and sizes it had.

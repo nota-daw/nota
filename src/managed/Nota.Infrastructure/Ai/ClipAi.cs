@@ -36,14 +36,22 @@ public sealed class StemFiles : StemResult
 {
     public required string[] Paths { get; init; }
 
+    internal void Detach(int index)
+    {
+        if ((uint)index < (uint)Paths.Length) Paths[index] = string.Empty;
+    }
+
     public override void Dispose()
     {
         foreach (var p in Paths)
+        {
+            if (string.IsNullOrEmpty(p)) continue;
             try { File.Delete(p); } catch { /* temp; best-effort */ }
+        }
     }
 }
 
-public sealed class ClipAi(TrackCollection tracks, AudioIo audio, EditHistory history, SampleProvenance samples, IModelStore models) : IClipAi
+public sealed class ClipAi(TrackCollection tracks, AudioIo audio, SampleStreaming streaming, EditHistory history, SampleProvenance samples, IModelStore models) : IClipAi
 {
     // Unwarped clips: separate only the region the clip plays, plus a second either side so the
     // model hears some context at the edges.
@@ -171,11 +179,16 @@ public sealed class ClipAi(TrackCollection tracks, AudioIo audio, EditHistory hi
                 var shape = Clone(src.Shape);
                 shape.Name = $"{src.Name} {StemSeparator.Stems[s]}";
                 shape.Active = true;
-                int ci = AudioClipState.Restore(stemTrack, shape, files.Paths[s]);
+                string stemPath = files.Paths[s];
+                int ci = AudioClipState.Restore(stemTrack, shape, stemPath);
                 if (ci < 0)
                     throw new InvalidOperationException("Nota couldn't load the separated stems.");
                 if (stemTrack.Clips.TryGetAudioClipInfo(ci, out var info))
-                    samples.RememberSource(info.SampleId, files.Paths[s]);
+                {
+                    samples.RememberSource(info.SampleId, stemPath);
+                    streaming.ReleaseOrRetainTempFile(info.SampleId, stemPath);
+                    files.Detach(s);
+                }
             }
             var group = tracks.Group(ids);
             if (group is not null) group.Name = $"{src.Name} Stems";

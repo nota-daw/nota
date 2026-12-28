@@ -328,7 +328,7 @@ public partial class MainWindow
             newTrack.SetVolume(vol);
             newTrack.SetPan(pan);
             for (int b = 0; b < 4; b++) newTrack.SetSend(b, sends[b]);
-            newTrack.Clips.AddAudio(tmp, 0);
+            Engine.Samples.AddTempAudio(newTrack, tmp, 0);
 
             Engine.Tracks.Remove(oldTrack);
             if (oldIndex >= 0) Engine.Tracks.Move(newTrack, oldIndex);   // slot it where the original sat
@@ -336,7 +336,7 @@ public partial class MainWindow
         }
         finally
         {
-            try { File.Delete(tmp); } catch { /* temp WAV: best-effort cleanup */ }
+            Engine.Samples.ReleaseOrRetainTempFile(0, tmp);
         }
     }
 
