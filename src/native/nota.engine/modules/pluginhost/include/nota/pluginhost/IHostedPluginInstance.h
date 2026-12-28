@@ -22,6 +22,10 @@ class NOTA_PLUGINHOST_API IHostedPluginListener {
     virtual void onParameterChanged(int32_t index, float normalizedValue) = 0;
     virtual void onGestureBegin(int32_t index) = 0;
     virtual void onGestureEnd(int32_t index) = 0;
+    virtual void onProcessRequested() {}
+    virtual void onEditorRequested() {}
+    virtual void onTimingChanged() {}
+    virtual void onParametersChanged(int32_t /*count*/) {}
 };
 
 class NOTA_PLUGINHOST_API IHostedPluginInstance {
@@ -40,6 +44,7 @@ class NOTA_PLUGINHOST_API IHostedPluginInstance {
 
     virtual bool prepare(double sampleRate, int32_t maxBlockSize) = 0;
     virtual void release() = 0;
+    [[nodiscard]] virtual bool ready() const noexcept { return true; }
     virtual bool configureBuses(bool wantSidechain) = 0;
     virtual void setNonRealtime(bool nonRealtime, bool reprepare = true) {
         (void)nonRealtime;
@@ -86,8 +91,20 @@ class NOTA_PLUGINHOST_API IHostedPluginInstance {
     }
 
     [[nodiscard]] virtual std::vector<uint8_t> getState() const = 0;
+    // A plug-in without state support succeeds with an empty blob.
+    [[nodiscard]] virtual bool tryGetState(std::vector<uint8_t>& out) const {
+        out = getState();
+        return true;
+    }
     virtual void setState(const uint8_t* data, int32_t size) = 0;
 
+    virtual bool restoreState(const uint8_t* data, int32_t size) {
+        setState(data, size);
+        return true;
+    }
+    // A backend may own a native top-level editor independently of the shared window.
+    virtual bool ownsEditorWindow() const noexcept { return false; }
+    virtual bool openEditorWindow(std::function<void()> /*closed*/) { return false; }
     [[nodiscard]] virtual bool hasEditor() const = 0;
     virtual bool preferredEditorSize(int32_t& width, int32_t& height) = 0;
     virtual bool attachNativeEditor(void* nativeParentHandle, EditorResizeCallback onResize) = 0;

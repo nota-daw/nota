@@ -23,6 +23,12 @@ std::vector<uint8_t> RackCore::serialize() const {
 }
 
 std::vector<uint8_t> RackCore::serialize(bool includeEditorPreviews) const {
+    std::vector<uint8_t> out;
+    (void)trySerialize(out, includeEditorPreviews);
+    return out;
+}
+
+bool RackCore::trySerialize(std::vector<uint8_t>& out, bool includeEditorPreviews) const {
     RackState* st = live();
     std::vector<uint8_t> b;
     putU32(b, kMagic);
@@ -48,7 +54,8 @@ std::vector<uint8_t> RackCore::serialize(bool includeEditorPreviews) const {
     if (!st) {
         putU32(b, 0);
         putU32(b, 0);
-        return b;
+        out = std::move(b);
+        return true;
     }
     putU32(b, static_cast<uint32_t>(st->mappings.size()));
     for (auto& m : st->mappings) {
@@ -83,10 +90,7 @@ std::vector<uint8_t> RackCore::serialize(bool includeEditorPreviews) const {
         // for none) lets the factory rebuild it. Built-ins (>=0) need no id.
         if (ik == -1) putString(b, c.instrument ? c.instrument->pluginIdentifier() : std::string{});
         std::vector<uint8_t> is;
-        if (c.instrument) {
-            const auto* rack = includeEditorPreviews ? nullptr : c.instrument->asRack();
-            is = rack ? rack->serialize(false) : c.instrument->getState();
-        }
+        if (c.instrument && !c.instrument->tryGetState(is, includeEditorPreviews)) return false;
         putU32(b, static_cast<uint32_t>(is.size()));
         b.insert(b.end(), is.begin(), is.end());
         if (ik == 1) { // Sampler payload (blob v3): self-contained sample
@@ -108,7 +112,8 @@ std::vector<uint8_t> RackCore::serialize(bool includeEditorPreviews) const {
             putU8(b, (d && d->bypassed()) ? 1 : 0);
             if (bk == -1) { // v4: hosted plugin effect — id + opaque state
                 putString(b, d ? d->pluginIdentifier() : std::string{});
-                std::vector<uint8_t> ds = d ? d->getState() : std::vector<uint8_t>{};
+                std::vector<uint8_t> ds;
+                if (d && !d->tryGetState(ds, includeEditorPreviews)) return false;
                 putU32(b, static_cast<uint32_t>(ds.size()));
                 b.insert(b.end(), ds.begin(), ds.end());
             }
@@ -128,7 +133,8 @@ std::vector<uint8_t> RackCore::serialize(bool includeEditorPreviews) const {
             const int32_t pc = m ? m->paramCount() : 0;
             putU32(b, static_cast<uint32_t>(pc));
             for (int32_t p = 0; p < pc; ++p) putF32(b, m->getParam(p));
-            std::vector<uint8_t> ms = m ? m->getState() : std::vector<uint8_t>{};
+            std::vector<uint8_t> ms;
+            if (m && !m->tryGetState(ms, includeEditorPreviews)) return false;
             putU32(b, static_cast<uint32_t>(ms.size()));
             b.insert(b.end(), ms.begin(), ms.end());
         }
@@ -146,15 +152,13 @@ std::vector<uint8_t> RackCore::serialize(bool includeEditorPreviews) const {
         // nested rack); a hosted plug-in's went in above. 0 = none.
         for (auto& d : c.devices) {
             std::vector<uint8_t> ds;
-            if (d && d->builtinKind() >= 0) {
-                const auto* rack = includeEditorPreviews ? nullptr : d->asRack();
-                ds = rack ? rack->serialize(false) : d->getState();
-            }
+            if (d && d->builtinKind() >= 0 && !d->tryGetState(ds, includeEditorPreviews)) return false;
             putU32(b, static_cast<uint32_t>(ds.size()));
             b.insert(b.end(), ds.begin(), ds.end());
         }
     }
-    return b;
+    out = std::move(b);
+    return true;
 }
 
 // Depth of the rack blob being read on this thread: a chain of a blob read at depth > 0 is

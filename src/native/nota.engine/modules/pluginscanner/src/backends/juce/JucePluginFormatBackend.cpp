@@ -16,7 +16,9 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -82,14 +84,12 @@ dsp::PluginDescriptor toPluginDescriptor(const juce::PluginDescription& jdesc) {
 
 class JucePluginFormatBackend final : public IPluginFormatBackend {
   public:
-    explicit JucePluginFormatBackend(
-        dsp::PluginFormatKind kind, std::string id, std::string displayName, bool fileBased, bool backfillDefaults)
-        : descriptor_{kind, std::move(id), std::move(displayName), false, true, fileBased}, fileBased_(fileBased),
-          backfillDefaults_(backfillDefaults) {}
+    JucePluginFormatBackend(dsp::PluginFormatDescriptor descriptor, bool backfillDefaults)
+        : descriptor_(std::move(descriptor)), backfillDefaults_(backfillDefaults) {}
 
     dsp::PluginFormatDescriptor descriptor() const override { return descriptor_; }
 
-    bool isFileBased() const override { return fileBased_; }
+    bool isFileBased() const override { return descriptor_.isFileBased; }
 
     bool hasDefaultScanPathBackfill() const override { return backfillDefaults_; }
 
@@ -115,9 +115,9 @@ class JucePluginFormatBackend final : public IPluginFormatBackend {
         juce::FileSearchPath search;
         if (!onlyDir.empty()) {
             // Single-folder store scan: only file-based formats apply; registry formats (AU) skip it.
-            if (!fileBased_) return out;
+            if (!isFileBased()) return out;
             search.add(juce::File(juce::CharPointer_UTF8(onlyDir.c_str())));
-        } else if (fileBased_) {
+        } else if (isFileBased()) {
             // File-based formats search strictly the catalog's configured folders so removed
             // defaults stay excluded until restored explicitly.
             for (const auto& dir : searchPaths) {
@@ -134,7 +134,7 @@ class JucePluginFormatBackend final : public IPluginFormatBackend {
     }
 
     bool candidateExists(const std::string& candidateId) const override {
-        if (!fileBased_) {
+        if (!isFileBased()) {
             // AudioUnit lives in the OS component registry — leave catalog entries intact.
             return true;
         }
@@ -171,24 +171,23 @@ class JucePluginFormatBackend final : public IPluginFormatBackend {
 
   private:
     dsp::PluginFormatDescriptor descriptor_;
-    bool fileBased_ = false;
     bool backfillDefaults_ = false;
 };
 
 } // namespace
 
-void registerJuceFormatBackends(PluginFormatRegistry& registry) {
+void registerJuceFormatBackends(PluginFormatRegistry& registry, std::optional<std::string_view> only) {
+    const auto add = [&](dsp::PluginFormatDescriptor format, bool backfillDefaults) {
+        // Looking up a format initializes JUCE's format manager.
+        if (only && *only != format.id) return;
+        if (!findJuceFormat(juce::String::fromUTF8(format.id.c_str()))) return;
+        registry.registerBackend(std::make_shared<JucePluginFormatBackend>(std::move(format), backfillDefaults));
+    };
 #if JUCE_MAC
     // AudioUnit first on macOS for parity with Nota plugin lookup priority.
-    if (findJuceFormat("AudioUnit") != nullptr) {
-        registry.registerBackend(std::make_shared<JucePluginFormatBackend>(
-            dsp::PluginFormatKind::AudioUnit, "AudioUnit", "Audio Unit", false, false));
-    }
+    add(dsp::audioUnitFormatDescriptor(), /*backfillDefaults=*/false);
 #endif
-    if (findJuceFormat("VST3") != nullptr) {
-        registry.registerBackend(
-            std::make_shared<JucePluginFormatBackend>(dsp::PluginFormatKind::Vst3, "VST3", "VST3", true, true));
-    }
+    add(dsp::vst3FormatDescriptor(), /*backfillDefaults=*/true);
 }
 
 } // namespace nota::pluginscanner::detail

@@ -8,7 +8,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.Engine;
@@ -199,8 +198,12 @@ internal static class SynthViewChecks
             card.Window.MouseMove(from + new Vector(24, -16), RawInputModifiers.LeftMouseButton); pump();
             card.Window.MouseUp(from + new Vector(24, -16), MouseButton.Left); pump();
             // The pad's pressure falls back by itself after the hand, and the gesture ends with it.
-            // Without a run loop a timer is only looked at after a job, so there has to be one.
-            for (int i = 0; i < 100 && graph is TwinExpressionPad { Dragging: true }; i++) { Thread.Sleep(20); Dispatcher.UIThread.Post(() => { }); pump(); }
+            if (graph is TwinExpressionPad { Dragging: true } pad)
+            {
+                // Advance past the full pressure decay even when the headless dispatcher delays the timer.
+                pad.Step(DateTime.UtcNow.AddSeconds(1));
+                check(!pad.Dragging, $"{who}: pressure settled and the gesture ended before Undo");
+            }
             bool changed = card.Sound() != was, cable = graph.GetType().Name.EndsWith("PatchMatrix", StringComparison.Ordinal);
             int steps = 0;
             while (engine.History.CanUndo) { engine.History.Undo(); steps++; }

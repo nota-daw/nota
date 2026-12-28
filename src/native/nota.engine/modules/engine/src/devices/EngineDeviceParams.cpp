@@ -7,19 +7,17 @@
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "devices/DeviceOps.h"
-#include "model/Graph.h"
-#include "model/Track.h"
+#include "model/EngineTypes.h"
 #include "nota/customdevice/CustomDeviceApi.h"
-#include "nota/devices/DeviceIds.h"
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/capabilities/ISlotAnnotationDevice.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nota::detail {
@@ -158,15 +156,6 @@ int32_t DeviceOps::deviceLayerWave(
     return d ? d->layerWave(layer, out, maxSamples) : 0;
 }
 
-int32_t DeviceOps::deviceGetState(int32_t trackId, int32_t deviceIndex, uint8_t* out, int32_t cap) const {
-    auto* d = deviceAt(trackId, deviceIndex);
-    if (!d) return 0;
-    auto s = d->getState();
-    const int32_t n = static_cast<int32_t>(s.size());
-    if (out && cap >= n) std::memcpy(out, s.data(), static_cast<size_t>(n));
-    return n; // returns required size even when out is null / too small (probe then fetch)
-}
-
 void DeviceOps::deviceSetState(int32_t trackId, int32_t deviceIndex, const uint8_t* data, int32_t size) {
     if (auto* d = deviceAt(trackId, deviceIndex)) d->setState(data, size);
 }
@@ -205,12 +194,10 @@ bool DeviceOps::recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vec
     std::vector<uint8_t> after;
     if (midi) {
         auto* m = midiDeviceAt(trackId, deviceIndex);
-        if (!m) return false;
-        after = m->getState();
+        if (!m || !m->tryGetState(after)) return false;
     } else {
         auto* dev = deviceAt(trackId, deviceIndex);
-        if (!dev) return false;
-        after = dev->getState();
+        if (!dev || !dev->tryGetState(after)) return false;
     }
     if (after == before) return false;
     pushDeviceStateStep(trackId, deviceIndex, std::move(before), std::move(after), midi);

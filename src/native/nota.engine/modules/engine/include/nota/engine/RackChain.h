@@ -113,6 +113,7 @@ class NOTA_ENGINE_CORE_API Engine::RackChain {
     int32_t deviceLayerWave(int32_t slot, int32_t layer, float* out, int32_t maxSamples) const;
     std::string deviceText(int32_t slot, int32_t id) const;
     std::vector<uint8_t> deviceState(int32_t slot) const;
+    [[nodiscard]] bool tryDeviceState(int32_t slot, std::vector<uint8_t>& out) const;
     bool setDeviceState(int32_t slot, const uint8_t* data, int32_t size);
     void deviceAction(int32_t slot, int32_t id, int32_t iarg, float farg);
     bool deviceLoadFile(int32_t slot, const std::string& path);

@@ -188,6 +188,8 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
 
     using Clock = std::chrono::steady_clock;
     std::mutex saveMutex;
+    std::mutex clapUpdatesMutex;
+    std::vector<PluginCatalogImpl::ClapBundleUpdate> clapUpdates;
     auto lastSave = Clock::now();
     auto saveNow = [&]() {
         catalog_->save();
@@ -209,7 +211,15 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
         std::string detail;
         const auto descs =
             (finalAttempt ? patient : worker).scanDescriptions(probe.formatId, probe.candidateId, &outcome, &detail);
-        for (const auto& desc : descs) catalog_->addDescriptor(desc);
+        if (probe.formatId == "CLAP") {
+            if (outcome == Outcome::Ok) {
+                const auto stamp = probe.backend->candidateTimestampMs(probe.candidateId);
+                std::lock_guard<std::mutex> lock(clapUpdatesMutex);
+                clapUpdates.push_back(PluginCatalogImpl::ClapBundleUpdate{probe.candidateId, descs, stamp});
+            }
+        } else {
+            for (const auto& desc : descs) catalog_->addDescriptor(desc);
+        }
 
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
         log.line("  " + probe.candidateId + ": " + outcomeLabel(outcome) + ", " + std::to_string(descs.size()) +
@@ -256,6 +266,7 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
         }
     }
 
+    catalog_->reconcileClapProducts(clapUpdates);
     catalog_->save();
     catalog_->saveFailed();
     const int32_t totalKnown = catalog_->count();
