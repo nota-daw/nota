@@ -4,7 +4,9 @@
 #include "hosting/PluginEditorWindow.h"
 
 #include "hosting/EditorSnapshot.h"
+#include "hosting/EmbeddedEditor.h"
 #include "hosting/MacBridges.h"
+#include "hosting/SharedEditorGui.h"
 #include "nota/core/EditorKeys.h"
 #include "nota/pluginhost/IHostedPluginInstance.h"
 
@@ -500,7 +502,17 @@ void EditorHost::applyOpenState(bool nowOpen) {
 }
 
 void EditorHost::open(IHostedPluginInstance& p) {
-    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr) return;
+    if (p.ownsEditorWindow()) {
+        if (p.openEditorWindow([this] {
+                independent = nullptr;
+                applyOpenState(false);
+            })) {
+            independent = &p;
+            applyOpenState(true);
+        }
+        return;
+    }
+    prepareSharedEditor();
     embedded_.reset();
     if (window == nullptr) {
         window = std::make_unique<PluginEditorWindow>(p);
@@ -546,6 +558,13 @@ void EditorHost::detach() {
 
 void EditorHost::close() {
     embedded_.reset();
+    if (independent) {
+        auto* current = independent;
+        independent = nullptr;
+        current->detachNativeEditor();
+        applyOpenState(false);
+        return;
+    }
     if (window != nullptr && window->isVisible()) {
         snapshot();
         applyOpenState(false);

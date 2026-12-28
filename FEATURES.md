@@ -30,12 +30,12 @@ Contents
 
 - **Multi-output audio interfaces**: every backend opens all of the device's outputs (up
   to 64), so Main and Cue can play on any two pairs.
-- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3 + VST2**
+- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3 + VST2 + CLAP**
   hosting. Distributed as a separate `.dmg` for Apple Silicon and for Intel (ad-hoc signed).
 - **Windows** (x64): WASAPI (shared + **exclusive mode** for minimum latency) or **ASIO**
-  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2** hosting. Distributed as an Inno Setup installer
+  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2 + CLAP** hosting. Distributed as an Inno Setup installer
   (`Nota-Setup-<version>-x64.exe`; arm64 is also built).
-- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2** hosting.
+- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2 + CLAP** hosting.
   With **Automatic** or **EGL**, Nota prefers native Wayland and falls back to X11.
   **GLX**, **Vulkan**, **CPU** and safe graphics mode require X11 or XWayland.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
@@ -1719,7 +1719,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## Plugin hosting
 
-- **AU** (macOS), **VST3**, and **VST2** (all platforms) — instruments and effects,
+- **AU** (macOS), **CLAP**, **VST3** and **VST2** (all platforms) — instruments and effects,
   processed in fixed 64-sample blocks whatever the buffer size (64 samples of latency that
   delay compensation absorbs).
 - **Loading in the background**: an inserted plugin (and every plugin in a project being
@@ -1739,8 +1739,8 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Effect plug-ins that aren't installed** keep their place and settings in the project, and load with
   **Try again** once they are installed and scanned.
 - **Scanning** and a catalogue of installed plugins (a separate `nota-scanworker`), per-format
-  scan paths in Settings — the system's standard VST3 and VST2 folders (including `VST_PATH`
-  for VST2) plus Nota's `<data>/plugins/VST3` and `<data>/plugins/VST2` folders listed as
+  scan paths in Settings — standard CLAP, VST3 and VST2 folders (including
+  `CLAP_PATH` and `VST_PATH`) plus each format's folder in `<data>/plugins` listed as
   removable `Default` entries, with **Restore defaults** — and Rescan.
   Removing a default folder stops scanning it and prunes its plug-ins on rescan. Four plugins
   load at a time, each with a time limit (a stuck one is retried alone, then skipped); progress

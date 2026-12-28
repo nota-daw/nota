@@ -390,6 +390,13 @@ if (args.Contains("--plugin-load"))
     foreach (var (ok, label) in PluginLoadTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 3 && args[0] == "--hosted-clap-plugin")
+{
+    Console.WriteLine("-- hosted CLAP probe plug-in --");
+    foreach (var (ok, label) in HostedPluginTests.RunClapProbe(args[1], args[2])) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "HOSTED CLAP PLUGIN PASSED" : $"HOSTED CLAP PLUGIN FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--hosted-automation"))
 {
     foreach (var (ok, label) in HostedRenderPoolTests.Run(automationOnly: true)) Check(ok, label);

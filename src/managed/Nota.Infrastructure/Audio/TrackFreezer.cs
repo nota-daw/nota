@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
+using System.Threading;
 using Nota.Application;
 
 namespace Nota.Infrastructure;
@@ -13,7 +14,29 @@ namespace Nota.Infrastructure;
 public sealed class TrackFreezer
 {
     private const int Chunk = 8192; // must stay <= engine kMaxBlock
+    private readonly Action<Action>? _runOnMainThread;
     internal Action? RestartAudioOverride { get; set; }
+
+    public TrackFreezer() : this(CaptureCurrentContext()) { }
+
+    public TrackFreezer(Action<Action>? runOnMainThread) => _runOnMainThread = runOnMainThread;
+
+    private static Action<Action>? CaptureCurrentContext()
+    {
+        if (SynchronizationContext.Current is not { } ctx) return null;
+        int ownerThread = Environment.CurrentManagedThreadId;
+        return action =>
+        {
+            if (Environment.CurrentManagedThreadId == ownerThread) action();
+            else ctx.Send(_ => action(), null);
+        };
+    }
+
+    private void RunOnMain(Action action)
+    {
+        if (_runOnMainThread is not null) _runOnMainThread(action);
+        else action();
+    }
 
     /// <summary>Freezes <paramref name="trackId"/> over [0, <paramref name="lengthBeats"/>].
     /// Returns false when the engine can't freeze the track (empty/unsupported).</summary>
@@ -37,7 +60,7 @@ public sealed class TrackFreezer
         try
         {
             // Enter offline mode before BeginFreeze so latency and tail reflect offline processing.
-            engine.SetOfflineRender(true);
+            RunOnMain(() => engine.SetOfflineRender(true));
             long total = track.BeginFreeze(lengthBeats);
             if (total <= 0) return false;
             armed = true;
@@ -53,6 +76,7 @@ public sealed class TrackFreezer
             {
                 int m = (int)Math.Min(Chunk, remaining);
                 engine.RenderOffline(buf, m, null); // capture happens inside mixGraph at the device rate
+                RunOnMain(() => engine.ServicePluginLoads());
                 remaining -= m; done += m;
                 if (progress is not null && total > 0)
                 {
@@ -103,7 +127,7 @@ public sealed class TrackFreezer
         float[] pcm;
         try
         {
-            engine.SetOfflineRender(true);
+            RunOnMain(() => engine.SetOfflineRender(true));
             long total = track.BeginBounceRange(startBeat, endBeat);
             if (total <= 0) return null;
             armed = true;
@@ -118,6 +142,7 @@ public sealed class TrackFreezer
             {
                 int m = (int)Math.Min(Chunk, remaining);
                 engine.RenderOffline(buf, m, null);
+                RunOnMain(() => engine.ServicePluginLoads());
                 remaining -= m; done += m;
                 int pct = (int)(100.0 * done / total);
                 if (progress is not null && pct != lastPct) { lastPct = pct; progress.Report((double)done / total); }
@@ -148,21 +173,24 @@ public sealed class TrackFreezer
         engine.Transport.Seek(beat);
         engine.Transport.SetLoop(loop, loopStart, loopEnd);
         engine.Transport.SetMetronome(metronome);
-        if (wasRunning)
+        RunOnMain(() =>
         {
-            try
+            if (wasRunning)
             {
-                if (RestartAudioOverride is { } restart) restart();
-                else engine.Audio.Start();
+                try
+                {
+                    if (RestartAudioOverride is { } restart) restart();
+                    else engine.Audio.Start();
+                }
+                finally
+                {
+                    if (!engine.Audio.IsRunning) engine.SetOfflineRender(false);
+                }
             }
-            finally
+            else
             {
-                if (!engine.Audio.IsRunning) engine.SetOfflineRender(false);
+                engine.SetOfflineRender(false);
             }
-        }
-        else
-        {
-            engine.SetOfflineRender(false);
-        }
+        });
     }
 }

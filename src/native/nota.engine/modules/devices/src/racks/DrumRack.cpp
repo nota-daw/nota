@@ -9,6 +9,7 @@
 #include "common/DeviceMath.h"
 #include "nota/dsp/rt/RenderExecutor.h"
 #include "nota/dsp/rt/ScratchArena.h"
+#include "nota/dsp/rt/AutomationRender.h"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 namespace nota::devices {
 
@@ -314,9 +316,10 @@ void DrumRack::renderChunk(RackState& st, float* out, int32_t frames, int32_t ta
 }
 
 std::shared_ptr<Instrument> DrumRack::clone() const {
+    std::vector<uint8_t> blob;
+    if (!tryGetState(blob)) return nullptr;
     auto r = std::make_shared<DrumRack>();
     r->setSampleRate(sampleRate_);
-    auto blob = serialize();
     r->setState(blob.data(), static_cast<int32_t>(blob.size()));
     r->ensureBlockCapacity(arena_.capacityFrames());
     return r;

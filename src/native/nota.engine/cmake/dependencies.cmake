@@ -97,6 +97,18 @@ if(WIN32)
     )
 endif()
 
+# CLAP 1.2.11 (MIT), headers only. Keep the SDK private to the two backends.
+CPMAddPackage(
+    NAME clap
+    VERSION 1.2.11
+    URL "https://github.com/free-audio/clap/archive/refs/tags/1.2.11.tar.gz"
+    URL_HASH "SHA256=a107b95a7a3e2f5aed661f2774cd0d49e4e7f8e340c33819606a1101aa700a14"
+    DOWNLOAD_ONLY YES
+)
+
+add_library(nota_clap_headers INTERFACE)
+target_include_directories(nota_clap_headers SYSTEM INTERFACE "${clap_SOURCE_DIR}/include")
+
 # Xaymar clean-room VST 2.x SDK v0.4.0 (commit 339d4f31590bf77c0d0d248e09a380ac6285e069,
 # BSD-3-Clause, LICENSES/third-party.md note 9). Header-only (include/vst.h); consumed
 # privately by modules/pluginscanner/src/backends/vst2 and modules/pluginhost/src/backends/vst2.

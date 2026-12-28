@@ -2984,8 +2984,9 @@ NOTA_API void nota_device_action(
 NOTA_API int32_t nota_device_layer_wave(
     const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t layer, float* out, int32_t max_samples);
 /* Opaque device-state blob for project save/restore (the looper's recorded PCM).
- * get copies up to cap bytes into out and returns the full size (pass out=NULL to
- * probe the size first); set restores from data. Empty for param-only devices. */
+ * get returns the required byte count and copies the blob if it fits. Pass out=NULL
+ * to probe the size. Returns 0 for an empty state and -1 if a plug-in fails to save.
+ * set restores from data. */
 NOTA_API int32_t nota_device_get_state(
     const NotaEngine* engine, int32_t track_id, int32_t device_index, uint8_t* out, int32_t cap);
 NOTA_API void nota_device_set_state(
@@ -3154,6 +3155,7 @@ NOTA_API int32_t nota_rack_chain_instrument_record_state_undo(
 NOTA_API void nota_rack_open_chain_instrument_editor(NotaEngine* engine, int32_t track_id, int32_t chain);
 NOTA_API void nota_rack_open_chain_device_editor(NotaEngine* engine, int32_t track_id, int32_t chain, int32_t dev);
 NOTA_API const char* nota_rack_chain_instrument_plugin_id(const NotaEngine* engine, int32_t track_id, int32_t chain);
+/* Returns the state size in bytes or -1 if a plug-in fails to save. */
 NOTA_API int32_t nota_rack_chain_instrument_get_state(
     const NotaEngine* engine, int32_t track_id, int32_t chain, uint8_t* out, int32_t capacity);
 /* Built-in Sampler in a chain (0 / -1 if the chain instrument isn't a Sampler). */
@@ -3371,6 +3373,7 @@ NOTA_API void nota_rackdev_open_chain_instrument_editor(
     NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain);
 NOTA_API const char* nota_rackdev_chain_instrument_plugin_id(
     const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain);
+/* Returns the state size in bytes or -1 if a plug-in fails to save. */
 NOTA_API int32_t nota_rackdev_chain_instrument_get_state(
     const NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t chain, uint8_t* out, int32_t capacity);
 /* Nota Mosaic in a chain, as nota_track_mosaic_*: set_program with undoable = 1 is one undo
@@ -3457,7 +3460,8 @@ NOTA_API int32_t nota_rackdev_chain_device_layer_wave(const NotaEngine* engine, 
     int32_t chain, int32_t dev, int32_t layer, float* out, int32_t max_samples);
 NOTA_API int32_t nota_rackdev_chain_device_text(const NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, int32_t id, char* out, int32_t cap);
-/* Returns the required byte count, including when out is null. Copies up to capacity bytes. */
+/* Copies up to capacity bytes. Returns the required byte count, even when out is null,
+ * or -1 if a plug-in fails to save. */
 NOTA_API int32_t nota_rackdev_chain_device_get_state(const NotaEngine* engine, int32_t track_id, int32_t device_index,
     int32_t chain, int32_t dev, uint8_t* out, int32_t capacity);
 /* Restore an effect's state blob on the control thread. An empty blob clears optional state. */
@@ -3608,10 +3612,10 @@ NOTA_API void nota_editor_keys_set_claimed(const int32_t* codes, int32_t count);
 NOTA_API int32_t nota_editor_keys_drain(int32_t* out_codes, uint8_t* out_down, int32_t max);
 NOTA_API void nota_editor_keys_push(int32_t code, int32_t down);
 
-/* Opaque plugin state (M3-5, FR-36), for project save/restore. get writes up to
- * `capacity` bytes into `out` (pass out=NULL to query the size) and returns the
- * full state size in bytes. set restores a previously saved blob. Message
- * thread. Project-file persistence itself lands with the .nota format (M7-6). */
+/* Opaque plug-in state for project save/restore on the message thread. Both getters
+ * return the required byte count and copy the full blob if it fits. Pass out=NULL
+ * to query the size. An empty state returns 0. If any plug-in fails to save,
+ * including inside a rack, the getter returns -1 and leaves out untouched. */
 NOTA_API int32_t nota_plugin_get_state(
     const NotaEngine* engine, int32_t track_id, int32_t device_index, uint8_t* out, int32_t capacity);
 /* State capture for project comparison. Rack blobs omit embedded editor pictures. */
@@ -3880,7 +3884,7 @@ NOTA_API int32_t nota_pluginhost_restore_default_scan_paths(const char* format);
  * explicit add) still brings them back. */
 NOTA_API int32_t nota_pluginhost_is_scan_path_removed(const char* dir);
 
-/* Enumerates active plug-in host backends ("VST3", "AudioUnit", "VST2", future "LV2"/"CLAP").
+/* Enumerates active plug-in host backends ("VST3", "AudioUnit", "VST2", "CLAP", future "LV2").
  * Returned strings are UTF-8, engine-owned, and valid until the next format query. */
 NOTA_API int32_t nota_pluginhost_format_count(void);
 NOTA_API const char* nota_pluginhost_format_id(int32_t index);
