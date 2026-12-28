@@ -2056,6 +2056,7 @@ Nota.Application/Controllers/ControlParams.cs	Nota Aurora	# data: device paramet
 Nota.Application/Controllers/ControlParams.cs	Nota Bass	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Controllers/ControlParams.cs	Nota Consort	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Controllers/ControlParams.cs	Nota Flux	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.Application/Controllers/ControlParams.cs	Nota Fossil	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Controllers/ControlParams.cs	Nota Grain	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Controllers/ControlParams.cs	Nota Keys	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Controllers/ControlParams.cs	Nota Monolith	# data: device parameter, port and value names and live readouts of their values (FR-004)
