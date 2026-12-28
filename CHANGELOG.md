@@ -163,6 +163,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
   corners or typefaces, the interface font or the text size changes, wears the change when it is opened. It used to keep the corners,
   typefaces and sizes it had.
+- **Controller feedback: duplicate encoded values are no longer re-sent** (#1021). A generic
+  controller's value feedback (an LED ring, a motor fader) compared the unencoded 14-bit value,
+  so a target moving within one 7-bit encoded step re-emitted an identical MIDI packet. The
+  cache now holds the last packet actually sent and suppresses a value whose encoded bytes are
+  unchanged; a value that crosses a step still goes out, a full resync still sends the current
+  packet, and a failed send stays eligible for retry.
 - **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
   leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
   Shifter, Transient and the modulation effects. In Prism it also switches the lower zone back off, when the drag had
