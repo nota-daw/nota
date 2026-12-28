@@ -31,7 +31,7 @@ Dependencies come first (064–074), because the views split later need explicit
 | **067** Show scripts through a presentation model | 064 | 156 DEP, 1 SIZE | A script library port in Application, implemented in Nota.Scripting. ScriptsPanel binds to a view model. |
 | **068** Edit tools and patches through the script port | 067 | 114 DEP, 1 FLOW | Same port for ToolInspector, PatchEditor and the code editor. |
 | **069** Run user tools without scripting types in the window | 067, 068 | 111 DEP, 1 FLOW | Run, trust and argument forms use Application models. Closes the scripting edge. |
-| **070** Move pure music and audio helpers to Application | 063 | 80 DEP | Lilt generation, pitch reflow and WAV writing are rules without machine access. Move them with their tests. |
+| **070** Put Lilt, WAV and sampler helpers behind ports | 063 | 80 DEP | Model loading and file writing stay in Infrastructure behind ports in Application. Lilt settings, takes, seeds and other pure calculations move to Application with their tests. |
 | **071** Put language downloads behind a port | 063 | 56 DEP, 1 FLOW | One port for installed and offered languages. The language picker is split at the same time. |
 | **072** Close the remaining infrastructure edge | 070, 071 | 83 DEP | Conversion, import decoding, theme registry, secrets and paths are injected as ports. |
 | **073** Give MainWindow explicit inputs | 065, 069, 072 | 60 DEP | Every App.Services lookup in MainWindow becomes a constructor input wired in App. |
