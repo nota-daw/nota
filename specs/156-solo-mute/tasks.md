@@ -30,7 +30,7 @@
 
 - [x] T013 Smoke tests `MuteSoloTests.cs`; window checks `TrackSoloChecks.cs`, in the build scripts
 - [x] T014 `CHANGELOG.md`, `FEATURES.md`, `DESIGN.md`, Preferences → Shortcuts, user docs EN and RU
-- [ ] T015 `clang-format`, engine and unit tests, architecture check, all window checks, smoke test
-- [ ] T016 Before / after screenshots, dark and light
+- [x] T015 `clang-format`, engine and unit tests, architecture check, all window checks, smoke test
+- [x] T016 Before / after screenshots, dark and light
 
 **Order**: Phase 1 first, then US1. US2 and US3 build on the keys from T005 and can go in either order.
