@@ -56,7 +56,7 @@ void EngineRuntime::pushUndo() {
     if (historySuspended()) return; // a listener's edit: performance, not history (specs/127 R5)
     // Inside an undo group only the first snapshot counts (endUndoGroup keeps the pre-group
     // graph), so later ones aren't stacked: a gesture of many edits (a kit filling a Drum
-    // Rack's pads) would otherwise push the older history off the depth limit.
+    // Rack's pads) would otherwise hold a graph for each.
     if (undoGroupDepth_ > 0) {
         for (size_t i = undoGroupBase_; i < undoStack_.size(); ++i)
             if (undoStack_[i].graph) {
@@ -76,13 +76,21 @@ void EngineRuntime::pushUndo() {
     undoStack_.push_back({authoring_, {}, takePushing_ && takeAttempt_.active});
     captureRoutingSendSnapshot(undoStack_.back());
     ++undoPushCount_;
-    if (undoStack_.size() > kMaxUndoDepth) {
-        undoStack_.erase(undoStack_.begin());
-        if (undoGroupDepth_ > 0 && undoGroupBase_ > 0) --undoGroupBase_;               // keep the group's anchor
-        if (takeAttempt_.active && takeAttempt_.undoBase > 0) --takeAttempt_.undoBase; // specs/078
-        if (sessionPass_.active && passUndoBase_ > 0) --passUndoBase_;                 // #971: the pass's anchor
-    }
+    limitUndoHistory();
     redoStack_.clear(); // a new edit invalidates the redo branch
+}
+
+// Drop the oldest steps over the limit. Not in an open group: its entries are one user action, so
+// they count once endUndoGroup has combined them (#1551). Whatever marks a place in the history
+// moves with it: the take (specs/078), the Session pass (#971), the open gestures.
+void EngineRuntime::limitUndoHistory() {
+    if (undoGroupDepth_ > 0 || undoStack_.size() <= kMaxUndoDepth) return;
+    const size_t over = undoStack_.size() - kMaxUndoDepth;
+    undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(over));
+    const auto shift = [over](size_t& mark) { mark -= std::min(mark, over); };
+    shift(takeAttempt_.undoBase);
+    shift(passUndoBase_);
+    for (auto& g : mixGestures_) shift(g.stackSizeAtBegin);
 }
 
 // A device that leaves the project closes its plug-in's window, as deleting it does. One that goes
@@ -494,10 +502,7 @@ void EngineRuntime::endMixGesture(int32_t handle) {
         return;
     }
     undoStack_.push_back({nullptr, std::move(changes)});
-    if (undoStack_.size() > kMaxUndoDepth) {
-        undoStack_.erase(undoStack_.begin());
-        if (undoGroupDepth_ > 0 && undoGroupBase_ > 0) --undoGroupBase_;
-    }
+    limitUndoHistory();
     redoStack_.clear();
 }
 

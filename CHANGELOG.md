@@ -150,6 +150,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Undo with a full history** (#1551). An action made of many edits drops one old step, not one per edit: a
+  drag over the whole Arp lane while a controller moves it, for example. A cancelled one drops none. Retrying a
+  take no longer leaves an Undo step that changes nothing, and a Session performance recorded into the Arrangement
+  is one Undo again, also when the mixer was moved meanwhile.
 - **Theme previews** (#1247). A preview of a theme that an AI client asks for no longer keeps a copy of the
   arrangement in memory, and leaves no hidden window behind when a part cannot be drawn.
 - **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
