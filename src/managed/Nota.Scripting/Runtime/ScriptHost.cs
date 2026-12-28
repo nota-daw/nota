@@ -28,7 +28,7 @@ using Nota.Scripting.Tools;
 
 namespace Nota.Scripting.Runtime;
 
-public sealed partial class ScriptHost : IDisposable
+public sealed partial class ScriptHost : IDisposable, IScriptRuns
 {
     private readonly Func<ToolCatalog> _catalog;
     private readonly TrackCollection _tracks;

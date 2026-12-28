@@ -167,7 +167,7 @@ public sealed class MidiLearnService
     }
 
     private static int PhoneScope(int controlId, int trackId)
-        => Nota.Remote.PhoneControls.PerTrack(controlId) ? Math.Max(0, trackId) : 0;
+        => Nota.Application.Remote.PhoneControls.PerTrack(controlId) ? Math.Max(0, trackId) : 0;
 
     /// <summary>The mapping a phone control drives on that track, if any.</summary>
     public MidiMapping? PhoneMappingFor(int controlId, int trackId) => PhoneMappings(controlId, trackId).FirstOrDefault();
@@ -175,18 +175,18 @@ public sealed class MidiLearnService
     /// <summary>Feed a Nota Remote control (normalized 0..1) from a phone on <paramref name="trackId"/>.
     /// Binds the pending control, or drives every mapping on it — at full resolution, not
     /// quantized to 0..127.</summary>
-    public Nota.Remote.PhoneControlResult HandlePhoneControl(int controlId, int trackId, double norm)
+    public Nota.Application.Remote.PhoneControlResult HandlePhoneControl(int controlId, int trackId, double norm)
     {
         if (_pending is { } p)
         {
             Bind(p, MidiSourceKind.Phone, 0, controlId, PhoneScope(controlId, trackId));
-            LogMidi(string.Format("MIDI learn: phone {0} → bound to '{1}'", Nota.Remote.PhoneControls.Name(controlId), p.Name));
-            return Nota.Remote.PhoneControlResult.Bound;
+            LogMidi(string.Format("MIDI learn: phone {0} → bound to '{1}'", Nota.Application.Remote.PhoneControls.Name(controlId), p.Name));
+            return Nota.Application.Remote.PhoneControlResult.Bound;
         }
         var list = PhoneMappings(controlId, trackId);
         foreach (var m in list) ApplyNormalized(m, Math.Clamp(norm, 0, 1));
         if (list.Count > 0) EventCount++;
-        return list.Count > 0 ? Nota.Remote.PhoneControlResult.Mapped : Nota.Remote.PhoneControlResult.None;
+        return list.Count > 0 ? Nota.Application.Remote.PhoneControlResult.Mapped : Nota.Application.Remote.PhoneControlResult.None;
     }
 
     /// <summary>A Session launch mapping named from the grid when the MIDI map draws it (#601): its

@@ -87,7 +87,7 @@ internal static partial class DesignTokenCheck
         yield return (service.Contains("var theme = Worn(InLook(picked, _look))"), "the theme service wears the accented theme");
         var startup = File.ReadAllText(Path.Combine(app, "App.axaml.cs"));
         yield return (startup.Contains("Accent.Resolve("), "the accent is resolved before the first window paints");
-        var remote = File.ReadAllText(Path.Combine(app, "MainWindow.Remote.cs"));
+        var remote = File.ReadAllText(Path.Combine(app, "Remote/PhoneLook.cs"));
         yield return (remote.Contains("NotaThemeService.Worn(") && remote.Contains("NotaThemeService.Accent"),
             "Nota Remote is sent the accented themes and re-sent on an accent change");
         var prefs = string.Concat(Directory.EnumerateFiles(app, "PreferencesWindow*.cs").Select(File.ReadAllText));

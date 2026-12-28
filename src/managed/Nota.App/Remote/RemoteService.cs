@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Owns Nota Remote's server, hub and pairing for the app, and keeps the server in step with
-// Settings → Remote (on/off, port, access). The window ticks the hub on its UI clock and is
-// its IRemoteHost; this class is what the top-bar button, the Connect Phone popup and the
+// Settings → Remote (on/off, port, access). The window ticks the hub on its UI clock (its
+// IRemoteHost is PhoneHost); this class is what the top-bar button, the Connect Phone popup and the
 // Settings page talk to.
 
 using System;
@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Nota.Application;
 using Nota.Infrastructure;
+using Nota.Application.Remote;
 using Nota.Remote;
 using System.Net.NetworkInformation;
 using Nota.Application.Localization;
@@ -30,6 +31,8 @@ public sealed class RemoteService
 
     public RemoteHub Hub { get; }
     public RemotePairing Pairing { get; }
+    /// <summary>The computer's name, as the phone shows it.</summary>
+    public string HostName { get; } = ComputerName();
 
     /// <summary>Started, stopped, failed, a phone came or went, the code rotated.</summary>
     public event Action? Changed;
@@ -48,7 +51,7 @@ public sealed class RemoteService
         Hub = new RemoteHub(engine, Pairing)
         {
             Access = () => _settings.Current.RemoteAccess == 0 ? RemoteAccess.PlayNotes : RemoteAccess.Control,
-            HostName = ComputerName(),
+            HostName = HostName,
         };
         Pairing.Changed += RaiseChanged;
         NetworkChange.NetworkAddressChanged += OnNetworkAddress;

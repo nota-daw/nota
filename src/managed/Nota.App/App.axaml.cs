@@ -193,6 +193,7 @@ public partial class App : Avalonia.Application
         });
         services.AddSingleton<Nota.Application.Browser.IProjectSummaries, ProjectSummaryReader>();   // spec 092
         services.AddSingleton<BrowserViewModel>();
+        services.AddSingleton<Func<IScriptRuns>>(sp => () => sp.GetRequiredService<Nota.Scripting.ScriptingService>().Host);
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
         SkillsPage.Use(() => Services.GetRequiredService<ISkillStore>(), Nota.Mcp.Skills.SkillLibrary.IsBuiltIn);

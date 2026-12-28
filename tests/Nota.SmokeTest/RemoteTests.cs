@@ -18,6 +18,7 @@ using Nota.Application.Articulations;
 using Nota.Application.Controllers;
 using Nota.Application.Displays;
 using Nota.Infrastructure;
+using Nota.Application.Remote;
 using Nota.Remote;
 
 namespace Nota.SmokeTest;
