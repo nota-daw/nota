@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Engine;
 using Nota.Infrastructure;
@@ -187,8 +188,8 @@ internal static class TransientTests
         using var e = new Nota.Engine.Engine();
         var services = new ServiceCollection();
         AssistantToolTests.AddCapabilities(services, e);
-        services.AddSingleton<Nota.Mcp.IEngineDispatch>(new SyncDispatch());
-        services.AddSingleton<Nota.Mcp.IArrangementRefresh>(new NoRefresh());
+        services.AddSingleton<IEngineDispatch>(new SyncDispatch());
+        services.AddSingleton<IArrangementRefresh>(new NoRefresh());
         using var sp = services.BuildServiceProvider();
         var tools = ActivatorUtilities.CreateInstance<DeviceInterfaceTools>(sp);
         var track = e.Tracks.AddAudio();

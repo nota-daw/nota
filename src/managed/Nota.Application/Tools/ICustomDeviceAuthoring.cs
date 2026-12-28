@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
-namespace Nota.Mcp;
+namespace Nota.Application.Tools;
 
 /// <summary>What the Assistant may do with custom devices (specs/127 T104, FR-021a): read the
 /// DSP library and a device's script, check a script, and leave a DRAFT for a device. A draft

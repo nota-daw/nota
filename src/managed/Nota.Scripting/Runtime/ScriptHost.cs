@@ -18,6 +18,7 @@ using NetJson = System.Text.Json.JsonSerializer;
 using Jint.Native.Object;
 using Jint.Runtime;
 using Jint.Runtime.Interop;
+using Nota.Application.Tools;
 using Nota.Engine;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;

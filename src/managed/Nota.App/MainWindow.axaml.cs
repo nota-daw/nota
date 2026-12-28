@@ -17,6 +17,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.App.Input;
@@ -717,7 +718,7 @@ public partial class MainWindow : Window
         _bindings.Provide<Action>(Outside.ContentChanged, () => refresh.OnRefresh, v => refresh.OnRefresh = v);
         App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();   // user tools before the server lists tools
         App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>();
-        _ = App.Services.GetRequiredService<McpService>().ApplyAsync();
+        _ = App.Services.GetRequiredService<IToolServer>().ApplyAsync();
 
         // TEMP visual-check hook (NOTA_DEBUG_SESSION) — Amplifier card on an audio track.
         if (Environment.GetEnvironmentVariable("NOTA_DEBUG_SESSION") is not null)

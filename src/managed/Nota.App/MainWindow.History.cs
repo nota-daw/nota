@@ -11,13 +11,14 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Presentation.Shell;
 
 namespace Nota.App;
 
-public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
+public partial class MainWindow : IHistoryHost, IProjectVersionsAccess
 {
     private IProjectHistory _history = default!;
     private HistoryView? _historyView;
@@ -30,14 +31,14 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
 
     // MCP version tools (HistoryTools via ProjectVersionsBridge). No dialogs: the tool decides
     // about unsaved changes, and an untitled project can't be saved without the file panel.
-    string? Nota.Mcp.IProjectVersionsAccess.ProjectPath => _projectPath;
-    bool Nota.Mcp.IProjectVersionsAccess.HasUnsavedChanges => HasUnsavedChanges();
-    bool Nota.Mcp.IProjectVersionsAccess.HistoryEnabled => KeepVersionHistory;
-    Task<bool> Nota.Mcp.IProjectVersionsAccess.SaveVersionAsync(string? note)
+    string? IProjectVersionsAccess.ProjectPath => _projectPath;
+    bool IProjectVersionsAccess.HasUnsavedChanges => HasUnsavedChanges();
+    bool IProjectVersionsAccess.HistoryEnabled => KeepVersionHistory;
+    Task<bool> IProjectVersionsAccess.SaveVersionAsync(string? note)
         => _projectPath is null ? Task.FromResult(false) : DoSaveAsync(saveAs: false, note);
-    Task<bool> Nota.Mcp.IProjectVersionsAccess.SwitchToVersionAsync(string versionId)
+    Task<bool> IProjectVersionsAccess.SwitchToVersionAsync(string versionId)
         => SwitchToVersionAsync(versionId, askAboutChanges: false);
-    void Nota.Mcp.IProjectVersionsAccess.NotifyHistoryChanged() => HistoryChanged?.Invoke();
+    void IProjectVersionsAccess.NotifyHistoryChanged() => HistoryChanged?.Invoke();
 
     /// <summary>Builds the browser's History tab and keeps it in step with the project.</summary>
     private void SetUpHistoryTab()

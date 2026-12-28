@@ -7,6 +7,7 @@
 // wire, a formula's own errors its line and column.
 
 using System.Text.Json.Nodes;
+using Nota.Application.Tools;
 using Nota.Scripting.Devices;
 using Nota.Scripting.Dsp;
 using Nota.Application.Patches;
@@ -332,7 +333,7 @@ internal static class DevicePatchTests
         yield return (al.Any(d => d.Message.Contains("stands alone")), "a script box stands alone: " + string.Join("; ", al));
 
         // The assistant's side: the box catalogue, and check_dsp / draft_custom_device with a patch.
-        Nota.Mcp.ICustomDeviceAuthoring ai = svc;
+        ICustomDeviceAuthoring ai = svc;
         var boxes = ai.PatchBlocks("audioEffect");
         yield return (boxes.Any(x => x.Type == "audio.lowpass" && x.Inputs.Contains("x: audio") && x.Inputs.Contains("q: control = 0.7071"))
             && boxes.Any(x => x.Type == "formula") && !boxes.Any(x => x.Type.StartsWith("voice.", StringComparison.Ordinal))
@@ -344,7 +345,7 @@ internal static class DevicePatchTests
         using (e3)
         {
             var s3 = new CustomDeviceService(e3.CustomDevices, e3.Tracks, new TrustStore(Path.Combine(dir, "trust-patch-draft")));
-            ((Nota.Mcp.ICustomDeviceAuthoring)s3).Draft(t3, d3, TremoloPatch().ToJson(), "assistant", "tremolo patch");
+            ((ICustomDeviceAuthoring)s3).Draft(t3, d3, TremoloPatch().ToJson(), "assistant", "tremolo patch");
             yield return (s3.DraftOf(t3, d3)?.Source is { } src && PatchDocument.Looks(src), "draft_custom_device leaves a patch as the draft");
         }
 
