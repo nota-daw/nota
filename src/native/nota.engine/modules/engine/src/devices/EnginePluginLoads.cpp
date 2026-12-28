@@ -7,6 +7,7 @@
 // here: the plug-in's latency (PDC) and plug-in-param automation lanes that were made while it
 // loaded, when the parameter ids couldn't be resolved yet.
 
+#include "ara/AraOps.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "devices/DeviceOps.h"
@@ -94,13 +95,16 @@ int32_t DeviceOps::settlePluginResidency() {
     const auto settle = [&](const std::shared_ptr<Track>& t) {
         if (!t) return;
         bool release = false;
+        const Device* clips = AraOps::chosenDevice(*t);
         const auto note = [&](dsp::PluginResidency r) {
             release |= r == dsp::PluginResidency::ReleaseDue;
             restored |= r == dsp::PluginResidency::Restored;
         };
         forEachTrackDevice(*t, [&](Instrument* i, Device* d) {
             if (i) note(i->setPluginResident(!t->off));
-            // One that gets or loses the track's clips is made anew (specs/155).
+            // One that gets or loses the track's clips is made anew (specs/155): also one that came
+            // from another track, or went into a rack.
+            if (d && d != clips) d->setAraWanted(false);
             if (d) note(d->setPluginResident(!t->off && !d->araNeedsReload()));
         });
         const auto queued = [&](const PluginRelease& r) { return r.track == t; };

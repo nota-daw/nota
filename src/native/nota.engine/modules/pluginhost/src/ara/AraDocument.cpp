@@ -48,6 +48,9 @@ struct Version {
     std::optional<AraArchive::Entry> unread;
     std::vector<uint8_t> untouched;
     bool settling = false; // `untouched` is taken again when the analysis is done
+    // The edits as they were last stored or read, for when the plug-in fails to store them.
+    std::shared_ptr<const AraArchive> usable; // the versions stored together share it
+    AraArchive::Entry usableEntry;
 };
 
 struct Source {
@@ -246,15 +249,29 @@ class Document final : public AraDocument {
     }
 
     std::vector<AraArchive> store() const override {
-        std::vector<const Version*> versions;
+        std::vector<Version*> live;
         for (const auto& s : sources_)
             for (const auto& v : s->versions)
-                if (v->shared.use_count() > 1 && !onlyStored(*v)) versions.push_back(v.get());
+                if (v->shared.use_count() > 1 && !onlyStored(*v)) live.push_back(v.get());
         std::vector<AraArchive> out;
-        if (!versions.empty()) out.push_back(archiveOf(versions, true));
+        unsaved_ = false;
+        if (!live.empty()) {
+            const auto now = std::make_shared<AraArchive>();
+            unsaved_ = !archive({live.begin(), live.end()}, true, *now);
+            if (unsaved_) {
+                std::fprintf(stderr, "[nota plugin] '%s' couldn't store its edits; the last ones it stored are saved\n",
+                    factory().plugInName);
+                out = lastUsable(live);
+            } else {
+                for (size_t i = 0; i < live.size(); ++i) keepUsable(*live[i], now, now->entries[i]);
+                out.push_back(*now);
+            }
+        }
         out.insert(out.end(), stored_.begin(), stored_.end());
         return out;
     }
+
+    bool editsUnsaved() const noexcept override { return unsaved_; }
 
     void load(std::vector<AraArchive> archives) override {
         stored_ = std::move(archives);
@@ -427,6 +444,33 @@ class Document final : public AraDocument {
 
     AraArchive archiveOf(const std::vector<const Version*>& versions, bool withSources) const {
         AraArchive a;
+        archive(versions, withSources, a);
+        return a;
+    }
+
+    static void keepUsable(Version& v, std::shared_ptr<const AraArchive> archive, AraArchive::Entry entry) {
+        v.usable = std::move(archive);
+        v.usableEntry = std::move(entry);
+    }
+
+    static std::vector<AraArchive> lastUsable(const std::vector<Version*>& versions) {
+        std::vector<AraArchive> out;
+        std::vector<const AraArchive*> from;
+        for (const Version* v : versions) {
+            if (!v->usable) continue;
+            const auto at = std::find(from.begin(), from.end(), v->usable.get());
+            if (at != from.end()) {
+                out[static_cast<size_t>(at - from.begin())].entries.push_back(v->usableEntry);
+                continue;
+            }
+            from.push_back(v->usable.get());
+            out.push_back({v->usable->formatId, {v->usableEntry}, v->usable->bytes});
+        }
+        return out;
+    }
+
+    // False, and without bytes, when the plug-in can't store them.
+    bool archive(const std::vector<const Version*>& versions, bool withSources, AraArchive& a) const {
         a.formatId = factory().documentArchiveID;
         std::vector<ARA::ARAAudioSourceRef> sources;
         std::vector<ARA::ARAAudioModificationRef> modifications;
@@ -447,8 +491,9 @@ class Document final : public AraDocument {
             withSources ? ARA::kARATrue : ARA::kARAFalse, sources.size(), sources.data(), modifications.size(),
             modifications.data()};
         AraArchiveWriter writer{&a.bytes};
-        if (!dc_.storeObjectsToArchive(AraArchiveWriter::hostRef(&writer), &filter)) a.bytes.clear();
-        return a;
+        if (dc_.storeObjectsToArchive(AraArchiveWriter::hostRef(&writer), &filter)) return true;
+        a.bytes.clear();
+        return false;
     }
 
     // The plug-in couldn't read its edits, and it has none of its own since: only the stored ones count.
@@ -460,7 +505,9 @@ class Document final : public AraDocument {
             for (const auto& a : stored_)
                 if (std::find(a.entries.begin(), a.entries.end(), *v.unread) != a.entries.end())
                     return {a.formatId, {*v.unread}, a.bytes};
-        return archiveOf({&v}, withSources);
+        AraArchive a;
+        if (!archive({&v}, withSources, a) && v.usable) return {v.usable->formatId, {v.usableEntry}, v.usable->bytes};
+        return a;
     }
 
     static Restore copyRestore(const AraArchive& archive, Version& to) {
@@ -518,8 +565,11 @@ class Document final : public AraDocument {
                 vf.data(), vt.data()};
             AraArchiveReader reader{&r.archive->bytes, r.archive->formatId.c_str()};
             if (reads(r.archive->formatId) &&
-                dc_.restoreObjectsFromArchive(AraArchiveReader::hostRef(&reader), &filter))
+                dc_.restoreObjectsFromArchive(AraArchiveReader::hostRef(&reader), &filter)) {
+                const auto read = std::make_shared<const AraArchive>(*r.archive);
+                for (size_t i = 0; i < r.versions.size(); ++i) keepUsable(*r.versions[i], read, r.entries[i]);
                 continue;
+            }
             std::fprintf(stderr,
                 "[nota plugin] '%s' couldn't read its saved edits of %d clip version(s); they are kept\n",
                 factory().plugInName, static_cast<int>(r.versions.size()));
@@ -594,6 +644,7 @@ class Document final : public AraDocument {
     std::vector<AraArchive> stored_;
     std::vector<std::pair<size_t, AraArchive::Entry>> claimed_;
     std::vector<AraArchive> unread_; // while a restore goes on
+    mutable bool unsaved_ = false;   // the last store() had to take older edits, or none
 };
 
 } // namespace

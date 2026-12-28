@@ -201,6 +201,7 @@ struct AraDeviceInfo {
     bool canStretch = false;
     bool sharesNotes = false;
     int32_t clips = 0, analysing = 0;
+    bool editsUnsaved = false; // the plug-in failed to store its edits in the last saved state
 };
 struct AraClipInfo {
     int32_t version = 0; // 0 = none

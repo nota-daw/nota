@@ -645,6 +645,8 @@ public sealed class ProjectService
                 }
                 dev.PluginId = pid;
                 dev.State = RegisterBlob(doc, devices.GetPluginState(d, includeEditorPreviews));
+                if (devices.HasUnsavedAraEdits(d))
+                    warnings.Add($"{label}: \"{devices.GetAudioEffectName(d)}\" couldn't store its latest edits of the clips. The last ones it stored were saved.");
             }
             else if (bk == 5) // Audio Effect Rack: structural blob
             {

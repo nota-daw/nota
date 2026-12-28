@@ -378,6 +378,20 @@ internal static class AraTests
         song.Settle();
         double d = Difference(plain.Render(Bar), song.Render(Bar), 2000);
         yield return (d < 5e-3 && song.Track.AraDeviceIndex == 1, $"wherever it stands in the chain, the clips start there (off by {d:0.0000})");
+
+        // On a track without clips it is an ordinary effect.
+        var master = song.Engine.Tracks.Master;
+        int there = song.Track.Devices.TransferDevice(0, 1, master, -1, false, out _);
+        song.Settle();
+        song.Engine.WaitForPluginLoads(30000);
+        song.Settle();
+        yield return (there >= 0 && master.GetAraInfo(there) is { Capable: true, HasClips: false } && song.Track.AraDeviceIndex < 0,
+            $"moved to the master track it lets go of the clips ({master.GetAraInfo(there)})");
+        song.Engine.History.Undo();
+        song.Settle();
+        song.Engine.WaitForPluginLoads(30000);
+        song.Settle();
+        yield return (song.Track.AraDeviceIndex == 1 && song.Track.GetAraInfo(1).HasClips, "and has them again when that is undone");
     }
 
     private static byte[] Replaced(byte[] bytes, string from, string to)
@@ -415,6 +429,19 @@ internal static class AraTests
         double d = Difference(opened.Render(Bar * 2), original, sign: -1);
         yield return (warnings.Count == 0 && d < 2e-3 && opened.Track.GetClipAraVersion(0) == opened.Track.GetClipAraVersion(1),
             $"a saved project opens with its edits (off by {d:0.0000}, {string.Join("; ", warnings)})");
+
+        // A plug-in that fails to store its edits: the last ones it had stay in the project.
+        opened.Set("Refuse to store", true);
+        string refused = Path.Combine(scratch, "refused.nota");
+        var told_ = new List<string>();
+        ProjectService.Save(ProjectService.Capture(engine.Project(), new TransportState(120.0, 1.0, false, false), told_), refused, engine.Audio);
+        using (var after = new Song(new Nota.Engine.Engine(), refused))
+        {
+            d = Difference(after.Render(Bar * 2), original, sign: -1);
+            yield return (d < 2e-3 && told_.Any(w => w.Contains("latest edits", StringComparison.Ordinal)),
+                $"when it can't store its edits, saving says so and keeps the last ones (off by {d:0.0000}, {string.Join("; ", told_)})");
+        }
+        opened.Set("Refuse to store", false);
 
         // Without the plug-in the project still opens, and saving it again loses nothing.
         string again = Path.Combine(scratch, "again.nota");

@@ -8,7 +8,7 @@ namespace Nota.Engine.Interop;
 [StructLayout(LayoutKind.Sequential)]
 internal struct NativeAraInfo
 {
-    public int Capable, HasDocument, PlaysClips, CanStretch, SharesNotes, Clips, Analysing;
+    public int Capable, HasDocument, PlaysClips, CanStretch, SharesNotes, Clips, Analysing, EditsUnsaved;
 }
 
 [StructLayout(LayoutKind.Sequential)]

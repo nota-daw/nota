@@ -113,6 +113,9 @@ class IAraPlayer {
     /// Whether edits for this id were loaded and wait for a clip to claim them.
     [[nodiscard]] virtual bool hasStoredEdits(int32_t id) const = 0;
 
+    /// Whether the plug-in failed to store its edits when the device's state was last asked for.
+    [[nodiscard]] virtual bool editsUnsaved() const noexcept = 0;
+
     /// Lets version `id`, once a clip brings it, begin with the edits another track's plug-in has.
     virtual void adoptEdits(int32_t id, IAraPlayer& from, const AraVersion& version) = 0;
 

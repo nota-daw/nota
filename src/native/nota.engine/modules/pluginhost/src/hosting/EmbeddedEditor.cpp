@@ -120,10 +120,17 @@ class EmbeddedEditor::KeyWatch {
         if (ch >= 'A' && ch <= 'Z') return static_cast<int32_t>(ch - 'A' + 'a');
         return ch > 0x20 && ch != 0x7F ? static_cast<int32_t>(ch) : 0;
     }
+    // A focused text field has the thread's caret, one JUCE draws too.
+    bool typing() const {
+        GUITHREADINFO info{};
+        info.cbSize = sizeof info;
+        return GetGUIThreadInfo(GetCurrentThreadId(), &info) && info.hwndCaret != nullptr &&
+               (info.hwndCaret == root_ || IsChild(root_, info.hwndCaret));
+    }
     bool take(int vk, bool down) {
         const auto pressed = [](int key) { return (GetKeyState(key) & 0x8000) != 0; };
         return keys_.take(
-            down ? charOf(vk) : 0, vk, down, pressed(VK_CONTROL) || pressed(VK_MENU) || pressed(VK_SHIFT));
+            down && !typing() ? charOf(vk) : 0, vk, down, pressed(VK_CONTROL) || pressed(VK_MENU) || pressed(VK_SHIFT));
     }
 
     HWND root_;

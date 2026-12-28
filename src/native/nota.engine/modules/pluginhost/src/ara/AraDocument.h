@@ -49,7 +49,10 @@ class AraDocument {
     [[nodiscard]] virtual bool hasStoredEdits(int32_t id) const = 0;
     /// The versions a clip still has, in the project or in the undo history, and the archives no
     /// clip has claimed yet.
+    /// Where the plug-in fails, the edits as they were last stored or read.
     [[nodiscard]] virtual std::vector<AraArchive> store() const = 0;
+    /// Whether the plug-in failed in the last store().
+    [[nodiscard]] virtual bool editsUnsaved() const noexcept = 0;
     /// Edits for versions that are here replace theirs at once; the rest wait for a clip.
     virtual void load(std::vector<AraArchive> archives) = 0;
 

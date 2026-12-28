@@ -253,17 +253,20 @@ void AraOps::arrange(const Graph& g) {
         if (t && t->type() == TrackType::Audio) arrangeTrack(g, t);
 }
 
+dsp::Device* AraOps::chosenDevice(const Track& t) noexcept {
+    if (t.type() != TrackType::Audio || t.id() == kMasterTrackId) return nullptr;
+    for (const auto& d : t.devices)
+        if (d && d->araCapable()) return d.get();
+    return nullptr;
+}
+
 void AraOps::chooseDevices() {
     if (!rt_.authoring_) return;
     for (const auto& t : rt_.authoring_->tracks) {
-        if (!t || t->type() != TrackType::Audio) continue;
-        bool chosen = false;
-        for (const auto& d : t->devices) {
-            if (!d || !d->araCapable()) continue;
-            d->setAraWanted(!chosen);
-            chosen = true;
-            used_.store(true, std::memory_order_relaxed);
-        }
+        auto* d = t ? chosenDevice(*t) : nullptr;
+        if (d == nullptr) continue;
+        d->setAraWanted(true);
+        used_.store(true, std::memory_order_relaxed);
     }
 }
 
@@ -327,6 +330,7 @@ engine::AraDeviceInfo AraOps::deviceInfo(int32_t trackId, int32_t deviceIndex) c
     info.playsClips = p->playsClips();
     info.canStretch = p->canStretch();
     info.sharesNotes = p->sharesNotes();
+    info.editsUnsaved = p->editsUnsaved();
     for (const auto& c : t->clips) {
         if (!c.ara || c.ara->owner != p->playerId()) continue;
         ++info.clips;

@@ -3542,7 +3542,8 @@ typedef struct NotaAraInfo {
     int32_t can_stretch;
     int32_t shares_notes;
     int32_t clips;
-    int32_t analysing; /* clips it still analyses */
+    int32_t analysing;     /* clips it still analyses */
+    int32_t edits_unsaved; /* 1 = it failed to store its edits in the last state read: that has older ones, or none */
 } NotaAraInfo;
 typedef struct NotaAraClipInfo {
     int32_t version;   /* the edited version the clip has, 0 = none; parts of one clip share it */

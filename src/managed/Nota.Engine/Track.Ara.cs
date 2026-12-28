@@ -9,8 +9,9 @@ namespace Nota.Engine;
 /// <param name="Capable">The plug-in supports ARA in a format Nota offers it for.</param>
 /// <param name="HasClips">It has this track's clips. One device per audio track can.</param>
 /// <param name="PlaysClips">It plays them; otherwise it still processes the track's sound.</param>
+/// <param name="EditsUnsaved">It failed to store its edits in the state read last: that has older ones, or none.</param>
 public readonly record struct AraDeviceInfo(
-    bool Capable, bool HasClips, bool PlaysClips, bool CanStretch, bool SharesNotes, int Clips, int Analysing);
+    bool Capable, bool HasClips, bool PlaysClips, bool CanStretch, bool SharesNotes, int Clips, int Analysing, bool EditsUnsaved);
 
 public enum AraClipState { AsRecorded, Analysing, Playing, Unreadable }
 
@@ -35,7 +36,7 @@ public sealed partial class Track
         EnsureAvailable();
         return NativeMethods.AraInfo(_engine.Handle, Id, deviceIndex, out var i) == EngineResult.Ok
             ? new AraDeviceInfo(i.Capable != 0, i.HasDocument != 0, i.PlaysClips != 0, i.CanStretch != 0,
-                i.SharesNotes != 0, i.Clips, i.Analysing)
+                i.SharesNotes != 0, i.Clips, i.Analysing, i.EditsUnsaved != 0)
             : default;
     }
 
@@ -107,6 +108,9 @@ public sealed partial class DeviceChain
     /// <summary>Shows only this part of the window the editor is in. False where that can't be done.</summary>
     public bool ClipPluginEditor(int deviceIndex, int x, int y, int width, int height) =>
         NativeMethods.AraEditorClip(Handle, _track.Id, deviceIndex, x, y, width, height) == EngineResult.Ok;
+
+    /// <summary>Whether the plug-in failed to store its ARA edits in the state read last.</summary>
+    public bool HasUnsavedAraEdits(int deviceIndex) => _track.GetAraInfo(deviceIndex).EditsUnsaved;
 
     /// <summary>Closes it. Safe to call when it isn't open.</summary>
     public void DetachPluginEditor(int deviceIndex) =>

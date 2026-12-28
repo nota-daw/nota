@@ -49,6 +49,8 @@ class AraOps {
 
     // UI tick, before and after the plug-in loader's.
     void chooseDevices();
+    /// The device that is to have the track's clips. Every other one works on the sound.
+    [[nodiscard]] static dsp::Device* chosenDevice(const Track& t) noexcept;
     /// Counts up whenever something the clips show changed.
     int32_t service();
     [[nodiscard]] int32_t revision() const noexcept { return revision_; }

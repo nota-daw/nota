@@ -64,6 +64,7 @@ class AraClipPlayer final : public dsp::IAraPlayer {
         return document_->findVersion(id, audio);
     }
     bool hasStoredEdits(int32_t id) const override { return document_->hasStoredEdits(id); }
+    bool editsUnsaved() const noexcept override { return document_->editsUnsaved(); }
     void adoptEdits(int32_t id, dsp::IAraPlayer& from, const dsp::AraVersion& version) override;
     void arrange(const dsp::AraArrangement& arrangement) override;
     bool service() override { return document_->service(); }

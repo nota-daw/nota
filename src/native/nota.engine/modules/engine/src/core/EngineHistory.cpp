@@ -21,7 +21,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
-#include <unordered_set>
+#include <unordered_map>
 #include <cstdint>
 #include <cstddef>
 #include <utility>
@@ -85,22 +85,27 @@ void EngineRuntime::pushUndo() {
     redoStack_.clear(); // a new edit invalidates the redo branch
 }
 
-// A device that leaves the project closes its plug-in's window, as deleting it does.
+// A device that leaves the project closes its plug-in's window, as deleting it does. One that goes
+// to another track closes an editor that is in its card there.
 void EngineRuntime::closeDroppedEditors(const Graph& before) {
-    std::unordered_set<const void*> kept;
+    std::unordered_map<const void*, int32_t> kept; // the track each device is on
     const auto each = [](const Graph& g, const auto& f) {
         const auto of = [&f](const std::shared_ptr<Track>& t) {
             if (!t) return;
-            if (t->instrument) f(*t->instrument);
+            if (t->instrument) f(*t->instrument, t->id());
             for (const auto& d : t->devices)
-                if (d) f(*d);
+                if (d) f(*d, t->id());
         };
         for (const auto& t : g.tracks) of(t);
         of(g.masterTrack);
     };
-    if (authoring_) each(*authoring_, [&kept](auto& d) { kept.insert(&d); });
-    each(before, [&kept](auto& d) {
-        if (kept.count(&d) == 0) d.closeEditor();
+    if (authoring_) each(*authoring_, [&kept](auto& d, int32_t track) { kept.emplace(&d, track); });
+    each(before, [&kept](auto& d, int32_t track) {
+        const auto now = kept.find(&d);
+        if (now == kept.end()) d.closeEditor();
+        else if constexpr (requires { d.detachEditor(); }) {
+            if (now->second != track) d.detachEditor();
+        }
     });
 }
 

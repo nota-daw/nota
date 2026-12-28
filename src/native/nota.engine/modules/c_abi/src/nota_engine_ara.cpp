@@ -25,7 +25,7 @@ NotaResult nota_ara_info(const NotaEngine* e, int32_t track_id, int32_t device_i
     if (!e || !out) return NOTA_ERR_INVALID_ARG;
     const auto i = ceng(e).ara().deviceInfo(track_id, device_index);
     *out = {i.capable ? 1 : 0, i.hasDocument ? 1 : 0, i.playsClips ? 1 : 0, i.canStretch ? 1 : 0, i.sharesNotes ? 1 : 0,
-        i.clips, i.analysing};
+        i.clips, i.analysing, i.editsUnsaved ? 1 : 0};
     return NOTA_OK;
 }
 

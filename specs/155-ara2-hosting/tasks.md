@@ -75,4 +75,8 @@ Found in the review of the pull request and checked in `--ara`, `--ara-window` o
 - An export could start while a plug-in that had just loaded was still analysing.
 - Where an editor can't be cut to its place, one too large for it stayed hidden.
 - On macOS the transport keys didn't reach Nota while an editor in the card had the focus. Only built there, not tried.
+- A plug-in moved from an audio track to the master, a bus or an instrument track, or into a rack, kept the role of playing clips.
+- On Windows a text field of the plug-in lost the letters that are Nota's keys. A field is known by the caret it gives Windows; one that draws its own without it still loses them.
+- Moving the plug-in to another track, or into a rack, left its editor with the old card.
+- When the plug-in failed to store its edits, the project was saved without them and without a word. It now gets the last ones it stored or read, and saving says so.
 - Every edit and undo did some of this work in projects without ARA (perf gate `edit-warp-split`).

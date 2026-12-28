@@ -337,6 +337,57 @@ internal static class AraChecks
             Wait(1200);
             check(chain.Ara.Slot is { IsOpen: true }, "and comes back when that is closed");
 
+            // Keys: Nota's go to Nota, but not while a text field of the plug-in has the focus.
+            void Set(string name, bool on)
+            {
+                int at = Enumerable.Range(0, track.Devices.GetPluginParameterCount(d)).First(i => track.Devices.GetPluginParameterName(d, i) == name);
+                track.Devices.SetPluginParameter(d, at, on ? 1 : 0);
+                e.Transport.Play();
+                e.RenderOffline(new float[1024], 512, 48000);
+                e.Transport.Stop();
+            }
+            int Typed()
+            {
+                nint editor = Child(window, innermost: true);
+                SetFocus(editor);
+                Wait(200);
+                PluginHost.DrainEditorKeys(new int[16], new byte[16]);
+                PostMessageW(editor, 0x0100, 'A', 0x001E0001);
+                PostMessageW(editor, 0x0101, 'A', unchecked((nint)0xC01E0001));
+                Wait(200);
+                return PluginHost.DrainEditorKeys(new int[16], new byte[16]);
+            }
+            PluginHost.SetEditorTypingKeys(['a']);
+            int keys = Typed();
+            check(keys == 2, $"a key of Nota's goes to Nota while the editor has the focus ({keys} events)");
+            Set("Text field", true);
+            chain.Show(other.Id);
+            Wait(200);
+            chain.Show(track.Id);
+            Wait(700);
+            keys = Typed();
+            check(keys == 0, $"and to the plug-in while its text field has it ({keys} events)");
+            Set("Text field", false);
+            PluginHost.SetEditorTypingKeys([]);
+
+            // To another track and back by undo: its editor closes, and opens again there.
+            int moved = track.Devices.TransferDevice(0, d, other, -1, false, out _);
+            bool left = moved >= 0 && !other.Devices.IsPluginEditorOpen(moved) && Child(window) == 0;
+            chain.Refresh();
+            Wait(300);
+            check(left && chain.Ara.Slot is null, "moving the plug-in to another track closes its editor");
+            chain.Show(other.Id);
+            chain.Ara.Open(other.Id, moved);
+            Wait(800);
+            check(chain.Ara.Slot is { IsOpen: true }, "and it opens on that one");
+            e.History.Undo();
+            left = !track.Devices.IsPluginEditorOpen(d) && Child(window) == 0;
+            chain.Show(track.Id);
+            chain.Refresh();
+            chain.Ara.Open(track.Id, d);
+            Wait(1000);
+            check(left && chain.Ara.Slot is { IsOpen: true }, "undoing the move does the same");
+
             // Removing and undoing, switching tracks, closing.
             track.Devices.RemoveAudioEffect(d);
             chain.Refresh();
@@ -418,7 +469,7 @@ internal static class AraChecks
     }
 
     // A plug-in's window: JUCE names its classes JUCE_….
-    private static nint Child(Window window)
+    private static nint Child(Window window, bool innermost = false)
     {
         nint found = 0;
         var name = new char[64];
@@ -426,7 +477,7 @@ internal static class AraChecks
         {
             int n = GetClassNameW(h, name, name.Length);
             if (new string(name, 0, n).StartsWith("JUCE", StringComparison.Ordinal)) found = h;
-            return found == 0;
+            return innermost || found == 0;
         }, 0);
         return found;
     }
@@ -436,6 +487,8 @@ internal static class AraChecks
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint hwnd, [Out] char[] name, int max);
     [DllImport("kernel32.dll")] private static extern bool TerminateProcess(nint process, uint code);
     [DllImport("user32.dll")] private static extern nint GetParent(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint SetFocus(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool PostMessageW(nint hwnd, uint message, nint wide, nint data);
     [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
     [DllImport("user32.dll")] private static extern int GetWindowRgnBox(nint hwnd, [Out] int[] rect);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);

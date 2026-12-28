@@ -4,7 +4,9 @@
 // ARA 2 fixture (specs/155). Plays its regions exactly as they are in the recording, stretched ones
 // by reading faster or slower, so a test can compare them with the clip Nota plays itself. "Invert"
 // edits the version that is selected and is stored in its archive; "Hold" keeps analysis from
-// finishing. An archive that doesn't start with its mark is one it can't read. NOTA_ARA_PROBE_EDITOR=640x220 sets the size its editor insists on.
+// finishing, "Refuse to store" makes it fail to store its edits, and "Text field" puts a field in the
+// editors it opens next. An archive that doesn't start with its mark is one it can't read.
+// NOTA_ARA_PROBE_EDITOR=640x220 sets the size its editor insists on.
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -119,6 +121,8 @@ class Document final : public juce::ARADocumentControllerSpecialisation {
   public:
     using ARADocumentControllerSpecialisation::ARADocumentControllerSpecialisation;
 
+    std::atomic<bool> refuses{false}; // to store its edits
+
     void hold(bool on) {
         held_ = on;
         if (on) return;
@@ -187,6 +191,7 @@ class Document final : public juce::ARADocumentControllerSpecialisation {
     }
     bool doStoreObjectsToStream(
         juce::ARAOutputStream& out, const juce::ARAStoreObjectsFilter* filter) noexcept override {
+        if (refuses) return false;
         const auto& versions = filter->getAudioModificationsToStore<Version>();
         out.writeString(kArchiveMark);
         out.writeInt64(static_cast<juce::int64>(versions.size()));
@@ -209,7 +214,11 @@ class Processor;
 
 class Editor final : public juce::AudioProcessorEditor, private juce::AudioProcessorEditorARAExtension {
   public:
-    explicit Editor(juce::AudioProcessor& p) : AudioProcessorEditor(p), AudioProcessorEditorARAExtension(&p) {
+    Editor(juce::AudioProcessor& p, bool withField) : AudioProcessorEditor(p), AudioProcessorEditorARAExtension(&p) {
+        if (withField) {
+            field_.setBounds(12, 40, 160, 24);
+            addAndMakeVisible(field_);
+        }
         int w = 640, h = 220;
         if (const char* size = std::getenv("NOTA_ARA_PROBE_EDITOR"); size != nullptr)
             std::sscanf(size, "%dx%d", &w, &h);
@@ -228,6 +237,9 @@ class Editor final : public juce::AudioProcessorEditor, private juce::AudioProce
         g.setColour(juce::Colours::white);
         g.drawText("Nota ARA Probe", getLocalBounds().reduced(12), juce::Justification::topLeft);
     }
+
+  private:
+    juce::TextEditor field_;
 };
 
 class Processor final : public juce::AudioProcessor,
@@ -240,6 +252,9 @@ class Processor final : public juce::AudioProcessor,
                   .withOutput("Output", juce::AudioChannelSet::stereo())) {
         addParameter(invert_ = new juce::AudioParameterBool({"invert", 1}, "Invert", false));
         addParameter(hold_ = new juce::AudioParameterBool({"hold", 1}, "Hold", false));
+        addParameter(refuse_ = new juce::AudioParameterBool({"refuse", 1}, "Refuse to store", false));
+        addParameter(field_ = new juce::AudioParameterBool({"field", 1}, "Text field", false));
+        refuse_->addListener(this);
         invert_->addListener(this);
         hold_->addListener(this);
         setLatencySamples(kLatency);
@@ -270,16 +285,17 @@ class Processor final : public juce::AudioProcessor,
     void getStateInformation(juce::MemoryBlock& out) override { out.append("probe", 5); }
     void setStateInformation(const void*, int) override {}
     bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override { return new Editor(*this); }
+    juce::AudioProcessorEditor* createEditor() override { return new Editor(*this, field_->get()); }
 
   private:
     void parameterValueChanged(int index, float value) override {
         auto* view = getEditorView();
         if (view == nullptr) return;
-        if (index == hold_->getParameterIndex()) {
-            juce::ARADocumentControllerSpecialisation::getSpecialisedDocumentController<Document>(
-                view->getDocumentController())
-                ->hold(value >= 0.5f);
+        auto* document = juce::ARADocumentControllerSpecialisation::getSpecialisedDocumentController<Document>(
+            view->getDocumentController());
+        if (index == hold_->getParameterIndex()) return document->hold(value >= 0.5f);
+        if (index == refuse_->getParameterIndex()) {
+            document->refuses = value >= 0.5f;
             return;
         }
         std::set<Version*> versions;
@@ -291,6 +307,8 @@ class Processor final : public juce::AudioProcessor,
 
     juce::AudioParameterBool* invert_ = nullptr;
     juce::AudioParameterBool* hold_ = nullptr;
+    juce::AudioParameterBool* refuse_ = nullptr;
+    juce::AudioParameterBool* field_ = nullptr;
 };
 
 } // namespace
