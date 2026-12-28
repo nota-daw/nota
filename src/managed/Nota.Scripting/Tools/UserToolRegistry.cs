@@ -11,7 +11,6 @@ using System.Text.Json;
 using Nota.Application.Palette;
 using Nota.Application.Tools;
 using Nota.Mcp;
-using Nota.Scripting.Model;
 using Nota.Scripting.Runtime;
 
 namespace Nota.Scripting.Tools;

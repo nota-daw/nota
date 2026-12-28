@@ -17,11 +17,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.App.Scripting;
 using Nota.Application.Localization;
 using Nota.Scripting;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 using Nota.Scripting.Tools;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nota.Presentation;
+using Nota.Presentation.Scripts;
 using Nota.Application.Input;
 using Nota.App.Input;
 
@@ -34,9 +35,9 @@ public partial class MainWindow
     private ScriptsPanel ScriptsPanelView()
     {
         if (_scriptsPanel is not null) return _scriptsPanel;
-        var svc = App.Services.GetRequiredService<ScriptingService>();
-        _scriptsPanel = new ScriptsPanel(svc, (title, message, yes) =>
-            new ConfirmWindow(title, message, yes, Loc.T("common.cancel")).ShowDialog<bool>(this));
+        Func<string, string, string, Task<bool>> ask = (title, message, yes) =>
+            new ConfirmWindow(title, message, yes, Loc.T("common.cancel")).ShowDialog<bool>(this);
+        _scriptsPanel = new ScriptsPanel(App.Services.GetRequiredService<Func<Func<string, string, string, Task<bool>>, ScriptsModel>>()(ask), ask);
         _scriptsPanel.Status += text => { if (_vm is not null) _vm.StatusText = text; };
         _scriptsPanel.Focused += item => AssistantFocus.Script = item;
         ScriptsHost.Content = _scriptsPanel;
@@ -206,10 +207,10 @@ public partial class MainWindow
     /// console line goes to the status bar.</summary>
     private async Task<bool> RunUserToolAsync(Guid id, JsonObject? args = null)
     {
-        var svc = App.Services.GetRequiredService<ScriptingService>();
-        if (svc.Find(id) is not { } item || _vm is null) return false;
+        var scripts = App.Services.GetRequiredService<IScriptLibrary>();
+        if (scripts.Find(id) is not { } item || _vm is null) return false;
         JsonElement? arguments = args is null ? null : JsonSerializer.SerializeToElement(args);
-        var result = await svc.Tools.RunAsync(item, arguments, null, what =>
+        var result = await scripts.RunToolAsync(item, arguments, what =>
             Dispatcher.UIThread.InvokeAsync(() => new ConfirmWindow(Loc.T("scripts.confirm.title"),
                 Loc.F("scripts.confirm.message", item.Name, what), Loc.T("scripts.confirm.allow"), Loc.T("common.cancel")).ShowDialog<bool>(this)));
         _vm.StatusText = result.Ok

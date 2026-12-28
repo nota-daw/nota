@@ -8,7 +8,7 @@
 
 using Nota.Scripting;
 using Nota.Scripting.Library;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 
 namespace Nota.SmokeTest;
 

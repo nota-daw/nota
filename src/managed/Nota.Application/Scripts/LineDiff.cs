@@ -6,7 +6,7 @@
 // common subsequence over lines (trailing spaces ignored); texts too large for that fall back to
 // a line multiset, which still gives the right counts.
 
-namespace Nota.Scripting.Model;
+namespace Nota.Application.Scripts;
 
 public enum DiffKind { Same, Added, Removed }
 
