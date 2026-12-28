@@ -11,6 +11,7 @@
 #include "model/MidiClip.h"
 #include "model/Graph.h"
 #include "model/MainAudioPlan.h"
+#include "nota/devices/ExternalMidi.h"
 #include "render/RenderTypes.h"
 #include "render/SoloSpread.h"
 
@@ -96,6 +97,15 @@ int32_t TrackOps::readTrackMix(engine::TrackMixInfo* out, int32_t cap) const {
     std::vector<uint8_t> passes(n, 1);
     for (size_t i = 0; i < n; ++i)
         passes[i] = !g.tracks[i]->off && !anyAbove(i, [&](size_t at) { return g.tracks[at]->mute(); });
+    // An external synth is heard through hardware: only mute and solo stop its notes, not its audio
+    // output (specs/115). A frozen track plays its audio instead.
+    std::vector<uint8_t> onHardware(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        const Track& t = *g.tracks[i];
+        onHardware[i] = passes[i] && !(t.frozen() && t.frozenBuf) && t.instrument &&
+                        t.instrument->kind() == devices::ExternalMidi::kKind &&
+                        !static_cast<const devices::ExternalMidi&>(*t.instrument).outputUid().empty();
+    }
     if (routed)
         for (auto it = g.mainAudio->order.rbegin(); it != g.mainAudio->order.rend(); ++it) {
             const auto& edges = g.mainAudio->nodes[*it].edges;
@@ -129,7 +139,7 @@ int32_t TrackOps::readTrackMix(engine::TrackMixInfo* out, int32_t cap) const {
             const bool bus = t.type() == TrackType::Return;
             if (!bus && !heard[i]) flags |= TrackMixInfo::kSoloSilenced;
             const bool sounds = bus || (t.type() == TrackType::Group ? heard[i] : own[i]);
-            if (!sounds || !passes[i]) flags |= TrackMixInfo::kClipsUnheard;
+            if (!sounds || !(passes[i] || onHardware[i])) flags |= TrackMixInfo::kClipsUnheard;
         }
         out[i] = {t.id(), flags};
     }

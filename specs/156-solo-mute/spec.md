@@ -85,7 +85,7 @@ The producer marks a reference track solo safe. It keeps playing whatever they s
 - **FR-002**: The tint MUST be still and MUST be distinct from the solid fill of a track's own mute in every colour theme.
 - **FR-003**: Clicking a tinted M MUST clear every solo, and MUST NOT mute the track or change any track's own mute.
 - **FR-004**: A solid or plain M MUST keep today's behaviour.
-- **FR-005**: The Arrangement MUST dim the clips of every track whose clips are not heard because of its own mute, a group's mute, a mute on the track it is routed into, or a solo. A send that is still heard counts as heard.
+- **FR-005**: The Arrangement MUST dim the clips of every track whose clips are not heard because of its own mute, a group's mute, a mute on the track it is routed into, or a solo. A send that is still heard counts as heard. So do notes sent to an external synth, whatever the audio output of their track.
 - **FR-006**: Dimming MUST be lighter than on a deactivated track, and dimmed clips MUST stay fully editable.
 - **FR-007**: What is marked MUST always match what is heard, including groups and tracks routed into other tracks.
 

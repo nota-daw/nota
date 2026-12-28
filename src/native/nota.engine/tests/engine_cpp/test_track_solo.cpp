@@ -200,3 +200,21 @@ TEST_CASE("Clips with no way to the mix are unheard, and a negative send is a wa
     CHECK(flagsOf(eng, bus.id()) == Mix::kClipsUnheard);
     CHECK(flagsOf(eng, a.id()) == Mix::kClipsUnheard);
 }
+
+TEST_CASE("Clips played on an external synth are heard whatever the audio output", "[solo][mute]") {
+    nota::Engine eng;
+    auto other = constantTrack(eng);
+    const int32_t synth = eng.midiRouting().addExternalMidiTrack();
+    constexpr int32_t kNoOutput = -1;
+    REQUIRE(eng.midiRouting().setMainOutput(synth, kNoOutput) == nota::engine::MainOutputResult::Ok);
+    CHECK(flagsOf(eng, synth) == Mix::kClipsUnheard); // no MIDI output picked yet
+    REQUIRE(eng.midiRouting().setExternalMidi(synth, "test:synth", 1, "Synth", ""));
+    CHECK(flagsOf(eng, synth) == 0);
+
+    // Mute and solo do stop the notes.
+    eng.tracks().byId(synth).setMute(true);
+    CHECK(flagsOf(eng, synth) == (Mix::kMuted | Mix::kClipsUnheard));
+    eng.tracks().byId(synth).setMute(false);
+    other.setSolo(true);
+    CHECK(flagsOf(eng, synth) == (Mix::kSoloSilenced | Mix::kClipsUnheard));
+}
