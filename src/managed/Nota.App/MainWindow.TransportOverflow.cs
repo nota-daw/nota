@@ -205,6 +205,9 @@ public partial class MainWindow
                     break;
                 case ToolbarPart.Assistant:
                     yield return Check(Loc.T("scripts.tab"), ScriptsToggle.IsChecked == true, "view.scripts", MenuKit.Bound("view.scripts"));
+                    var generate = Check(Loc.T("generate.title"), GenerateToggle.IsChecked == true, "view.generateAudio", MenuKit.Bound("view.generateAudio"));
+                    generate.IsVisible = Generation is not null;
+                    yield return generate;
                     yield return Check(Loc.T("assistant.title"), AssistantToggle.IsChecked == true, "view.assistant", MenuKit.Bound("view.assistant"));
                     break;
                 case ToolbarPart.MeterTrack:

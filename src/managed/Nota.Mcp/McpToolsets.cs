@@ -23,7 +23,7 @@ internal sealed class McpToolsets
         ["skills"] = [typeof(SkillTools), typeof(DownloadTools)],
         ["controllers"] = [typeof(ControllerTools), typeof(MidiControlTools)],
         ["export"] = [typeof(ExportTools)],
-        ["ai"] = [typeof(AiTools)],
+        ["ai"] = [typeof(AiTools), typeof(GenerateTools)],
         ["settings"] = [typeof(SettingsTools), typeof(ThemeTools)],
         ["scripting"] = [typeof(ScriptTools), typeof(CustomDeviceTools)]
     };

@@ -97,7 +97,7 @@ public sealed partial class SessionView : UserControl
 
     private void LaunchSlotHere(int trackId, int scene, float velocity = 1f)
     {
-        if (_engine.Tracks.FindById(trackId) is not { } track) return;
+        if (_engine.Tracks.FindById(trackId) is not { IsOff: false } track) return;   // specs/153: nothing launches on a track that is off
         if (velocity >= 1f) _engine.Session.LaunchSlot(track, scene);
         else _engine.Session.LaunchSlot(track, scene, velocity);
         SlotLaunched?.Invoke(trackId, scene);
@@ -240,6 +240,7 @@ public sealed partial class SessionView : UserControl
         public int ColorIndex;
         public bool IsInstrument;
         public bool IsAudio;
+        public bool Off;                    // it, or a group above it, is deactivated (specs/153)
         public int GroupId = -1;
         public List<int> Children = new();  // group: every launchable track below it
         public double Width;
@@ -318,6 +319,7 @@ public sealed partial class SessionView : UserControl
                 ColorIndex = ArrangementView.EffectiveColorIndex(_tracks, ti.Id),
                 GroupId = ti.GroupId,
                 Width = TrackColW,
+                Off = _tracks.FindById(ti.Id)?.IsOff == true,
             };
             if (ti.Kind == TrackKind.Group)
             {

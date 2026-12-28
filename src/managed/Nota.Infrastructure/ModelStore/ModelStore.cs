@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// Downloads the AI models (ModelCatalog) and the ONNX Runtime library they run on. Like the
-// plugin and sample stores, a download must match its pinned size + sha256 before anything is
-// kept (RegistryClient.DownloadAsync), and only unpacks — nothing it fetches is executed.
+// Downloads the AI models (ModelCatalog) with what they run on: the ONNX Runtime library, or for
+// a generator model (specs/152) the program it runs in. Like the plugin and sample stores, a
+// download must match its pinned size + sha256 before anything is kept
+// (RegistryClient.DownloadAsync). The store itself runs nothing it fetches; Generate audio starts
+// the generator programs, which are Nota's own builds.
 //
 // Layout (NOTA_MODELS_DIR relocates the root):
 //   <data>/models/<id>/      the model file (or the runtime library + its license files)
@@ -28,7 +30,7 @@ public sealed class ModelStore : IModelStore
     private readonly RegistryClient _http;
     private readonly SemaphoreSlim _installGate = new(1, 1);
 
-    public ModelStore() : this(DefaultRoot(), ModelCatalog.Models, ModelCatalog.ForThisPlatform().Runtime) { }
+    public ModelStore() : this(DefaultRoot(), ModelCatalog.ForThisPlatform().Models, ModelCatalog.ForThisPlatform().Runtime) { }
 
     /// <param name="root">Where models are installed (tests pass a temp dir).</param>
     public ModelStore(string root, IReadOnlyList<CatalogModel> models, CatalogModel? runtime, HttpMessageHandler? handler = null)
@@ -50,14 +52,34 @@ public sealed class ModelStore : IModelStore
 
     public StoreModel? Runtime => _runtime?.Info;
 
-    public bool IsInstalled(string id) => Find(id) is { } m && Installed(m);
+    public bool IsInstalled(string id) => Find(id) is { } m && Installed(m) && (m.Program is null || ProgramPath(id) is not null);
+
+    public bool IsAvailable(string id) => Find(id) is { } m && (id == AiModels.Runtime || (m.Program is { } p ? p.Download is not null || OwnBuild(p) is not null : _runtime is not null));
+
+    public string? ProgramPath(string id) => Find(id)?.Program is not { } p ? null
+        : OwnBuild(p) ?? (p.Download is { } d && Installed(d) ? EntryPath(d) : null);
+
+    /// <summary>A program built by hand, for development: from the folder NOTA_GENERATOR_DIR names.</summary>
+    private static string? OwnBuild(ModelProgram p)
+    {
+        if (Environment.GetEnvironmentVariable("NOTA_GENERATOR_DIR") is not { Length: > 0 } dir) return null;
+        var path = Path.Combine(dir, OperatingSystem.IsWindows() ? p.Name + ".exe" : p.Name);
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>What an install of this model needs, in download order: what it runs on, then itself.</summary>
+    private IEnumerable<CatalogModel> Parts(string id)
+    {
+        if (Find(id) is not { } m) yield break;
+        if (m.Program is { } p) { if (OwnBuild(p) is null && p.Download is { } d) yield return d; }
+        else if (id != AiModels.Runtime && _runtime is not null) yield return _runtime;
+        yield return m;
+    }
 
     public long DownloadSize(string id)
     {
-        var m = Find(id) ?? throw new StoreException(Loc.F("model_store.unknown_ai_model", id));
-        long size = Installed(m) ? 0 : m.Asset.TotalSize;
-        if (id != AiModels.Runtime && _runtime is not null && !Installed(_runtime)) size += _runtime.Asset.TotalSize;
-        return size;
+        if (Find(id) is null) throw new StoreException(Loc.F("model_store.unknown_ai_model", id));
+        return Parts(id).Where(p => !Installed(p)).Sum(p => p.Asset.TotalSize);
     }
 
     public string? RuntimePath => _runtime is not null && Installed(_runtime) ? EntryPath(_runtime) : null;
@@ -70,14 +92,14 @@ public sealed class ModelStore : IModelStore
     public async Task InstallAsync(string id, IProgress<StoreProgress>? progress = null, CancellationToken ct = default)
     {
         var model = Find(id) ?? throw new StoreException(Loc.F("model_store.unknown_ai_model", id));
-        if (id != AiModels.Runtime && _runtime is null)
-            throw new StoreException(Loc.T("model_store.ai_models_arent_available_for"));
+        if (!IsAvailable(id))
+            throw new StoreException(model.Program is null ? Loc.T("model_store.ai_models_arent_available_for") : Loc.T("generate.not_available"));
         await _installGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             CheckFreeSpace(id);
-            if (id != AiModels.Runtime && !Installed(_runtime!)) await InstallOneAsync(_runtime!, progress, ct).ConfigureAwait(false);
-            if (!Installed(model)) await InstallOneAsync(model, progress, ct).ConfigureAwait(false);
+            foreach (var part in Parts(id).Where(p => !Installed(p)).ToList())
+                await InstallOneAsync(part, progress, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -92,9 +114,13 @@ public sealed class ModelStore : IModelStore
         Delete(m);
         // The runtime goes with the last model. On Windows a loaded DLL can't be deleted; it
         // stays until the next uninstall then.
-        if (id != AiModels.Runtime && _runtime is not null && !_models.Any(Installed))
+        if (id != AiModels.Runtime && _runtime is not null && !_models.Any(x => x.Program is null && Installed(x)))
         {
             try { Delete(_runtime); } catch (StoreException) { }
+        }
+        if (m.Program?.Download is { } program)
+        {
+            try { Delete(program); } catch (StoreException) { }
         }
         Changed?.Invoke();
     }
@@ -109,21 +135,27 @@ public sealed class ModelStore : IModelStore
         try
         {
             var a = m.Asset;
-            var file = Path.Combine(work, a.Archive == "file" ? a.Entry : "asset" + RegistryClient.ExtensionOf(a.Url, a.Archive));
-            await _http.DownloadAsync(a.Url, a.Size, a.Sha256, file, m.Info.Name, progress, ct).ConfigureAwait(false);
-
             if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
             Directory.CreateDirectory(staging);
-            if (a.Archive == "file")
+            // A plain file goes straight to where it stays: a model of several GB would otherwise need its room twice.
+            var file = a.Archive == "file" ? Path.Combine(staging, a.Entry) : Path.Combine(work, "asset" + RegistryClient.ExtensionOf(a.Url, a.Archive));
+            // One bar for all the files of the model.
+            long before = 0;
+            IProgress<StoreProgress>? Part(long size)
             {
-                File.Move(file, Path.Combine(staging, a.Entry));
+                long from = before;
+                before += size;
+                return progress is null ? null : new Relay(p => progress.Report(p with { Fraction = (from + p.Fraction * size) / a.TotalSize }));
             }
-            else
+            await _http.DownloadAsync(a.Url, a.Size, a.Sha256, file, m.Info.Name, Part(a.Size), ct).ConfigureAwait(false);
+
+            if (a.Archive != "file")
             {
                 progress?.Report(new StoreProgress(-1, Loc.F("common.unpacking", m.Info.Name)));
                 var unpacked = Path.Combine(work, "x");
                 await Task.Run(() => ArchiveUnpacker.Unpack(file, a.Archive, unpacked, ct), ct).ConfigureAwait(false);
-                foreach (var keep in a.Keep)
+                var kept = a.Keep.Count > 0 ? a.Keep : Directory.GetFiles(unpacked).Select(f => Path.GetFileName(f)!).ToArray();
+                foreach (var keep in kept)
                 {
                     var src = RegistryClient.Resolve(unpacked, keep);
                     if (!File.Exists(src)) throw new StoreException(Loc.F("model_store.the_download_of_doesnt_contain", m.Info.Name, keep));
@@ -132,12 +164,14 @@ public sealed class ModelStore : IModelStore
             }
             foreach (var extra in a.Extras)
             {
-                if (!RegistryClient.IsValidId(Path.GetFileNameWithoutExtension(extra.Name)) || extra.Name.Contains('/') || extra.Name.Contains('\\'))
+                if (!IsPlainName(extra.Name))
                     throw new StoreException(Loc.F("model_store.invalid_model_id", extra.Name));
                 var dest = Path.Combine(staging, extra.Name);
-                await _http.DownloadAsync(extra.Url, extra.Size, extra.Sha256, dest, m.Info.Name, progress, ct).ConfigureAwait(false);
+                await _http.DownloadAsync(extra.Url, extra.Size, extra.Sha256, dest, m.Info.Name, Part(extra.Size), ct).ConfigureAwait(false);
             }
             if (!File.Exists(Path.Combine(staging, a.Entry))) throw new StoreException(Loc.F("model_store.the_download_of_doesnt_contain", m.Info.Name, a.Entry));
+            if (!OperatingSystem.IsWindows() && _models.Any(x => x.Program?.Download == m))
+                File.SetUnixFileMode(Path.Combine(staging, a.Entry), (UnixFileMode)0b111_101_101);
             File.WriteAllText(Path.Combine(staging, MarkerFile), a.Sha256);
 
             var final = FolderOf(m);
@@ -155,13 +189,21 @@ public sealed class ModelStore : IModelStore
         }
     }
 
-    // The download and the installed files both sit in temp / the models folder at once for a
-    // moment; checked up front for everything this install needs, with 5% headroom.
+    private sealed class Relay(Action<StoreProgress> to) : IProgress<StoreProgress>
+    {
+        public void Report(StoreProgress value) => to(value);
+    }
+
+    private static bool IsPlainName(string name)
+        => name.Length > 0 && name[0] != '.' && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+
+    // An archive and what it unpacks to exist at once for a moment; checked up front for
+    // everything this install needs, with 5% headroom.
     private void CheckFreeSpace(string id)
     {
         long need = 0;
-        foreach (var m in new[] { Find(id), id == AiModels.Runtime ? null : _runtime })
-            if (m is not null && !Installed(m)) need += m.Asset.TotalSize + m.Info.UnpackedSize;
+        foreach (var m in Parts(id).Where(p => !Installed(p)))
+            need += m.Asset.Archive == "file" ? m.Asset.TotalSize : m.Asset.TotalSize + m.Info.UnpackedSize;
         need += need / 20;
         if (FreeBytes(_root) is { } free && free < need)
             throw new StoreException(Loc.F("model_store.installing_this_model_needs_of", Mb(need), Mb(free)));

@@ -161,17 +161,44 @@ std::shared_ptr<LoadTicket> PluginLoader::request(
         fail(*t, LoadReason::FrozeNota);
         return t;
     }
-    bool stuck = false;
+    // The next service() hands it to the worker: a plug-in made on a track that is off is held
+    // before then, so not even its binary is loaded (specs/153). Behind a load that never came
+    // back there is nothing to wait for.
+    t->started_ = Clock::now();
+    if (workerStuck()) fail(*t, LoadReason::RestartRequired);
+    return t;
+}
+
+void PluginLoader::enqueueUnlessStuck(const std::shared_ptr<LoadTicket>& t) {
+    if (workerStuck()) fail(*t, LoadReason::RestartRequired);
+    else
+        enqueue(t);
+}
+
+bool PluginLoader::workerStuck() const {
+    const std::lock_guard<std::mutex> lock(state_->mx);
+    return state_->stuck;
+}
+
+void PluginLoader::hold(const std::shared_ptr<LoadTicket>& t) {
+    if (!t || t->state_ == LoadState::Failed || t->state_ == LoadState::Unloaded) return;
+    std::vector<std::shared_ptr<LoadTicket>> behind;
     {
         const std::lock_guard<std::mutex> lock(state_->mx);
-        stuck = state_->stuck;
+        t->gaveUp_ = true;
+        state_->queue.erase(std::remove(state_->queue.begin(), state_->queue.end(), t), state_->queue.end());
+        state_->loaded.erase(std::remove(state_->loaded.begin(), state_->loaded.end(), t), state_->loaded.end());
+        if (state_->current == t) behind = poisonLocked();
     }
-    if (stuck) {
-        fail(*t, LoadReason::RestartRequired);
-        return t;
-    }
-    enqueue(t);
-    return t;
+    state_->cv.notify_one();
+    t->state_ = LoadState::Unloaded;
+    t->reason_ = LoadReason::None;
+    t->reasonArg_.clear();
+    for (auto& q : behind) fail(*q, LoadReason::RestartRequired);
+}
+
+void PluginLoader::resume(const std::shared_ptr<LoadTicket>& t) {
+    if (t && t->state_ == LoadState::Unloaded && t->finish) enqueueUnlessStuck(t);
 }
 
 void PluginLoader::enqueue(const std::shared_ptr<LoadTicket>& t) {
@@ -289,6 +316,9 @@ PluginLoader::Serviced PluginLoader::service() {
     std::vector<std::shared_ptr<LoadTicket>> ready;
     std::vector<std::shared_ptr<LoadTicket>> behind;
     std::shared_ptr<LoadTicket> current;
+    for (size_t i = 0; i < active_.size(); ++i)
+        if (auto t = active_[i].lock(); t && t->attempt_ == 0 && t->state_ == LoadState::Waiting && t->finish)
+            enqueueUnlessStuck(t);
     {
         const std::lock_guard<std::mutex> lock(state_->mx);
         ready.swap(state_->loaded);
@@ -342,7 +372,9 @@ PluginLoader::Serviced PluginLoader::service() {
 int32_t PluginLoader::pending() const {
     int32_t n = 0;
     for (const auto& w : active_) {
-        if (auto t = w.lock(); t && t->state_ != LoadState::Loaded && t->state_ != LoadState::Failed) ++n;
+        if (auto t = w.lock(); t && (t->state_ == LoadState::Waiting || t->state_ == LoadState::Loading ||
+                                        t->state_ == LoadState::NotResponding))
+            ++n;
     }
     return n;
 }
@@ -360,7 +392,7 @@ void PluginLoader::act(const std::shared_ptr<LoadTicket>& t, LoadAction a) {
         break;
     case LoadAction::GiveUp:
     case LoadAction::Abandon: {
-        if (t->state_ == LoadState::Loaded || t->state_ == LoadState::Failed) break;
+        if (t->state_ == LoadState::Loaded || t->state_ == LoadState::Failed || t->state_ == LoadState::Unloaded) break;
         std::vector<std::shared_ptr<LoadTicket>> behind;
         {
             const std::lock_guard<std::mutex> lock(state_->mx);
@@ -376,14 +408,7 @@ void PluginLoader::act(const std::shared_ptr<LoadTicket>& t, LoadAction a) {
     }
     case LoadAction::TryAgain: {
         if (t->state_ != LoadState::Failed || !t->finish) break;
-        bool stuck = false;
-        {
-            const std::lock_guard<std::mutex> lock(state_->mx);
-            stuck = state_->stuck;
-        }
-        if (stuck) fail(*t, LoadReason::RestartRequired);
-        else
-            enqueue(t);
+        enqueueUnlessStuck(t);
         break;
     }
     }

@@ -591,7 +591,7 @@ files are JSON and never go through it.
 
 - The unit follows a **thin space**: `4.6 s`, `−3.3 dB`, `72 %` (` ` in source).
 - **Minus is U+2212** on every number shown, scale and tick labels included (the mixer
-  scale reads `+6 · 0 · −12 · −48`). A literal typed with a hyphen-minus (`"-12"`) fails
+  scale reads `+3.5 · 0 · −12 · −48`). A literal typed with a hyphen-minus (`"-12"`) fails
   `RunNumbers`.
 - A plus only where the sign matters: `+0.8 dB`.
 - **Ranges take an en dash** (U+2013): closed between plain numbers or note names
@@ -902,6 +902,11 @@ quantize strength. A flat bar with its value written inside.
   and a vertical drag still works as on a knob (up increases, full range over ~140 px);
   Shift/Ctrl/⌘ for fine, `ew-resize`, a click never jumps, double-click resets
   (track volume to 0 dB) (#1311, as the device sliders do since #115).
+- **Volume scale:** every volume fader, here and in the Mixer, places a level at the cube root
+  of its gain over the maximum (+3.5 dB): −40 dB at 19 %, −20 dB at 41 %, 0 dB at 87 %
+  (`FaderScale`, #452). The Stereo Map's volume axis shares it, and the marks
+  beside a Mixer fader (`FaderMarks`) stand level with its cap. Sends and the rest are linear;
+  a Compact strip's meter fader keeps the meter's dB scale.
 
 ### Wheels
 
@@ -1193,6 +1198,11 @@ The controls at the left of each track in the arrangement.
   reset, typed entry like the volume bar. Returns show none; groups do.
 - **Rows** default to 54; below 50 a row is compact (the name row only), from 100 large.
   The pinned Return / Master rows are one 30 px line each (name, flat slider 122, meter).
+
+A track that is off (specs/153) keeps its header, strip or column as it is and takes the unavailable
+look by colour alone (`TrackPower.DimWhenShown`): text in ink 4, the colour bar in `Rule`, lit keys back
+on the well, clips and slots under the veil of a deactivated clip. The power icon (`GlyphKind.Power`,
+ink 2) stands before the name only while the track is off.
 
 ### Clip
 

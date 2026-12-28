@@ -49,6 +49,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     bool remove(int32_t trackId);
     bool removeMany(const int32_t* ids, int32_t count);
     bool move(int32_t trackId, int32_t toIndex);
+    bool setActive(const int32_t* ids, int32_t count, bool on); // specs/153: one undo step
 
     int32_t createGroup(const int32_t* ids, int32_t count);
     bool ungroup(int32_t groupId);

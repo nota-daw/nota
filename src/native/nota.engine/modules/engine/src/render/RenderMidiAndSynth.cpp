@@ -447,6 +447,7 @@ int EngineRuntime::liveNotesFor(const Track& t, bool untargeted, bool targeted, 
 }
 
 bool EngineRuntime::takesLiveEvent(const Track& t, const MidiEvent& e) const {
+    if (t.off) return false; // specs/153: neither the keyboard nor an event addressed to it
     if (e.trackId >= 0) return e.trackId == t.id();
     return (t.armed() && passesMidiInput(t, e)) || t.id() == auditionTrackId_.load(std::memory_order_relaxed);
 }
@@ -613,6 +614,34 @@ void EngineRuntime::prepareSessionMidi(Graph* g, int32_t frames, double blockSta
     }
 }
 
+// A track that is off (specs/153): what it held is released once, then it costs nothing. The
+// instrument hears the release even where the MIDI pre-pass is skipped, so no note is left
+// sounding for the moment it comes back.
+void EngineRuntime::restOffTrack(Track& t) {
+    t.setMeter(0, 0, 0, 0);
+    if (t.liveHeld->offReleased) return;
+    t.liveHeld->offReleased = true;
+    t.tailQuiet() = -1;
+    if (t.instrument) {
+        if (t.instrument->kind() == devices::ExternalMidi::kKind)
+            static_cast<devices::ExternalMidi&>(*t.instrument).setSilenced(true);
+        t.instrument->allNotesOff();
+        releaseHeldControllers(*t.instrument);
+    }
+    if (t.sessionPlayer) t.sessionPlayer->articulationReleases.count = 0;
+    if (t.type() != TrackType::Instrument) return;
+    auto& live = *t.liveHeld;
+    live.forgetRouted();
+    live.resetMidiOutput();
+    live.applyMidiOutputReset();
+    live.clearMidiKey();
+    live.expressivePitches = {};
+    live.expressivePitchesStart = {};
+    live.outputHasControls = live.outputStartHasControls = false;
+    for (auto& md : t.midiEffects)
+        if (md) md->reset();
+}
+
 void EngineRuntime::computeBlockMidi(
     Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive) {
     const size_t nt = g ? g->tracks.size() : 0;
@@ -646,6 +675,12 @@ void EngineRuntime::computeBlockMidi(
         }
         const bool workerOwnsInstrument = hybridActive && hybrid_->isRtBlockWorkerServed(i, t.id());
         if (workerOwnsInstrument && !t.midiEffects.empty()) continue; // a graph edit may still be reclaiming the worker
+        if (t.off) { // specs/153: no notes, no MIDI effects, nothing held for a receiver to follow
+            restOffTrack(t);
+            if (rs_->blockMidiStart[i].mask) rs_->blockMidiStart[i] = {};
+            rs_->blockMidiStartSerial[i] = 0;
+            continue;
+        }
         // The worker caches audio ahead of this callback. Keep the source's
         // current note/controller book in audible time for a new MIDI cable.
         // Scheduling a track without MIDI FX doesn't step any shared processors.
@@ -814,7 +849,7 @@ void EngineRuntime::feedMidiKey(Graph* g, Device& d, int32_t srcTrackId, bool me
     const size_t nt = std::min(g->tracks.size(), rs_->blockMidiN.size());
     auto feedAt = [&](size_t j) {
         const auto& source = *g->tracks[j];
-        const bool playable = source.type() == TrackType::Instrument && !(source.frozen() && source.frozenBuf);
+        const bool playable = source.type() == TrackType::Instrument && source.sendsMidi();
         if (measure && keyActivityBlock_ && playable && rs_->blockMidiN[j] > 0) d.keyActivity.observeMidi();
         d.feedMidiKeyBlock(
             {srcTrackId, rs_->blockMidi[j].data(), rs_->blockMidiN[j], playable ? &rs_->blockMidiStart[j] : nullptr,
@@ -1043,7 +1078,7 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
                         const auto& source = *g->tracks[j];
                         if (source.id() == owner.track && source.routingIdentity() == owner.identity &&
                             source.liveHeld->blockOutputEpoch == owner.epoch &&
-                            source.type() == TrackType::Instrument && !(source.frozen() && source.frozenBuf)) {
+                            source.type() == TrackType::Instrument && source.sendsMidi()) {
                             found = true;
                             break;
                         }
@@ -1068,8 +1103,8 @@ void EngineRuntime::gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, Ex
         const auto& source = *g->tracks[j];
         const bool self = &source == &t;
         if (self && captureInput) continue;
-        if (!self && (!books || !t.hasMidiSource(source.id()) || source.type() != TrackType::Instrument ||
-                         (source.frozen() && source.frozenBuf)))
+        if (!self &&
+            (!books || !t.hasMidiSource(source.id()) || source.type() != TrackType::Instrument || !source.sendsMidi()))
             continue;
         auto* owner = &merge.local;
         if (!self) {

@@ -49,17 +49,20 @@ public partial class MainWindow
         bool linked = LinkForSource(trackId) is not null || LinkForFrozen(trackId) is not null;
         bool freezable = IsFreezable(trackId) && !linked;
         FreezeBtn.IsVisible = freezable;
+        FreezeBtn.IsEnabled = Engine.Tracks.FindById(trackId) is not { IsOff: true, IsFrozen: false };
         UpdateLiveFreezeButtons(trackId);
         EnsureLiveFreezeMenu();
         if (!freezable) return;
 
         bool frozen = Engine.Tracks.FindById(trackId)?.IsFrozen ?? false;
         FreezeLabel.Text = frozen ? Loc.T("main.freeze.frozen") : Loc.T("common.freeze");
-        IBrush idle = NotaPalette.TextSecondary;
-        FreezeIcon.Foreground = frozen ? IceBrush : idle;
-        FreezeLabel.Foreground = frozen ? IceBrush : idle;
+        PaintHeaderKey(FreezeIcon, FreezeLabel, FreezeBtn.IsEnabled);
+        if (frozen) FreezeIcon.Foreground = FreezeLabel.Foreground = IceBrush;
         EnsureFreezeMenu();
     }
+
+    private static void PaintHeaderKey(Glyph icon, TextBlock label, bool enabled)
+        => icon.Foreground = label.Foreground = enabled ? NotaPalette.TextSecondary : NotaPalette.TextDisabled;
 
     // Dim the device chain while frozen — its instrument/devices are inactive until unfreeze.
     private void ApplyFrozenChainDim(int trackId)
@@ -69,7 +72,8 @@ public partial class MainWindow
         // to wake it). An open edit session leaves the chain fully interactive.
         bool inPlace = IsFreezable(trackId) && (Engine.Tracks.FindById(trackId)?.IsFrozen ?? false);
         bool sleeping = LinkForSource(trackId) is { State: LinkState.Frozen };
-        bool dim = inPlace || sleeping;
+        bool off = Engine.Tracks.FindById(trackId)?.IsOff == true;   // specs/153: seen and kept, never edited
+        bool dim = inPlace || sleeping || off;
         // Undim only what this dimmed: a pass over a chain that was never dimmed would wipe
         // the off look its own cards keep (a bypassed device, an oscillator switched off).
         if (!dim && !_chainDimmed) return;
@@ -78,8 +82,16 @@ public partial class MainWindow
         // The undim pass also lifts the off looks the cards keep for themselves; rebuilding
         // the cards gives each its own state back.
         if (!dim) _deviceChain.Refresh();
+        // New cards have no content of their own until they are laid out: dim that too.
+        else Avalonia.Threading.Dispatcher.UIThread.Post(
+            KeepChainDim, Avalonia.Threading.DispatcherPriority.Loaded);
     }
     private bool _chainDimmed;
+
+    private void KeepChainDim()
+    {
+        if (_chainDimmed && _deviceChain is not null) Inactive.Set(_deviceChain, true);
+    }
 
     private void EnsureFreezeMenu()
     {
@@ -181,6 +193,8 @@ public partial class MainWindow
         }
 
         if (!IsFreezable(trackId)) return items;
+        // Nothing plays on a track that is off, so there is nothing to freeze (specs/153).
+        if (Engine.Tracks.FindById(trackId) is { IsOff: true, IsFrozen: false }) return items;
         if (Engine.Tracks.FindById(trackId)?.IsFrozen ?? false)
         {
             items.Add(new(Loc.T("main.freeze.unfreeze_track"), GlyphKind.Freeze,
@@ -210,7 +224,7 @@ public partial class MainWindow
     {
         var items = new List<Control>();
         var plain = trackIds.Where(id => IsFreezable(id) && LinkForSource(id) is null && LinkForFrozen(id) is null).ToList();
-        var live = plain.Where(id => !(Engine.Tracks.FindById(id)?.IsFrozen ?? false)).ToList();
+        var live = plain.Where(id => Engine.Tracks.FindById(id) is { IsFrozen: false, IsOff: false }).ToList();
         var frozen = plain.Where(id => Engine.Tracks.FindById(id)?.IsFrozen ?? false).ToList();
         if (live.Count > 0)
             items.Add(MenuKit.Item(live.Count == 1 ? Loc.T("main.freeze.freeze_track") : Loc.F("main.freeze.freeze_tracks", live.Count), GlyphKind.Freeze,

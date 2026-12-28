@@ -209,7 +209,7 @@ void SessionOps::launchSlotImpl(
     auto& sp = *t.sessionPlayer;
     const bool inRange = scene >= 0 && scene < static_cast<int32_t>(t.sessionSlots.size());
     const bool hasClip = inRange && t.sessionSlots[static_cast<size_t>(scene)].hasClip;
-    if (!hasClip || !sessionLaunchable(t)) {
+    if (!hasClip || !sessionLaunchable(t) || t.off) { // a track that is off launches nothing (specs/153)
         if (fromScene && inRange && !t.sessionSlots[static_cast<size_t>(scene)].stopButton) return;
         sp.requestStop(gen, quantOverride);
         return;

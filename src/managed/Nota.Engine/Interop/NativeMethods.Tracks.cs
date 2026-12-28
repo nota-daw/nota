@@ -215,6 +215,18 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_track_get_edit_link")]
     internal static partial int TrackGetEditLink(EngineHandle engine, int trackId);
 
+    [LibraryImport(Library, EntryPoint = "nota_engine_set_tracks_active")]
+    internal static partial EngineResult SetTracksActive(EngineHandle engine, [In] int[] trackIds, int n, int on);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_get_active")]
+    internal static partial int TrackGetActive(EngineHandle engine, int trackId);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_is_off")]
+    internal static partial int TrackIsOff(EngineHandle engine, int trackId);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_loading_plugins")]
+    internal static partial int TrackLoadingPlugins(EngineHandle engine, int trackId);
+
     [LibraryImport(Library, EntryPoint = "nota_track_copy")]
     internal static partial EngineResult TrackCopy(EngineHandle engine, int trackId);
 
