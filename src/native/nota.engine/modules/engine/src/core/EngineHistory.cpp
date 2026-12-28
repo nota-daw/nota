@@ -81,11 +81,14 @@ void EngineRuntime::pushUndo() {
 }
 
 // Drop the oldest steps over the limit. Not in an open group: its entries are one user action, so
-// they count once endUndoGroup has combined them (#1551). Whatever marks a place in the history
+// they count once endUndoGroup has combined them (#1551). An open gesture's entries wait for
+// endMixGesture the same way, but only up to twice the limit: a gesture whose end never comes (a
+// plug-in's window) must not let the history grow for good. Whatever marks a place in the history
 // moves with it: the take (specs/078), the Session pass (#971), the open gestures.
 void EngineRuntime::limitUndoHistory() {
-    if (undoGroupDepth_ > 0 || undoStack_.size() <= kMaxUndoDepth) return;
-    const size_t over = undoStack_.size() - kMaxUndoDepth;
+    const size_t most = mixGestures_.empty() ? kMaxUndoDepth : 2 * kMaxUndoDepth;
+    if (undoGroupDepth_ > 0 || undoStack_.size() <= most) return;
+    const size_t over = undoStack_.size() - most;
     undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(over));
     const auto shift = [over](size_t& mark) { mark -= std::min(mark, over); };
     shift(takeAttempt_.undoBase);
@@ -467,6 +470,11 @@ void EngineRuntime::endMixGesture(int32_t handle) {
     if (it == mixGestures_.end()) return;
     OpenMixGesture g = std::move(*it);
     mixGestures_.erase(it);
+    recordMixGesture(g);
+    limitUndoHistory(); // also when the gesture itself adds no step: it held the limit back
+}
+
+void EngineRuntime::recordMixGesture(OpenMixGesture& g) {
     if (historySuspended()) return; // specs/127 R5
     std::vector<MixChange> changes;
     for (auto& c : g.targets) {
@@ -502,7 +510,6 @@ void EngineRuntime::endMixGesture(int32_t handle) {
         return;
     }
     undoStack_.push_back({nullptr, std::move(changes)});
-    limitUndoHistory();
     redoStack_.clear();
 }
 

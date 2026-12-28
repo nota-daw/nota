@@ -14,13 +14,17 @@ The history limit now applies once per user action. `limitUndoHistory` is the on
 old steps: it does nothing while a group is open, and `endUndoGroup` calls it after combining the
 group's entries. A cancelled group drops nothing.
 
+An open mix gesture holds the limit back too, until the last open one ends: the graph edits made in
+it become part of its step (found in review of the pull request). Its end may never come, from a
+plug-in's window for example, so until then the history is held to twice the limit.
+
 ## Changes
 
 | File | Change |
 | --- | --- |
-| `core/EngineHistory.cpp` | `limitUndoHistory`, used by `pushUndo` and `endMixGesture`. Moves the marks of the take, the Session pass and the open gestures |
+| `core/EngineHistory.cpp` | `limitUndoHistory`, used by `pushUndo` and `endMixGesture`; `recordMixGesture` split out of the latter, so the limit applies however the gesture ends. Moves the marks of the take, the Session pass and the open gestures |
 | `core/EngineLifecycle.cpp` | `combineUndoGroup` split out of `endUndoGroup`; `cancelUndoGroup` uses it without the limit |
-| `core/EngineRuntime.h` | The two declarations |
+| `core/EngineRuntime.h` | The declarations |
 | `devices/EngineDeviceParams.cpp`, `devices/EngineDevices.cpp` | Use `limitUndoHistory` instead of their own copies |
 | `CHANGELOG.md` | Fixed entry |
 

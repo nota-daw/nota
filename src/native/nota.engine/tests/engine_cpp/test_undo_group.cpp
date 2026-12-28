@@ -6,6 +6,7 @@
 
 #include "nota/engine/NotaEngine.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -176,6 +177,63 @@ TEST_CASE("Full history: a gesture is one step with the graph edits made in it")
     REQUIRE(eng.history().undo());
     CHECK(eng.tracks().count() == count);
     CHECK_THAT(volumeOf(tracks[0]), WithinAbs(0.8f, 1e-6f));
+    CHECK(undoAll(eng) == std::min(steps, kDepth - 1));
+}
+
+TEST_CASE("Full history: the limit waits for open gestures and applies when the last one ends") {
+    nota::Engine eng;
+    auto tracks = addTracks(eng, 2);
+    fill(eng, 200);
+    const int32_t count = eng.tracks().count();
+    auto history = eng.history();
+    const auto open = [&](size_t i) {
+        const MixTargetSpec target{MixTargetKind::TrackVolume, tracks[i].id(), -1, -1};
+        const int32_t handle = history.beginMixGesture(&target, 1);
+        REQUIRE(handle > 0);
+        return handle;
+    };
+
+    SECTION("a gesture that moves nothing leaves its graph edits as steps of their own") {
+        const int32_t handle = open(0);
+        for (int32_t i = 0; i < 3; ++i) eng.tracks().addAudio();
+        history.endMixGesture(handle);
+        CHECK(undoAll(eng) == kDepth);
+        CHECK(eng.tracks().count() == count);
+    }
+    SECTION("a gesture whose end never comes does not let the history grow for good") {
+        open(0);
+        for (int32_t i = 0; i < 3 * kDepth; ++i) eng.tracks().addAudio();
+        CHECK(undoAll(eng) == 2 * kDepth);
+    }
+    SECTION("two gestures at once") {
+        const int32_t outer = open(0);
+        eng.tracks().addAudio();
+        const int32_t inner = open(1);
+        eng.tracks().addAudio();
+        tracks[1].setVolume(0.3f);
+        history.endMixGesture(inner);
+        eng.tracks().addAudio();
+        tracks[0].setVolume(0.3f);
+        history.endMixGesture(outer);
+        REQUIRE(history.undo());
+        CHECK(eng.tracks().count() == count);
+        for (auto& t : tracks) CHECK_THAT(volumeOf(t), WithinAbs(0.8f, 1e-6f));
+        CHECK(undoAll(eng) == kDepth - 1);
+    }
+    SECTION("a group inside a gesture") {
+        const int32_t handle = open(0);
+        history.beginGroup();
+        gesture(eng, tracks[1], 0.3f);
+        eng.tracks().addAudio();
+        history.endGroup();
+        eng.tracks().addAudio();
+        tracks[0].setVolume(0.3f);
+        history.endMixGesture(handle);
+        REQUIRE(history.undo());
+        CHECK(eng.tracks().count() == count);
+        for (auto& t : tracks) CHECK_THAT(volumeOf(t), WithinAbs(0.8f, 1e-6f));
+        CHECK(undoAll(eng) == kDepth - 1);
+    }
 }
 
 // The same with room in the history and without: a take's own steps start where it started.

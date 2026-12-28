@@ -14,9 +14,10 @@
 | Check | Result | Notes |
 | --- | --- | --- |
 | New native tests, before the fix | fail | 113, 125, 124, 120, 111 and 0 steps, see the assessment. The gesture test was added with the fix and not run without it |
+| Gesture tests added in review, before the gesture part of the fix | fail | 125, 125 and 126 steps left, expected 127 |
 | Arp check, before the fix | fail | 128 -> 113 |
 | New native tests and Arp check, after the fix | pass | Arp: 16 steps moved, one Undo, 128 -> 128 |
-| Native tests (`ctest`) | pass | 135 of 135 |
+| Native tests (`ctest`) | pass | 136, none failed; one measurement test is skipped by default |
 | `scripts/build-win.ps1` | one failure | Stops at the smoke test, below. The scan checks after it and part 2 were run separately and pass |
 | Smoke test, two runs | one failure | "renders stay quick": `fusion/Glass impact` 1703 and 1563 ms of CPU time, limit 1500 |
 | That preset alone, engine with and without the fix | same | About 1500 to 1650 ms after the first render, on both. "Without" is the build of the ARA2 branch (7323f05b) |

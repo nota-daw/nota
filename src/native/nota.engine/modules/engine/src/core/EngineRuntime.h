@@ -521,6 +521,7 @@ class EngineRuntime {
     static void mergeMix(std::vector<MixChange>& into, const std::vector<MixChange>& later);
     static constexpr size_t kMaxUndoDepth = 128;
     void limitUndoHistory();
+    void recordMixGesture(OpenMixGesture& g); // its step in the history, if it changed anything
     void combineUndoGroup();
     int32_t undoGroupDepth_ = 0;
     int32_t historySuspend_ = 0;
