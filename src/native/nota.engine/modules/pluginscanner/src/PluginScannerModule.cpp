@@ -118,11 +118,15 @@ int runScannerWorker(int argc, char** argv) {
     }
 
     const std::string formatName = argv[1];
-    if (formatName == "CLAP") detail::registerClapFormatBackend(PluginFormatRegistry::instance());
+    // A worker probes one format and exits. Only JUCE formats need the JUCE format manager.
+    PluginFormatRegistry registry;
+    if (formatName == "CLAP") detail::registerClapFormatBackend(registry);
+    else if (formatName == "VST2")
+        detail::registerVst2FormatBackend(registry);
     else
-        registerBuiltinFormatBackends();
+        detail::registerJuceFormatBackends(registry);
     const std::string candidateId = argv[2];
-    const auto backend = PluginFormatRegistry::instance().find(formatName);
+    const auto backend = registry.find(formatName);
     if (!backend) {
         std::cerr << "unknown format: " << formatName << '\n';
         return 3;
