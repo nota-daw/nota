@@ -37,6 +37,26 @@ public class DisplayTests
         else Assert.Equal(last, Assert.Single(saved));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReturningKeepsWhatWasAcceptedBefore(bool picked)
+    {
+        var before = new AccentChoice("aqua");
+        var first = new AccentChoice(Accent.Custom, 0x123456);
+        var live = new List<AccentChoice>();
+        var saved = new List<AccentChoice>();
+        var preview = new AccentPreview(before, live.Add);
+        if (picked) preview.Accept(first);
+        var held = preview.Current;
+        preview.Accept(new AccentChoice(Accent.Custom, 0xabcdef));
+        preview.Return(held);
+        Assert.Equal(picked ? first : before, live.Last());
+        preview.Close(false, saved.Add);
+        Assert.Equal(picked ? first : before, live.Last());
+        Assert.Equal(picked ? [first] : [], saved);
+    }
+
     [Fact]
     public void GraphicsRestartComparesEffectiveChoices()
     {
