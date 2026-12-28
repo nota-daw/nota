@@ -983,7 +983,7 @@ public sealed partial class ArrangementView : UserControl
         {
             if (!live.Tracks.TryGetSnapshot(i, out var ti)) continue;
             // Follow the live (automated) value; don't fight the user mid-drag.
-            if (_volFaders.TryGetValue(ti.Id, out var f) && !f.Dragging && Math.Abs(f.Value - ti.Volume) > 1e-3) f.Value = ti.Volume;
+            if (_volFaders.TryGetValue(ti.Id, out var f) && !f.Dragging && FaderScale.Moved(f.Value, ti.Volume)) f.Value = ti.Volume;
             if (_panBars.TryGetValue(ti.Id, out var p) && !p.Dragging && Math.Abs(p.Pan - ti.Pan) > 1e-3)
                 p.Pan = ti.Pan;
             if (_footerFaders.TryGetValue(ti.Id, out var rf))
@@ -1005,14 +1005,14 @@ public sealed partial class ArrangementView : UserControl
     // (Mixer, MST, MCP, automation, project load) — unless the user is dragging it.
     private static void FollowVolume(MiniFader? fader, TextBlock? db, double volume)
     {
-        if (fader is null || fader.Dragging || Math.Abs(fader.Value - volume) <= 1e-3) return;
+        if (fader is null || fader.Dragging || !FaderScale.Moved(fader.Value, volume)) return;
         fader.Value = volume;
         if (db is not null) db.Text = VolumeDbText(volume);
     }
 
     private static void FollowVolume(MiniFader? fader, double volume)
     {
-        if (fader is null || fader.Dragging || Math.Abs(fader.Value - volume) <= 1e-3) return;
+        if (fader is null || fader.Dragging || !FaderScale.Moved(fader.Value, volume)) return;
         fader.Value = volume;
     }
 
@@ -2495,7 +2495,7 @@ public sealed partial class ArrangementView : UserControl
 
         // Volume: the value bar with its value written inside. Double-click resets to 0 dB.
         var track = _engine?.Tracks.FindById(t.Id);
-        var fader = new MiniFader(t.Volume) { VerticalAlignment = VerticalAlignment.Center, Default = 1.0, Text = VolumeDbText };
+        var fader = new MiniFader(t.Volume) { Volume = true, VerticalAlignment = VerticalAlignment.Center, Default = 1.0, Text = VolumeDbText };
         // One undo step per drag / reset (specs/009): opened before the automation write so a
         // recorded lane and the value undo together, closed after it.
         var volUndo = _engine is { } engine ? new MixGesture(engine.Mixer, MixGestureTarget.Volume(t.Id)) : null;
@@ -3400,7 +3400,7 @@ public sealed partial class ArrangementView : UserControl
             Margin = new Thickness(6, 0, 0, 0),
         };
         db = dbText;
-        fader = new MiniFader(volume) { VerticalAlignment = VerticalAlignment.Center, Default = 1.0, Text = VolumeDbText };
+        fader = new MiniFader(volume) { Volume = true, VerticalAlignment = VerticalAlignment.Center, Default = 1.0, Text = VolumeDbText };
         // One undo step per drag / reset (specs/009): the master row targets the master volume.
         var track = _engine?.Tracks.FindById(trackId);
         var undo = _engine is { } ue

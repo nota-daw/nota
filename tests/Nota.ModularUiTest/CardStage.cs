@@ -24,6 +24,10 @@ internal sealed class CardStage : IDisposable
     private bool _again;
     private Point _pressed;
 
+    /// <summary>--pixels: compare whole pictures too. It is slow, so neither the build scripts nor CI ask for it;
+    /// run it by hand, on one suite, when its drawing is in doubt.</summary>
+    public static readonly bool Pixels = Environment.GetCommandLineArgs().Contains("--pixels");
+
     // Without a desktop a tooltip lies in the window itself, over the card, and takes the next press.
     private const string NoTips = "no tips";
     static CardStage() => ToolTip.ToolTipOpeningEvent.AddClassHandler<Control>((c, e) => e.Cancel |= TopLevel.GetTopLevel(c) is Window { Tag: NoTips });

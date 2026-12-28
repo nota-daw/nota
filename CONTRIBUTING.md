@@ -264,6 +264,12 @@ run a single class. An empty selection fails the run.
 The build scripts run xUnit before the smoke test (`tests/Nota.SmokeTest`), which drives the engine
 end-to-end through the C ABI. **It must pass before you open a pull request.**
 
+Comparing whole pictures of the interface pixel by pixel is slow, so the build scripts and CI
+leave it out, and a pull request does not need it. To run it by hand, add `--pixels` to
+`--synth-views`, `--effect-views`, `--themes` or `--meters`:
+`dotnet run --project tests/Nota.ModularUiTest -c Release -- --synth-views --pixels`.
+Do not add new checks of this kind to the default run.
+
 ## Branches
 
 - **`develop`** is where work lands. Maintainers can commit directly when they choose

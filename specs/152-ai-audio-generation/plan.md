@@ -48,8 +48,8 @@ processor). Other platforms show that generation is not available there.
 | VI Docs | CHANGELOG, FEATURES, nota-docs, shortcuts |
 | VII Spec and mockup first | Done |
 
-**Open outside the code**: the team's confirmation of the Flash license (spec, Assumptions), and
-publishing the generator programs. Both are listed in [quickstart.md](quickstart.md) § Before release.
+**Settled outside the code on 2026-12-27**: the team keeps Flash as the default (spec, Assumptions), and
+the generator programs are published. Both are listed in [quickstart.md](quickstart.md) § Before release.
 
 ## Project Structure
 

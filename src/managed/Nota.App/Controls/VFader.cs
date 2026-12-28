@@ -9,11 +9,11 @@ using Avalonia.Media;
 
 namespace Nota.App;
 
-/// <summary>Thin vertical fader (0..1.5) with drag + automation-write gestures.
+/// <summary>Thin vertical volume fader (a gain, placed by <see cref="FaderScale"/>) with drag + automation-write gestures.
 /// Extracted from MixerView (R2-3); self-contained.</summary>
 internal sealed class VFader : Control
 {
-    private const double CapH = 14, Max = 1.5;
+    private const double CapH = 14, Max = FaderScale.Max;
     private static readonly IBrush Track = NotaPalette.BgSunken;
     private static readonly IBrush Cap = NotaPalette.SurfaceHover;
     private static readonly IPen CapBorder = new Pen(NotaPalette.TextDisabled, 1);
@@ -34,13 +34,13 @@ internal sealed class VFader : Control
     /// <summary>The fader as a typeable value; <paramref name="fmt"/> is its read-out at a value
     /// (0..1.5), <paramref name="def"/> the value a double-click restores.</summary>
     internal ValueField EntryField(string name, Func<double, string> fmt, double? def)
-        => new(name, () => _value / Max, n => fmt(n * Max), n => Set(n * Max),
-            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), def is { } d ? Math.Clamp(d, 0, Max) / Max : null);
+        => new(name, () => FaderScale.Frac(_value), n => fmt(FaderScale.Gain(n)), n => Set(FaderScale.Gain(n)),
+            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), def is { } d ? FaderScale.Frac(d) : null);
 
     private void Set(double v)
     {
         v = Math.Clamp(v, 0, Max);
-        if (Math.Abs(v - _value) < 1e-9) return;
+        if (v == _value) return;
         _value = v; InvalidateVisual(); ValueChanged?.Invoke(v);
     }
 
@@ -58,10 +58,13 @@ internal sealed class VFader : Control
         if (!_grab.Held) return;
         double h = Bounds.Height - CapH; if (h <= 0) return;
         bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-        Set(_startV + (_startY - e.GetPosition(this).Y) / h * Max / (fine ? 10 : 1));
+        Set(FaderScale.Gain(FaderScale.Frac(_startV) + (_startY - e.GetPosition(this).Y) / h / (fine ? 10 : 1)));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
+
+    /// <summary>Where the middle of the cap stands at a gain, on a fader <paramref name="height"/> high.</summary>
+    internal static double CapMiddle(double gain, double height) => (height - CapH) * (1 - FaderScale.Frac(gain)) + CapH / 2;
 
     /// <summary>The unavailable look (<see cref="Inactive"/>).</summary>
     public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
@@ -72,8 +75,7 @@ internal sealed class VFader : Control
         AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height, cx = w / 2;
         ctx.DrawRectangle(Track, null, new Rect(cx - 2, 0, 4, h), NotaRadius.FineValue, NotaRadius.FineValue);
-        double frac = _value / Max;
-        double capY = (h - CapH) * (1 - frac);
+        double capY = CapMiddle(_value, h) - CapH / 2;
         var cap = new Rect(cx - 13, capY, 26, CapH);
         ctx.DrawRectangle(_dim ? NotaPalette.SurfaceCard : Cap, CapBorder, cap, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
         ctx.FillRectangle(_dim ? NotaPalette.TextDisabled : _capLine, new Rect(cx - 9, capY + 5, 18, 2));
