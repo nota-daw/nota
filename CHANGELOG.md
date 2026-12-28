@@ -152,6 +152,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Colour picker** (#1247). **Esc** during a drag puts the colour back, and a drag that another window interrupts
+  is over instead of going on with the next move. For an accent of your own, that is the accent you had before the drag.
 - **Progress windows and menus** (#1247). The close button of a progress window no longer hides it while an export
   still runs: it cancels the work where that is possible, and the window stays until the work has stopped. In a menu
   row with several keys, such as a track's height or colour, a quick click picks the key under the pointer, and a click on the

@@ -29,6 +29,8 @@ internal sealed class ColourPicker : StackPanel
 
     /// <summary>Raised on every step of a drag, with the colour (0xRRGGBB).</summary>
     public event Action<uint>? ColourChanged;
+    /// <summary>A drag begins, before its first colour; Esc took one back, after the colour from before it.</summary>
+    public event Action? DragStarted, DragTakenBack;
 
     public ColourPicker()
     {
@@ -95,11 +97,12 @@ internal sealed class ColourPicker : StackPanel
         protected readonly ColourPicker Owner;
         private WriteableBitmap? _bmp;
         private double _builtFor = double.NaN;
-        private bool _drag;
+        private readonly ValueGrab _grab;
 
         protected Surface(ColourPicker owner)
         {
             Owner = owner;
+            _grab = new ValueGrab(this, () => { });
             Cursor = new Cursor(StandardCursorType.Cross);
             ClipToBounds = false;
         }
@@ -138,23 +141,20 @@ internal sealed class ColourPicker : StackPanel
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            _drag = true;
-            e.Pointer.Capture(this);
+            var (h, s, v) = (Owner._h, Owner._s, Owner._v);
+            if (!_grab.Take(e, () => { Owner.Picked(h, s, v); Owner.DragTakenBack?.Invoke(); })) return;
+            Owner.DragStarted?.Invoke();
             PickAt(e.GetPosition(this));
-            e.Handled = true;
         }
 
         protected override void OnPointerMoved(PointerEventArgs e)
         {
-            if (_drag) PickAt(e.GetPosition(this));
+            if (_grab.Held) PickAt(e.GetPosition(this));
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
-            if (!_drag) return;
-            _drag = false;
-            e.Pointer.Capture(null);
+            _grab.LetGo();
         }
 
         private void PickAt(Point p) =>
