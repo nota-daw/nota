@@ -33,7 +33,7 @@ Four checks of `--skins` failed on the base.
 
 Also corrected here, from the review: Esc in an Arp Groove lane (058) put all 16 steps back, so it overwrote one that a
 controller had moved meanwhile. It puts back the steps the drag moved. Its undo step covers the same ones: it counted the controller's step too, so
-a drag that was taken back still left an undo step and cleared Redo. `--midi-views` checks both, and that a drag over the whole lane costs a full history one old step, not sixteen.
+a drag that was taken back still left an undo step and cleared Redo. It also goes back to what a controller set on a step before the drag came to it. `--midi-views` checks all of it, and that a drag over the whole lane costs a full history one old step, not sixteen.
 
 ## Read, and left as it is
 

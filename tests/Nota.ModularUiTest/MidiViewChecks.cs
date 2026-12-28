@@ -184,6 +184,37 @@ internal static class MidiViewChecks
             engine.History.Undo();
             check(dragged != kept && Lanes() == kept && !engine.History.CanUndo && card.Track.Devices.GetMidiEffectParameter(0, other) == 0.75f,
                 $"Arp's velocity lane: a drag over two steps is one Undo, without the controller's step ({kept}; {dragged}; {Lanes()}; {card.Track.Devices.GetMidiEffectParameter(0, other):0.00})");
+            // The controller moves a step first, and the drag reaches it afterwards: that value is the one to go back to.
+            var next = at + new Vector(card.Find<ArpGrid>().Bounds.Width / 16, 40);
+            foreach (bool esc in new[] { true, false })
+            {
+                engine.History.Clear();
+                engine.Tracks.AddInstrument();
+                engine.History.Undo();
+                card.Press(at);
+                card.Track.Devices.SetMidiEffectParameter(0, ArpGrid.LVel + 1, esc ? 0.3f : 0.35f);
+                string set = Lanes().Split(' ')[1];
+                card.Move(next);
+                string there = Lanes().Split(' ')[1];
+                if (esc) card.Esc();
+                card.Release(next);
+                bool redo = engine.History.CanRedo;
+                if (!esc) engine.History.Undo();
+                check(there != set && Lanes().Split(' ')[1] == set && !engine.History.CanUndo && redo == esc,
+                    $"Arp's velocity lane: {(esc ? "Esc" : "Undo")} goes back to what a controller set before the drag came ({set}; {there}; {Lanes()}; undo {engine.History.CanUndo}, redo {redo})");
+            }
+            card.Track.Devices.SetMidiEffectParameter(0, ArpGrid.LVel + 1, 0.8f);
+            // Another finger picks another lane: what the drag does there is undone too.
+            engine.History.Clear();
+            var before2 = Values(card.Track);
+            card.Press(at);
+            card.Find<ArpGrid>().LaneIndex = 1;
+            card.Move(next);
+            card.Release(next);
+            bool both = !Values(card.Track).SequenceEqual(before2) && card.Track.Devices.GetMidiEffectParameter(0, ArpGrid.LLen + 1) != before2[ArpGrid.LLen + 1];
+            engine.History.Undo();
+            check(both && Values(card.Track).SequenceEqual(before2) && !engine.History.CanUndo, $"Arp's velocity lane: one Undo for a drag that went on in another lane ({both})");
+            card.Find<ArpGrid>().LaneIndex = 0;
             // With a full history the whole lane costs one old step, as any edit does.
             int Undoable() { int n = 0; while (engine.History.CanUndo && engine.History.Undo()) n++; return n; }
             void Fill() { engine.History.Clear(); for (int i = 0; i < 200; i++) MixEdit.Step(engine.Mixer, () => engine.Mixer.SetMasterVolume(i % 2 == 0 ? 0.5f : 0.6f), MixGestureTarget.Master); }
