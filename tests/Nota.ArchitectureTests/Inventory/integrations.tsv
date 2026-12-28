@@ -1,6 +1,6 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/Assistant/AssistantFocus.cs	AssistantFocus	052-assistant	added	verified	AssistantFocus	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
-src/managed/Nota.App/Assistant/AssistantTools.cs	AssistantTools	052-assistant	seed	verified	AssistantTools	SmokeTest (AssistantToolTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/AssistantTools.cs	AssistantTools	064-tool-contracts	seed	verified	Nota.Mcp.Assistant.AssistantTools	AssistantToolTests	specs/128-avalonia-ui-refactor/evidence/tool-contracts.md	retired
 src/managed/Nota.App/Assistant/AssistantView.cs	AssistantView	052-assistant	seed	verified	AssistantRequest	AssistantUiChecks, AssistantTests	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
 src/managed/Nota.App/Assistant/AssistantView.cs	AssistantView.UiSink	052-assistant	seed	verified	AssistantRequest	AssistantUiChecks, AssistantTests	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
 src/managed/Nota.App/Assistant/ConfirmationCard.cs	ConfirmationCard	052-assistant	seed	verified	ConfirmationCard, HeldReturn	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
@@ -22,7 +22,8 @@ src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs	InstallApprovalWindow	053-exte
 src/managed/Nota.App/Mcp/McpAppServices.cs	ArrangementRefresh	053-external	seed	verified	ArrangementRefresh	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Mcp/McpAppServices.cs	AvaloniaEngineDispatch	053-external	seed	verified	AvaloniaEngineDispatch	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Mcp/McpAppServices.cs	ControllerAccess	053-external	seed	verified	ControllerAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
-src/managed/Nota.App/Mcp/McpAppServices.cs	McpService	053-external	seed	verified	McpService	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	McpService	064-tool-contracts	seed	verified	Nota.Mcp.ToolHost	ToolHostTests	specs/128-avalonia-ui-refactor/evidence/tool-contracts.md	retired
+src/managed/Nota.App/Mcp/McpAppServices.cs	McpToolServices	064-tool-contracts	seed	verified	McpToolServices	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/tool-contracts.md	extracted
 src/managed/Nota.App/Mcp/McpAppServices.cs	MidiLearnAccess	053-external	seed	verified	MidiLearnAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Mcp/McpAppServices.cs	ProjectKeyAccess	053-external	seed	verified	ProjectKeyAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Mcp/McpAppServices.cs	ProjectVersionsBridge	053-external	seed	verified	ProjectVersionsBridge	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
