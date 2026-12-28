@@ -125,6 +125,9 @@ A warped clip follows the song's tempo, stretched by the plug-in in one pass.
 - A clip is reversed, looped or repitched in Nota: the result sounds the same as without the plug-in, apart from the edits.
 - A plug-in's interface changes its size while open: Nota checks again whether it fits, but moves it only when ARA2 is next opened.
 - The system cannot show a plug-in inside Nota's window: ARA2 opens its own window instead.
+- The system can show it there but cannot cut it to a part (macOS): it is hidden while part of it is scrolled away, and opens in its own window when its place is too small for it.
+- The plug-in cannot read the edits saved in a project: the clips play without them, and they stay in the project until a version of the plug-in can.
+- A clip loops more than 16,384 times: it plays as recorded.
 - The project closes or Nota quits during analysis: it closes without waiting for the analysis to end.
 
 ## Requirements *(mandatory)*

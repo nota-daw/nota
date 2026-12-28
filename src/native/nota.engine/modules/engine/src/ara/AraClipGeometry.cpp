@@ -129,8 +129,16 @@ AraSpan araSourceSpan(const AudioClip& clip) {
     return {clip.sourceOffsetFrames, clip.sourceOffsetFrames + static_cast<double>(clip.effectiveLength())};
 }
 
+bool araCanPlay(const AudioClip& clip) noexcept {
+    constexpr double kMostRounds = 16384.0;
+    if (!clip.loop) return true;
+    const auto& region = clip.loop->region;
+    return clip.loop->duration < (region.sourceEnd - region.sourceBegin) * kMostRounds;
+}
+
 void appendAraRegions(const AudioClip& clip, const std::shared_ptr<dsp::AraVersion>& version, bool canStretch,
     const BeatClock& secondsAt, const std::vector<double>& tempoBeats, std::vector<dsp::AraRegion>& out) {
+    if (!araCanPlay(clip)) return;
     Parts parts{clip, version, out, version->audio->sampleRate(), static_cast<double>(version->audio->frames())};
     const auto* kept = clip.retainedTiming.get();
     // Seconds from the clip's start to a beat inside it, in the time the clip itself keeps.
@@ -143,13 +151,15 @@ void appendAraRegions(const AudioClip& clip, const std::shared_ptr<dsp::AraVersi
     const bool warped = clip.warpEnabled && clip.warpMarkers.size() >= 2;
     const double window = clip.warpPlayLen();
 
-    // Plays the clip from `phase` (beats into its material, seconds at `from`) for `length` seconds.
-    const auto play = [&](double phase, double phaseEnd, double from, double length) {
-        const double into = inClip(phase);
+    // Plays the clip from `phase` (beats into its material) for `length` seconds. `songAt` tells when
+    // a beat of the material sounds, `tempoCuts` cuts the material where the tempo changes.
+    const auto play = [&](double phase, double phaseEnd, double length, const BeatClock& songAt,
+                          const auto& tempoCuts) {
+        const double from = songAt(phase);
         if (!warped || !canStretch) {
             // As fast as it was recorded: a warped clip a plug-in can't stretch starts in time and
             // runs at its own tempo.
-            double begin = into * parts.rate;
+            double begin = inClip(phase) * parts.rate;
             if (warped) {
                 const double at = clip.reversed ? clip.warpPlayEndEff() - phase : clip.warpPlayStart + phase;
                 const double frame = frameAtWarpBeat(clip.warpMarkers, at);
@@ -170,30 +180,31 @@ void appendAraRegions(const AudioClip& clip, const std::shared_ptr<dsp::AraVersi
         for (size_t i = 1; i + 1 < markers; ++i)
             cut(clip.reversed ? clip.warpPlayEndEff() - clip.warpMarkers[i].beat
                               : clip.warpMarkers[i].beat - clip.warpPlayStart);
-        if (!kept)
-            for (const double b : tempoBeats) cut(b - clip.loopAnchor());
-        else if (kept->map)
-            for (const auto& p : kept->map->points) cut(p.beat - kept->originalStartBeat);
+        tempoCuts(cut);
         std::sort(cuts.begin(), cuts.end());
         for (size_t i = 0; i + 1 < cuts.size(); ++i) {
             const double a = cuts[i], b = cuts[i + 1];
-            const double start = from + inClip(a) - into;
+            const double start = songAt(a);
             const double at = clip.reversed ? clip.warpPlayEndEff() - b : clip.warpPlayStart + a;
             parts.add(frameAtWarpBeat(clip.warpMarkers, at), frameAtWarpBeat(clip.warpMarkers, at + b - a), start,
-                inClip(b) - inClip(a));
+                songAt(b) - start);
         }
     };
 
     if (clip.loop) {
-        constexpr int kMostRounds = 4096;
+        // Every repetition keeps to the song's beats, and to the tempo where it plays.
         const double duration = clip.loop->duration;
-        double at = 0.0;
-        for (int i = 0; i < kMostRounds && at < duration; ++i) {
+        for (double at = 0.0; at < duration;) {
             const auto round = clip.loop->region.occurrence(duration, at);
-            if (!round) break;
-            const double from = secondsAt(clip.startBeat + round->instanceBegin);
-            const double length = secondsAt(clip.startBeat + round->instanceEnd) - from;
-            play(round->sourceBegin, round->sourceBegin + round->instanceEnd - round->instanceBegin, from, length);
+            if (!round || round->instanceEnd <= at) break;
+            const double origin = clip.startBeat + round->instanceBegin - round->sourceBegin; // of the material
+            const double end = round->sourceBegin + round->instanceEnd - round->instanceBegin;
+            play(
+                round->sourceBegin, end, secondsAt(origin + end) - secondsAt(origin + round->sourceBegin),
+                [&](double beat) { return secondsAt(origin + beat); },
+                [&](const auto& cut) {
+                    for (const double b : tempoBeats) cut(b - origin);
+                });
             at = round->instanceEnd;
         }
         return;
@@ -201,7 +212,14 @@ void appendAraRegions(const AudioClip& clip, const std::shared_ptr<dsp::AraVersi
     const double from = kept ? kept->startSeconds : secondsAt(clip.startBeat);
     if (warped) {
         const double to = kept ? kept->endSeconds : secondsAt(clip.startBeat + window);
-        play(0.0, window, from, to - from);
+        play(
+            0.0, window, to - from, [&](double beat) { return from + inClip(beat); },
+            [&](const auto& cut) {
+                if (!kept)
+                    for (const double b : tempoBeats) cut(b - clip.loopAnchor());
+                else if (kept->map)
+                    for (const auto& p : kept->map->points) cut(p.beat - kept->originalStartBeat);
+            });
     } else {
         parts.add(whole.begin, whole.end, from, (whole.end - whole.begin) / parts.rate);
     }

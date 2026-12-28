@@ -4,6 +4,7 @@
 // EngineRuntime — clips an ARA plug-in plays (specs/155): their gain, fades and envelopes, which
 // the plug-in knows nothing about, for it to be scaled by. Audio thread.
 
+#include "ara/AraClipGeometry.h"
 #include "ara/AraOps.h"
 #include "core/EngineRuntime.h"
 #include "core/TempoMap.h"
@@ -30,7 +31,7 @@ dsp::IAraPlayer* EngineRuntime::araPlayerFor(const Track& t) const noexcept {
 
 bool EngineRuntime::araPlays(const AudioClip& clip, const dsp::IAraPlayer& player) noexcept {
     return clip.ara && clip.ara->owner == player.playerId() &&
-           clip.ara->state.load(std::memory_order_acquire) == dsp::AraClipState::Playing;
+           clip.ara->state.load(std::memory_order_acquire) == dsp::AraClipState::Playing && araCanPlay(clip);
 }
 
 void EngineRuntime::mixAraClipGain(const AudioClip& clip, float* gain, int32_t frames, double blockStart, double spb,

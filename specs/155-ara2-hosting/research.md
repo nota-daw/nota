@@ -49,7 +49,7 @@ The plug-in runs first, wherever its card stands in the chain.
 
 - Times are seconds on the same clock the plug-in gets in its play head.
 - The host block is flushed when the position jumps or playback starts, so the first samples after a start or loop are right.
-- A looped clip becomes one region per repetition.
+- A looped clip becomes one region per repetition, placed by the song's beats and stretched for the tempo where it plays, as Nota's own loops are. With more than 16,384 repetitions it gets none and plays as recorded.
 - Warp: one region per span between warp markers and tempo changes, with time stretching. Spans inside a tempo ramp are cut at each beat.
 - Reversed clips read the source backwards. Transposed clips present it at a scaled sample rate. Both are separate sources with their own edits.
 - A plug-in without time stretching gets the clip at its recorded speed, from the clip's start and no longer than the clip.
@@ -58,11 +58,13 @@ The plug-in runs first, wherever its card stands in the chain.
 
 **Decision**: a source is ready when the plug-in has no analysis running for it, after Nota requested analysis of the content types the factory lists. With no such types it is ready at once. Progress comes from the plug-in's own notifications, collected on the message thread.
 
-Export, freeze, bounce and stems wait before they stop the audio device. The wait can be cancelled. A failed analysis counts as finished: the clip plays as recorded and says so.
+Export, freeze, bounce and stems wait before they stop the audio device. A plug-in that is still loading starts on its clips only once it has loaded, so they look again after the loads. The wait can be cancelled. A failed analysis counts as finished: the clip plays as recorded and says so.
 
 ## R8. Saving
 
-**Decision**: the plug-in's saved state becomes a small container with the plug-in's own state and the ARA archive with its list of ids. State without the container's mark is read as before. Edits restore when a clip with a known id appears. Ids that nothing has claimed keep their original archive, which is saved again unchanged.
+**Decision**: the plug-in's saved state becomes a small container with the plug-in's own state and the ARA archive with its list of ids. State without the container's mark is read as before. Edits restore when a clip with a known id appears. Ids that nothing has claimed keep their original archive, which is saved again unchanged. So do edits the plug-in fails to restore. The version it has instead is saved beside them only once it differs from what it was after the failure, which means that it was edited.
+
+A plug-in that is unloaded with its track and loaded again has a new document. The clips and their edits are given to it again.
 
 A plug-in that is not installed used to be dropped when the project opened, and its state with it. It now stays in the chain as a device that could not load, for every effect plug-in, and its state is saved again unchanged. The clip's link id is a new optional field in the project.
 
@@ -72,7 +74,7 @@ Older Nota versions would hand the container to the plug-in as its state, so the
 
 **Decision**: a holder component is parented into the window that `NativeControlHost` makes. The editor is asked for the slot's size, and the size it takes decides between card and panel. A larger editor sits in a JUCE viewport.
 
-- Clipping: a window region on Avalonia's outer window.
+- Clipping: a window region on Avalonia's outer window. macOS has no such region, so the editor is shown there only as a whole.
 - Overlap: the holder is hidden while a dialog or menu drawn in the main window covers it.
 - Keys: the same path as today's plug-in windows.
 - Closing: the editor closes before its window, the project or the engine.

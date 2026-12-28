@@ -33,6 +33,9 @@ struct AraSpan {
 /// The part of the recording a clip can play.
 AraSpan araSourceSpan(const AudioClip& clip);
 
+/// False for a loop that repeats too often to give every repetition a region: it plays as recorded.
+bool araCanPlay(const AudioClip& clip) noexcept;
+
 using BeatClock = std::function<double(double)>; // project beat -> song seconds
 
 /// Appends the regions `clip` plays. `tempoBeats` are the beats the tempo changes at, ascending.

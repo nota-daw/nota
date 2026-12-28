@@ -210,9 +210,10 @@ void AraOps::arrangeTrack(const Graph& g, const std::shared_ptr<Track>& t) {
     auto& last = arranged_[t->id()];
     if (last.track.lock() == t && last.tempo == g.tempoMap.get() && last.meter == g.meterMap.get() && last.bpm == bpm &&
         last.numerator == rt_.authoringTsNum_ && last.denominator == rt_.authoringTsDenom_ &&
-        last.player == player->playerId())
+        last.document == player->documentId())
         return;
-    last = {t, g.tempoMap.get(), g.meterMap.get(), bpm, rt_.authoringTsNum_, rt_.authoringTsDenom_, player->playerId()};
+    last = {
+        t, g.tempoMap.get(), g.meterMap.get(), bpm, rt_.authoringTsNum_, rt_.authoringTsDenom_, player->documentId()};
 
     dsp::AraArrangement a;
     char name[256] = {};
@@ -343,7 +344,7 @@ engine::AraClipInfo AraOps::clipInfo(int32_t trackId, int32_t clipIndex) const {
     auto* p = playerOf(*t);
     if (p == nullptr || c->ara->owner != p->playerId()) return info;
     info.progress = c->ara->progress.load(std::memory_order_relaxed);
-    info.state = c->active ? static_cast<int32_t>(c->ara->state.load(std::memory_order_relaxed)) : 0;
+    info.state = c->active && araCanPlay(*c) ? static_cast<int32_t>(c->ara->state.load(std::memory_order_relaxed)) : 0;
     info.stretches = c->warpEnabled && p->playsClips() && p->canStretch();
     info.plays = araPlayingDevice(*t) != nullptr;
     return info;

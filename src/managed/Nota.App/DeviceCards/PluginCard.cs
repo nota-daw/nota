@@ -62,6 +62,7 @@ internal static class PluginCard
         public bool Mini = true; public int Page; public string Filter = "";
         public bool Ara;       // ARA2: the plug-in's editor is open in the card or the panel (specs/155)
         public bool AraTall;   // ... in the panel, as it didn't fit the card when it opened
+        public bool AraOwnWindow;   // ... in its own window only, as it can't be shown in either
     }
 
     public static Control Build(DeviceCardContext ctx, int di, PluginInfo info, ViewState state)

@@ -64,3 +64,14 @@ Compared spec, plan and code on 2026-12-28. Two gaps were found and closed:
 - SC-006 had no check. `--ara-window` now opens and closes the editor twenty times, half of them during an analysis, and closes the project in the middle of one.
 
 Left out, not in the spec: the mockup's line "is analysing 2 clips" in the track header. The clip's bar and the card ("2 of 3 clips ready") show the same.
+
+## Review
+
+Found in the review of the pull request and checked in `--ara`, `--ara-window` or the unit tests:
+
+- Whether the clips had been given to the plug-in was not tied to its document, which is a new one after a reload. No way to lose them was found (turning a track off and on, also by undo, plays the edits), but nothing ruled it out.
+- Edits the plug-in couldn't read were replaced by the unedited version on the next save.
+- Repetitions of a warped loop kept the tempo of the first one, and those after the 4096th were silent.
+- An export could start while a plug-in that had just loaded was still analysing.
+- Where an editor can't be cut to its place, one too large for it stayed hidden.
+- Every edit and undo did some of this work in projects without ARA (perf gate `edit-warp-split`).

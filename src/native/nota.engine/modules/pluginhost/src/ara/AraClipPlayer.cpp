@@ -23,6 +23,13 @@
 
 namespace nota::pluginhost::detail {
 
+namespace {
+uint64_t nextDocumentId() noexcept {
+    static std::atomic<uint64_t> last{0};
+    return ++last;
+}
+} // namespace
+
 std::unique_ptr<AraClipPlayer> AraClipPlayer::bind(IHostedPluginInstance& plugin, uint64_t playerId) {
     auto document = AraDocument::bind(plugin);
     if (!document) return nullptr;
@@ -30,7 +37,7 @@ std::unique_ptr<AraClipPlayer> AraClipPlayer::bind(IHostedPluginInstance& plugin
 }
 
 AraClipPlayer::AraClipPlayer(IHostedPluginInstance& plugin, std::unique_ptr<AraDocument> document, uint64_t playerId)
-    : plugin_(plugin), document_(std::move(document)), id_(playerId) {}
+    : plugin_(plugin), document_(std::move(document)), id_(playerId), documentId_(nextDocumentId()) {}
 
 void AraClipPlayer::prepared(int32_t maxBlock) {
     channelCount_ = std::clamp(std::max({2, plugin_.totalInputChannelCount(), plugin_.totalOutputChannelCount(),

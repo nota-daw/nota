@@ -455,7 +455,8 @@ class EngineRuntime {
     void republishWithTrackRaw(int32_t trackId, std::shared_ptr<Track> nt);
     void pushUndo();
     void restoreRackMacros();
-    void closeDroppedEditors(const Graph& before);                // of devices an undo or redo took away
+    void closeDroppedEditors(const Graph& before); // of devices an undo or redo took away
+    bool editorsUsed_ = false;                     // a plug-in's editor was opened, so there may be some to close
     void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;

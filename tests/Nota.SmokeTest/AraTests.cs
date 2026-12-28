@@ -67,6 +67,18 @@ internal static class AraTests
 
         public Song(Nota.Engine.Engine engine, Track track, int plugin) { Engine = engine; Track = track; Plugin = plugin; }
 
+        /// <summary>A saved project with one track and the plug-in on it.</summary>
+        public Song(Nota.Engine.Engine engine, string bundle)
+        {
+            Engine = engine;
+            engine.RenderOffline(new float[Block * 2], Block, Rate);
+            ProjectService.Apply(ProjectService.Load(bundle), engine.Project(), bundle);
+            engine.WaitForPluginLoads(30000);
+            engine.Tracks.TryGetSnapshot(0, out var snapshot);
+            Track = engine.Tracks.FindById(snapshot.Id)!;
+            Plugin = 0;
+        }
+
         public Song WithPlugin(int catalog)
         {
             Plugin = Track.Devices.AddAudioPluginIndex(catalog);
@@ -223,6 +235,32 @@ internal static class AraTests
             yield return (info.Stretches && Peak(a, 0, Bar - 2000) > 0.02 && Peak(a, Bar + 2000) < 1e-4,
                 $"a warped clip is stretched by the plug-in to its length ({Peak(a, 0, Bar):0.000}, then {Peak(a, Bar + 2000):0.0000})");
         }
+
+        // The plug-in finds a note every half second of the recording: a beat of the clip, at any tempo.
+        using (var tempo = new Song(wav).WithPlugin(catalog))
+        {
+            tempo.Track.Clips.SetWarp(0, true, WarpMode.Complex);
+            tempo.Track.Clips.SetWarpLength(0, 8);
+            tempo.Track.Clips.SetArrangementLoop(0, 0, 2, 0, 8, false);
+            var lanes = tempo.Engine.MasterTrack.Automation;
+            lanes.SetPoints(lanes.Add(AutomationTarget.Tempo), [new(0, 120, 0), new(3, 120, 0), new(3, 60, 0), new(5, 60, 0), new(5, 150, 0)]);
+            tempo.Settle();
+            var notes = tempo.Track.ReadAraNotes(0).Select(n => (n.StartBeat, n.LengthBeats, n.Pitch)).OrderBy(n => n.StartBeat).ToArray();
+            yield return (notes.Length == 8 && notes.Select((n, i) => Math.Abs(n.StartBeat - i) < 1e-3 && Math.Abs(n.LengthBeats - 1) < 1e-3 && n.Pitch == 60 + i % 2).All(ok => ok),
+                $"every repetition of a warped loop follows the tempo where it plays ({string.Join(", ", notes.Select(n => $"{n.StartBeat:0.###}+{n.LengthBeats:0.###} {n.Pitch}"))})");
+        }
+
+        // 4400 repetitions have a region each; for 17600 the plug-in would have too much to do.
+        foreach (var (period, state) in new[] { (0.25, AraClipState.Playing), (0.0625, AraClipState.AsRecorded) })
+        {
+            using var plain = new Song(wav);
+            using var ara = new Song(wav).WithPlugin(catalog);
+            foreach (var song in new[] { plain, ara }) song.Track.Clips.SetArrangementLoop(0, 0, period, 0, 1100, false);
+            var a = plain.Render(Bar, 1092);
+            double d = Difference(a, ara.Render(Bar, 1092));
+            var info = ara.Track.GetAraClipInfo(0);
+            yield return (Peak(a) > 0.02 && d < 2e-3 && info.State == state, $"a loop of {1100 / period:0} repetitions sounds to its end (off by {d:0.0000}, {info.State})");
+        }
     }
 
     private static IEnumerable<(bool Ok, string Label)> Editing(int catalog, string wav)
@@ -266,6 +304,20 @@ internal static class AraTests
         double back = Difference(song.Render(Bar * 2), original, sign: -1);
         yield return (removed < 2e-3 && back < 2e-3,
             $"removing the plug-in leaves the recording, undo brings the edits back (off by {removed:0.0000}, {back:0.0000})");
+
+        // A plug-in is unloaded with its track off, and loaded into a new, empty document after that.
+        for (int i = 0; i < 2; i++)
+        {
+            song.Engine.Tracks.SetActive([song.Track.Id], false);
+            song.Settle();
+            var off = song.Track.Devices.GetPluginLoadStatus(song.Plugin).State;
+            if (i == 0) song.Engine.Tracks.SetActive([song.Track.Id], true);
+            else song.Engine.History.Undo();
+            song.Engine.WaitForPluginLoads(30000);
+            double again = Difference(song.Render(Bar * 2), original, sign: -1);
+            yield return (off == PluginLoadState.Unloaded && again < 2e-3 && song.Track.GetAraClipInfo(0) is { State: AraClipState.Playing, Plays: true },
+                $"{(i == 0 ? "a track turned off and on" : "one whose turning off is undone")} plays the edits again (off by {again:0.0000}, {off})");
+        }
 
         var other = song.Engine.Tracks.AddAudio();
         int there = other.Devices.AddAudioPluginIndex(catalog);
@@ -328,6 +380,14 @@ internal static class AraTests
         yield return (d < 5e-3 && song.Track.AraDeviceIndex == 1, $"wherever it stands in the chain, the clips start there (off by {d:0.0000})");
     }
 
+    private static byte[] Replaced(byte[] bytes, string from, string to)
+    {
+        var copy = bytes.ToArray();
+        byte[] a = System.Text.Encoding.ASCII.GetBytes(from), b = System.Text.Encoding.ASCII.GetBytes(to);
+        for (int at; (at = copy.AsSpan().IndexOf(a)) >= 0;) b.CopyTo(copy, at);
+        return copy;
+    }
+
     private static ProjectDocument Captured(Nota.Engine.Engine e) =>
         ProjectService.Capture(e.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
 
@@ -362,6 +422,32 @@ internal static class AraTests
         var stored = ProjectService.Load(again);
         yield return (stored.Tracks[0].AudioClips.All(c => c.AraVersion > 0) && stored.FormatVersion == ProjectService.CurrentFormatVersion,
             "and saves them again");
+
+        // Edits this version of the plug-in can't read stay in the project until one can.
+        const string mark = "nota-ara-probe-1", strange = "nota-ara-probe-9";
+        string bundled = Path.Combine(again, stored.Tracks[0].Devices.Single().State!);
+        byte[] good = File.ReadAllBytes(bundled);
+        File.WriteAllBytes(bundled, Replaced(good, mark, strange));
+        string unread = Path.Combine(scratch, "unread.nota");
+        using (var refusing = new Song(new Nota.Engine.Engine(), again))
+        {
+            double unedited = Difference(refusing.Render(Bar * 2), original);
+            refusing.Engine.Tracks.SetActive([refusing.Track.Id], false);
+            refusing.Settle();
+            refusing.Engine.Tracks.SetActive([refusing.Track.Id], true);
+            refusing.Engine.WaitForPluginLoads(30000);
+            refusing.Settle();
+            ProjectService.Save(Captured(refusing.Engine), unread, refusing.Engine.Audio);
+            yield return (unedited < 2e-3, $"with edits the plug-in can't read, the clips play without them (off by {unedited:0.0000})");
+        }
+        File.WriteAllBytes(bundled, good);
+        string stateFile = Path.Combine(unread, ProjectService.Load(unread).Tracks[0].Devices.Single().State!);
+        File.WriteAllBytes(stateFile, Replaced(File.ReadAllBytes(stateFile), strange, mark));
+        using (var reading = new Song(new Nota.Engine.Engine(), unread))
+        {
+            d = Difference(reading.Render(Bar * 2), original, sign: -1);
+            yield return (d < 2e-3, $"and they are there again once it can (off by {d:0.0000})");
+        }
 
         // On a computer without the plug-in: a card in its place, clips as recorded, nothing lost.
         var device = stored.Tracks[0].Devices.Single();

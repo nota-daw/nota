@@ -56,6 +56,7 @@ class AraClipPlayer final : public dsp::IAraPlayer {
         bool rendering) noexcept;
 
     uint64_t playerId() const noexcept override { return id_; }
+    uint64_t documentId() const noexcept override { return documentId_; }
     bool playsClips() const noexcept override { return playsClips_.load(std::memory_order_acquire); }
     bool canStretch() const noexcept override { return document_->canStretch(); }
     bool sharesNotes() const noexcept override { return document_->sharesNotes(); }
@@ -85,6 +86,7 @@ class AraClipPlayer final : public dsp::IAraPlayer {
     IHostedPluginInstance& plugin_;
     std::unique_ptr<AraDocument> document_;
     const uint64_t id_;
+    const uint64_t documentId_;
     std::atomic<bool> playsClips_{false};
     dsp::AraArrangement arranged_;
 

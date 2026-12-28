@@ -89,18 +89,15 @@ public partial class MainWindow
 
         /// <summary>Reserves the engine for a render, after the clips' analysis: one still being analysed would
         /// come out as recorded. Null when the user cancelled, or another render has it.</summary>
-        public async Task<IDisposable?> BeginRenderAsync(string title)
-        {
-            if (w.Engine.Tracks.PendingAraClips > 0 && !await w.RunBlockingAsync(title, Loc.T("device.ara.waiting"), async (progress, cancelled) =>
+        public Task<IDisposable?> BeginRenderAsync(string title) => w._vm!.TryBeginRenderAsync(() =>
+            w.RunBlockingAsync(title, Loc.T("device.ara.waiting"), async (progress, cancelled) =>
+            {
+                for (int left; (left = w.Engine.Tracks.PendingAraClips) > 0;)
                 {
-                    for (int left; (left = w.Engine.Tracks.PendingAraClips) > 0;)
-                    {
-                        progress.Report(ProgressReport.Indeterminate(Loc.Plural("device.ara.waiting_for_clips", left)));
-                        await Task.Delay(100, cancelled);
-                    }
-                })) return null;
-            return await w._vm!.TryBeginRenderAsync();
-        }
+                    progress.Report(ProgressReport.Indeterminate(Loc.Plural("device.ara.waiting_for_clips", left)));
+                    await Task.Delay(100, cancelled);
+                }
+            }));
 
         /// <summary>A plug-in the user just added opens: in ARA2 if it gets the track's clips, else in its own
         /// window (#250). One without an editor, or whose window fails, just stays closed: the card's Open

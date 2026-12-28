@@ -16,8 +16,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,6 +43,11 @@ struct Version {
     std::string persistentId;
     ARA::ARAAudioModificationRef ref = nullptr;
     std::vector<std::unique_ptr<Region>> regions; // in song order
+    // Set when the plug-in couldn't read the edits this version should have: where they are stored
+    // now, and what the version is like without them, to tell whether it has been edited since.
+    std::optional<AraArchive::Entry> unread;
+    std::vector<uint8_t> untouched;
+    bool settling = false; // `untouched` is taken again when the analysis is done
 };
 
 struct Source {
@@ -54,6 +62,8 @@ struct Source {
 struct Restore {
     const AraArchive* archive = nullptr;
     std::vector<std::string> sourceFrom, sourceTo, versionFrom, versionTo;
+    std::vector<AraArchive::Entry> entries; // the archived ones, under the ids ours have
+    std::vector<Version*> versions;
 };
 
 std::vector<const char*> pointers(const std::vector<std::string>& v) {
@@ -141,7 +151,7 @@ class Document final : public AraDocument {
             const Version* from = find(*r.version->startsFrom);
             if (from == nullptr) continue;
             copyOf[r.version.get()] = copies.size();
-            copies.push_back(archiveOf({from}, false));
+            copies.push_back(editsOf(*from, false));
         }
 
         std::vector<Restore> restores;
@@ -176,6 +186,7 @@ class Document final : public AraDocument {
             restore(restores);
         }
         dropClaimed();
+        keepUnread();
         for (auto& s : sources_) {
             if (s->requested) continue;
             s->requested = true;
@@ -199,7 +210,15 @@ class Document final : public AraDocument {
 
     bool service() override {
         dc_.notifyModelUpdates();
-        return refreshStates();
+        const bool changed = refreshStates();
+        // What an analysis adds to a version is not an edit.
+        for (auto& s : sources_)
+            for (auto& v : s->versions)
+                if (v->unread && v->settling && !analysing(*s)) {
+                    v->untouched = archiveOf({v.get()}, false).bytes;
+                    v->settling = false;
+                }
+        return changed;
     }
 
     int32_t pendingAnalyses() const override {
@@ -230,7 +249,7 @@ class Document final : public AraDocument {
         std::vector<const Version*> versions;
         for (const auto& s : sources_)
             for (const auto& v : s->versions)
-                if (v->shared.use_count() > 1) versions.push_back(v.get());
+                if (v->shared.use_count() > 1 && !onlyStored(*v)) versions.push_back(v.get());
         std::vector<AraArchive> out;
         if (!versions.empty()) out.push_back(archiveOf(versions, true));
         out.insert(out.end(), stored_.begin(), stored_.end());
@@ -241,17 +260,21 @@ class Document final : public AraDocument {
         stored_ = std::move(archives);
         std::vector<Restore> restores;
         for (auto& s : sources_)
-            for (auto& v : s->versions) claim(*v->shared, *v, restores);
+            for (auto& v : s->versions) {
+                v->unread.reset();
+                claim(*v->shared, *v, restores);
+            }
         if (!restores.empty()) {
             const juce::ARAEditGuard edit(dc_);
             restore(restores);
         }
         dropClaimed();
+        keepUnread();
     }
 
     AraArchive exportVersion(const dsp::AraVersion& version) const override {
         const Version* v = find(version);
-        return v != nullptr ? archiveOf({v}, true) : AraArchive{};
+        return v != nullptr ? editsOf(*v, true) : AraArchive{};
     }
 
     void adopt(AraArchive archive, int32_t id) override {
@@ -428,14 +451,36 @@ class Document final : public AraDocument {
         return a;
     }
 
-    static Restore copyRestore(const AraArchive& archive, const Version& to) {
-        return {&archive, {}, {}, {archive.entries.front().key}, {to.persistentId}};
+    // The plug-in couldn't read its edits, and it has none of its own since: only the stored ones count.
+    bool onlyStored(const Version& v) const { return v.unread && archiveOf({&v}, false).bytes == v.untouched; }
+
+    // One version's edits, for another version to start with.
+    AraArchive editsOf(const Version& v, bool withSources) const {
+        if (onlyStored(v))
+            for (const auto& a : stored_)
+                if (std::find(a.entries.begin(), a.entries.end(), *v.unread) != a.entries.end())
+                    return {a.formatId, {*v.unread}, a.bytes};
+        return archiveOf({&v}, withSources);
+    }
+
+    static Restore copyRestore(const AraArchive& archive, Version& to) {
+        Restore r{&archive, {}, {}, {}, {}, {}, {}};
+        addVersion(r, archive.entries.front(), to);
+        return r;
+    }
+
+    static void addVersion(Restore& r, AraArchive::Entry from, Version& to) {
+        r.versionFrom.push_back(from.key);
+        r.versionTo.push_back(to.persistentId);
+        from.versionId = to.shared->id;
+        r.entries.push_back(std::move(from));
+        r.versions.push_back(&to);
     }
 
     // Finds the loaded edits for a version. A recording whose samples were rewritten since has
     // another id; it is still taken when nothing else in the archive could be meant.
     // A copy of a version that is still only stored leaves that one's edits where they are.
-    void claim(const dsp::AraVersion& shared, const Version& v, std::vector<Restore>& restores,
+    void claim(const dsp::AraVersion& shared, Version& v, std::vector<Restore>& restores,
         const dsp::AraVersion* copied = nullptr) {
         const int32_t id = copied != nullptr ? copied->id : shared.id;
         const auto& audio = *shared.audio;
@@ -452,13 +497,12 @@ class Document final : public AraDocument {
                 it = std::find_if(a.entries.begin(), a.entries.end(), [&](const auto& e) { return matches(e, false); });
             if (it == a.entries.end()) continue;
             auto r = std::find_if(restores.begin(), restores.end(), [&](const auto& x) { return x.archive == &a; });
-            if (r == restores.end()) r = restores.insert(restores.end(), Restore{&a, {}, {}, {}, {}});
+            if (r == restores.end()) r = restores.insert(restores.end(), Restore{&a, {}, {}, {}, {}, {}, {}});
             if (std::find(r->sourceTo.begin(), r->sourceTo.end(), audio.id()) == r->sourceTo.end()) {
                 r->sourceFrom.push_back(it->audioId);
                 r->sourceTo.push_back(audio.id());
             }
-            r->versionFrom.push_back(it->key);
-            r->versionTo.push_back(v.persistentId);
+            addVersion(*r, *it, v);
             if (copied == nullptr) claimed_.emplace_back(static_cast<size_t>(&a - stored_.data()), *it);
             return;
         }
@@ -473,8 +517,27 @@ class Document final : public AraDocument {
                 r.sourceFrom.empty() ? ARA::kARAFalse : ARA::kARATrue, sf.size(), sf.data(), st.data(), vf.size(),
                 vf.data(), vt.data()};
             AraArchiveReader reader{&r.archive->bytes, r.archive->formatId.c_str()};
-            dc_.restoreObjectsFromArchive(AraArchiveReader::hostRef(&reader), &filter);
+            if (dc_.restoreObjectsFromArchive(AraArchiveReader::hostRef(&reader), &filter)) continue;
+            std::fprintf(stderr,
+                "[nota plugin] '%s' couldn't read its saved edits of %d clip version(s); they are kept\n",
+                factory().plugInName, static_cast<int>(r.versions.size()));
+            unread_.push_back({r.archive->formatId, r.entries, r.archive->bytes});
+            for (size_t i = 0; i < r.versions.size(); ++i) {
+                r.versions[i]->unread = r.entries[i];
+                r.versions[i]->untouched.clear();
+                r.versions[i]->settling = true;
+            }
         }
+    }
+
+    // After dropClaimed(), outside an edit: edits that couldn't be read are stored again as they were.
+    void keepUnread() {
+        if (unread_.empty()) return;
+        std::move(unread_.begin(), unread_.end(), std::back_inserter(stored_));
+        unread_.clear();
+        for (auto& s : sources_)
+            for (auto& v : s->versions)
+                if (v->unread && v->settling) v->untouched = archiveOf({v.get()}, false).bytes;
     }
 
     // Only once the restore has read them.
@@ -526,6 +589,7 @@ class Document final : public AraDocument {
     std::vector<std::unique_ptr<Source>> sources_;
     std::vector<AraArchive> stored_;
     std::vector<std::pair<size_t, AraArchive::Entry>> claimed_;
+    std::vector<AraArchive> unread_; // while a restore goes on
 };
 
 } // namespace

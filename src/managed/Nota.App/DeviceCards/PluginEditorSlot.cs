@@ -25,6 +25,7 @@ internal sealed class PluginEditorSlot : UserControl
 {
     private readonly DeviceChain _devices;
     private const double ScrollBarSize = 16;
+    private const int TooLargeTicks = 10;
 
     private readonly Host _host;
     private readonly Panel _area;   // keeps the editor's size while the editor itself is hidden
@@ -33,6 +34,7 @@ internal sealed class PluginEditorSlot : UserControl
     private Size _room;
     private Rect _shown = new(-1, -1, -1, -1);
     private bool _covered, _failed, _uncut, _moved;
+    private int _tooLarge;
 
     /// <summary>The device's place in the chain: it can move while the editor is open.</summary>
     public int DeviceIndex { get; set; }
@@ -42,8 +44,9 @@ internal sealed class PluginEditorSlot : UserControl
 
     /// <summary>Raised when the editor opened, or took another size.</summary>
     public event Action? EditorResized;
-    /// <summary>Raised once when a plug-in can't be shown inside Nota's window here.</summary>
-    public event Action? Failed;
+    /// <summary>Raised once when the editor can't be shown inside Nota's window: with true no plug-in's
+    /// can on this system, with false this one is larger than its place and can't be cut to it.</summary>
+    public event Action<bool>? Failed;
     /// <summary>Raised when the editor was closed, or opened in its own window, from elsewhere.</summary>
     public event Action? Lost;
 
@@ -52,6 +55,9 @@ internal sealed class PluginEditorSlot : UserControl
     public bool Fills { get; set; }
 
     public bool IsOpen => _host.IsAttached;
+
+    /// <summary>Whether the system can show a part of the editor. macOS can't; tests turn it off.</summary>
+    internal bool CanCut { get; set; } = true;
 
     /// <param name="room">What the editor is asked for first.</param>
     public PluginEditorSlot(DeviceChain devices, int deviceIndex, Size room)
@@ -137,7 +143,7 @@ internal sealed class PluginEditorSlot : UserControl
 
     private void ShowVisiblePart(bool lookForCovers)
     {
-        if (TopLevel.GetTopLevel(this) is not { } top || VisibleIn(top) is not { } visible) return;
+        if (TopLevel.GetTopLevel(this) is not { } top || VisibleIn(top, out var room) is not { } visible) return;
         if (_area.TranslatePoint(default, top) is not { } origin) return;
         var all = new Rect(_area.Bounds.Size);
         var part = visible.Translate(new Vector(-origin.X, -origin.Y)).Intersect(all);
@@ -145,24 +151,40 @@ internal sealed class PluginEditorSlot : UserControl
         // Where a window can't be cut, one that would reach over its neighbours isn't shown.
         bool cut = part.Width < all.Width - 1 || part.Height < all.Height - 1;
         _host.IsVisible = part.Width >= 1 && part.Height >= 1 && !_covered && !(cut && _uncut);
-        if (part == _shown) return;
+        if (lookForCovers && NeverWhole(all.Size, room)) Fail(everywhere: false);
+        if (part == _shown || !IsOpen) return;
         _shown = part;
         double scale = PixelScale;
         int x = (int)Math.Round(part.X * scale), y = (int)Math.Round(part.Y * scale);
-        _uncut = !_devices.ClipPluginEditor(DeviceIndex, x, y,
+        _uncut = !CanCut || !_devices.ClipPluginEditor(DeviceIndex, x, y,
             Math.Max(0, (int)Math.Round(part.Right * scale) - x), Math.Max(0, (int)Math.Round(part.Bottom * scale) - y));
         if (_uncut && cut) _host.IsVisible = false;
     }
 
-    // This slot's part of the window that no scroller or panel around it cuts off.
-    private Rect? VisibleIn(TopLevel top)
+    // An editor that can't be cut and is larger than its place would never show, so it goes to its own
+    // window. Only after a while: the card or the panel may still be laid out for it.
+    private bool NeverWhole(Size all, Size room)
+    {
+        bool large = _uncut && EditorSize.Width > 0 && (room.Width < all.Width - 1 || room.Height < all.Height - 1);
+        _tooLarge = large ? _tooLarge + 1 : 0;
+        return _tooLarge > TooLargeTicks;
+    }
+
+    // This slot's part of the window that no scroller or panel around it cuts off. `room` is the
+    // most of it that could show, wherever they are scrolled to.
+    private Rect? VisibleIn(TopLevel top, out Size room)
     {
         var area = new Rect(_scroll.Bounds.Size).Intersect(new Rect(_scroll.Viewport));
+        room = area.Size;
         for (Visual v = _scroll; v != top;)
         {
             if (v.GetVisualParent() is not { } parent || v.TransformToVisual(parent) is not { } m) return null;
             area = area.TransformToAABB(m);
-            if (parent.ClipToBounds || parent == top) area = area.Intersect(new Rect(parent.Bounds.Size));
+            if (parent.ClipToBounds || parent == top)
+            {
+                area = area.Intersect(new Rect(parent.Bounds.Size));
+                room = room.Constrain(parent.Bounds.Size);
+            }
             v = parent;
         }
         return area;
@@ -190,12 +212,12 @@ internal sealed class PluginEditorSlot : UserControl
         return false;
     }
 
-    private void Fail()
+    private void Fail(bool everywhere)
     {
         if (_failed) return;
         _failed = true;
         Close();
-        Dispatcher.UIThread.Post(() => Failed?.Invoke());
+        Dispatcher.UIThread.Post(() => Failed?.Invoke(everywhere));
     }
 
     private sealed class Host(PluginEditorSlot slot) : NativeControlHost
@@ -216,7 +238,7 @@ internal sealed class PluginEditorSlot : UserControl
                 slot.Took(w, h, scale);
                 if (slot.Fills) slot.Fit(slot.Bounds.Size);
             });
-            else slot.Fail();
+            else slot.Fail(everywhere: true);
             return window;
         }
 

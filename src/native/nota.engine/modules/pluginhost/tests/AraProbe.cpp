@@ -4,7 +4,7 @@
 // ARA 2 fixture (specs/155). Plays its regions exactly as they are in the recording, stretched ones
 // by reading faster or slower, so a test can compare them with the clip Nota plays itself. "Invert"
 // edits the version that is selected and is stored in its archive; "Hold" keeps analysis from
-// finishing. NOTA_ARA_PROBE_EDITOR=640x220 sets the size its editor insists on.
+// finishing. An archive that doesn't start with its mark is one it can't read. NOTA_ARA_PROBE_EDITOR=640x220 sets the size its editor insists on.
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -24,6 +24,7 @@
 namespace {
 
 constexpr int kLatency = 37;
+constexpr const char* kArchiveMark = "nota-ara-probe-1";
 
 struct Version final : juce::ARAAudioModification {
     Version(juce::ARAAudioSource* source, ARA::ARAAudioModificationHostRef ref, const juce::ARAAudioModification* from)
@@ -174,6 +175,7 @@ class Document final : public juce::ARADocumentControllerSpecialisation {
 
     bool doRestoreObjectsFromStream(
         juce::ARAInputStream& in, const juce::ARARestoreObjectsFilter* filter) noexcept override {
+        if (in.readString() != kArchiveMark) return false;
         const auto count = in.readInt64();
         for (juce::int64 i = 0; i < count && !in.failed(); ++i) {
             const auto id = in.readString();
@@ -186,6 +188,7 @@ class Document final : public juce::ARADocumentControllerSpecialisation {
     bool doStoreObjectsToStream(
         juce::ARAOutputStream& out, const juce::ARAStoreObjectsFilter* filter) noexcept override {
         const auto& versions = filter->getAudioModificationsToStore<Version>();
+        out.writeString(kArchiveMark);
         out.writeInt64(static_cast<juce::int64>(versions.size()));
         for (const auto* v : versions) {
             out.writeString(v->getPersistentID());

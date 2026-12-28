@@ -101,6 +101,8 @@ class IAraPlayer {
     virtual ~IAraPlayer() = default;
 
     [[nodiscard]] virtual uint64_t playerId() const noexcept = 0;
+    /// Another one each time the plug-in was loaded: the document then starts empty.
+    [[nodiscard]] virtual uint64_t documentId() const noexcept = 0;
     /// False for a plug-in that knows the clips but still processes the track's own sound.
     [[nodiscard]] virtual bool playsClips() const noexcept = 0;
     [[nodiscard]] virtual bool canStretch() const noexcept = 0;

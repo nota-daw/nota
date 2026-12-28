@@ -131,10 +131,12 @@ public sealed partial class DeviceChainView
                 _settled = panel;
                 slot.EditorResized += () => { if (slot == _slot) Resized(slot); };
                 slot.Lost += () => { if (slot == _slot) Lost(); };
-                slot.Failed += () =>
+                slot.Failed += everywhere =>
                 {
-                    s_ownWindowOnly = true;
-                    if (slot == _slot) OpenWindow(_index);
+                    s_ownWindowOnly |= everywhere;
+                    if (slot != _slot) return;
+                    o.Extra(ChainKind.Effect, _index).Plugin.AraOwnWindow = true;
+                    OpenWindow(_index);
                 };
                 FollowClip(_clipTrack, _clipIndex);
             }
@@ -180,7 +182,7 @@ public sealed partial class DeviceChainView
             if (o.CurrentDevices is not { } d) return;
             var state = o.Extra(ChainKind.Effect, index).Plugin;
             if (state.Ara && _slot != null) return;
-            if (s_ownWindowOnly) { OpenWindow(index); return; }
+            if (s_ownWindowOnly || state.AraOwnWindow) { OpenWindow(index); return; }
             if (d.IsPluginEditorOpen(index)) d.ClosePluginEditor(index);
             (state.Ara, state.AraTall) = (true, false);
         }
@@ -280,7 +282,7 @@ public sealed partial class DeviceChainView
                     next = now + 250;
                     if (devices?.IsPluginEditorOpen(index) != false) return;
                     var state = o.Extra(ChainKind.Effect, index).Plugin;
-                    (state.Ara, state.AraTall) = (!s_ownWindowOnly, false);
+                    (state.Ara, state.AraTall) = (!s_ownWindowOnly && !state.AraOwnWindow, false);
                     ctx.RequestRebuild();
                 });
             }

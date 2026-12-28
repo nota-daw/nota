@@ -129,7 +129,7 @@ bool EngineRuntime::undo() {
                 undoStack_.push_back(std::move(e));
                 return false;
             }
-            const auto before = authoring_;
+            const Graph* before = editorsUsed_ ? authoring_.get() : nullptr; // the other stack keeps it
             publishRaw(std::move(e.graph), true);
             if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();
@@ -231,7 +231,7 @@ bool EngineRuntime::redo() {
                 redoStack_.push_back(std::move(e));
                 return false;
             }
-            const auto before = authoring_;
+            const Graph* before = editorsUsed_ ? authoring_.get() : nullptr; // the other stack keeps it
             publishRaw(std::move(e.graph), true);
             if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();

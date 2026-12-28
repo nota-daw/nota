@@ -384,7 +384,20 @@ internal static class AraChecks
             }
             check(opened == 20 && busy >= 10 && Child(window) == 0, $"it opens and closes twenty times, also during an analysis ({opened} opened, {busy} while analysing)");
             chain.Show(track.Id);
-            Wait(200);
+            Wait(500);
+
+            // A system that can't cut the editor to its place: hidden while part of it is scrolled away,
+            // in its own window when its place is too small for it.
+            slot = chain.Ara.Slot!;
+            slot.CanCut = false;
+            double width = window.Width;
+            window.Width = slot.EditorSize.Width - 100;
+            Wait(1500);
+            check(chain.Ara.Slot is null && track.Devices.IsPluginEditorOpen(d) && Child(window) == 0, "an editor too large for its place that can't be cut opens in its own window");
+            window.Width = width;
+            track.Devices.ClosePluginEditor(d);
+            Wait(1200);
+            check(chain.Ara.Slot is null && !track.Devices.IsPluginEditorOpen(d), "and doesn't open again when that is closed");
             chain.Ara.CloseEditor();
             var clock = Stopwatch.StartNew();
             e.Reset();

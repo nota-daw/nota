@@ -73,7 +73,7 @@ class AraOps {
         const MeterMap* meter = nullptr;
         double bpm = 0.0;
         int32_t numerator = 0, denominator = 0;
-        uint64_t player = 0;
+        uint64_t document = 0;
     };
     struct Links;
     Links planLinks(const Track& t, const Track* before, dsp::IAraPlayer& player);
