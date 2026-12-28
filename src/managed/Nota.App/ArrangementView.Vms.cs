@@ -97,6 +97,7 @@ public sealed partial class ArrangementView
         public double LengthBeats;
         public bool IsMidi;
         public bool SharesSource;
+        public AraClipInfo Ara;     // what a plug-in with the track's clips does with this one (specs/155)
         public (double Begin, double End, double Offset)? ArrangementLoop;
         public bool Warped; // peak buckets are uniform in beats, rather than elapsed seconds
         public bool RetainedWarpTiming;

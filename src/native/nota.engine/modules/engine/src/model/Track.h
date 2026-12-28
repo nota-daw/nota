@@ -31,6 +31,10 @@
 #include <string>
 #include <vector>
 
+namespace nota::dsp {
+struct AraVersion;
+}
+
 namespace nota::detail {
 
 using io::audio::kMaxInputChannels;
@@ -85,8 +89,10 @@ struct AudioClip {
     // Off => varispeed via pitchSemitones (above).
     bool warpEnabled = false;
     WarpMode warpMode = WarpMode::Complex;
-    double warpBeats = 0.0;              // full warped material length (beats) = last marker's beat
-    std::vector<WarpMarker> warpMarkers; // source↔beat anchors (≥2 when warped)
+    double warpBeats = 0.0; // full warped material length (beats) = last marker's beat
+    // source↔beat anchors (≥2 when warped). The clip's copies share them until one is written, so
+    // that an edit doesn't allocate them again for every clip of the track.
+    CowSlice<WarpMarker> warpMarkers;
     // Warp off keeps the markers (#310) so turning it back on restores them. They stay valid
     // only for the unwarped region they were made for: a split or trim with warp off moves
     // the region, and re-enabling then seeds fresh markers instead. -1 = no off-state stamp.
@@ -137,7 +143,7 @@ struct AudioClip {
         double originalStartBeat, double flatBpm, double startSeconds, double endSeconds) const {
         return std::make_shared<const RetainedTiming>(RetainedTiming{std::move(map), originalStartBeat, flatBpm,
             startSeconds, endSeconds, sample.get(), sourceOffsetFrames, lengthFrames, pitchSemitones, warpEnabled,
-            warpPlayStart, warpPlayEnd, warpBeats, warpMarkers});
+            warpPlayStart, warpPlayEnd, warpBeats, warpMarkers.read()});
     }
     bool retainedGeometryChanged() const {
         const auto* t = retainedTiming.get();
@@ -145,7 +151,7 @@ struct AudioClip {
                         t->sourceOffsetFrames != sourceOffsetFrames || t->lengthFrames != lengthFrames ||
                         t->pitchSemitones != pitchSemitones || t->warpEnabled != warpEnabled ||
                         t->warpPlayStart != warpPlayStart || t->warpPlayEnd != warpPlayEnd ||
-                        t->warpBeats != warpBeats || t->markers != warpMarkers);
+                        t->warpBeats != warpBeats || t->markers != warpMarkers.read());
     }
     const std::shared_ptr<const class TempoMap>& warpTimingMap(
         const std::shared_ptr<const class TempoMap>& projectMap) const {
@@ -166,6 +172,9 @@ struct AudioClip {
     // The take this clip plays a section of (specs/067), 0 = none. Drives the take lanes'
     // highlight and flatten only; playback never looks at it.
     int32_t takeId = 0;
+    // The edited version an ARA plug-in on the track has of it (specs/155); shared with the parts
+    // split off the clip. Null: no such plug-in ever had it. Settled on publish (AraOps).
+    std::shared_ptr<dsp::AraVersion> ara;
     // The ends that join the clip meeting them (bit 1 head, bit 2 tail): take sections of one
     // recording, or a join that outlived its takes (flatten, delete). Kept while the clips
     // meet, silent or not, so deactivating a side does not lose it; the project saves it
@@ -234,6 +243,7 @@ struct AudioTake {
     // tempo's mapping when they were placed. A tempo change re-places both (placeTakesForTempo).
     double beatsPerFrame = 0.0;
     std::shared_ptr<const class TempoMap> tempoMap;
+    std::shared_ptr<dsp::AraVersion> ara; // the edits its sections have (specs/155)
     double beatAtFrame(double frame) const;
     double frameAtBeat(double beat) const;
 };

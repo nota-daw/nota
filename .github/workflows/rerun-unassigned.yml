@@ -6,7 +6,8 @@ name: Re-run unassigned jobs
 # again, at most twice per run.
 #
 # It leaves the run alone when
-#   - any job really failed: the author has to look at that anyway;
+#   - any job really failed: the author has to look at that anyway (the jobs that only sum up
+#     the parts of a system in ci.yml fail with an unassigned part, and do not count);
 #   - a newer run exists for the branch: a re-run joins the same concurrency group and
 #     would cancel it;
 #   - the pull request is no longer open.
@@ -42,7 +43,7 @@ jobs:
       - name: Re-run the job that never got a runner
         run: |
           jobs="$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100")"
-          failed="$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length' <<< "$jobs")"
+          failed="$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | select(any(.steps[]?; .conclusion == "failure" and .name == "Every part passed") | not)] | length' <<< "$jobs")"
           job="$(jq -r '[.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0)][0].id // empty' <<< "$jobs")"
           if [ "$failed" -gt 0 ] || [ -z "$job" ]; then
             echo "Nothing to re-run: $failed failed job(s), unassigned job: ${job:-none}."

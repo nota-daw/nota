@@ -76,6 +76,7 @@ dsp::PluginDescriptor toPluginDescriptor(const juce::PluginDescription& jdesc) {
     out.numInputChannels = jdesc.numInputChannels;
     out.numOutputChannels = jdesc.numOutputChannels;
     out.hasSharedContainer = jdesc.hasSharedContainer;
+    out.hasAra = jdesc.hasARAExtension;
     return out;
 }
 

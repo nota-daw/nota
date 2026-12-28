@@ -18,6 +18,17 @@ nota_add_catch2_test(catch2_test_pluginhost_clap
     LIBRARIES
         ${_pluginhost_libs} nota::devices)
 
+# Built in: the module keeps the format to itself.
+nota_add_catch2_test(catch2_test_ara_archive
+    PREFIX
+        ara_archive
+    SOURCE
+        test_ara_archive.cpp
+        "${CMAKE_SOURCE_DIR}/modules/pluginhost/src/ara/AraArchive.cpp"
+    LIBRARIES
+        nota::core)
+target_include_directories(catch2_test_ara_archive PRIVATE "${CMAKE_SOURCE_DIR}/modules/pluginhost/src")
+
 nota_add_catch2_test(catch2_test_pluginhost_vst2
     PREFIX
         pluginhost_vst2

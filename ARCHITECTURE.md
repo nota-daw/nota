@@ -213,6 +213,15 @@ Scanning is separated from hosting: `modules/pluginscanner/` holds the thread-sa
 plugin device classes. JUCE symbols stay hidden (`-fvisibility=hidden`) and unexported from
 both shared libraries so hosted plugins never coalesce symbols against Nota's JUCE.
 
+**ARA 2** (specs/155) splits the same way. `dsp/AraContracts.h` describes a track's clips in plain
+C++ (`IAraPlayer`, `AraVersion`, `AraRegion`). `engine/src/ara/AraOps` turns a published track into
+regions on the message thread, and `RenderAraClips.cpp` applies clip gain and mixes clips the
+plug-in can't play yet. The ARA document, its archives and the embedded editor are in
+`pluginhost/src/ara/` and `hosting/EmbeddedEditor`. The first capable device of an audio track gets
+the document before anything else is asked of its instance. Edits belong to a clip's *version* (its
+audio plus the edits), which split parts share. In the app `PluginEditorSlot` hosts the editor's
+native window, which lies over everything Nota draws in the same window.
+
 A plugin is found by its JUCE identifier, `<format>-<name>-<path hash>-<uid>`. When no
 catalog entry matches exactly, the lookup falls back to format + name + uid, so a project
 still finds a plugin that lives at another path on this machine.

@@ -169,6 +169,16 @@ std::shared_ptr<dsp::Device> PluginHostImpl::createEffectById(
     return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat);
 }
 
+std::shared_ptr<dsp::Device> PluginHostImpl::createMissingEffect(
+    const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) {
+    if (identifier.empty()) return nullptr;
+    dsp::PluginDescriptor desc;
+    desc.identifier = identifier;
+    desc.name = name.empty() ? identifier : name;
+    ensureJuceGui();
+    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), catalog());
+}
+
 dsp::PluginLoadsServiced PluginHostImpl::servicePluginLoads() {
     const auto s = detail::PluginLoader::instance().service();
     return dsp::PluginLoadsServiced{s.changed, s.attached};

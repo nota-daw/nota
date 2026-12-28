@@ -21,8 +21,9 @@ public sealed partial class DeviceChainView
         var info = PluginInfo.Of(track, di);
         var body = PluginCard.Build(ctx, di, info, state);
         double width = state.Mini ? PluginCard.MiniWidth : PluginCard.FullWidth;
-        var toggle = MidiCardHeader.SizeToggle(ctx, () => state.Mini, m => state.Mini = m);
         bool effect = k == ChainKind.Effect;
+        var toggle = effect && track?.GetAraInfo(di).HasClips == true ? HeaderKeys(Ara.Sizes(ctx, di), Ara.WindowKey(di))
+            : MidiCardHeader.SizeToggle(ctx, () => state.Mini, m => state.Mini = m);
         var spec = new ShellSpec(
             Name: info.Name, Subtitle: info.Format, DeviceIndex: di, Count: count,
             Bypassed: track?.Devices.IsAudioEffectBypassed(effect ? di : -1) ?? false, Bypassable: true,

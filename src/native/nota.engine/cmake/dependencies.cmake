@@ -108,6 +108,30 @@ CPMAddPackage(
     DOWNLOAD_ONLY YES
 )
 
+# Celemony ARA SDK 2.3.0 (Apache-2.0, LICENSES/third-party.md note 11): the interface headers and
+# the small dispatch library JUCE's ARA hosting classes are written on. JUCE looks for the folders
+# ARA_API and ARA_Library side by side, so both are laid out under the build directory.
+CPMAddPackage(
+    NAME ara_api
+    VERSION 2.3.0
+    URL "https://github.com/Celemony/ARA_API/archive/65ec5c43b943a48cb5446f448a0492db6af8534b.tar.gz"
+    URL_HASH "SHA256=cb4b2af9899095180186383bb1ca564e303bc51d5791b707c575282f263e796e"
+    DOWNLOAD_ONLY YES
+)
+CPMAddPackage(
+    NAME ara_library
+    VERSION 2.3.0
+    URL "https://github.com/Celemony/ARA_Library/archive/d18a6a5e489816316be84a9de0eaf7307bc1abe4.tar.gz"
+    URL_HASH "SHA256=691b673d02db79d749b1032125bce1d15200cf76ff180b0541bf1df4830c81cf"
+    DOWNLOAD_ONLY YES
+)
+set(NOTA_ARA_SDK_DIR "${CMAKE_BINARY_DIR}/ara_sdk")
+file(COPY "${ara_api_SOURCE_DIR}/" DESTINATION "${NOTA_ARA_SDK_DIR}/ARA_API"
+    FILES_MATCHING PATTERN "*.h" PATTERN "LICENSE.txt")
+file(COPY "${ara_library_SOURCE_DIR}/" DESTINATION "${NOTA_ARA_SDK_DIR}/ARA_Library"
+    FILES_MATCHING PATTERN "*.h" PATTERN "*.c" PATTERN "*.cpp" PATTERN "LICENSE.txt")
+juce_set_ara_sdk_path("${NOTA_ARA_SDK_DIR}")
+
 if(NOTA_BUILD_TESTS)
     CPMAddPackage(
         NAME Catch2
