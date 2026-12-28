@@ -57,6 +57,8 @@ if [ "$part" != 2 ]; then
 
   echo "==> Headless device tabs"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
+  echo "==> Headless ARA2 plug-in card, panel and menus"
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --ara
   echo "==> Headless automation menu, markers and per-track lanes"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --tempo-hand

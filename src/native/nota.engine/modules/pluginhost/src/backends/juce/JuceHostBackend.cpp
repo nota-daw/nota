@@ -120,6 +120,7 @@ dsp::PluginDescriptor descriptorFromJuce(const juce::PluginDescription& src) {
     out.numInputChannels = src.numInputChannels;
     out.numOutputChannels = src.numOutputChannels;
     out.hasSharedContainer = src.hasSharedContainer;
+    out.hasAra = src.hasARAExtension;
     return out;
 }
 

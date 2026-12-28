@@ -103,9 +103,27 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
         planar = &eng.rs_->workerPlanar[static_cast<size_t>(wid)];
     }
 
+    const auto run = [&](Device& d) {
+        eng.feedDeviceKey(g, d, t.id(), frames, overridePlanar == nullptr);
+        if (spb > 0.0) d.setTransport(blockStart / spb, spb, playing);
+        d.setTransportInfo(ti);
+        if (automationContext) d.processWithAutomation(buf, frames, *automationContext, 0);
+        else
+            d.process(buf, frames);
+        if (d.hasSavedKeys()) d.clearSavedKeys();
+        if (eng.keyActivityBlock_) RoutingOutputScope::audio(d.outputActivity, buf, frames);
+    };
+    // One that plays the track's clips is where its sound begins, wherever it stands (specs/155).
+    const Device* clipDevice = nullptr;
+    if (eng.ara_.used())
+        if (auto* d = araPlayingDevice(t); d != nullptr) {
+            run(*d);
+            clipDevice = d;
+        }
+
     for (int32_t i = 0; i < nd; ++i) {
         auto& d = t.devices[static_cast<size_t>(i)];
-        if (!d) continue;
+        if (!d || d.get() == clipDevice) continue;
         if (d->bypassed()) {
             if (eng.keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, buf, frames);
             continue;
@@ -116,7 +134,7 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
             int32_t end = i;
             for (; end < nd; ++end) {
                 const auto& cand = t.devices[static_cast<size_t>(end)];
-                if (!cand || cand->bypassed()) continue;
+                if (!cand || cand->bypassed() || cand.get() == clipDevice) continue;
                 if (!cand->prefersPlanar()) break;
                 ++activePlanar;
             }
@@ -125,7 +143,7 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
                 const dsp::PlanarAudioSpan span = planar->span(frames);
                 for (int32_t k = i; k < end; ++k) {
                     auto& dk = t.devices[static_cast<size_t>(k)];
-                    if (!dk) continue;
+                    if (!dk || dk.get() == clipDevice) continue;
                     if (dk->bypassed()) {
                         if (eng.keyActivityBlock_)
                             RoutingOutputScope::planar(dk->outputActivity, planar->left(), planar->right(), frames);
@@ -147,14 +165,7 @@ void RenderGraphExecutor::runLeafDeviceList(EngineRuntime& eng, Graph* g, Track&
             }
         }
 
-        eng.feedDeviceKey(g, *d, t.id(), frames, overridePlanar == nullptr);
-        if (spb > 0.0) d->setTransport(blockStart / spb, spb, playing);
-        d->setTransportInfo(ti);
-        if (automationContext) d->processWithAutomation(buf, frames, *automationContext, 0);
-        else
-            d->process(buf, frames);
-        if (d->hasSavedKeys()) d->clearSavedKeys();
-        if (eng.keyActivityBlock_) RoutingOutputScope::audio(d->outputActivity, buf, frames);
+        run(*d);
     }
 }
 

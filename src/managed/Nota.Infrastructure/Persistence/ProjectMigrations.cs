@@ -152,6 +152,8 @@ public static class ProjectMigrations
         new Migration(39, MigrateSendLanes),
         // v40 -> v41 (specs/153): tracks gain Active, written only when off. Absent = on — no-op.
         new Migration(40, _ => { }),
+        // v41 -> v42 (specs/155): audio clips and takes gain AraVersion. Absent = no ARA edits — no-op.
+        new Migration(41, _ => { }),
     };
 
     private static void MigrateSendLanes(JsonObject root)

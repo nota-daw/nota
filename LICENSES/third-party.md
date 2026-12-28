@@ -41,6 +41,7 @@ Build tools and optional downloads have their own sections.
 | Dependency | Version | Purpose | License | Status |
 |---|---|---|---|---|
 | Apple system frameworks | system | CoreAudio, CoreMIDI, AudioToolbox, AudioUnit, CoreAudioKit and GameController on macOS | Apple SDK terms | ✅ in use |
+| Celemony ARA SDK | 2.3.0 (ARA_API `65ec5c4`, ARA_Library `d18a6a5`) | Plug-ins that work on audio clips (ARA 2) | **Apache-2.0** | ✅ in use — CPM pinned tarballs, fetched to build dir — see note 11 |
 | dr_libs | headers wav 0.14.6 / flac 0.13.4 / mp3 0.7.4 (byte-identical to former snapshot) | dr_wav, dr_flac and dr_mp3 for WAV / FLAC / MP3 decoding | Unlicense **or** MIT-0 | ✅ in use — CPM pinned tarball, fetched to build dir — see note 3 |
 | Freeverb | — | Built-in reverb algorithm | public domain | ✅ Nota's [implementation of the Jezar algorithm](../src/native/nota.engine/modules/devices/src/effects/reverb/Reverb.h) |
 | HIIR | 1.50 (bump ex 1.40; snapshot unavailable upstream — null-gated, see note 4) | Oversampling with Laurent de Soras’s polyphase halfband IIR | WTFPL | ✅ in use — CPM URL+HASH zip, fetched to build dir — see note 4 |
@@ -210,6 +211,13 @@ forbids training other models on the results, and asks products that offer it to
 [ACE Music](https://acemusic.ai). Nota shows the terms and downloads the model only after the user
 accepts them, keeps the full text readable, and carries the link in the panel, About Nota, the
 README and the manual. Nothing under that license is part of Nota's own source or builds.
+
+**11 — The ARA SDK is Apache-2.0, on the host side only.**
+`Celemony/ARA_API` (interface headers) and `Celemony/ARA_Library` (the dispatch code JUCE's ARA
+hosting classes need) are pinned by commit and SHA256 and compiled into `nota_pluginhost` and the
+plug-in scanner. Apache-2.0 is one-way compatible with AGPL-3.0-only. The text ships as
+`Apache-2.0.txt`. **Trademark:** ARA Audio Random Access is a trademark of Celemony Software
+GmbH; Nota uses "ARA2" only to name what a plug-in supports.
 
 ## Not shipped
 

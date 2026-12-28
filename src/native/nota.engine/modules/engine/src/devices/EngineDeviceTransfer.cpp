@@ -132,6 +132,7 @@ int32_t DeviceOps::transferDevice(
             flags |= kTransferSidechainCleared;
         }
         if (ns) {
+            sd->detachEditor(); // the card it is in belongs to the old track (specs/155)
             ns->devices.erase(ns->devices.begin() + index);
             rt_.automation().remapAutomationAfterDeviceChange(*ns, false, index, -1, -1);
             // An Arp's CC lane addresses the chain by index: drop it from the moved device,

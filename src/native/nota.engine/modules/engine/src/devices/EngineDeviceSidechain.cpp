@@ -215,12 +215,28 @@ bool DeviceOps::sidechainRouteInUse(int32_t sourceTrackId, int32_t part) const {
 void DeviceOps::openTrackEditor(int32_t trackId, int32_t deviceIndex) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;
+    rt_.editorsUsed_ = true;
     if (deviceIndex < 0) {
         if (t->instrument) t->instrument->openEditor();
     } else if (deviceIndex < static_cast<int32_t>(t->devices.size())) {
         if (t->devices[static_cast<size_t>(deviceIndex)]) t->devices[static_cast<size_t>(deviceIndex)]->openEditor();
     }
     if (rt_.hybrid_ && rt_.hybrid_->mode() == HybridBufferMode::Auto) rt_.hybrid_->invalidate(true);
+}
+
+Device* DeviceOps::editorDevice(int32_t trackId, int32_t deviceIndex) const {
+    const auto t = rt_.findTrackAuthoring(trackId);
+    if (!t || deviceIndex < 0 || deviceIndex >= static_cast<int32_t>(t->devices.size())) return nullptr;
+    return t->devices[static_cast<size_t>(deviceIndex)].get();
+}
+
+bool DeviceOps::attachTrackEditor(
+    int32_t trackId, int32_t deviceIndex, void* parentWindow, int32_t& width, int32_t& height) {
+    auto* d = editorDevice(trackId, deviceIndex);
+    const bool attached = d != nullptr && d->attachEditor(parentWindow, width, height);
+    rt_.editorsUsed_ |= attached;
+    if (attached && rt_.hybrid_ && rt_.hybrid_->mode() == HybridBufferMode::Auto) rt_.hybrid_->invalidate(true);
+    return attached;
 }
 
 void DeviceOps::closeTrackEditor(int32_t trackId, int32_t deviceIndex) {
