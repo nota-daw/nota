@@ -48,6 +48,8 @@ from `spec.md`; link it from the PR description next to the screenshots.
   `docs/…`, `chore/…`. If the work is already on `develop` uncommitted, create the branch
   first; the working tree comes along.
 - `scripts/build.sh` (or `build-linux.sh` / `build-win.ps1`) must pass — it runs the smoke test.
+  Do not run the pixel comparisons (`--pixels` of `tests/Nota.ModularUiTest`): they are slow and
+  manual, for when the user asks.
 - Commit message: `(fix) Summary`, `(feat) …`, `(docs) …`, `(refactor) …`, `(style) …`; a body
   that says what and why in plain words. Keep AI co-author credits and "Generated with"
   lines out of commits and the PR body. Describe agent use in the PR's **AI Models** section.
