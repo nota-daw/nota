@@ -3,7 +3,6 @@
 //
 // DeviceOps — sidechain sub-sources/keys, editor state/sleep, PDC latency, and self-test.
 
-#include "nota/dsp/PluginContracts.h"
 #include "automation/AutomationOps.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
@@ -14,13 +13,16 @@
 #include "model/Track.h"
 #include "nota/devices/racks/RackCore.h"
 #include "nota/dsp/DeviceRegistry.h"
-#include "nota/pluginhost/PluginHostModule.h"
+#include "nota/dsp/rt/SilenceGate.h"
 #include "render/HybridBufferController.h"
+#include "render/RenderTypes.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <type_traits>
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -288,16 +290,12 @@ int32_t DeviceOps::getPluginState(
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return 0;
     std::vector<uint8_t> v;
-    const auto failures = dsp::pluginSaveFailures();
-    auto captureState = [includeEditorPreviews](const auto& device) {
-        if (!device) return std::vector<uint8_t>{};
-        const auto* rack = includeEditorPreviews ? nullptr : device->asRack();
-        return rack ? rack->serialize(false) : device->getState();
-    };
-    if (deviceIndex < 0) v = captureState(t->instrument);
-    else if (deviceIndex < static_cast<int32_t>(t->devices.size()))
-        v = captureState(t->devices[static_cast<size_t>(deviceIndex)]);
-    if (failures != dsp::pluginSaveFailures()) return -1;
+    if (deviceIndex < 0) {
+        if (t->instrument && !t->instrument->tryGetState(v, includeEditorPreviews)) return -1;
+    } else if (deviceIndex < static_cast<int32_t>(t->devices.size())) {
+        const auto& device = t->devices[static_cast<size_t>(deviceIndex)];
+        if (device && !device->tryGetState(v, includeEditorPreviews)) return -1;
+    }
     if (out && cap >= static_cast<int32_t>(v.size())) std::copy(v.begin(), v.end(), out);
     return static_cast<int32_t>(v.size());
 }

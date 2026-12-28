@@ -54,9 +54,17 @@ struct Writer {
 } // namespace
 
 std::vector<uint8_t> ClapPluginInstance::getState() const {
+    std::vector<uint8_t> out;
+    (void)tryGetState(out);
+    return out;
+}
+
+bool ClapPluginInstance::tryGetState(std::vector<uint8_t>& out) const {
     const auto* state = extension<clap_plugin_state_t>(CLAP_EXT_STATE);
-    saveFailed_ = false;
-    if (!state || !state->save) return {};
+    if (!state || !state->save) {
+        out.clear();
+        return true;
+    }
     auto& instance = const_cast<ClapPluginInstance&>(*this);
     if (dirty_.load() || flushRequested_.load()) {
         const ControlScope guard(instance);
@@ -64,11 +72,9 @@ std::vector<uint8_t> ClapPluginInstance::getState() const {
     }
     Writer w;
     const clap_ostream_t stream{&w, Writer::write};
-    if (!state->save(plugin_.get(), &stream) || w.failed) {
-        saveFailed_ = true;
-        return {};
-    }
-    return std::move(w.data);
+    if (!state->save(plugin_.get(), &stream) || w.failed) return false;
+    out = std::move(w.data);
+    return true;
 }
 
 bool ClapPluginInstance::restoreState(const uint8_t* data, int32_t size) {

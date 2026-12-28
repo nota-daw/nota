@@ -70,6 +70,11 @@ class NOTA_DSP_API MidiDevice {
     virtual std::shared_ptr<MidiDevice> clone() const { return nullptr; }
 
     virtual std::vector<uint8_t> getState() const { return {}; }
+    // A successful capture may be empty. A failed child aborts the enclosing rack capture.
+    [[nodiscard]] virtual bool tryGetState(std::vector<uint8_t>& out, bool /*includeEditorPreviews*/ = true) const {
+        out = getState();
+        return true;
+    }
     virtual void setState(const uint8_t* /*data*/, int32_t /*size*/) {}
 
     bool bypassed() const noexcept { return bypassed_.load(std::memory_order_relaxed); }

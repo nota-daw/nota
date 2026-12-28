@@ -21,7 +21,11 @@ class NOTA_PLUGINHOST_API IPluginHostBackend {
 
     [[nodiscard]] virtual dsp::PluginFormatDescriptor descriptor() const = 0;
     [[nodiscard]] virtual bool supports(const dsp::PluginDescriptor& plugin) const = 0;
-    virtual bool needsGuiBootstrap() const noexcept { return true; }
+    // Called on the control thread before the loader starts background work.
+    virtual void prepareOnMainThread() const {}
+    // Dispatch pending work for instances on this thread. True requests latency compensation.
+    [[nodiscard]] virtual bool serviceMainThread() { return false; }
+    virtual void updateAudioWorkgroup(void* /*workgroup*/) {}
     virtual bool preloadBinary(const dsp::PluginDescriptor& plugin, std::string& error) const = 0;
     [[nodiscard]] virtual std::unique_ptr<IHostedPluginInstance> createInstance(
         const dsp::PluginDescriptor& plugin, double sampleRate, int32_t maxBlockSize, std::string* error) const = 0;

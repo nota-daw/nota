@@ -286,11 +286,18 @@ std::string Engine::RackChain::deviceText(int32_t slot, int32_t id) const {
     return resolve(p, di, ci) ? p->runtime.racks().chainDeviceText(trackId_, di, ci, slot, id) : std::string{};
 }
 std::vector<uint8_t> Engine::RackChain::deviceState(int32_t slot) const {
+    std::vector<uint8_t> out;
+    (void)tryDeviceState(slot, out);
+    return out;
+}
+bool Engine::RackChain::tryDeviceState(int32_t slot, std::vector<uint8_t>& out) const {
     std::shared_ptr<Engine::Impl> p;
     int32_t di = -1;
     int32_t ci = -1;
     const auto* device = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
-    return device ? device->getState() : std::vector<uint8_t>{};
+    if (device) return device->tryGetState(out);
+    out.clear();
+    return true;
 }
 bool Engine::RackChain::setDeviceState(int32_t slot, const uint8_t* data, int32_t size) {
     std::shared_ptr<Engine::Impl> p;

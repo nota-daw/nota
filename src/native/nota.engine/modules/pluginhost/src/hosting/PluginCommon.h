@@ -60,7 +60,6 @@ int32_t pluginChannelPtrs(int32_t totalIn, int32_t totalOut, float* const* stora
     int32_t frames, int32_t minChans, float* (&ptrs)[kMaxChans]);
 
 void advanceTransport(dsp::TransportInfo& ti, int32_t frames, double sr);
-void updateGlobalAudioWorkgroup(PluginHostBackendRegistry& registry, void* osWorkgroup);
 
 bool catalogDescriptionByIndex(const std::shared_ptr<dsp::IPluginCatalog>& catalog, int32_t catalogIndex,
     bool instrumentOnly, dsp::PluginDescriptor& out);

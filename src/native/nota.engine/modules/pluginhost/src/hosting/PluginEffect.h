@@ -73,6 +73,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     void setEditorOpenForTest(bool open) override { editor_.setSimulatedOpenForTest(open); }
 
     std::vector<uint8_t> getState() const override;
+    bool tryGetState(std::vector<uint8_t>& out, bool includeEditorPreviews = true) const override;
     void setState(const uint8_t* data, int32_t size) override;
 
     std::string pluginIdentifier() const override;

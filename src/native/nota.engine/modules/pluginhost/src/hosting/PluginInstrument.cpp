@@ -14,6 +14,7 @@
 #include "nota/dsp/rt/MidiControllerTypes.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/math/StereoOps.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <algorithm>
@@ -130,13 +131,11 @@ dsp::PluginResidency PluginInstrument::setPluginResident(bool resident) {
 
 bool PluginInstrument::releasePlugin() {
     if ((resident_ && !retryPending_) || !plugin_) return false;
-    auto snapshot = getState();
-    if (plugin_->saveStateFailed()) {
+    if (!tryGetState(pendingState_)) {
         retryPending_ = false;
         live_.store(resident_, std::memory_order_release);
         return false;
     }
-    pendingState_ = std::move(snapshot);
     plugin_->setListener(nullptr);
     plugin_.reset();
     auto& loader = PluginLoader::instance();
@@ -466,10 +465,17 @@ void PluginInstrument::closeEditor() {
 }
 
 std::vector<uint8_t> PluginInstrument::getState() const {
-    if (!plugin_) return pendingState_;
-    auto state = plugin_->getState();
-    if (plugin_->saveStateFailed()) dsp::reportPluginSaveFailure();
-    return state;
+    std::vector<uint8_t> out;
+    (void)tryGetState(out);
+    return out;
+}
+
+bool PluginInstrument::tryGetState(std::vector<uint8_t>& out, bool) const {
+    if (!plugin_) {
+        out = pendingState_;
+        return true;
+    }
+    return plugin_->tryGetState(out);
 }
 
 void PluginInstrument::setState(const uint8_t* data, int32_t size) {
@@ -541,9 +547,10 @@ std::shared_ptr<dsp::Instrument> PluginInstrument::clone() const {
         if (!plugin_) return nullptr;
         desc = catalogDescriptionOf(catalog_.lock(), *plugin_);
     }
+    std::vector<uint8_t> st;
+    if (!tryGetState(st)) return nullptr;
     auto& reg = registry_ != nullptr ? *registry_ : PluginHostBackendRegistry::instance();
     auto c = std::make_shared<PluginInstrument>(desc, sr_, maxBlock_, reg, catalog_);
-    const auto st = getState();
     if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
     c->setSleepMode(sleepMode());
     if (!resident_) c->setPluginResident(false); // a copy of one that is off doesn't load either

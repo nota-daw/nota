@@ -11,19 +11,19 @@
 #include "nota/pluginhost/IPluginHostBackend.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
-#include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
 namespace nota::pluginhost::detail {
 namespace {
-
-thread_local std::vector<std::weak_ptr<clap::ClapService>> g_services;
 
 std::shared_ptr<clap::ClapModule> loadModule(
     const std::string& path, std::shared_ptr<clap::ClapModule> module, std::string& error) {
@@ -56,7 +56,22 @@ class ClapHostBackend final : public IPluginHostBackend {
                descriptor.identifier.size() > clap::kIdentifierPrefix.size();
     }
 
-    bool needsGuiBootstrap() const noexcept override { return false; }
+    bool serviceMainThread() override {
+        // A callback may create or destroy another instance. Copy registrations before calling out.
+        std::vector<std::weak_ptr<clap::ClapService>> services;
+        {
+            const std::lock_guard lock(servicesMutex_);
+            std::erase_if(services_, [](const auto& ref) { return ref.expired(); });
+            services = services_;
+        }
+        bool latencyChanged = false;
+        for (const auto& ref : services) {
+            const auto service = ref.lock();
+            if (service && service->owner == std::this_thread::get_id() && service->target)
+                latencyChanged |= service->target->service();
+        }
+        return latencyChanged;
+    }
 
     bool preloadBinary(const dsp::PluginDescriptor& descriptor, std::string& error) const override {
         auto module = std::make_shared<clap::ClapModule>();
@@ -77,7 +92,8 @@ class ClapHostBackend final : public IPluginHostBackend {
         auto instance = std::make_unique<clap::ClapPluginInstance>(descriptor);
         if (supports(descriptor) &&
             instance->init(loadModule(descriptor.fileOrIdentifier, std::move(module), error), error)) {
-            g_services.push_back(instance->registration());
+            const std::lock_guard lock(servicesMutex_);
+            services_.push_back(instance->registration());
             return instance;
         }
         if (message) *message = error.empty() ? "Invalid CLAP product" : error;
@@ -89,22 +105,14 @@ class ClapHostBackend final : public IPluginHostBackend {
     // replaced on the next handoff without pinning a library per attempt.
     mutable std::mutex preloadMutex_;
     mutable std::shared_ptr<clap::ClapModule> preloaded_;
+    mutable std::mutex servicesMutex_;
+    mutable std::vector<std::weak_ptr<clap::ClapService>> services_;
 };
 
 } // namespace
 
 void registerClapHostBackend(PluginHostBackendRegistry& reg) {
     reg.registerBackend(std::make_shared<ClapHostBackend>());
-}
-
-bool serviceClapInstances() {
-    bool changed = false;
-    std::erase_if(g_services, [](const auto& ref) { return ref.expired(); });
-    const auto count = g_services.size();
-    for (size_t i = 0; i < count; ++i) {
-        if (auto service = g_services[i].lock(); service && service->target) changed |= service->target->service();
-    }
-    return changed;
 }
 
 } // namespace nota::pluginhost::detail

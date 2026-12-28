@@ -10,6 +10,5 @@ class PluginHostBackendRegistry;
 namespace nota::pluginhost::detail {
 
 void registerClapHostBackend(PluginHostBackendRegistry& registry);
-bool serviceClapInstances();
 
 } // namespace nota::pluginhost::detail

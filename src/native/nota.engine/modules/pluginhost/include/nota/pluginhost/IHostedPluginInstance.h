@@ -90,8 +90,12 @@ class NOTA_PLUGINHOST_API IHostedPluginInstance {
         if (auto* l = listener()) l->onGestureEnd(index);
     }
 
-    virtual bool saveStateFailed() const { return false; }
     [[nodiscard]] virtual std::vector<uint8_t> getState() const = 0;
+    // A plug-in without state support succeeds with an empty blob.
+    [[nodiscard]] virtual bool tryGetState(std::vector<uint8_t>& out) const {
+        out = getState();
+        return true;
+    }
     virtual void setState(const uint8_t* data, int32_t size) = 0;
 
     virtual bool restoreState(const uint8_t* data, int32_t size) {

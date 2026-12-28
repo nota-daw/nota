@@ -94,6 +94,7 @@ set(NOTA_PLUGINHOST_SOURCES
     src/hosting/EditorSnapshot.cpp
     src/hosting/EmbeddedEditor.cpp
     src/hosting/PluginEditorWindow.cpp
+    src/hosting/SharedEditorGui.cpp
     src/hosting/PluginLoader.cpp
     src/hosting/PluginInstrument.cpp
     src/hosting/PluginEffect.cpp

@@ -146,6 +146,18 @@ internal static class HostedPluginTests
                 $"CLAP reports parameter ID and chain latency ({gain}, {track.Devices.LatencySamples} samples)");
             if (slot < 0 || gain.Length == 0) yield break;
 
+            // The probe refuses to save at zero gain. A partial project must never reach Save.
+            track.Devices.SetPluginParameter(slot, 0, 0.0f);
+            bool refused = false;
+            try
+            {
+                ProjectService.Capture(engine.Project(), new TransportState(120, 1, false, false), []);
+            }
+            catch (InvalidOperationException) { refused = true; }
+            track.Devices.SetPluginParameter(slot, 0, 0.5f);
+            yield return (refused && track.Devices.GetAudioEffectState(slot).Length > 0,
+                "CLAP save refusal aborts project capture and the next state capture succeeds");
+
             // The probe switches delay lines on restart. With transport stopped, the
             // first service tick flushes the edit and the second applies the restart.
             track.Devices.SetPluginParameter(slot, 0, 1.0f);

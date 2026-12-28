@@ -2,11 +2,21 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "hosting/PluginCommon.h"
+#include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/rt/TransportInfo.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace nota::pluginhost::detail {
 
@@ -192,23 +202,6 @@ void advanceTransport(dsp::TransportInfo& ti, int32_t frames, double sr) {
     ti.ppqPosition += secs * ti.bpm / 60.0;
     const double loopLen = ti.ppqLoopEnd - ti.ppqLoopStart;
     if (ti.isLooping && loopLen > 0.0 && ti.ppqPosition >= ti.ppqLoopEnd) ti.ppqPosition -= loopLen;
-}
-
-void updateGlobalAudioWorkgroup(PluginHostBackendRegistry& registry, void* osWorkgroup) {
-    // Workgroup propagation is handled per-instance in JuceHostBackend, or by querying any
-    // registered backend with workgroup support. Keep registry notification uniform here.
-    for (const auto& backend : registry.orderedBackends()) {
-        if (!backend) continue;
-        // Create nothing here; existing JuceHostedPluginInstance instances forward updates directly.
-    }
-    dsp::PluginDescriptor auDummy;
-    auDummy.formatName = "AudioUnit";
-    auDummy.format = dsp::PluginFormatKind::AudioUnit;
-    if (const auto au = registry.findForPlugin(auDummy)) {
-        // JuceHostedPluginInstance reads the process-wide workgroup stored by setCurrentAudioWorkgroup;
-        // updating via a dummy would allocate, so JuceHostBackend keeps the atomic workgroup hook.
-    }
-    (void)osWorkgroup;
 }
 
 bool catalogDescriptionByIndex(const std::shared_ptr<dsp::IPluginCatalog>& catalog, int32_t catalogIndex,

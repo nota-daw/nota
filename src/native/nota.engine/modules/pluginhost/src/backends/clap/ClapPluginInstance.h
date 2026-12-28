@@ -28,6 +28,7 @@ class ClapPluginInstance;
 
 // The owner thread polls weak registrations. A vanished instance leaves no callable target.
 struct ClapService {
+    const std::thread::id owner = std::this_thread::get_id();
     ClapPluginInstance* target = nullptr;
 };
 
@@ -95,7 +96,7 @@ class ClapPluginInstance final : public IHostedPluginInstance {
     void setListener(IHostedPluginListener* listener) override { listener_ = listener; }
     IHostedPluginListener* listener() const noexcept override { return listener_; }
 
-    bool saveStateFailed() const override { return saveFailed_; }
+    bool tryGetState(std::vector<uint8_t>& out) const override;
     std::vector<uint8_t> getState() const override;
     void setState(const uint8_t* data, int32_t size) override { restoreState(data, size); }
     bool restoreState(const uint8_t* data, int32_t size) override;
@@ -164,7 +165,6 @@ class ClapPluginInstance final : public IHostedPluginInstance {
     dsp::PluginDescriptor desc_;
     std::shared_ptr<ClapModule> module_;
     clap_host_t host_{};
-    const std::thread::id main_ = std::this_thread::get_id();
     ClapEditor editor_;
     ClapPlugin plugin_;
     IHostedPluginListener* listener_ = nullptr;
@@ -183,7 +183,6 @@ class ClapPluginInstance final : public IHostedPluginInstance {
     uint64_t servicedBlocks_ = 0;
     bool started_ = false;
     std::atomic<bool> offline_{false};
-    mutable bool saveFailed_ = false;
     bool sleeping_ = false;
     bool hadTransport_ = false;
     dsp::TransportInfo lastTransport_{};

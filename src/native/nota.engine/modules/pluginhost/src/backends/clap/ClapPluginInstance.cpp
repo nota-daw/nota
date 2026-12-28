@@ -8,6 +8,7 @@
 #include <clap/clap.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -131,7 +132,7 @@ void ClapPluginInstance::release() {
 void ClapPluginInstance::setNonRealtime(bool mode, bool reprepare) {
     if (offline_.exchange(mode, std::memory_order_acq_rel) == mode) return;
     if (!active_ || !reprepare) return;
-    if (std::this_thread::get_id() == main_) prepare(rate_, maxFrames_);
+    if (std::this_thread::get_id() == registration_->owner) prepare(rate_, maxFrames_);
     else
         restartRequested_ = true;
 }

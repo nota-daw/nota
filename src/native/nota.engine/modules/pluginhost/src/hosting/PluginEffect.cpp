@@ -64,6 +64,7 @@ PluginEffect::PluginEffect(const dsp::PluginDescriptor& desc, double sr, int32_t
             dsp::PluginDescriptor found;
             if (!catalog || !catalogDescriptionById(catalog, desc_.identifier, false, found)) return false;
             desc_ = std::move(found);
+            if (const auto backend = registry_->findForPlugin(desc_)) backend->prepareOnMainThread();
         }
         auto inst = createHostedPluginInstance(*registry_, desc_, sr_, HostedProcessBuffer::framesPerCall, &error);
         return inst != nullptr && attach(std::move(inst));
@@ -160,13 +161,11 @@ dsp::PluginResidency PluginEffect::setPluginResident(bool resident) {
 
 bool PluginEffect::releasePlugin() {
     if ((resident_ && !retryPending_) || !plugin_) return false;
-    auto snapshot = getState();
-    if (plugin_->saveStateFailed()) {
+    if (!tryGetState(pendingState_)) {
         retryPending_ = false;
         live_.store(resident_, std::memory_order_release);
         return false;
     }
-    pendingState_ = std::move(snapshot);
     araKept_.clear();
     dropInstance();
     auto& loader = PluginLoader::instance();
@@ -390,14 +389,21 @@ void PluginEffect::closeEditor() {
 }
 
 std::vector<uint8_t> PluginEffect::getState() const {
-    if (!plugin_) return pendingState_;
-    auto state = plugin_->getState();
-    if (plugin_->saveStateFailed()) {
-        dsp::reportPluginSaveFailure();
-        return {};
+    std::vector<uint8_t> out;
+    (void)tryGetState(out);
+    return out;
+}
+
+bool PluginEffect::tryGetState(std::vector<uint8_t>& out, bool) const {
+    if (!plugin_) {
+        out = pendingState_;
+        return true;
     }
+    std::vector<uint8_t> state;
+    if (!plugin_->tryGetState(state)) return false;
     auto archives = ara_ ? ara_->document().store() : araKept_;
-    return archives.empty() ? state : packAraState({std::move(state), std::move(archives)});
+    out = archives.empty() ? std::move(state) : packAraState({std::move(state), std::move(archives)});
+    return true;
 }
 
 void PluginEffect::restoreState(const uint8_t* data, int32_t size) {
@@ -488,9 +494,10 @@ std::shared_ptr<dsp::Device> PluginEffect::clone() const {
         if (!plugin_) return nullptr;
         desc = catalogDescriptionOf(catalog_.lock(), *plugin_);
     }
+    std::vector<uint8_t> st;
+    if (!tryGetState(st)) return nullptr;
     auto& reg = registry_ != nullptr ? *registry_ : PluginHostBackendRegistry::instance();
     auto c = std::make_shared<PluginEffect>(desc, sr_, requestedBlock_, reg, catalog_);
-    const auto st = getState();
     if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
     c->setSleepMode(sleepMode());
     if (!resident_) c->setPluginResident(false); // a copy of one that is off doesn't load either

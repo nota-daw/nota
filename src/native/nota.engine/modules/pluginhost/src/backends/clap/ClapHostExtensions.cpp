@@ -15,7 +15,8 @@ using Host = const clap_host_t*;
 
 const void* ClapPluginInstance::hostExtension(Host, const char* id) {
     if (!id) return nullptr;
-    static const clap_host_thread_check_t threads = {[](Host h) { return std::this_thread::get_id() == from(h).main_; },
+    static const clap_host_thread_check_t threads = {
+        [](Host h) { return std::this_thread::get_id() == from(h).registration_->owner; },
         [](Host h) { return audioThread_ == &from(h); }};
     static const clap_host_latency_t latency = {[](Host h) { from(h).timingChanged_ = true; }};
     static const clap_host_tail_t tail = {[](Host h) { from(h).timingChanged_ = true; }};

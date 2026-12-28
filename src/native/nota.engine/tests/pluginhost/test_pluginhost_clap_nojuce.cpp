@@ -11,12 +11,12 @@
 #include "nota/pluginhost/IPluginHostBackend.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
-#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
-#include <new>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -33,6 +33,10 @@
 #endif
 
 #if !NOTA_HAS_ASAN
+#include <atomic>
+#include <cstddef>
+#include <new>
+
 namespace {
 std::atomic<bool> g_countAllocations{false};
 std::atomic<uint64_t> g_allocationCount{0};
@@ -80,7 +84,8 @@ TEST_CASE("CLAP host backend runs without JUCE and allocates zero bytes on audio
 
     const auto backend = registry.find("CLAP");
     REQUIRE(backend != nullptr);
-    CHECK_FALSE(backend->needsGuiBootstrap());
+    backend->prepareOnMainThread();
+    CHECK_FALSE(backend->serviceMainThread());
 
     nota::dsp::PluginDescriptor synthDesc;
     synthDesc.formatName = "CLAP";

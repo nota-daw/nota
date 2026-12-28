@@ -4,7 +4,9 @@
 #include "hosting/PluginEditorWindow.h"
 
 #include "hosting/EditorSnapshot.h"
+#include "hosting/EmbeddedEditor.h"
 #include "hosting/MacBridges.h"
+#include "hosting/SharedEditorGui.h"
 #include "nota/core/EditorKeys.h"
 #include "nota/pluginhost/IHostedPluginInstance.h"
 
@@ -510,7 +512,7 @@ void EditorHost::open(IHostedPluginInstance& p) {
         }
         return;
     }
-    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr) return;
+    prepareSharedEditor();
     embedded_.reset();
     if (window == nullptr) {
         window = std::make_unique<PluginEditorWindow>(p);
