@@ -125,7 +125,7 @@ bool EngineRuntime::undo() {
         if (e.graph) {
             const auto originalGraph = e.graph;
             if (!e.routingSends.empty()) e.graph = std::make_shared<Graph>(*e.graph);
-            if (authoring_) keepLiveSends(*e.graph, *authoring_);
+            if (authoring_) keepLiveMix(*e.graph, *authoring_);
             if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, false);
             if (needsMainAudioPlan(*e.graph) && e.graph == originalGraph) e.graph = std::make_shared<Graph>(*e.graph);
             if (!repairRoutingFeedback(*e.graph, e, redoStack_.back(), false)) {
@@ -150,9 +150,10 @@ bool EngineRuntime::undo() {
     return false;
 }
 
-// specs/069. Message thread, before the restored graph is published. A shared track object
+// Solo safe (specs/156) and send levels (specs/069) are in no undo step, so both stay as they are.
+// Message thread, before the restored graph is published. A shared track object
 // already holds the live levels, so it is left alone (the audio thread may be reading it).
-void EngineRuntime::keepLiveSends(Graph& restored, const Graph& live) const {
+void EngineRuntime::keepLiveMix(Graph& restored, const Graph& live) const {
     // No allocations: this runs on every undo/redo (perf-gate edit-warp-split).
     const auto busOf = [](const std::shared_ptr<Track>& t) {
         return t && t->type() == TrackType::Return && t->returnIndex() >= 0 && t->returnIndex() < kMaxReturns
@@ -166,6 +167,12 @@ void EngineRuntime::keepLiveSends(Graph& restored, const Graph& live) const {
             if (t && t->id() == id) return t.get();
         return nullptr;
     };
+
+    for (size_t i = 0; i < restored.tracks.size(); ++i) {
+        const auto& t = restored.tracks[i];
+        const Track* src = t ? findById(live, i, t->id()) : nullptr;
+        if (src && src != t.get()) t->setSoloSafe(src->soloSafe());
+    }
 
     // A return edit remaps buses. Copying a live slot onto the restored graph would put
     // that level on a different return. The snapshot already has the levels for its buses.
@@ -227,7 +234,7 @@ bool EngineRuntime::redo() {
         if (e.graph) {
             const auto originalGraph = e.graph;
             if (!e.routingSends.empty()) e.graph = std::make_shared<Graph>(*e.graph);
-            if (authoring_) keepLiveSends(*e.graph, *authoring_);
+            if (authoring_) keepLiveMix(*e.graph, *authoring_);
             if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, true);
             if (needsMainAudioPlan(*e.graph) && e.graph == originalGraph) e.graph = std::make_shared<Graph>(*e.graph);
             if (!repairRoutingFeedback(*e.graph, e, undoStack_.back(), true)) {

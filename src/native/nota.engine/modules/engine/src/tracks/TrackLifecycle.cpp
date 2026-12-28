@@ -100,9 +100,9 @@ int32_t TrackOps::readTrackMix(engine::TrackMixInfo* out, int32_t cap) const {
     if (routed)
         for (auto it = g.mainAudio->order.rbegin(); it != g.mainAudio->order.rend(); ++it) {
             const auto& edges = g.mainAudio->nodes[*it].edges;
-            if (!passes[*it] || edges.empty()) continue;
+            if (!passes[*it]) continue; // one that plays nowhere passes nothing on
             passes[*it] = std::any_of(edges.begin(), edges.end(), [&](const auto& edge) {
-                return (edge.sendBus < 0 || g.tracks[*it]->send(edge.sendBus) > 0.0f) &&
+                return (edge.sendBus < 0 || g.tracks[*it]->send(edge.sendBus) != 0.0f) &&
                        (edge.to >= n || passes[edge.to]);
             });
         }

@@ -158,3 +158,45 @@ TEST_CASE("Solo safe keeps a track in the mix and silences nothing", "[solo]") {
     CHECK(b.soloSafe());
     CHECK_FALSE(eng.tracks().addReturn().setSoloSafe(true));
 }
+
+TEST_CASE("Undo and redo leave solo safe as the user set it", "[solo]") {
+    nota::Engine eng;
+    auto a = constantTrack(eng), b = constantTrack(eng);
+    REQUIRE(a.clip(0).setActive(false));
+    REQUIRE(a.setSoloSafe(true));
+    REQUIRE(eng.history().undo());
+    CHECK(a.soloSafe());
+    CHECK_FALSE(b.soloSafe());
+    REQUIRE(a.setSoloSafe(false));
+    REQUIRE(eng.history().redo());
+    CHECK_FALSE(a.soloSafe());
+
+    // Past a change of the returns too, where send levels stay with their own snapshot.
+    eng.history().beginGroup();
+    REQUIRE(a.clip(0).setActive(true));
+    eng.tracks().addReturn();
+    eng.history().endGroup();
+    REQUIRE(a.setSoloSafe(true));
+    REQUIRE(eng.history().undo());
+    CHECK(a.soloSafe());
+}
+
+TEST_CASE("Clips with no way to the mix are unheard, and a negative send is a way", "[solo][mute]") {
+    nota::Engine eng;
+    auto a = constantTrack(eng), bus = constantTrack(eng);
+    eng.tracks().addReturn();
+    REQUIRE(eng.midiRouting().setMainOutput(a.id(), bus.id()) == nota::engine::MainOutputResult::Ok);
+    bus.setMute(true);
+    a.setSend(0, -0.5f);
+    CHECK(differs(playedLevel(eng), 0.0f));
+    CHECK(flagsOf(eng, a.id()) == 0);
+    a.setSend(0, 0.0f);
+    bus.setMute(false);
+    CHECK(flagsOf(eng, a.id()) == 0);
+
+    constexpr int32_t kNoOutput = -1;
+    REQUIRE(eng.midiRouting().setMainOutput(bus.id(), kNoOutput) == nota::engine::MainOutputResult::Ok);
+    CHECK_FALSE(differs(playedLevel(eng), 0.0f));
+    CHECK(flagsOf(eng, bus.id()) == Mix::kClipsUnheard);
+    CHECK(flagsOf(eng, a.id()) == Mix::kClipsUnheard);
+}

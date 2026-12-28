@@ -129,7 +129,7 @@ The producer marks a reference track solo safe. It keeps playing whatever they s
 
 ## Assumptions
 
-- Mute and solo are not part of undo today. Solo safe follows them.
+- Mute and solo are not part of undo today, and neither is solo safe. Undoing or redoing another edit leaves solo safe as the user last set it (FR-013).
 - Alt means Option on macOS.
 - A solo-safe track is not marked in any way beyond the shield while others are soloed.
 - Muting one silenced track without leaving solo is done from a controller, Nota Remote or MCP; on screen, solo is cleared first. This is the agreed trade-off.
