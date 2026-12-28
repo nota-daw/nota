@@ -133,6 +133,8 @@ class Document final : public AraDocument {
     }
 
     bool changesRegions(const dsp::AraArrangement& a) const override {
+        if (std::any_of(a.copies.begin(), a.copies.end(), [&](const auto& c) { return find(*c) == nullptr; }))
+            return true;
         std::map<const dsp::AraVersion*, size_t> wanted;
         for (const auto& r : a.regions) ++wanted[r.version.get()];
         size_t matched = 0;
@@ -149,11 +151,11 @@ class Document final : public AraDocument {
         // The archive a copy starts from is made first: a document can't be stored while it is edited.
         std::vector<AraArchive> copies;
         std::map<const dsp::AraVersion*, size_t> copyOf;
-        for (const auto& r : a.regions) {
-            if (!r.version || !r.version->startsFrom || find(*r.version) || copyOf.count(r.version.get())) continue;
-            const Version* from = find(*r.version->startsFrom);
+        for (const auto& c : a.copies) {
+            if (!c->startsFrom || find(*c) || copyOf.count(c.get())) continue;
+            const Version* from = find(*c->startsFrom);
             if (from == nullptr) continue;
-            copyOf[r.version.get()] = copies.size();
+            copyOf[c.get()] = copies.size();
             copies.push_back(editsOf(*from, false));
         }
 
@@ -170,20 +172,20 @@ class Document final : public AraDocument {
                 updateSequence();
             }
 
+            const auto versionOf = [&](const std::shared_ptr<dsp::AraVersion>& shared) {
+                if (Version* v = find(*shared)) return v;
+                Version* v = &addVersion(shared);
+                if (const auto c = copyOf.find(shared.get()); c != copyOf.end())
+                    restores.push_back(copyRestore(copies[c->second], *v));
+                else
+                    claim(*shared, *v, restores, shared->startsFrom.get());
+                shared->startsFrom.reset();
+                return v;
+            };
+            for (const auto& c : a.copies) versionOf(c);
             std::map<Version*, std::vector<dsp::AraRegion>> wanted;
-            for (const auto& r : a.regions) {
-                if (!r.version || !r.version->audio) continue;
-                Version* v = find(*r.version);
-                if (v == nullptr) {
-                    v = &addVersion(r.version);
-                    if (const auto c = copyOf.find(r.version.get()); c != copyOf.end())
-                        restores.push_back(copyRestore(copies[c->second], *v));
-                    else
-                        claim(*r.version, *v, restores, r.version->startsFrom.get());
-                    r.version->startsFrom.reset();
-                }
-                wanted[v].push_back(r);
-            }
+            for (const auto& r : a.regions)
+                if (r.version && r.version->audio) wanted[versionOf(r.version)].push_back(r);
             for (auto& s : sources_)
                 for (auto& v : s->versions) placeRegions(*v, wanted[v.get()]);
             restore(restores);
@@ -315,21 +317,25 @@ class Document final : public AraDocument {
     }
 
     std::vector<dsp::AraNote> notes(const dsp::AraVersion& version, double songStart, double songEnd) override {
+        constexpr double kCut = 1e-3; // seconds past the end that aren't just a rounding
         std::vector<dsp::AraNote> out;
         const Version* v = find(version);
         if (v == nullptr) return out;
         for (const auto& r : v->regions) {
             const double from = std::max(songStart, r->wanted.songStart);
             const double to = std::min(songEnd, r->wanted.songStart + r->wanted.songLength);
-            if (to <= from || !dc_.isPlaybackRegionContentAvailable(r->ref, ARA::kARAContentTypeNotes)) continue;
+            if (to - from < 1e-6 || !dc_.isPlaybackRegionContentAvailable(r->ref, ARA::kARAContentTypeNotes)) continue;
             const ARA::Host::ContentReader<ARA::kARAContentTypeNotes> reader(&dc_, r->ref);
             for (const auto& note : reader) {
                 if (note.pitchNumber == ARA::kARAInvalidPitchNumber) continue;
                 const double start = std::max(from, note.startPosition);
-                const double end = std::min(to, note.startPosition + note.noteDuration);
+                const double noteEnd = note.startPosition + note.noteDuration;
+                const double end = std::min(to, noteEnd);
                 if (end <= start) continue;
+                const bool cutAtStart = note.startPosition < from - kCut;
+                const bool cutAtEnd = noteEnd > to + kCut;
                 out.push_back({start, end - start, std::clamp<int32_t>(note.pitchNumber, 0, 127),
-                    std::clamp(note.volume, 0.05f, 1.0f)});
+                    std::clamp(note.volume, 0.05f, 1.0f), cutAtStart, cutAtEnd});
             }
         }
         std::sort(out.begin(), out.end(), [](const auto& x, const auto& y) {

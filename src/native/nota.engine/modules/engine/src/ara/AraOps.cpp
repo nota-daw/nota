@@ -46,8 +46,16 @@ const Track* trackById(const Graph& g, int32_t id) {
 }
 
 bool sharesGround(const AraSpan& a, const AraSpan& b, double rate) {
-    constexpr double kSeconds = 0.02; // parts that meet may overlap by a rounding or a tiny crossfade
-    return std::min(a.end, b.end) - std::max(a.begin, b.begin) > kSeconds * rate;
+    // Parts that meet may overlap by a rounding or a tiny crossfade, but not by most of one of them.
+    constexpr double kSeconds = 0.02;
+    const double shorter = std::min(a.end - a.begin, b.end - b.begin);
+    return std::min(a.end, b.end) - std::max(a.begin, b.begin) > std::min(kSeconds * rate, shorter * 0.5);
+}
+
+// Whether `b` plays on where `a` stops: cut only by a warp marker or a tempo change, not a loop's next round.
+bool playsOn(const dsp::AraRegion& a, const dsp::AraRegion& b, double rate) {
+    return std::abs(a.songStart + a.songLength - b.songStart) < 1e-3 &&
+           std::abs(a.sourceStart + a.sourceLength - b.sourceStart) < 2.0 / rate;
 }
 
 const AudioClip* clipAt(const Track* t, int32_t index) {
@@ -239,9 +247,11 @@ void AraOps::arrangeTrack(const Graph& g, const std::shared_ptr<Track>& t) {
     const BeatClock secondsAt = [&g, bpm](double beat) {
         return g.tempoMap ? g.tempoMap->secondsAt(beat) : beat * 60.0 / bpm;
     };
-    for (const auto& c : t->clips)
-        if (c.active && c.ara && c.ara->audio && c.ara->owner == player->playerId())
-            appendAraRegions(c, c.ara, player->canStretch(), secondsAt, tempoBeats, a.regions);
+    for (const auto& c : t->clips) {
+        if (!c.ara || !c.ara->audio || c.ara->owner != player->playerId()) continue;
+        if (c.ara->startsFrom) a.copies.push_back(c.ara);
+        if (c.active) appendAraRegions(c, c.ara, player->canStretch(), secondsAt, tempoBeats, a.regions);
+    }
     player->arrange(a);
     latencyChanged_ = true;
     ++revision_;
@@ -384,12 +394,30 @@ std::vector<engine::AraClipNote> AraOps::clipNotes(int32_t trackId, int32_t clip
         for (const auto& n : map->nodes) tempoBeats.push_back(n.beat);
     appendAraRegions(
         *c, c->ara, p->canStretch(), [this](double b) { return rt_.beatToSeconds(b); }, tempoBeats, regions);
-    for (const auto& r : regions)
+    std::vector<size_t> held; // the notes in `out` that go on past the last region
+    for (size_t i = 0; i < regions.size(); ++i) {
+        const auto& r = regions[i];
+        if (i > 0 && !playsOn(regions[i - 1], r, c->ara->audio->sampleRate())) held.clear();
+        std::vector<size_t> goOn;
         for (const auto& n : p->notes(*c->ara, r.songStart, r.songStart + r.songLength)) {
-            const double start = rt_.secondsToBeat(n.startSeconds);
-            const double end = rt_.secondsToBeat(n.startSeconds + n.lengthSeconds);
-            if (end > start) out.push_back({start - c->startBeat, end - start, n.pitch, n.velocity});
+            const double start = rt_.secondsToBeat(n.startSeconds) - c->startBeat;
+            const double end = rt_.secondsToBeat(n.startSeconds + n.lengthSeconds) - c->startBeat;
+            if (end <= start) continue;
+            size_t at = out.size();
+            const auto begun = !n.cutAtStart ? held.end() : std::find_if(held.begin(), held.end(), [&](size_t h) {
+                return out[h].pitch == n.pitch;
+            });
+            if (begun != held.end()) {
+                at = *begun;
+                held.erase(begun);
+                out[at].lengthBeats = end - out[at].startBeat;
+            } else {
+                out.push_back({start, end - start, n.pitch, n.velocity});
+            }
+            if (n.cutAtEnd) goOn.push_back(at);
         }
+        held = std::move(goOn);
+    }
     return out;
 }
 

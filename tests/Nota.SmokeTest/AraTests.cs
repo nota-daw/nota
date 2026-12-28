@@ -250,6 +250,19 @@ internal static class AraTests
                 $"every repetition of a warped loop follows the tempo where it plays ({string.Join(", ", notes.Select(n => $"{n.StartBeat:0.###}+{n.LengthBeats:0.###} {n.Pitch}"))})");
         }
 
+        // Markers in the middle of the second note and where the fourth begins. All notes have one pitch, so
+        // two that only meet at a marker could be taken for one that is held.
+        using (var held = new Song(wav).WithPlugin(catalog))
+        {
+            held.Set("One pitch", true);
+            held.Track.Clips.SetWarp(0, true, WarpMode.Complex);
+            held.Track.Clips.SetWarpMarkers(0, [0, Rate * 0.75, Rate * 1.5, Rate * 4], [0, 1.5, 3, 8]);
+            held.Settle();
+            var notes = held.Track.ReadAraNotes(0).OrderBy(n => n.StartBeat).ToArray();
+            yield return (notes.Length == 8 && notes.Select((n, i) => Math.Abs(n.StartBeat - i) < 1e-3 && Math.Abs(n.LengthBeats - 1) < 1e-3).All(ok => ok),
+                $"a note held over a warp marker stays one, and two that meet at one stay two ({string.Join(", ", notes.Select(n => $"{n.StartBeat:0.###}+{n.LengthBeats:0.###}"))})");
+        }
+
         // 4400 repetitions have a region each; for 17600 the plug-in would have too much to do.
         foreach (var (period, state) in new[] { (0.25, AraClipState.Playing), (0.0625, AraClipState.AsRecorded) })
         {
@@ -304,6 +317,17 @@ internal static class AraTests
         double back = Difference(song.Render(Bar * 2), original, sign: -1);
         yield return (removed < 2e-3 && back < 2e-3,
             $"removing the plug-in leaves the recording, undo brings the edits back (off by {removed:0.0000}, {back:0.0000})");
+
+        using (var tiny = new Song(wav).WithPlugin(catalog))
+        {
+            tiny.Track.Clips.Trim(0, 1.0, 0.03); // 15 ms
+            tiny.Settle();
+            tiny.Track.Clips.Duplicate(0);
+            tiny.Settle();
+            tiny.Track.Clips.TryGetSnapshot(0, out var s);
+            int a = tiny.Track.GetClipAraVersion(0), b = tiny.Track.GetClipAraVersion(1);
+            yield return (s.LengthBeats < 0.035 && a > 0 && b > 0 && a != b, $"a copy of a very short clip has edits of its own too ({s.LengthBeats:0.000} beats, {a} and {b})");
+        }
 
         // A plug-in is unloaded with its track off, and loaded into a new, empty document after that.
         for (int i = 0; i < 2; i++)
@@ -407,6 +431,27 @@ internal static class AraTests
 
     private static IEnumerable<(bool Ok, string Label)> Saved(int catalog, string wav, string scratch)
     {
+        // A copy of a clip that is turned off has nothing to play, but its edits are saved all the same.
+        string off = Path.Combine(scratch, "off.nota");
+        using (var twice = new Song(wav))
+        {
+            twice.Track.Clips.Duplicate(0);
+            twice.Track.Clips.SetActive(0, false);
+            using (var song = new Song(wav).WithPlugin(catalog))
+            {
+                song.Edit(0);
+                song.Track.Clips.SetActive(0, false);
+                song.Track.Clips.Duplicate(0);
+                song.Settle();
+                ProjectService.Save(Captured(song.Engine), off, song.Engine.Audio);
+            }
+            using var reopened = new Song(new Nota.Engine.Engine(), off);
+            reopened.Track.Clips.SetActive(1, true);
+            double copy = Difference(reopened.Render(Bar * 4), twice.Render(Bar * 4), sign: -1);
+            yield return (copy < 2e-3 && reopened.Track.GetClipAraVersion(0) != reopened.Track.GetClipAraVersion(1),
+                $"a copy of a clip that was turned off has its edits after reopening (off by {copy:0.0000})");
+        }
+
         using var plain = new Song(wav);
         plain.Track.Clips.Split(0, 4.0);
         var original = plain.Render(Bar * 2);

@@ -76,6 +76,9 @@ struct AraMeter {
 /// Everything the plug-in knows about the track.
 struct AraArrangement {
     std::vector<AraRegion> regions;
+    /// Copies that don't have the edits they begin with yet. One needs them without a region too: a
+    /// clip that is turned off is saved with its edits.
+    std::vector<std::shared_ptr<AraVersion>> copies;
     std::vector<AraTempoPoint> tempo; // two or more
     std::vector<AraMeter> meter;      // one or more
     std::string trackName;
@@ -86,6 +89,7 @@ struct AraNote {
     double startSeconds = 0.0, lengthSeconds = 0.0; // song time
     int32_t pitch = 60;
     float velocity = 0.8f;
+    bool cutAtStart = false, cutAtEnd = false; // it goes on past the times that were asked for
 };
 
 /// What the plug-in's own transport buttons ask for.

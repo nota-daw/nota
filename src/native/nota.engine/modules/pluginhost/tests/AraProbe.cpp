@@ -4,8 +4,9 @@
 // ARA 2 fixture (specs/155). Plays its regions exactly as they are in the recording, stretched ones
 // by reading faster or slower, so a test can compare them with the clip Nota plays itself. "Invert"
 // edits the version that is selected and is stored in its archive; "Hold" keeps analysis from
-// finishing, "Refuse to store" makes it fail to store its edits, and "Text field" puts a field in the
-// editors it opens next. An archive that doesn't start with its mark is one it can't read.
+// finishing, "Refuse to store" makes it fail to store its edits, "One pitch" gives all its notes the
+// same pitch, and "Text field" puts a field in the editors it opens next. An archive that doesn't
+// start with its mark is one it can't read.
 // NOTA_ARA_PROBE_EDITOR=640x220 sets the size its editor insists on.
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -122,6 +123,7 @@ class Document final : public juce::ARADocumentControllerSpecialisation {
     using ARADocumentControllerSpecialisation::ARADocumentControllerSpecialisation;
 
     std::atomic<bool> refuses{false}; // to store its edits
+    std::atomic<bool> onePitch{false};
 
     void hold(bool on) {
         held_ = on;
@@ -139,7 +141,7 @@ class Document final : public juce::ARADocumentControllerSpecialisation {
         for (int n = 0; n * 0.5 < to; ++n) {
             if ((n + 1) * 0.5 <= from) continue;
             ARA::ARAContentNote note{};
-            note.pitchNumber = 60 + n;
+            note.pitchNumber = onePitch ? 60 : 60 + n;
             note.frequency = 440.0f * std::pow(2.0f, static_cast<float>(n - 9) / 12.0f);
             note.volume = 0.5f;
             note.startPosition = region->getStartInPlaybackTime() + (n * 0.5 - from) * slower;
@@ -254,6 +256,8 @@ class Processor final : public juce::AudioProcessor,
         addParameter(hold_ = new juce::AudioParameterBool({"hold", 1}, "Hold", false));
         addParameter(refuse_ = new juce::AudioParameterBool({"refuse", 1}, "Refuse to store", false));
         addParameter(field_ = new juce::AudioParameterBool({"field", 1}, "Text field", false));
+        addParameter(onePitch_ = new juce::AudioParameterBool({"onepitch", 1}, "One pitch", false));
+        onePitch_->addListener(this);
         refuse_->addListener(this);
         invert_->addListener(this);
         hold_->addListener(this);
@@ -298,6 +302,10 @@ class Processor final : public juce::AudioProcessor,
             document->refuses = value >= 0.5f;
             return;
         }
+        if (index == onePitch_->getParameterIndex()) {
+            document->onePitch = value >= 0.5f;
+            return;
+        }
         std::set<Version*> versions;
         for (auto* region : view->getViewSelection().getPlaybackRegions())
             versions.insert(static_cast<Version*>(region->getAudioModification()));
@@ -309,6 +317,7 @@ class Processor final : public juce::AudioProcessor,
     juce::AudioParameterBool* hold_ = nullptr;
     juce::AudioParameterBool* refuse_ = nullptr;
     juce::AudioParameterBool* field_ = nullptr;
+    juce::AudioParameterBool* onePitch_ = nullptr;
 };
 
 } // namespace
