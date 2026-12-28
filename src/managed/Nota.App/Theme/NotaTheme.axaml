@@ -1625,6 +1625,18 @@
 
   <!-- Menu items take the Nota MenuItem theme (ControlTheme above); the danger and inline
        classes, hover and disabled states live there with it. -->
+  <!-- A second line under an item's label (the Loop record mode hints): secondary ink at rest.
+       Its ink is a style, never a local Foreground, so on the accent highlight it takes the
+       derived ink on accent like the label — light secondary ink on orange is unreadable. -->
+  <Style Selector="MenuItem TextBlock.MenuHint">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}"/>
+  </Style>
+  <Style Selector="MenuItem:selected TextBlock.MenuHint">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}"/>
+  </Style>
+  <Style Selector="MenuItem:disabled TextBlock.MenuHint">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextDisabled}"/>
+  </Style>
 
   <!-- The menubar's own triggers (File, Edit…): secondary ink that lifts to the raised tone
        on hover or while open — only the items inside a menu fill with the accent. -->

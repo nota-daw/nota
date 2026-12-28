@@ -124,7 +124,7 @@ public partial class MainWindow
                     Children =
                     {
                         new TextBlock { Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold },
-                        new TextBlock { Text = hint, MaxWidth = 230, FontSize = 12, Foreground = NotaPalette.TextSecondary,
+                        new TextBlock { Text = hint, MaxWidth = 230, FontSize = 12, Classes = { "MenuHint" },
                             TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                     },
                 },
