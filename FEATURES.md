@@ -399,7 +399,8 @@ own window — see
   as its strips and closes with Escape. Whether it is shown, where and how tall come back on
   the next launch. Strips fit the height they get: the devices hide first, then I/O rows, then
   sends, then the fader shortens; the footer's **Sends** / **I/O** / **Devices** toggles show a hidden section anyway (the
-  strips then scroll). Faders, pan and M / S / Arm follow changes made anywhere else. The
+  strips then scroll). Faders, pan and M / S / Arm follow changes made anywhere else. Volume
+  faders share one scale in every view, with room for the levels below −20 dB. The
   selected track's strip is outlined and scrolled into view.
   - **Devices**: between the pan control and the fader, each track and return strip lists
     its MIDI effects, instrument and audio effects in signal-flow order, with a switch per

@@ -38,7 +38,7 @@ internal static class EffectViewChecks
         Cancelled(check, pump);
         if (Environment.GetCommandLineArgs().Contains("--drags")) return;
         Alone(check, pump);
-        Shown(check, pump);
+        if (CardStage.Pixels) Shown(check, pump);
         Remembered(check, pump);
     }
 
@@ -150,7 +150,7 @@ internal static class EffectViewChecks
                         seen.Add($"{effect} {name}");
                         card.Esc();
                         string after = Changes(card, was);
-                        CardStage.Frame(card.Window);   // drawn before the card's next tick
+                        if (CardStage.Pixels) CardStage.Frame(card.Window);   // drawn before the card's next tick
                         card.Move(at + by * 1.4);
                         string later = Changes(card, was);
                         card.Release(at + by * 1.4);
@@ -158,8 +158,11 @@ internal static class EffectViewChecks
                         check(after.Length == 0 && later.Length == 0 && Changes(card, was).Length == 0, $"{effect} {name}: Esc puts everything back ({during}; left: {after}; moved after: {later})");
                         check(!step, $"{effect} {name}: and leaves no undo step");
                         // The hand may still be over it, so nothing else asks for a drawing.
-                        string? stale = CardStage.Stale(card.Window, pump);
-                        check(stale is null, $"{effect} {name}: and the picture goes back with it (stale at {stale})");
+                        if (CardStage.Pixels)
+                        {
+                            string? stale = CardStage.Stale(card.Window, pump);
+                            check(stale is null, $"{effect} {name}: and the picture goes back with it (stale at {stale})");
+                        }
                         Restore(card, was);
                         engine.History.Clear();
                         if (Graphs(card, name).FirstOrDefault() is not { } again) break;
@@ -232,7 +235,7 @@ internal static class EffectViewChecks
             if (card.Track.Devices.GetAudioEffectParameterName(0, p) == "Crackle") card.Track.Devices.SetAudioEffectParameter(0, p, 0);
     }
 
-    // A graph that skips a drawing must have had nothing new.
+    // A graph that skips a drawing must have had nothing new. Only with --pixels.
     private static void Shown(Action<bool, string> check, Action pump)
     {
         foreach (var (kind, effect) in Kinds)
