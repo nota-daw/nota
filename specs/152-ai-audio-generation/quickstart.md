@@ -19,5 +19,5 @@ The smoke part runs a fake generator over HTTP, so it covers the process, the pr
 ## Before release
 - Done: the programs of `generators.yml` are published as release `generators-1` of nota-daw/nota-models. A new build has
   other checksums, so it needs a new release and new rows in `GeneratorCatalog.cs`.
-- Get the team's answer on the Flash license.
+- Done: the team keeps ACE Music V1 Flash as the default (spec, Assumptions).
 - Measure SC-002 to SC-004 and SC-007 for each model, and SC-005 on a Mac.
