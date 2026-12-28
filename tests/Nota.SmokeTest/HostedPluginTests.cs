@@ -132,6 +132,7 @@ internal static class HostedPluginTests
         if (instrument < 0 || effect < 0) yield break;
 
         foreach (var check in ClapDelayCompensation(effect)) yield return check;
+        foreach (var check in ClapTrackCopy(effect)) yield return check;
 
         string bundle = Path.Combine(work.FullName, "clap.nota");
         string gain;
@@ -271,6 +272,30 @@ internal static class HostedPluginTests
             && Math.Abs(recoveredTracks[1].Devices.GetPluginParameter(-1, 0) - 0.75f) < 1e-5
             && recoveredAudio.All(float.IsFinite) && recoveredAudio.Max(Math.Abs) > 0.001f,
             "CLAP recovers full playback and settings when reinstalling and reopening the original project");
+    }
+
+    private static IEnumerable<(bool ok, string label)> ClapTrackCopy(int effect)
+    {
+        using var engine = new Nota.Engine.Engine();
+        var tracks = engine.Tracks;
+        var first = tracks.AddAudio();
+        first.Name = "Previous clipboard";
+        var second = tracks.AddAudio();
+        int slot = second.Devices.AddAudioPluginIndex(effect);
+        engine.WaitForPluginLoads(30000);
+        int count = tracks.Count;
+        bool copied = tracks.Copy(first);
+        second.Devices.SetPluginParameter(slot, 0, 0.0f);
+        yield return (tracks.Duplicate(second) is null && tracks.AddLike(second) is null
+            && tracks.Duplicate([first.Id, second.Id]).Count == 0 && tracks.Count == count,
+            "CLAP save refusal leaves single and multi-track duplication unchanged");
+        bool rejected = !tracks.Copy(second) && !tracks.Copy([first.Id, second.Id]);
+        var pasted = tracks.Paste();
+        yield return (copied && rejected && pasted?.Name == first.Name && tracks.Count == count + 1,
+            "CLAP save refusal preserves the previous track clipboard");
+        second.Devices.SetPluginParameter(slot, 0, 0.5f);
+        yield return (tracks.Duplicate([first.Id, second.Id]).Count == 2,
+            "CLAP track duplication succeeds once the plug-in can save again");
     }
 
     private static IEnumerable<(bool ok, string label)> ClapDelayCompensation(int effect)
