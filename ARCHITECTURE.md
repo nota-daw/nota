@@ -48,7 +48,7 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/devices` | Built-in effects, instruments, MIDI FX, racks, and `DeviceIds` registry (`nota_devices`). |
 | `src/native/nota.engine/modules/customdevice` | User-defined devices: the device-program verifier, the interpreter, the intrinsic registry and the Custom device hosts; depends on `dsp` only (`nota_customdevice`). |
 | `src/native/nota.engine/modules/pluginscanner` | Thread-safe `PluginCatalog`, format registry, out-of-process scan + `nota-scanworker` (`nota_pluginscanner`). |
-| `src/native/nota.engine/modules/pluginhost` | JUCE-based VST3/AU hosting, play-head, editor windows, plugin device adapters (`nota_pluginhost`). |
+| `src/native/nota.engine/modules/pluginhost` | Native CLAP and VST2 hosting, JUCE-based VST3/AU hosting, play-head, editor windows, plugin device adapters (`nota_pluginhost`). |
 | `src/native/nota.engine/modules/io` | Audio, MIDI, MPE, ASIO session, and gamepad hardware drivers (`nota_io`). |
 | `src/native/nota.engine/modules/engine` | Engine graph/transport/render/mixer/session/recording domain services + OOP C++20 API (`nota_engine_core`). |
 | `src/native/nota.engine/modules/c_abi` | Optional `nota_*` C ABI wrapper (`nota_engine`) and its public interop header (`include/nota/nota_engine.h`). |
@@ -222,18 +222,25 @@ the document before anything else is asked of its instance. Edits belong to a cl
 audio plus the edits), which split parts share. In the app `PluginEditorSlot` hosts the editor's
 native window, which lies over everything Nota draws in the same window.
 
-A plugin is found by its JUCE identifier, `<format>-<name>-<path hash>-<uid>`. When no
+CLAP has independent scanner and host backends. The worker enumerates each factory and
+records one product per descriptor ID. The catalog key is `CLAP:<descriptor-id>` and the
+file path is only a location. The host resolves the same ID through the factory and shares
+a module lease across instances. Each instance owns its event buffers and state stream.
+CLAP editors use native Cocoa, Win32 or X11 parents, with floating editors where supported.
+The regular plug-in service handles main-thread requests even when no editor is open.
+
+A JUCE-hosted plugin is found by its JUCE identifier, `<format>-<name>-<path hash>-<uid>`. When no
 catalog entry matches exactly, the lookup falls back to format + name + uid, so a project
 still finds a plugin that lives at another path on this machine.
 
 Default scan folders are provided per plugin format (`PluginCatalog::defaultScanPathsFor`,
-keyed by the JUCE format name — `"VST3"` today): the provider reads the format's own
+keyed by the registered format ID): the provider reads the format's own
 standard locations at runtime, so the Settings → Plug-ins listing can never drift from
 what the scan searches. The persisted list (`scanpaths.txt`) is backfilled with missing
 defaults once, on load — except paths the user removed (`scanpaths-removed.txt`),
 which stay removed until "Restore defaults" (or an explicit re-add) clears them.
 "Restore defaults" re-adds the missing ones without touching user-added
-folders. A future format (CLAP, LV2) adds one provider entry — the backfill / remove /
+folders. A future format (LV2) adds one provider entry — the backfill / remove /
 restore behavior stays format-agnostic.
 
 **Downloads** (Settings → Downloads, formerly Get Plug-ins; `IPluginStore` →

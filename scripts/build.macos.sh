@@ -84,6 +84,10 @@ if [ "$part" != 2 ]; then
   echo "==> Smoke test"
   dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 
+  echo "==> Hosted CLAP instrument and effect"
+  NOTA_DATA_DIR="$(mktemp -d /tmp/nota-clap-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
+    --hosted-clap-plugin "$PWD/src/native/nota.engine/build/nota-clap-probe_artefacts/Release/CLAP" "$PWD/src/native/nota.engine/build/nota-scanworker"
+
   echo "==> Plugin scan check (large folders, scratch data dir)"
   NOTA_DATA_DIR="$(mktemp -d /tmp/nota-scan-scale-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
     --scan-scale "$PWD/src/native/nota.engine/build/nota-scanworker"
@@ -114,6 +118,7 @@ if [ "$part" != 1 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skins
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --dialogs
   echo "==> Headless Mute/Solo exclusion (#419)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
   echo "==> Headless menu and palette commands"

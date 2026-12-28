@@ -21,19 +21,18 @@
 #include "nota/dsp/capabilities/IRhythmInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
-#include "nota/dsp/rt/SilenceGate.h"
 #include "nota/pluginhost/PluginHostModule.h"
 #include "render/HybridBufferController.h"
+#include "render/RenderTypes.h"
 
 #include <algorithm>
-#include <array>
-#include <atomic>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -307,7 +306,9 @@ bool DeviceOps::recordInstrumentState(
     Instrument* inst = chain >= -1 ? editStateInstrument(trackId, deviceIndex, chain) : nullptr;
     if (chain == -1 && customdevice::asCustomDevice(inst) == nullptr) return false;
     if (!inst || !before || size <= 0) return false;
-    pushInstrumentEdit(trackId, deviceIndex, chain, std::vector<uint8_t>(before, before + size), inst->getState(),
+    std::vector<uint8_t> after;
+    if (!inst->tryGetState(after)) return false;
+    pushInstrumentEdit(trackId, deviceIndex, chain, std::vector<uint8_t>(before, before + size), std::move(after),
         MixKind::InstrumentState);
     return true;
 }
@@ -694,6 +695,7 @@ std::shared_ptr<Instrument> DeviceOps::cloneInstrumentBody(const Instrument& src
         c->editorPreview = src.editorPreview; // its window's picture comes along (specs/046)
         return c;
     } // hosted plugin
+    if (src.asRack()) return nullptr; // A failed rack capture cannot be copied as an empty instrument.
     auto inst = dsp::DeviceRegistry::createInstrument(src.kind());
     if (!inst) return nullptr;
     inst->setSampleRate(sr);

@@ -11,6 +11,7 @@
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/dsp/rt/ScratchArena.h"
 #include "nota/devices/racks/RackCore.h"
+#include "nota/dsp/rt/AutomationRender.h"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 namespace nota::devices {
 
@@ -386,9 +388,10 @@ int32_t RackDevice::latencySamples() const {
 }
 
 std::shared_ptr<Device> RackDevice::clone() const {
+    std::vector<uint8_t> blob;
+    if (!tryGetState(blob)) return nullptr;
     auto r = std::make_shared<RackDevice>();
     r->setSampleRate(sampleRate_, maxBlock_);
-    auto blob = serialize();
     r->setState(blob.data(), static_cast<int32_t>(blob.size()));
     r->ensureBlockCapacity(arena_.capacityFrames());
     return r;

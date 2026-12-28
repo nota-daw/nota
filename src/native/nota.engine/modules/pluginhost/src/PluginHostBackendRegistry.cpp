@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
+#include "backends/clap/ClapHostBackend.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/pluginhost/IHostedPluginInstance.h"
 #include "nota/pluginhost/IPluginHostBackend.h"
@@ -96,6 +97,7 @@ void registerBuiltinHostBackends() {
     std::call_once(once, [] {
         auto& reg = PluginHostBackendRegistry::instance();
         detail::registerJuceHostBackends(reg);
+        detail::registerClapHostBackend(reg);
         detail::registerVst2HostBackend(reg);
     });
 }

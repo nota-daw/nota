@@ -5,8 +5,12 @@
 
 #include "hosting/MacBridges.h"
 #include "hosting/NotaPlayHead.h"
+#include "hosting/SharedEditorGui.h"
 #include "nota/core/DynamicModule.h"
 #include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/rt/TransportInfo.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
+#include "nota/pluginhost/IPluginHostBackend.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -30,6 +34,16 @@ constexpr int kJuceMaxChans = 64;
 
 std::atomic<void*> g_workgroup{nullptr};
 std::atomic<uint32_t> g_workgroupGen{1};
+
+void setJuceAudioWorkgroup(void* osWorkgroup) {
+#if defined(__APPLE__)
+    mac::retainWorkgroup(osWorkgroup);
+    g_workgroup.store(osWorkgroup, std::memory_order_release);
+    g_workgroupGen.fetch_add(1, std::memory_order_release);
+#else
+    (void)osWorkgroup;
+#endif
+}
 
 class JuceWorkgroupLink final {
   public:
@@ -381,15 +395,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     bool attachNativeEditor(void*, EditorResizeCallback) override { return false; }
     void detachNativeEditor() override {}
     void idleEditor() override {}
-    void updateAudioWorkgroup(void* osWorkgroup) override {
-#if defined(__APPLE__)
-        mac::retainWorkgroup(osWorkgroup);
-        g_workgroup.store(osWorkgroup, std::memory_order_release);
-        g_workgroupGen.fetch_add(1, std::memory_order_release);
-#else
-        (void)osWorkgroup;
-#endif
-    }
+    void updateAudioWorkgroup(void* osWorkgroup) override { setJuceAudioWorkgroup(osWorkgroup); }
     void* nativeJuceInstance() override { return plugin_.get(); }
 
   private:
@@ -440,6 +446,11 @@ class JuceHostBackend final : public IPluginHostBackend {
     bool supports(const dsp::PluginDescriptor& plugin) const override {
         return plugin.formatName == desc_.id ||
                (desc_.kind != dsp::PluginFormatKind::Unknown && plugin.format == desc_.kind);
+    }
+
+    void prepareOnMainThread() const override { prepareSharedEditor(); }
+    void updateAudioWorkgroup(void* workgroup) override {
+        if (desc_.kind == dsp::PluginFormatKind::AudioUnit) setJuceAudioWorkgroup(workgroup);
     }
 
     bool preloadBinary(const dsp::PluginDescriptor& plugin, std::string& error) const override {
@@ -504,16 +515,6 @@ void registerJuceHostBackends(PluginHostBackendRegistry& registry) {
     registry.registerBackend(std::make_shared<JuceHostBackend>(dsp::vst3FormatDescriptor()));
 #if defined(__APPLE__)
     registry.registerBackend(std::make_shared<JuceHostBackend>(dsp::audioUnitFormatDescriptor()));
-#endif
-}
-
-void setJuceAudioWorkgroup(void* osWorkgroup) {
-#if defined(__APPLE__)
-    mac::retainWorkgroup(osWorkgroup);
-    g_workgroup.store(osWorkgroup, std::memory_order_release);
-    g_workgroupGen.fetch_add(1, std::memory_order_release);
-#else
-    (void)osWorkgroup;
 #endif
 }
 

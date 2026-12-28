@@ -37,6 +37,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - A warped clip is stretched by the plug-in when it can; the Warp section says so.
   - **Convert** in the clip menu can put the notes the plug-in found on a new MIDI track.
   - Edits are saved with the project.
+- **CLAP plug-ins** — scan installed instruments and effects in **Settings → Plug-ins → CLAP**,
+  open their native editors, automate controls and recall their settings with the project. (#75)
 - **Generate audio** (#1527). A new panel makes loops, melodies and vocals from a description, on
   this computer, and places them in time and in key: the sparkle button in the toolbar, View →
   Generate audio or the command palette. A key can be set for it in Settings → Shortcuts.
@@ -154,6 +156,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   drag over the whole Arp lane while a controller moves it, for example. A cancelled one drops none. Retrying a
   take no longer leaves an Undo step that changes nothing, and a Session performance recorded into the Arrangement
   is one Undo again, also when the mixer was moved meanwhile.
+- **Progress windows and menus** (#1247). The close button of a progress window no longer hides it while an export
+  still runs: it cancels the work where that is possible, and the window stays until the work has stopped. In a menu
+  row with several keys, such as a track's height or colour, a quick click picks the key under the pointer, and a click on the
+  row's caption picks nothing.
 - **Theme previews** (#1247). A preview of a theme that an AI client asks for no longer keeps a copy of the
   arrangement in memory, and leaves no hidden window behind when a part cannot be drawn.
 - **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's

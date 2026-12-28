@@ -15,7 +15,7 @@
 
 namespace nota::pluginscanner {
 
-// Registers built-in format backends (AudioUnit on macOS + VST3) once in PluginFormatRegistry::instance().
+// Registers all available built-in formats once in PluginFormatRegistry::instance().
 NOTA_PLUGINSCANNER_API void registerBuiltinFormatBackends();
 
 // Resolves the per-user support directory (override -> NOTA_DATA_DIR -> platform fallback if applicable).

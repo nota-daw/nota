@@ -112,7 +112,9 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IBrowserLibrary, BrowserLibraryService>();
         services.AddSingleton<Nota.Application.Midi.MidiRouteResolver>();   // specs/115
         services.AddSingleton<GamepadNotifications>();
-        services.AddSingleton<IAudioExporter, AudioExporter>();
+        services.AddSingleton<IAudioExporter>(sp => new AudioExporter(
+            sp.GetRequiredService<Nota.Engine.Engine>(),
+            action => Avalonia.Threading.Dispatcher.UIThread.Invoke(action)));
         services.AddSingleton<IProcessCpu, ProcessCpuSampler>();
         services.AddTransient<ISystemUsageReader, SystemUsageReader>();
         // UI-thread timer factory lives in the App layer (over DispatcherTimer).

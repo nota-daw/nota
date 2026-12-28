@@ -64,6 +64,7 @@ PluginEffect::PluginEffect(const dsp::PluginDescriptor& desc, double sr, int32_t
             dsp::PluginDescriptor found;
             if (!catalog || !catalogDescriptionById(catalog, desc_.identifier, false, found)) return false;
             desc_ = std::move(found);
+            if (const auto backend = registry_->findForPlugin(desc_)) backend->prepareOnMainThread();
         }
         auto inst = createHostedPluginInstance(*registry_, desc_, sr_, HostedProcessBuffer::framesPerCall, &error);
         return inst != nullptr && attach(std::move(inst));
@@ -96,6 +97,10 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
     if (araWanted_) ara_ = AraClipPlayer::bind(*plugin_, araId_);
     plugin_->setNonRealtime(nonRealtime_.load(std::memory_order_acquire), /*reprepare=*/false);
     setSampleRate(sr_, requestedBlock_);
+    if (!plugin_->ready()) {
+        dropInstance();
+        return false;
+    }
     if (ara_) {
         ara_->probe();
         setSampleRate(sr_, requestedBlock_); // forgets the sound of the probe
@@ -106,8 +111,14 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
         };
     }
     if (!pendingState_.empty()) {
-        const auto state = std::exchange(pendingState_, {});
-        restoreState(state.data(), static_cast<int32_t>(state.size()));
+        const auto& state = pendingState_;
+        if (araWanted_) {
+            restoreState(state.data(), static_cast<int32_t>(state.size()));
+        } else if (!plugin_->restoreState(state.data(), static_cast<int32_t>(state.size()))) {
+            dropInstance();
+            return false;
+        }
+        std::vector<uint8_t>().swap(pendingState_);
         refreshGateConfig(sr_);
     }
     plugin_->setListener(this);
@@ -117,6 +128,7 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
 }
 
 int32_t PluginEffect::pluginLoadState() const {
+    if (live_.load(std::memory_order_acquire) && !plugin_->ready()) return static_cast<int32_t>(LoadState::Failed);
     if (!load_) return 0;
     if (!resident_ && load_->state() != LoadState::Failed) return static_cast<int32_t>(LoadState::Unloaded);
     return static_cast<int32_t>(load_->state());
@@ -125,6 +137,11 @@ int32_t PluginEffect::pluginLoadState() const {
 // Only one loaded from the catalog can come back, so one handed a ready instance keeps it.
 dsp::PluginResidency PluginEffect::setPluginResident(bool resident) {
     if (!load_) return dsp::PluginResidency::Settled;
+    // Detach only after the last render that could have seen the failed instance.
+    if (retryPending_) {
+        resident_ = resident;
+        return dsp::PluginResidency::ReleaseDue;
+    }
     if (resident != resident_) {
         resident_ = resident;
         if (!resident) {
@@ -143,11 +160,18 @@ dsp::PluginResidency PluginEffect::setPluginResident(bool resident) {
 }
 
 bool PluginEffect::releasePlugin() {
-    if (resident_ || !plugin_) return false;
-    pendingState_ = getState();
+    if ((resident_ && !retryPending_) || !plugin_) return false;
+    if (!tryGetState(pendingState_)) {
+        retryPending_ = false;
+        live_.store(resident_, std::memory_order_release);
+        return false;
+    }
     araKept_.clear();
     dropInstance();
-    PluginLoader::instance().hold(load_);
+    auto& loader = PluginLoader::instance();
+    loader.hold(load_);
+    retryPending_ = false;
+    if (resident_) loader.resume(load_);
     return true;
 }
 
@@ -160,7 +184,14 @@ std::string PluginEffect::pluginLoadReasonArg() const {
 }
 
 void PluginEffect::pluginLoadAction(int32_t action) {
-    if (load_) PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
+    if (!load_) return;
+    if (static_cast<LoadAction>(action) == LoadAction::TryAgain && plugin_ && !plugin_->ready()) {
+        live_.store(false, std::memory_order_release);
+        editor_.close();
+        retryPending_ = true;
+        return;
+    }
+    PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
 }
 
 void PluginEffect::setSampleRate(double sr, int32_t maxBlock) {
@@ -358,10 +389,21 @@ void PluginEffect::closeEditor() {
 }
 
 std::vector<uint8_t> PluginEffect::getState() const {
-    if (!plugin_) return pendingState_;
-    auto state = plugin_->getState();
+    std::vector<uint8_t> out;
+    (void)tryGetState(out);
+    return out;
+}
+
+bool PluginEffect::tryGetState(std::vector<uint8_t>& out, bool) const {
+    if (!plugin_) {
+        out = pendingState_;
+        return true;
+    }
+    std::vector<uint8_t> state;
+    if (!plugin_->tryGetState(state)) return false;
     auto archives = ara_ ? ara_->document().store() : araKept_;
-    return archives.empty() ? state : packAraState({std::move(state), std::move(archives)});
+    out = archives.empty() ? std::move(state) : packAraState({std::move(state), std::move(archives)});
+    return true;
 }
 
 void PluginEffect::restoreState(const uint8_t* data, int32_t size) {
@@ -452,9 +494,10 @@ std::shared_ptr<dsp::Device> PluginEffect::clone() const {
         if (!plugin_) return nullptr;
         desc = catalogDescriptionOf(catalog_.lock(), *plugin_);
     }
+    std::vector<uint8_t> st;
+    if (!tryGetState(st)) return nullptr;
     auto& reg = registry_ != nullptr ? *registry_ : PluginHostBackendRegistry::instance();
     auto c = std::make_shared<PluginEffect>(desc, sr_, requestedBlock_, reg, catalog_);
-    const auto st = getState();
     if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
     c->setSleepMode(sleepMode());
     if (!resident_) c->setPluginResident(false); // a copy of one that is off doesn't load either
