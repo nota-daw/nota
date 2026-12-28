@@ -47,7 +47,10 @@ src/managed/Nota.App/Scripting/PatchMap.cs	PatchMap	053-external	added	verified	
 src/managed/Nota.App/Scripting/PatchBox.Formula.cs	PatchBox	053-external	added	verified	PatchBox	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Scripting/PatchBox.cs	PatchBox	053-external	added	verified	PatchBox	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Scripting/PatchBox.cs	PatchBox.PortMark	053-external	added	verified	PatchBox.PortMark	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
-src/managed/Nota.App/Scripting/PatchEditor.cs	PatchEditor	053-external	added	verified	PatchEditor	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchEditor.cs	PatchEditor	068-patch-model	added	verified	PatchEditor, PatchModel	PatchModelTests, ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/patch-model.md	retained
+src/managed/Nota.Presentation/Scripts/PatchModel.cs	PatchModel	068-patch-model	added	verified	PatchModel	PatchModelTests, ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/patch-model.md	extracted
+src/managed/Nota.Presentation/Scripts/PatchModel.cs	PatchCheck	068-patch-model	added	verified	PatchCheck	PatchModelTests	specs/128-avalonia-ui-refactor/evidence/patch-model.md	extracted
+src/managed/Nota.Presentation/Scripts/ScriptQuestion.cs	ScriptQuestion	068-patch-model	added	verified	ScriptQuestion	PatchModelTests	specs/128-avalonia-ui-refactor/evidence/patch-model.md	extracted
 src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel	067-script-panel	added	verified	ScriptsPanel, ScriptsModel	ScriptsModelTests, ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	retained
 src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel.Templates	067-script-panel	added	verified	ScriptsModel	ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	retired
 src/managed/Nota.App/Scripting/ScriptBar.cs	ScriptBar	067-script-panel	added	verified	ScriptBar	ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	extracted

@@ -91,8 +91,30 @@ internal static class ScriptsPanelChecks
         pump();
         check(Bar("_patch").IsVisible && editor.IsReadOnly && panel.Current == patch, "a tool patch is read-only here and offers the Patch editor");
         check(list.Children.OfType<Border>().Count() == 2, $"the picker lists both ({Names()})");
+
+        // ---- the Patch editor: its boxes, one undo step a change, saved at once, closed with its item
+        typeof(ScriptsPanel).GetMethod("OpenPatch", Private)!.Invoke(panel, null);
+        pump();
+        var editors = (System.Collections.IDictionary)typeof(PatchEditor).GetField("Open", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var patches = (PatchEditor)editors[patch.Id]!;
+        T Of<T>(string name) => (T)typeof(PatchEditor).GetField(name, Private)!.GetValue(patches)!;
+        var model = Of<Nota.Presentation.Scripts.PatchModel>("_model");
+        void Click(string button) { Of<Button>(button).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); pump(); }
+        check(Of<StackPanel>("_browser").Children.Count > 20, $"the Patch editor lists the boxes ({Of<StackPanel>("_browser").Children.Count} rows)");
+        typeof(PatchEditor).GetMethod("Place", Private)!.Invoke(patches, [model.Blocks.All[0], new Avalonia.Point(40, 40)]);
+        pump();
+        check(patch.Source == model.Document.ToJson() && model.Document.Blocks.Count == 1 && Of<Button>("_undoBtn").IsEnabled, "a box placed on the board is saved and can be undone");
+        Click("_undoBtn");
+        check(model.Document.Blocks.Count == 0 && patch.Source == model.Document.ToJson() && Of<Button>("_redoBtn").IsEnabled && !Of<Button>("_undoBtn").IsEnabled, "Undo takes it back and saves that");
+        Click("_scriptBtn");
+        check(Of<Border>("_scriptPane").IsVisible, "Show as script opens the script");
+        Of<TextBox>("_name").Text = "Louder";
+        typeof(PatchEditor).GetMethod("Rename", Private)!.Invoke(patches, null);
+        pump();
+        check(patch.Name == "Louder" && patches.Title!.Contains("Louder"), $"a new name reaches the item and the title ({patches.Title})");
         library.Delete(patch);
         pump();
+        check(!patches.IsVisible && editors.Count == 0, "deleting the patch closes its editor");
         check(panel.Current == item, "deleting the open item goes back to the first one");
 
         // ---- a tool's form: a row for each kind of parameter, with its default as the argument

@@ -41,16 +41,7 @@ public sealed partial class ScriptsModel
     }
 
     // Asked from the script's thread.
-    private Task<bool> ConfirmDestroyAsync(string what)
-    {
-        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        onUi(async () =>
-        {
-            try { answer.SetResult(await ask(Loc.T("scripts.confirm.title"), Loc.F("scripts.confirm.message", Item?.Name ?? "", what), Loc.T("scripts.confirm.allow"))); }
-            catch (Exception e) { answer.SetException(e); }
-        });
-        return answer.Task;
-    }
+    private Task<bool> ConfirmDestroyAsync(string what) => ScriptQuestion.DestroyAsync(ask, onUi, () => Item?.Name ?? "", what);
 
     private void Summarize(ScriptItem item, RunResult r)
     {
