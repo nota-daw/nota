@@ -48,7 +48,7 @@ internal sealed class TwinExpressionPad : Control
         Cursor = new Cursor(StandardCursorType.Hand);
         DoubleTapped += (_, e) => { Reset?.Invoke(); e.Handled = true; };
         _grab = new ValueGrab(this, InvalidateVisual);
-        _tick = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Input, (_, _) => Step());
+        _tick = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Input, (_, _) => Step(DateTime.UtcNow));
     }
 
     public bool Dragging => _grab.Held || _tick.IsEnabled;
@@ -89,9 +89,8 @@ internal sealed class TwinExpressionPad : Control
     }
 
     // Z rises while held and falls once let go; the gesture ends when it has settled at 0.
-    private void Step()
+    internal void Step(DateTime now)
     {
-        var now = DateTime.UtcNow;
         double dt = (now - _last).TotalSeconds;
         _last = now;
         double z = _grab.Held ? Math.Min(1, _z + dt / RiseSec) : Math.Max(0, _z - dt / FallSec);

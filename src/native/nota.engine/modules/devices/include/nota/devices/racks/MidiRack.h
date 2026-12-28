@@ -54,6 +54,9 @@ class NOTA_DEVICES_API MidiRack final : public dsp::MidiDevice, public RackCore 
     void setParam(int32_t index, float value) override { macroSet(index, value); }
 
     std::vector<uint8_t> getState() const override { return serialize(); }
+    bool tryGetState(std::vector<uint8_t>& out, bool includeEditorPreviews = true) const override {
+        return trySerialize(out, includeEditorPreviews);
+    }
     void setState(const uint8_t* data, int32_t size) override { deserialize(data, size); }
     std::shared_ptr<dsp::MidiDevice> clone() const override;
 

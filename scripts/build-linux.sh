@@ -107,6 +107,10 @@ if [ "$part" != 2 ]; then
   echo "==> Smoke test"
   dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 
+  echo "==> Hosted CLAP instrument and effect"
+  NOTA_DATA_DIR="$(mktemp -d /tmp/nota-clap-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
+    --hosted-clap-plugin "$PWD/${NATIVE}/nota-clap-probe_artefacts/Release/CLAP" "$PWD/${NATIVE}/nota-scanworker"
+
   echo "==> Plugin scan check (large folders, scratch data dir)"
   NOTA_DATA_DIR="$(mktemp -d /tmp/nota-scan-scale-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
     --scan-scale "$PWD/${NATIVE}/nota-scanworker"

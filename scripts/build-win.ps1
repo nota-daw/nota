@@ -85,6 +85,11 @@ if ($Part -ne '2') {
   Write-Host "==> Smoke test"
   dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
 
+  Write-Host "==> Hosted CLAP instrument and effect"
+  $env:NOTA_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("nota-clap-" + [guid]::NewGuid().ToString('N'))
+  dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll --hosted-clap-plugin `
+      (Resolve-Path "$Native/nota-clap-probe_artefacts/Release/CLAP").Path (Resolve-Path "$Native/nota-scanworker.exe").Path
+
   Write-Host "==> Plugin scan check (large folders, scratch data dir)"
   $env:NOTA_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("nota-scan-scale-" + [guid]::NewGuid().ToString('N'))
   dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll --scan-scale (Resolve-Path "$Native/nota-scanworker.exe").Path

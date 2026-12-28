@@ -5,8 +5,11 @@
 
 #include "nota/pluginscanner/PluginFormatRegistry.h"
 
+#include <optional>
+#include <string_view>
+
 namespace nota::pluginscanner::detail {
 
-void registerJuceFormatBackends(PluginFormatRegistry& registry);
+void registerJuceFormatBackends(PluginFormatRegistry& registry, std::optional<std::string_view> only);
 
 } // namespace nota::pluginscanner::detail

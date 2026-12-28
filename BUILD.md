@@ -22,6 +22,11 @@ All native third-party code (JUCE included) is fetched by CPM into the build
 dir — nothing is vendored or submoduled, so a plain `git clone` is enough.
 See "CMake dependencies (CPM)" below for the cache story.
 
+The CLAP scanner, host and `nota-clap-probe` test plug-in use the pinned MIT headers
+from free-audio/clap 1.2.11. Build the probe with `NOTA_BUILD_RENDER_PROBE=ON` (default).
+The platform build scripts scan it from `nota-clap-probe_artefacts/Release/CLAP` in a
+temporary profile and check audio, delay compensation and project recall.
+
 ## CMake dependencies (CPM)
 
 Small header-only libs are fetched by [CPM](https://github.com/cpm-cmake/CPM.cmake) into the build dir (`_deps`)

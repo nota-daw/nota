@@ -73,6 +73,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     void setEditorOpenForTest(bool open) override { editor_.setSimulatedOpenForTest(open); }
 
     std::vector<uint8_t> getState() const override;
+    bool tryGetState(std::vector<uint8_t>& out, bool includeEditorPreviews = true) const override;
     void setState(const uint8_t* data, int32_t size) override;
 
     std::string pluginIdentifier() const override;
@@ -115,6 +116,15 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     void onParameterChanged(int32_t index, float normalizedValue) override;
     void onGestureBegin(int32_t index) override;
     void onGestureEnd(int32_t index) override;
+    void onProcessRequested() override { gate_.wake(); }
+    void onEditorRequested() override { openEditor(); }
+    void onTimingChanged() override {
+        const double tailSec = plugin_ ? plugin_->tailSeconds() : 0.0;
+        hasTail_.store(plugin_ != nullptr && tailSec > 0.0, std::memory_order_relaxed);
+        gate_.setPluginTailSeconds(tailSec);
+        gate_.wake();
+    }
+    void onParametersChanged(int32_t count) override { processBuffer_.updateParameterCount(count); }
 
     template <typename PieceFn>
     void runProcessGate(bool mainInSilent, int32_t frames, const float* sc, int32_t scFrames, PieceFn&& runPiece);
@@ -129,6 +139,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;
+    bool retryPending_ = false;
     bool resident_ = true; // message thread: wanted in memory (specs/153)
     HostedProcessBuffer processBuffer_;
     struct DryFrame {

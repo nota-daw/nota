@@ -4,6 +4,7 @@
 #include "backends/vst2/Vst2HostBackend.h"
 
 #include "backends/vst2/Vst2PluginInstance.h"
+#include "hosting/SharedEditorGui.h"
 #include "nota/core/DynamicModule.h"
 #include "nota/core/Utf8Path.h"
 #include "nota/dsp/PluginContracts.h"
@@ -26,6 +27,8 @@ class Vst2HostBackend final : public IPluginHostBackend {
         return plugin.format == dsp::PluginFormatKind::Vst2 || plugin.formatName == "VST2" ||
                plugin.formatName == "VST";
     }
+
+    void prepareOnMainThread() const override { prepareSharedEditor(); }
 
     bool preloadBinary(const dsp::PluginDescriptor& plugin, std::string& error) const override {
         if (plugin.fileOrIdentifier.empty()) return true;

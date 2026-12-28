@@ -36,7 +36,8 @@ SilenceGate::~SilenceGate() {
 }
 
 void SilenceGate::prepare(double sampleRate, double hangoverSeconds, float releaseThreshold) noexcept {
-    sampleRate_ = (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 44100.0;
+    sampleRate_.store(
+        (std::isfinite(sampleRate) && sampleRate > 0.0) ? sampleRate : 44100.0, std::memory_order_release);
     releaseThreshold_ = releaseThreshold > 0.0f ? releaseThreshold : kDefaultReleaseThreshold;
     setHangoverSeconds(hangoverSeconds);
     wake();
@@ -45,31 +46,33 @@ void SilenceGate::prepare(double sampleRate, double hangoverSeconds, float relea
 void SilenceGate::setHangoverSeconds(double seconds) noexcept {
     if (!std::isfinite(seconds) || seconds >= 1.0e6) {
         flags_.fetch_or(kInfiniteTail, std::memory_order_release);
-        hangoverSamples_ = 0;
+        hangoverSamples_.store(0, std::memory_order_release);
         wake();
         return;
     }
-    flags_.fetch_and(~kInfiniteTail, std::memory_order_release);
     const double clamped = std::max(0.0, seconds);
-    hangoverSamples_ = static_cast<uint64_t>(std::llround(sampleRate_ * clamped));
+    const double sr = sampleRate_.load(std::memory_order_acquire);
+    hangoverSamples_.store(static_cast<uint64_t>(std::llround(sr * clamped)), std::memory_order_release);
+    flags_.fetch_and(~kInfiniteTail, std::memory_order_release);
 }
 
 void SilenceGate::setHangoverSamples(uint64_t samples) noexcept {
+    hangoverSamples_.store(samples, std::memory_order_release);
     flags_.fetch_and(~kInfiniteTail, std::memory_order_release);
-    hangoverSamples_ = samples;
 }
 
 void SilenceGate::setPluginTailSeconds(double tailSeconds) noexcept {
     if (!std::isfinite(tailSeconds) || tailSeconds >= 1.0e6) {
         flags_.fetch_or(kInfiniteTail, std::memory_order_release);
-        hangoverSamples_ = 0;
+        hangoverSamples_.store(0, std::memory_order_release);
         wake();
         return;
     }
-    flags_.fetch_and(~kInfiniteTail, std::memory_order_release);
     const double clamped = tailSeconds > 0.0 ? std::clamp(tailSeconds, kDefaultHangoverSeconds, kMaxAutoHangoverSeconds)
                                              : kDefaultHangoverSeconds;
-    hangoverSamples_ = static_cast<uint64_t>(std::llround(sampleRate_ * clamped));
+    const double sr = sampleRate_.load(std::memory_order_acquire);
+    hangoverSamples_.store(static_cast<uint64_t>(std::llround(sr * clamped)), std::memory_order_release);
+    flags_.fetch_and(~kInfiniteTail, std::memory_order_release);
 }
 
 void SilenceGate::setNeverSleep(bool never) noexcept {
@@ -111,7 +114,7 @@ void SilenceGate::observeQuietSlow(int32_t frames, uint32_t blockEpoch) noexcept
         return;
     }
     quietSamples_ += static_cast<uint64_t>(std::max<int32_t>(0, frames));
-    if (quietSamples_ > hangoverSamples_) {
+    if (quietSamples_ > hangoverSamples_.load(std::memory_order_acquire)) {
         seenEpoch_.store(blockEpoch, std::memory_order_release);
         sleeping_.store(true, std::memory_order_seq_cst);
         if (wakeEpoch_.load(std::memory_order_seq_cst) != blockEpoch ||
