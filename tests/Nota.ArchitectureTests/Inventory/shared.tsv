@@ -2,7 +2,7 @@ path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/AudioMath.cs	AudioMath	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/AvaloniaPeriodicTimer.cs	AvaloniaPeriodicTimerFactory	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/AvaloniaPeriodicTimer.cs	AvaloniaPeriodicTimerFactory.AvaloniaPeriodicTimer	063-primitives	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ConfirmWindow.cs	ConfirmWindow	062-dialogs	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/ConfirmWindow.cs	ConfirmWindow	062-dialogs	seed	verified	ConfirmWindow	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
 src/managed/Nota.App/Controls/ArpGrid.cs	ArpGrid	058-midi-views	seed	verified	ArpGrid, ValueGrab	--midi-views	specs/128-avalonia-ui-refactor/evidence/midi-views.md	extracted
 src/managed/Nota.App/Controls/ArpGrid.cs	ArpGrid.Lane	058-midi-views	seed	verified	ArpGrid.Lane	read, unchanged	specs/128-avalonia-ui-refactor/evidence/midi-views.md	retained
 src/managed/Nota.App/Controls/ArpGrid.cs	ArpPattern	058-midi-views	seed	verified	ArpPattern	read, unchanged	specs/128-avalonia-ui-refactor/evidence/midi-views.md	retained
@@ -271,20 +271,20 @@ src/managed/Nota.App/Controls/VoltFilter.cs	VoltFilter	056-curves	seed	verified	
 src/managed/Nota.App/Controls/VoltMatrix.cs	VoltMatrix	057-synth-views	seed	verified	VoltMatrix, RouteDrag	--synth-views	specs/128-avalonia-ui-refactor/evidence/synth-views.md	extracted
 src/managed/Nota.App/Controls/WaveIcon.cs	WaveIcon	059-effect-views	seed	verified	WaveIcon	read, unchanged	specs/128-avalonia-ui-refactor/evidence/effect-views.md	retained
 src/managed/Nota.App/Converters/ToolbarSideToAlignmentConverter.cs	ToolbarSideToAlignmentConverter	063-primitives	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MenuKit.Rows.cs	MenuKit	062-dialogs	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MenuKit.Rows.cs	MenuKit.PickRow	062-dialogs	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MenuKit.cs	MenuGestureConverter	062-dialogs	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/MenuKit.cs	MenuKit	062-dialogs	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/NotaWindow.cs	NotaWindow	062-dialogs	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ProgressWindow.cs	ProgressReport	062-dialogs	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/ProgressWindow.cs	ProgressWindow	062-dialogs	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/MenuKit.Rows.cs	MenuKit	062-dialogs	seed	verified	MenuKit	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
+src/managed/Nota.App/MenuKit.Rows.cs	MenuKit.PickRow	062-dialogs	seed	verified	MenuKit.PickRow	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
+src/managed/Nota.App/MenuKit.cs	MenuGestureConverter	062-dialogs	seed	verified	MenuGestureConverter	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
+src/managed/Nota.App/MenuKit.cs	MenuKit	062-dialogs	seed	verified	MenuKit	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
+src/managed/Nota.App/NotaWindow.cs	NotaWindow	062-dialogs	seed	verified	NotaWindow	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
+src/managed/Nota.App/ProgressWindow.cs	ProgressReport	062-dialogs	seed	verified	ProgressReport	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
+src/managed/Nota.App/ProgressWindow.cs	ProgressWindow	062-dialogs	seed	verified	ProgressWindow	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
 src/managed/Nota.App/Skins/SampleScene.cs	SampleScene	061-skins	seed	verified	SampleScene	--skins	specs/128-avalonia-ui-refactor/evidence/skins.md	retained
 src/managed/Nota.App/Skins/SkinPreviewRenderer.cs	SkinPreviewRenderer	061-skins	seed	verified	SkinPreviewRenderer	--skins	specs/128-avalonia-ui-refactor/evidence/skins.md	retained
 src/managed/Nota.App/Skins/SkinPreviewRenderer.cs	SkinPreviewRenderer.Image	061-skins	seed	verified	SkinPreviewRenderer.Image	--skins	specs/128-avalonia-ui-refactor/evidence/skins.md	retained
 src/managed/Nota.App/Skins/SkinPreviewRenderer.cs	SkinPreviewRenderer.Surface	061-skins	seed	verified	SkinPreviewRenderer.Surface	--skins	specs/128-avalonia-ui-refactor/evidence/skins.md	retained
 src/managed/Nota.App/TExtension.cs	TExtension	063-primitives	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/TextBoxMenu.cs	TextBoxMenu	062-dialogs	seed	unreviewed	-	-	-	-
-src/managed/Nota.App/TextPromptWindow.cs	TextPromptWindow	062-dialogs	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/TextBoxMenu.cs	TextBoxMenu	062-dialogs	seed	verified	TextBoxMenu	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
+src/managed/Nota.App/TextPromptWindow.cs	TextPromptWindow	062-dialogs	seed	verified	TextPromptWindow	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
 src/managed/Nota.App/Theme/BorderInnerClip.cs	BorderInnerClip	060-themes	seed	verified	BorderInnerClip	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	retained
 src/managed/Nota.App/Theme/GitHubThemeRegistry.Connection.cs	GitHubThemeRegistry	061-skins	seed	verified	GitHubThemeRegistry	--skins	specs/128-avalonia-ui-refactor/evidence/skins.md	retained
 src/managed/Nota.App/Theme/GitHubThemeRegistry.Connection.cs	GitHubThemeRegistry.Account	061-skins	seed	verified	GitHubThemeRegistry.Account	--skins	specs/128-avalonia-ui-refactor/evidence/skins.md	retained
@@ -353,7 +353,7 @@ src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	SplashRole	061-skins	seed	ve
 src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	SplashScene	061-skins	seed	verified	SplashScene	SplashChecks	specs/128-avalonia-ui-refactor/evidence/skins.md	retained
 src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	SplashTokens	061-skins	seed	verified	SplashTokens	SplashChecks	specs/128-avalonia-ui-refactor/evidence/skins.md	retired
 src/managed/Nota.App/Theme/SplashArt/SplashScene.cs	SplashWash	061-skins	seed	verified	SplashWash	SplashChecks	specs/128-avalonia-ui-refactor/evidence/skins.md	moved:src/managed/Nota.App/Theme/SplashArt/SplashGround.cs#SplashWash
-src/managed/Nota.App/TitleCenterPanel.cs	TitleCenterPanel	062-dialogs	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/TitleCenterPanel.cs	TitleCenterPanel	062-dialogs	seed	verified	TitleCenterPanel	--dialogs	specs/128-avalonia-ui-refactor/evidence/dialogs.md	retained
 src/managed/Nota.App/TrackNames.cs	TrackNames	063-primitives	seed	unreviewed	-	-	-	-
 src/managed/Nota.Presentation/Devices/LastInputs.cs	LastInputs	059-effect-views	added	verified	LastInputs	EffectViewsTests, --effect-views	specs/128-avalonia-ui-refactor/evidence/effect-views.md	extracted
 src/managed/Nota.Presentation/Devices/LogAxis.cs	LogAxis	056-curves	added	verified	LogAxis	CurvesTests	specs/128-avalonia-ui-refactor/evidence/curves.md	extracted
