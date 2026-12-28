@@ -154,6 +154,14 @@ public sealed class Settings
     /// <summary>Scripts' share of the right-hand area's height when Scripts and the Assistant
     /// are both shown (specs/127), 0.2 – 0.8; 0.55 by default.</summary>
     public double ScriptsSplit { get; set; } = 0.55;
+    /// <summary>The Generate audio panel (specs/152) was shown in the right-hand area when the user
+    /// last showed or hid it; restored on launch.</summary>
+    public bool GenerateShown { get; set; }
+    /// <summary>The model picked for Generate audio; empty for the default one. It stays picked
+    /// while it is not installed, so a removed model comes back into use when it returns.</summary>
+    public string GenerateModel { get; set; } = "";
+    /// <summary>Model terms the user accepted, by model id (specs/152 FR-030).</summary>
+    public Dictionary<string, AcceptedTerms> GenerateTerms { get; set; } = new();
     /// <summary>Where the Assistant's answers come from (specs/124): search only (specs/098),
     /// the user's Ollama or OpenAI-compatible server, or a bundled model.</summary>
     public Nota.Application.Assistant.Model.ModelSourceKind AssistantSource { get; set; }
@@ -172,6 +180,31 @@ public sealed class Settings
     /// <summary>Height of the docked Mixer panel in design units, set by dragging its top edge
     /// (specs/054). 0 = its natural height (full strips), clamped to what the window fits.</summary>
     public double MixerDockHeight { get; set; }
+    /// <summary>The on-screen controller (specs/151) was shown when the user last showed or hid
+    /// it; restored on launch. Quitting the app does not count as hiding it.</summary>
+    public bool ControllerShown { get; set; }
+    /// <summary>Where the controller lives: false = a bottom panel of the main window, true = its own window.</summary>
+    public bool ControllerFloating { get; set; }
+    /// <summary>Height of the docked controller in design units, set by dragging its top edge;
+    /// at least 190. A short window shows it lower without changing this.</summary>
+    public double ControllerHeight { get => _controllerHeight; set => _controllerHeight = Math.Max(190, value); }
+    private double _controllerHeight = 390;
+    /// <summary>The controller window's content, at least 340 × 190 design units; x/y are screen pixels.</summary>
+    public double ControllerWindowWidth { get => _controllerWindowWidth; set => _controllerWindowWidth = Math.Max(340, value); }
+    private double _controllerWindowWidth = 980;
+    public double ControllerWindowHeight { get => _controllerWindowHeight; set => _controllerWindowHeight = Math.Max(190, value); }
+    private double _controllerWindowHeight = 420;
+    public int? ControllerWindowX { get; set; }
+    public int? ControllerWindowY { get; set; }
+    /// <summary>The controller's picked tab; one it does not offer at its size means the first.</summary>
+    public string ControllerTab { get; set; } = "";
+    /// <summary>What the controller's keyboard shows: "keys", "scale" or "chords"; anything else is "keys".</summary>
+    public string ControllerMode { get => _controllerMode; set => _controllerMode = value is "scale" or "chords" ? value : "keys"; }
+    private string _controllerMode = "keys";
+    /// <summary>The controller's keys show the computer keys that play them.</summary>
+    public bool ControllerKeyLetters { get; set; } = true;
+    /// <summary>The controller goes along with the selected track and device.</summary>
+    public bool ControllerFollow { get; set; } = true;
     /// <summary>Manual Clip/Pattern dock height in design units. Zero uses the tab default.</summary>
     public double ClipDockHeight { get; set; }
     public bool DetailTabText { get; set; }
@@ -325,6 +358,10 @@ public sealed class Settings
     /// <summary>Text size step in points (Settings → Appearance, spec 038): one of
     /// <see cref="Application.TextSize.Steps"/>; anything else reads as 0.</summary>
     public int TextSize { get; set; } = Application.TextSize.Default;
+    /// <summary>The interface font family name (Settings → Appearance): any family installed on
+    /// this computer, worn over the app's Geist faces like a skin's font.family. Empty (default) or
+    /// an uninstalled name reads as the app's own font; applied live.</summary>
+    public string UiFont { get; set; } = "";
     /// <summary>Interface language code, lower-case (Settings → Appearance, spec 068): "en" or
     /// "fr". Read at start-up, so a change applies after a restart. An empty, unknown or
     /// hand-edited value reads as English (<see cref="Localization.UiLanguage.Normalize"/>).</summary>
@@ -430,6 +467,13 @@ public sealed class Settings
     /// default: it takes a double-click, so a click that only clears the selection adds nothing.
     /// The Draw tool always adds with one click. Settings → Editing.</summary>
     public bool PianoRollSingleClickAddsNote { get; set; }
+}
+
+/// <summary>Which version of a model's terms the user accepted, and when.</summary>
+public sealed class AcceptedTerms
+{
+    public string Version { get; set; } = "";
+    public DateTimeOffset At { get; set; }
 }
 
 /// <summary>One sample folder in <see cref="Settings.SampleFolders"/>. <see cref="Path"/> is

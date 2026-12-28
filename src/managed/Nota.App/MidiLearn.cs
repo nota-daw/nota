@@ -155,6 +155,8 @@ public readonly record struct MidiTarget(MidiTargetKind Kind, int TrackId, int D
     public static MidiTarget TrackSelect(int track) => new(MidiTargetKind.TrackSelect, track, -1, -1);
     public static MidiTarget TrackSend(int track, int bus) => new(MidiTargetKind.TrackSend, track, -1, bus);
     public static MidiTarget SessionSlotLaunch(int track, int scene) => new(MidiTargetKind.SessionSlotLaunch, track, -1, scene);
+    /// <summary>The same slot after the Session's rows moved; row −1 when its row was deleted.</summary>
+    public MidiTarget AfterRowsMoved(Func<int, int> map) => Kind == MidiTargetKind.SessionSlotLaunch ? this with { ParamIndex = map(ParamIndex) } : this;
     public static MidiTarget SessionSceneLaunch(int scene) => new(MidiTargetKind.SessionSceneLaunch, -1, -1, scene);
 
     /// <summary>True for on/off targets (buttons) — applied as a trigger, not a value.</summary>
@@ -225,16 +227,16 @@ public sealed class MidiMapping
     public double RangeMax { get; set; } = 1;  // normalized output ceiling
     public bool Invert { get; set; }
 
-    /// <summary>Last on/off state applied to a button target, so only the crossing fires.
-    /// Runtime state, not part of the mapping — a swept CC or a squeezed trigger sends a
-    /// run of values past the threshold, and every one of them used to toggle.</summary>
-    internal bool TriggerLatch { get; set; }
-
-    public string SourceLabel => SourceKind switch
+    /// <summary>The control's name, alone and in full.</summary>
+    public MidiSourceLabel SourceLabel => SourceKind switch
     {
-        MidiSourceKind.Cc => $"CC {Number} · ch{Channel + 1}",
-        MidiSourceKind.Gamepad => Loc.F("midi_learn.pad", GamepadControls.Name(Number)),
-        MidiSourceKind.Phone => Loc.F("midi_learn.phone", Nota.Remote.PhoneControls.Name(Number)),
-        _ => Loc.F("midi_learn.note_ch", Number, Channel + 1),
+        MidiSourceKind.Cc => new(Loc.F("midi_map.cc", Number), $"CC {Number} · ch{Channel + 1}"),
+        MidiSourceKind.Gamepad when GamepadControls.Name(Number) is var name => new(name, Loc.F("midi_learn.pad", name)),
+        MidiSourceKind.Phone when Nota.Remote.PhoneControls.Name(Number) is var name => new(name, Loc.F("midi_learn.phone", name)),
+        _ => new(Loc.F("midi_map.note", Number), Loc.F("midi_learn.note_ch", Number, Channel + 1)),
     };
 }
+
+/// <summary>What a mapping's source is called: <paramref name="Name"/> where its type and channel
+/// are shown apart (the MIDI Map tab), <paramref name="Full"/> where the text stands alone.</summary>
+public readonly record struct MidiSourceLabel(string Name, string Full);

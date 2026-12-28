@@ -39,6 +39,9 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
 
     /// <summary>The value written inside the bar (from the raw 0..max value); null writes nothing.</summary>
     public Func<double, string>? Text { get; init; }
+    /// <summary>A volume: the value is a gain and its place on the bar follows <see cref="FaderScale"/>.
+    /// Otherwise the bar is even in the value.</summary>
+    public bool Volume { get; init; }
     /// <summary>Double-click target value, or negative to disable reset.</summary>
     public double Default { get; init; } = -1;
 
@@ -53,14 +56,18 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
 
     private readonly double _max;
     private double _value;
-    private bool _drag;
+    private readonly ValueGrab _grab;
 
     public event Action<double>? ValueChanged;
     public event Action? GestureBegin;   // pointer down (M9-C automation write)
     public event Action? GestureEnd;     // pointer up
 
     /// <summary>True while the user is dragging — callers skip external value writes then.</summary>
-    public bool Dragging => _drag;
+    public bool Dragging => _grab.Held;
+
+    /// <summary>The unavailable look (<see cref="Inactive"/>): ink 4, the value still readable.</summary>
+    public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
+    private bool _dim;
 
     public double Value
     {
@@ -68,8 +75,12 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
         set { _value = Math.Clamp(value, 0, _max); InvalidateVisual(); }
     }
 
-    public MiniFader(double value = 1.0, double max = 1.5)
+    private double PosOf(double value) => Volume ? FaderScale.Frac(value) : _max > 0 ? value / _max : 0;
+    private double At(double pos) => Volume ? FaderScale.Gain(pos) : pos * _max;
+
+    public MiniFader(double value = 1.0, double max = FaderScale.Max)
     {
+        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
         _max = max;
         _value = Math.Clamp(value, 0, max);
         Height = BarH;
@@ -98,24 +109,25 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
             e.Handled = true;
             return;
         }
-        _drag = true;
+        double start = _value;
+        if (!_grab.Take(e, () => Write(start))) return;
         _last = e.GetPosition(this);
-        e.Pointer.Capture(this);
         GestureBegin?.Invoke();
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (!_drag) return;
+        if (!_grab.Held) return;
         var now = e.GetPosition(this);
         var (dx, dy) = ValueDrag.Delta(_last, now);   // right = increase, up = increase
         _last = now;
         if (dx == 0 && dy == 0) return;
         // Along the bar the handle tracks the pointer; across a level bar a vertical drag still
         // works as on a knob (#115, #1311).
-        SetValue(_value + ValueDrag.Step(dx, dy, Bounds.Width, ValueDrag.IsFine(e.KeyModifiers)) * _max);
+        SetValue(At(PosOf(_value) + ValueDrag.Step(dx, dy, Bounds.Width, ValueDrag.IsFine(e.KeyModifiers))));
     }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     // Under the pointer (or in the hand) the control is live and takes the accent; at rest
     // its value is neutral ink — the accent marks a knob or fader only while focused or dragged.
@@ -123,29 +135,21 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
     protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
     protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (_drag) GestureEnd?.Invoke();
-        _drag = false;
-        e.Pointer.Capture(null);
-        InvalidateVisual();   // a drag that ended off the control leaves no hover to repaint it
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
-
     /// <summary>The fader as a typeable value; <paramref name="fmt"/> is its read-out at a value (0..max).</summary>
     internal ValueField EntryField(string name, Func<double, string> fmt)
-        => new(name, () => _value / _max, n => fmt(n * _max), n => SetValue(n * _max),
-            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), Default >= 0 ? Math.Clamp(Default, 0, _max) / _max : null);
+        => new(name, () => PosOf(_value), n => fmt(At(n)), n => SetValue(At(n)),
+            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), Default >= 0 ? PosOf(Math.Clamp(Default, 0, _max)) : null);
 
     private void SetValue(double raw)
     {
         double v = Math.Clamp(raw, 0, _max);
-        if (Math.Abs(v - _value) < 1e-4) return;
+        // By place, not by value: near silence a visible step is a tiny change of gain.
+        if (Math.Abs(PosOf(v) - PosOf(_value)) >= (Volume ? 1e-6 : 1e-4 / _max)) Write(v);
+    }
+
+    private void Write(double v)
+    {
+        if (v == _value) return;
         _value = v;
         InvalidateVisual();
         ValueChanged?.Invoke(_value);
@@ -157,19 +161,18 @@ public sealed class MiniFader : Control, IInlineReadout, IResettableControl
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         double bh = Math.Min(BarH, h), ty = (h - bh) / 2;
-        double frac = _max > 0 ? _value / _max : 0;
-        double fx = frac * w;
-        bool live = _drag || _hover;
+        double fx = PosOf(_value) * w;
+        bool live = (_grab.Held || _hover) && !_dim;
         var bar = new RoundedRect(new Rect(0, ty, w, bh), NotaRadius.ValueBarValue);
         ctx.DrawRectangle(Ground, null, bar);
         using (ctx.PushClip(bar))
         {
-            if (fx > 0.5) ctx.FillRectangle(_drag ? FillDrag : live ? FillLive : Fill, new Rect(0, ty, fx, bh));
+            if (fx > 0.5) ctx.FillRectangle(_grab.Held && !_dim ? FillDrag : live ? FillLive : _dim ? NotaPalette.Well : Fill, new Rect(0, ty, fx, bh));
             double lx = Math.Clamp(fx, LineW / 2, w - LineW / 2) - LineW / 2;
-            ctx.FillRectangle(live ? LineLive : Line, new Rect(lx, ty, LineW, bh));
+            ctx.FillRectangle(live ? LineLive : _dim ? NotaPalette.TextDisabled : Line, new Rect(lx, ty, LineW, bh));
             if (Text is { } fmt && bh >= 14)
             {
-                var t = new NotaFormattedText(fmt(_value), NotaNum.Culture, FlowDirection.LeftToRight, Face, 10.5, Ink, this);
+                var t = new NotaFormattedText(fmt(_value), NotaNum.Culture, FlowDirection.LeftToRight, Face, 10.5, _dim ? NotaPalette.TextDisabled : Ink, this);
                 // Inside the fill at the left when it fits; otherwise just past the line.
                 double tx = t.Width + 12 <= fx ? 6 : Math.Min(fx + LineW + 4, w - t.Width - 4);
                 ctx.DrawText(t, new Point(tx, ty + (bh - t.Height) / 2));

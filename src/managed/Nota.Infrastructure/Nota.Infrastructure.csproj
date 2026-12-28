@@ -38,6 +38,8 @@
        test have it without a nota-docs checkout. -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\assets\manual\manual-index.json.gz" LogicalName="Nota.Manual.manual-index.json.gz" />
+    <!-- The license of ACE Music V1 Flash as its authors publish it, so it can be read offline (specs/152 FR-030). -->
+    <EmbeddedResource Include="Generation\flash-terms.txt" LogicalName="Nota.FlashTerms.txt" />
   </ItemGroup>
 
 </Project>

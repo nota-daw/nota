@@ -58,6 +58,42 @@ bool TrackOps::trackMuteBeforeSolo(int32_t id) const {
 void TrackOps::setTrackMuteBeforeSolo(int32_t id, bool m) {
     if (auto t = rt_.findTrackAuthoring(id)) t->setMuteBeforeSolo(m);
 }
+bool TrackOps::setTracksActive(const int32_t* ids, int32_t n, bool on) {
+    if (!ids || n <= 0) return false;
+    if (!on && (rt_.recording_.load(std::memory_order_relaxed) || rt_.audioRecording_ ||
+                   rt_.freezeCaptureTrackId_.load(std::memory_order_relaxed) >= 0))
+        return false;
+    std::vector<int32_t> change;
+    for (int32_t i = 0; i < n; ++i) {
+        const auto t = rt_.findTrackAuthoring(ids[i]);
+        if (!t || t->type() == TrackType::Return || ids[i] == kMasterTrackId) return false;
+        if (t->active != on) change.push_back(ids[i]);
+    }
+    if (change.empty()) return true; // no change, no undo step
+    rt_.trackActivityUsed_ = true;
+    auto g = std::make_shared<Graph>();
+    inheritGraphLevel(*g, *rt_.authoring_);
+    g->tracks.reserve(rt_.authoring_->tracks.size());
+    for (const auto& t : rt_.authoring_->tracks) {
+        if (std::find(change.begin(), change.end(), t->id()) == change.end()) {
+            g->tracks.push_back(t);
+            continue;
+        }
+        auto nt = rt_.cloneTrack(*t);
+        nt->active = on;
+        g->tracks.push_back(std::move(nt));
+    }
+    rt_.publish(std::move(g));
+    return true;
+}
+int32_t TrackOps::trackActive(int32_t id) const {
+    auto t = rt_.findTrackAuthoring(id);
+    return t ? (t->active ? 1 : 0) : -1;
+}
+bool TrackOps::trackOff(int32_t id) const {
+    auto t = rt_.findTrackAuthoring(id);
+    return t && t->off;
+}
 bool TrackOps::setTrackCue(int32_t id, bool on) {
     auto t = rt_.findTrackAuthoring(id);
     if (!t) return false;
@@ -244,11 +280,15 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
         unlinkCopies(nt->clips);
         nt->sessionSlots = src.sessionSlots;
         nt->automation = src.automation;
+        if (!nt->automation.empty())
+            for (auto& l : nt->automation.write()) l.id = rt_.nextLaneId_++; // the copy's own lanes
     }
     nt->name = src.name;
     nt->colorIndex = src.colorIndex;
     nt->pianoFold = src.pianoFold;
     nt->editLink = src.editLink;
+    nt->active = src.active;
+    nt->off = src.off;
     nt->instrument = rt_.devices().cloneInstrument(src);
     if (nt->instrument && src.instrument) nt->instrument->setBypassed(src.instrument->bypassed());
     for (auto& m : src.midiEffects)
@@ -517,8 +557,8 @@ std::vector<std::shared_ptr<Track>> TrackOps::expandTrackSet(const int32_t* ids,
 
 // Deleting a return leaves a hole in the bus slots, but the renderer only runs buses
 // 0..count-1 and addReturnTrack hands out slot `count` — so the survivors move down to
-// 0..n-1 (in track order) and every send — level and lane — follows its bus; sends to a
-// deleted bus go.
+// 0..n-1 (in track order) and every send level follows its bus. Send lanes name their return by
+// track id (specs/142), so only those of a deleted return change: they go.
 // Changed tracks are cloned, never edited in place: the old graph is the undo snapshot.
 void TrackOps::compactReturns(Graph& g) const {
     int32_t remap[kMaxReturns];
@@ -529,6 +569,11 @@ void TrackOps::compactReturns(Graph& g) const {
         const int32_t old = t->returnIndex();
         if (old >= 0 && old < kMaxReturns) remap[old] = n++;
     }
+    const auto orphan = [&](const TrackLane& l) {
+        return l.target == AutomationTarget::Send && std::none_of(g.tracks.begin(), g.tracks.end(), [&](const auto& t) {
+            return t->type() == TrackType::Return && t->id() == l.returnId;
+        });
+    };
     for (auto& t : g.tracks) {
         int32_t newReturnIndex = t->returnIndex();
         if (t->type() == TrackType::Return) {
@@ -541,29 +586,26 @@ void TrackOps::compactReturns(Graph& g) const {
         bool changed = newReturnIndex != t->returnIndex();
         for (int32_t b = 0; b < kMaxReturns; ++b)
             if (sends[b] != t->send(b)) changed = true;
-        // Send lanes (specs/072) follow their bus too; a lane to a deleted bus goes.
-        auto busOf = [&](const TrackLane& l) {
-            return l.deviceIndex >= 0 && l.deviceIndex < kMaxReturns ? remap[l.deviceIndex] : -1;
-        };
-        for (const auto& l : t->automation)
-            if (l.target == AutomationTarget::Send && !l.nested() && busOf(l) != l.deviceIndex) changed = true;
-        if (!changed) continue;
+        const bool anyOrphan = std::any_of(t->automation.begin(), t->automation.end(), orphan);
+        if (!changed && !anyOrphan) continue;
         auto nt = rt_.cloneTrack(*t);
         nt->setReturnIndex(newReturnIndex);
         for (int32_t b = 0; b < kMaxReturns; ++b) nt->setSend(b, sends[b]);
-        bool anySendLane = false;
-        for (const auto& l : nt->automation)
-            if (l.target == AutomationTarget::Send && !l.nested()) {
-                anySendLane = true;
-                break;
-            }
-        if (anySendLane) {
-            auto& lanes = nt->automation.write();
-            for (auto& l : lanes)
-                if (l.target == AutomationTarget::Send && !l.nested()) l.deviceIndex = busOf(l);
-            lanes.erase(std::remove_if(lanes.begin(), lanes.end(),
-                            [](const TrackLane& l) { return l.target == AutomationTarget::Send && l.deviceIndex < 0; }),
-                lanes.end());
+        if (anyOrphan) {
+            // Gestures and overrides address a lane by index: keep them on their own lane.
+            std::vector<int32_t> laneMap;
+            int32_t kept = 0;
+            for (const auto& l : nt->automation) laneMap.push_back(orphan(l) ? -1 : kept++);
+            const auto gone = [&](auto& ref) {
+                if (ref.trackId != nt->id() || ref.laneIndex < 0 ||
+                    ref.laneIndex >= static_cast<int32_t>(laneMap.size()))
+                    return false;
+                ref.laneIndex = laneMap[static_cast<size_t>(ref.laneIndex)];
+                return ref.laneIndex < 0;
+            };
+            std::erase_if(rt_.activeWrites_, gone);
+            std::erase_if(rt_.overrides_, gone);
+            std::erase_if(nt->automation.write(), orphan);
         }
         t = std::move(nt);
     }
@@ -589,6 +631,12 @@ std::vector<int32_t> TrackOps::insertTrackClones(
             midiSources.push_back(mapped == remap.end() ? source : mapped->second);
         }
         nt->setMidiSources(midiSources);
+        // A copied track's send envelopes stay with their returns; those of a return deleted since go.
+        const auto orphan = [&](const TrackLane& l) {
+            return l.target == AutomationTarget::Send && trackReturnIndex(l.returnId) < 0;
+        };
+        if (std::any_of(nt->automation.begin(), nt->automation.end(), orphan))
+            std::erase_if(nt->automation.write(), orphan);
         clones.push_back(nt);
         newIds.push_back(nt->id());
     }
@@ -673,6 +721,13 @@ bool TrackOps::copyTracks(const int32_t* ids, int32_t n) {
     trackClipboard_ = std::move(clip);
     trackClipboardBpm_ = rt_.authoring_->flatLayoutBpm();
     return true;
+}
+
+void TrackOps::dropClipboardSendLanes() {
+    const auto isSend = [](const TrackLane& l) { return l.target == AutomationTarget::Send; };
+    for (auto& t : trackClipboard_) // our own copies, never in a graph
+        if (std::any_of(t->automation.begin(), t->automation.end(), isSend))
+            std::erase_if(t->automation.write(), isSend);
 }
 
 bool TrackOps::hasTrackClipboard() const {

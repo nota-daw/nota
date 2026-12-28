@@ -82,8 +82,9 @@ internal static class DragReloadChecks
         }
         catch (Exception ex) { thrown = ex; }
         Check(thrown is null, $"#617 a pointer move after a reload with fewer notes does not throw ({thrown?.GetType().Name}: {thrown?.Message})");
-        Check(commits == 0 && View() == "60@1 62@2" && Engine() == "60@1 62@2",
-            $"#617 the stale drag ends as Esc would: the notes before the press, nothing committed ({View()} | engine {Engine()} | {commits} commits)");
+        // The other edit removed the held note. Writing the press back would undo that edit without an undo step.
+        Check(commits == 0 && View() == "60@1" && Engine() == "60@1",
+            $"#617 the stale drag ends without bringing back the note the edit removed, nothing committed ({View()} | engine {Engine()} | {commits} commits)");
         Check(!(bool)Prop<object>(grid, "IsEditingNotes"), "#617 the drag is over");
 
         host.Close();

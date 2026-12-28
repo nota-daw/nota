@@ -5,6 +5,7 @@ nota_add_catch2_test(catch2_test_devices
         devices
     SOURCE
         test_devices.cpp
+        test_prism.cpp
     LIBRARIES
         nota::devices
         nota::dsp
@@ -73,3 +74,13 @@ nota_add_catch2_test(catch2_test_devices_fusion
         nota::math)
 target_include_directories(catch2_test_devices_fusion PRIVATE
     "${PROJECT_SOURCE_DIR}/modules/devices/src")
+
+nota_add_catch2_test(catch2_test_devices_transient
+    PREFIX
+        devices_transient
+    SOURCE
+        test_devices_transient.cpp
+    LIBRARIES
+        nota::devices
+        nota::dsp
+        nota::math)

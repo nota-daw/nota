@@ -11,6 +11,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
+using Nota.Application.Generation;
 using Nota.Application.Localization;
 using Nota.Infrastructure;
 using Nota.Presentation;
@@ -80,6 +81,15 @@ public partial class App : Avalonia.Application
         services.AddSingleton<LanguageCatalog>();
         services.AddSingleton<IAppUpdater>(_ => new AppUpdater(AppInfo.Version));
         services.AddSingleton<IClipAi, ClipAi>();
+        // Generate audio (specs/152): the models, the choice between them, and the clips made.
+        services.AddSingleton<IAudioGenerator>(sp => new Nota.Infrastructure.Generation.AudioGenerator(
+            sp.GetRequiredService<IModelStore>(), sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogSink>()));
+        services.AddSingleton<GeneratorChoice>();
+        services.AddSingleton<GeneratedClips>();
+        services.AddSingleton<IAuditionCopies, Nota.Infrastructure.Generation.AuditionCopies>();
+        services.AddSingleton(_ => new PromptIdeas(Nota.Mcp.Skills.SkillLibrary.Shared.List("genre")
+            .Select(s => (s.Id, s.Title, s.Tags))));
+        services.AddSingleton<GenerateServices>();
         services.AddSingleton<IPresetLibrary, PresetLibrary>();
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Audio);
         services.AddSingleton(sp => new ProjectReset(sp.GetRequiredService<Nota.Engine.Engine>().Reset));
@@ -248,6 +258,19 @@ public partial class App : Avalonia.Application
         NotaUiScale.Set(Services.GetRequiredService<ISettingsService>().Current.InterfaceScale);
         // Text size (spec 038), likewise: every text the app draws takes its step.
         NotaTextSize.Set(Services.GetRequiredService<ISettingsService>().Current.TextSize);
+        // Interface font (Settings → Appearance): worn over the Geist faces of every control, like
+        // a skin's font.family but above it — and live, through the settings' Changed event.
+        var fontSettings = Services.GetRequiredService<ISettingsService>();
+        NotaSkin.SetUserFont(fontSettings.Current.UiFont);
+        fontSettings.Changed += () => {
+            if (!NotaSkin.SetUserFont(fontSettings.Current.UiFont)) return;
+            // Save() can run on a background thread (the Assistant learns a model's tool support
+            // from Task.Run), so the windows re-coercion goes through the UI thread.
+            if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+                Avalonia.Threading.Dispatcher.UIThread.Post(NotaSkin.Reapply);
+            else
+                NotaSkin.Reapply();
+        };
         TranslateAppMenu();
         TextBoxMenu.Install();   // the text boxes' Cut / Copy / Paste menu is Avalonia's, in English
 
@@ -322,14 +345,8 @@ public partial class App : Avalonia.Application
                 catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
                 // Every audio restart may open another device (the system default changed):
                 // its own input names and switched-off inputs (specs/086).
-                vm.AudioApplied += () =>
-                {
-                    try { InputSetupAccess.Push(vm.Engine.Audio); }
-                    catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
-                    try { OutputSetupAccess.Push(vm.Engine.Audio, vm.Engine.Transport); }
-                    catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
-                };
-                var main = new MainWindow { DataContext = vm, PendingRecovery = pending };
+                vm.AudioApplied += () => PushIoSetup(vm.Engine, log);
+                var main = new MainWindow { DataContext = vm, PendingRecovery = pending, Generation = Services.GetRequiredService<GenerateServices>() };
                 desktop.MainWindow = main;
 
                 // Keep the splash up for a short minimum so it doesn't just flash on a fast
@@ -350,6 +367,14 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void PushIoSetup(Nota.Engine.Engine engine, ILogSink log)
+    {
+        try { InputSetupAccess.Push(engine.Audio); }
+        catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
+        try { OutputSetupAccess.Push(engine.Audio, engine.Transport); }
+        catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
     }
 
     /// <summary>App exit, the one place that decides what the app releases as it quits, in order:

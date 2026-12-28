@@ -38,6 +38,7 @@ public partial class MainWindow
                 case BrowserItemKind.Sample:
                     // Decodes in the background; the track shows a filling placeholder meanwhile
                     // (and is selected there as soon as it exists).
+                    if (Generate.Drop(item.Path, trackId, beat)) break;
                     _ = ImportAudioInBackgroundAsync(item.Path, Insertion.TrackIsAudio(trackId) ? trackId : -1, beat);
                     break;
                 case BrowserItemKind.MidiFile:
@@ -74,6 +75,7 @@ public partial class MainWindow
                     if (instrumentTrack) { _vm.StatusText = Loc.T("main.dnd.drop_samples_onto_audio_slots"); break; }
                     if (Engine.Tracks.FindById(trackId) is { } dstTrack && Engine.Session.AddAudioFile(dstTrack, scene, item.Path) != 0)
                     {
+                        Generate.FitSlot(dstTrack, scene, item.Path);
                         _vm.StatusText = Loc.F("main.added_to_slot", item.Name);
                         landed = true;
                     }
@@ -160,7 +162,7 @@ public partial class MainWindow
         var s = new DeviceInsertService(Engine.Tracks, Engine.Mixer, Engine.History, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>(),
             App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), CustomDevices.CustomDeviceUi.Saved);
         s.InstrumentAdded += OnInstrumentAdded;   // "Add track ▸ Recent" (MainWindow.Recent.cs)
-        s.InstrumentPresetApplied += RecordTrackInstrument; s.SoundFonts.Imported += MosaicInstrumentCard.SetImportReport;
+        s.InstrumentPresetApplied += RecordTrackInstrument; s.SoundFonts.Imported += (track, report) => MosaicInstrumentCard.SetImportReport(Engine.ProjectGeneration, track, report);
         return s;
     }
 

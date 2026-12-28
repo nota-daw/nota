@@ -474,11 +474,11 @@ public partial class MainWindow
         _controllers?.ResetSessionState();   // first bank / page again (specs/051)
         _imports.ChangeProject();        // imports still running belong to the old graph
         Timeline.ClearPendingImports();
+        Generate.ProjectChanged();       // and so does a generation, with its results
         Timeline.ForgetAutoTargets();    // lane targets are per-project track/device indices
         Timeline.ResetFollowRange();     // clear any temporary follow-playhead extension from the old project
         ResetClipEditor();               // every clip editor points into the old graph
         _blockMoves.Clear();             // ...and the clip moves it remembers are the old project's
-        _blockMovesDone = 0;
         CloseDetail();                   // collapse the docked row too, not just hide the panel
         _deviceChain?.ForgetCardState();   // per-track preset labels belong to the old project, and so do device windows
         _showMe?.Stop();                   // a Show me walkthrough points at the old project's controls (specs/098)

@@ -140,13 +140,13 @@ internal sealed partial class RackCardView
         string RangeText(float lo, float hi) => $"{text(lo)} → {text(hi)}";
         var range = RcMono(RangeText(m.RangeMin, m.RangeMax), NotaPalette.TextSecondary, 7.5);
         range.HorizontalAlignment = HorizontalAlignment.Right;
-        bool grouped = false;
-        bar.Began += () => { if (!grouped) { BeginUndoGroup(); grouped = true; } };
-        bar.Committed += () => { if (grouped) { EndUndoGroup(); grouped = false; } };
+        var step = new RackDragStep(a, _ctx.History, checkpoint: false);   // each range set is a step of its own
+        bar.Began += step.Begin;
+        bar.Committed += () => RcCloseStep(step);
         bar.Changed += (lo, hi) =>
         {
             float l = (float)(min + lo * span), h = (float)(min + hi * span);
-            a.SetMappingRange(index, l, h);
+            step.Do(() => a.SetMappingRange(index, l, h));
             range.Text = RangeText(l, h);
             _ctx.InvokeRackParamRefreshers();
         };

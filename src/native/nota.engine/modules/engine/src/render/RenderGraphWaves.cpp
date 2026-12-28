@@ -415,7 +415,7 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
         if (slotLeaf[s] >= 0) eng.routeFresh_[s] = true;
 
     auto meterArmedInput = [&](Track& t) {
-        if (t.type() != TrackType::Audio || !t.armed() || (t.frozen() && t.frozenBuf)) return;
+        if (t.type() != TrackType::Audio || !t.armActs() || (t.frozen() && t.frozenBuf)) return;
         if (t.monitor() && t.id() != ctx.capTrackId) return;
         const int32_t src = t.recordInputSource();
         if (src == -1) {
@@ -769,7 +769,7 @@ void RenderGraphExecutor::runReturnWaves(MixContext& ctx) {
 }
 
 void RenderGraphExecutor::finalizeMixBlock(MixContext& ctx) {
-    finalizeRoutingSegment(ctx.eng, ctx.out, ctx.frames, ctx.recSrc, ctx.panLawStep);
+    finalizeRoutingSegment(ctx.eng, *ctx.g, ctx.out, ctx.frames, ctx.recSrc, ctx.panLawStep);
 }
 
 } // namespace nota::detail

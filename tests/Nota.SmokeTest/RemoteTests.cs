@@ -15,6 +15,8 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Nota.Application;
 using Nota.Application.Articulations;
+using Nota.Application.Controllers;
+using Nota.Application.Displays;
 using Nota.Infrastructure;
 using Nota.Remote;
 
@@ -278,6 +280,86 @@ internal static class RemoteTests
             return parts.Length > 1 && int.TryParse(parts[1], out int st) ? st : 0;
         }
         catch { return 0; }
+    }
+
+    /// <summary>Every built-in device page as a phone gets it: the frame draws, and a knob that
+    /// moves puts its own name and value in the header. Needs a connected phone, which is what
+    /// makes the hub list the tracks.</summary>
+    private static IEnumerable<(bool, string)> EveryPageFrame(Nota.Engine.Engine e, RemoteHub hub, FakeHost host)
+    {
+        var known = DevicePageCatalog.Known.Where(k => !k.TypeKey.StartsWith("rack:", StringComparison.Ordinal)).ToList();
+        var shown = new List<(string Key, Nota.Engine.Track Track, DeviceAddress Address)>();
+        foreach (var (section, kind, key) in known)
+        {
+            var track = e.Tracks.AddInstrument();
+            if (section == FocusSection.Instrument) track.Devices.TrySetBuiltinInstrument(kind);
+            shown.Add((key, track, section switch
+            {
+                FocusSection.Instrument => DeviceAddress.Instrument(track.Id),
+                FocusSection.Audio => new DeviceAddress(track.Id, FocusSection.Audio, track.Devices.AddAudioEffectIndex(kind)),
+                _ => new DeviceAddress(track.Id, FocusSection.Midi, track.Devices.AddMidiEffect(kind)),
+            }));
+        }
+        for (int i = 0; i < 12; i++) hub.Tick();   // the track list is re-read every few ticks
+
+        // The on-screen controller's own session (specs/151, SC-005) beside the phone's. Some pages
+        // move with the clock, so both get one that stands.
+        var displays = typeof(RemoteHub).GetField("_displays", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        object live = displays.GetValue(hub)!;
+        displays.SetValue(hub, new DisplaySession(e, () => 1000));
+        var screen = new DisplaySession(e, () => 1000);
+        int compared = 0;
+        var differ = new List<string>();
+        foreach (var (key, track, address) in shown)
+        {
+            var devs = DeviceWalk.For(track, a => FocusedDevice.Build(e.Tracks, a, ((IRemoteHost)host).DevicePages));
+            int di = DeviceWalk.IndexOf(devs, address);
+            for (int p = 0; di >= 0 && p < devs[di].Pages.Count; p++, compared++)
+            {
+                screen.NextTick();
+                if (screen.Render(devs[di], p).Bytes is not { } own || !own.AsSpan().SequenceEqual(hub.RenderDisplay(track.Id, di, p)?.Rle4())) differ.Add($"{key} page {p + 1}");
+            }
+        }
+        displays.SetValue(hub, live);
+        yield return (differ.Count == 0 && compared > known.Count, $"the on-screen controller shows the phone's picture ({compared} pages){(differ.Count > 0 ? " — not: " + string.Join(", ", differ.Take(8)) : "")}");
+
+        var missing = new List<string>();
+        var wrong = new List<string>();
+        int pages = 0, turned = 0;
+        foreach (var (key, track, address) in shown)
+        {
+            var devs = DeviceWalk.For(track, a => FocusedDevice.Build(e.Tracks, a, ((IRemoteHost)host).DevicePages));
+            int di = DeviceWalk.IndexOf(devs, address);
+            for (int p = 0; di >= 0 && p < devs[di].Pages.Count; p++)
+            {
+                string where = $"{key} page {p + 1}";
+                if (hub.RenderDisplay(track.Id, di, p) is not { } still || still.Dots.All(d => d == 0)) { missing.Add(where); continue; }
+                pages++;
+                var knobs = devs[di].Pages[p].Knobs;
+                double[] Values() => knobs.Select(k => k is null ? 0 : ControlParams.Get(track, k)).ToArray();
+                var before = Values();
+                int moved = -1;
+                for (int k = 0; k < knobs.Count && moved < 0; k++)
+                {
+                    if (knobs[k] is not { } param) continue;
+                    ControlParams.Set(e.Automation, track, param, before[k] < 0.5 ? 0.95 : 0.05);
+                    var after = Values();
+                    // A knob can move others with it (a mode, a link): the header names the last.
+                    for (int j = after.Length - 1; j >= 0; j--) if (Math.Abs(after[j] - before[j]) > 0.0015) { moved = j; break; }
+                }
+                if (moved < 0) continue;
+                var name = knobs[moved]!;
+                var want = new LedFrame();
+                DisplayRenderer.Header(want, "", "", "", DisplayRenderer.Overlay(name.Name, ControlParams.Text(track, name, ControlParams.Get(track, name))));
+                var got = hub.RenderDisplay(track.Id, di, p)!;
+                turned++;
+                int header = LedFrame.W * DisplayRenderer.HeaderRows;
+                if (!got.Dots.AsSpan(0, header).SequenceEqual(want.Dots.AsSpan(0, header))) wrong.Add($"{where} ({name.Name})");
+            }
+            if (di < 0) missing.Add(key);
+        }
+        yield return (missing.Count == 0 && pages > known.Count, $"every built-in device page has a frame for the phone ({pages} pages){(missing.Count > 0 ? " — missing: " + string.Join(", ", missing.Take(8)) : "")}");
+        yield return (wrong.Count == 0 && turned > pages / 2, $"a turned knob puts its name and value in the frame's header ({turned} pages){(wrong.Count > 0 ? " — wrong: " + string.Join(", ", wrong.Take(8)) : "")}");
     }
 
     private static IEnumerable<(bool, string)> Session()
@@ -894,6 +976,8 @@ internal static class RemoteTests
         hub.Tick();
         yield return (queued && inst == replacement.Id && replacement.TryGetSnapshot(out var fresh) && !fresh.IsMuted,
             "a queued mixer edit for a closed project cannot mute a track with a reused ID");
+
+        foreach (var r in EveryPageFrame(e, hub, host)) yield return r;
 
         // Forgetting in Nota drops the phone and its token.
         hub.Forget(hub.Devices[0].DeviceId);

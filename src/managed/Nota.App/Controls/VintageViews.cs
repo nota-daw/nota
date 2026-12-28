@@ -17,12 +17,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
 // A drag on the whole window: vertical and (optionally) horizontal, both from start values.
 internal abstract class VtWindowBase : Control
 {
+    private readonly ValueGrab _grab;
     private bool _drag;
     private Point _start;
     private double _v0, _h0;
@@ -35,14 +37,16 @@ internal abstract class VtWindowBase : Control
     public Func<double>? StartH { get; set; }
     public bool Dragging => _drag;
 
-    protected VtWindowBase() { ClipToBounds = true; Cursor = new Cursor(StandardCursorType.SizeAll); MinHeight = 36; }
+    protected VtWindowBase() { _grab = new ValueGrab(this, Ended); ClipToBounds = true; Cursor = new Cursor(StandardCursorType.SizeAll); MinHeight = 36; }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         _drag = true; _start = e.GetPosition(this);
         _v0 = StartV?.Invoke() ?? 0; _h0 = StartH?.Invoke() ?? 0;
-        GestureBegin?.Invoke(); e.Pointer.Capture(this); e.Handled = true;
+        GestureBegin?.Invoke();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -52,17 +56,10 @@ internal abstract class VtWindowBase : Control
         DragV?.Invoke(Math.Clamp(_v0 + dy * 0.6, 0, 1));
         if (StartH is not null) DragH?.Invoke(Math.Clamp(_h0 + dx * 0.6, 0, 1));
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { _grab.LetGo(); }
+    private void Ended()
     {
-        if (!_drag) return;
-        _drag = false; e.Pointer.Capture(null); GestureEnd?.Invoke();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag) { _drag = false; GestureEnd?.Invoke(); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        _drag = false; InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     protected static void Grid(DrawingContext ctx, double w, double h, int cols)
@@ -74,6 +71,7 @@ internal abstract class VtWindowBase : Control
 
 internal sealed class VtCurveView : VtWindowBase
 {
+    private readonly LastInputs _last = new();
     private float[] _curve = Array.Empty<float>();
     private int _n;
     private double _mix = 1, _out = 1, _in, _crackle;
@@ -87,7 +85,7 @@ internal sealed class VtCurveView : VtWindowBase
         if (_curve.Length != n) _curve = new float[n];
         if (n > 0 && offset + n <= src.Length) Array.Copy(src, offset, _curve, 0, n);
         _n = n; _mix = mix; _out = outGain; _in = inPeak; _crackle = crackle; _legend = legend;
-        InvalidateVisual();
+        if (_last.Start().Add(_curve).Add(mix).Add(outGain).Add(inPeak).Add(crackle).Add(legend).Changed || (int)(crackle * 26) > 0) InvalidateVisual();   // dust falls anew every time
     }
 
     private double Rand() { _rng = _rng * 1664525u + 1013904223u; return ((_rng >> 8) & 0xFFFF) / 65536.0; }
@@ -158,6 +156,7 @@ internal sealed class VtCurveView : VtWindowBase
 
 internal sealed class VtWearView : VtWindowBase
 {
+    private readonly LastInputs _last = new();
     private float[] _wow = Array.Empty<float>(), _flut = Array.Empty<float>();
     private int _n, _show = 2;
     private string _peak = "", _mid = "", _end = "";
@@ -169,7 +168,7 @@ internal sealed class VtWearView : VtWindowBase
         if (_wow.Length != n) { _wow = new float[n]; _flut = new float[n]; }
         if (n > 0 && flutAt + n <= src.Length) { Array.Copy(src, wowAt, _wow, 0, n); Array.Copy(src, flutAt, _flut, 0, n); }
         _n = n; _show = show; _peak = peak; _mid = mid; _end = end;
-        InvalidateVisual();
+        if (_last.Start().Add(_wow).Add(_flut).Add(show).Add(peak).Add(mid).Add(end).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
@@ -230,6 +229,7 @@ internal sealed class VtWearView : VtWindowBase
 
 internal sealed class VtHarmView : VtWindowBase
 {
+    private readonly LastInputs _last = new();
     private readonly double[] _h = new double[7];
     private double _floor = -120;
     private string _thd = "", _floorText = "";
@@ -240,7 +240,7 @@ internal sealed class VtHarmView : VtWindowBase
     {
         for (int k = 0; k < 7; k++) _h[k] = at + k < src.Length ? src[at + k] : -120;
         _floor = floorDb; _thd = thd; _floorText = floorText;
-        InvalidateVisual();
+        if (_last.Start().Add(_h).Add(floorDb).Add(thd).Add(floorText).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)

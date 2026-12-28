@@ -45,11 +45,13 @@ src/managed/Nota.App/DeviceCards/Bodies/GenericParamDeviceBody.cs	GenericParamDe
 src/managed/Nota.App/DeviceCards/Bodies/LensDeviceBody.cs	LensDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/PhaserDeviceBody.cs	PhaserDeviceBody	037-effects	seed	verified	PhaserDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
 src/managed/Nota.App/DeviceCards/Bodies/PrismDeviceBody.cs	PrismDeviceBody	037-effects	seed	verified	PrismDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
+src/managed/Nota.App/DeviceCards/Bodies/PrismDevicePanels.cs	PrismDevicePanels	037-effects	added	verified	PrismDevicePanels	EffectsChecks	specs/151-prism-dynamics/spec.md	extracted
 src/managed/Nota.App/DeviceCards/Bodies/ReverbDeviceBody.cs	ReverbDeviceBody	037-effects	seed	verified	ReverbDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
 src/managed/Nota.App/DeviceCards/Bodies/ShifterDeviceBody.cs	ShifterDeviceBody	037-effects	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ShifterDeviceBody.cs	ShifterPanel	037-effects	added	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/ShutterDeviceBody.cs	ShutterDeviceBody	036-dynamics	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Bodies/StrataDeviceBody.cs	StrataDeviceBody	037-effects	seed	verified	StrataDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
+src/managed/Nota.App/DeviceCards/Bodies/TransientDeviceBody.cs	TransientDeviceBody	037-effects	added	verified	TransientDeviceBody, CardState, EffectCardEditing	--effect-views	specs/128-avalonia-ui-refactor/evidence/effect-views.md	retained
 src/managed/Nota.App/DeviceCards/Bodies/UtilityDeviceBody.cs	UtilityDeviceBody	037-effects	seed	verified	UtilityDeviceBody	EffectsChecks	specs/128-avalonia-ui-refactor/evidence/effects.md	retained
 src/managed/Nota.App/DeviceCards/Bodies/ValveDeviceBody.cs	ValveDeviceBody	028-chips	seed	verified	DeviceCardKit.EffectChoices	ChipsChecks	specs/128-avalonia-ui-refactor/evidence/chips.md	extracted
 src/managed/Nota.App/DeviceCards/Bodies/VintageDeviceBody.cs	VintageDeviceBody	028-chips	seed	verified	DeviceCardKit.EffectChoices	ChipsChecks	specs/128-avalonia-ui-refactor/evidence/chips.md	extracted
@@ -120,6 +122,7 @@ src/managed/Nota.App/DeviceCards/Midi/RandomMidiBody.cs	RandomMidiBody	035-midi-
 src/managed/Nota.App/DeviceCards/Midi/ScaleMidiBody.cs	ScaleMidiBody	035-midi-cards	seed	verified	ScaleMidiBody	MidiCardsChecks	specs/128-avalonia-ui-refactor/evidence/midi-cards.md	retained
 src/managed/Nota.App/DeviceCards/Midi/VelocityMidiBody.cs	VelocityMidiBody	035-midi-cards	seed	verified	VelocityMidiBody	MidiCardsChecks	specs/128-avalonia-ui-refactor/evidence/midi-cards.md	retained
 src/managed/Nota.App/DeviceCards/Midi/VelocityMidiBody.cs	VelocityModel	035-midi-cards	seed	verified	VelocityModel	MidiCardsChecks	specs/128-avalonia-ui-refactor/evidence/midi-cards.md	retained
+src/managed/Nota.App/DeviceCards/Mosaic/MosaicNumBox.cs	MosaicNumBox	054-values	added	verified	MosaicNumBox	ValueControlChecks	specs/128-avalonia-ui-refactor/evidence/values.md	extracted
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicCurveView	030-mosaic	seed	verified	MosaicCurveView	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap	030-mosaic	seed	verified	MosaicZoneMap	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.App/DeviceCards/Mosaic/MosaicViews.cs	MosaicZoneMap.Drag	030-mosaic	seed	verified	MosaicZoneMap.Drag	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
@@ -128,6 +131,7 @@ src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard	026-device-chain	seed	
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginCard.ViewState	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/PluginCard.cs	PluginInfo	026-device-chain	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/DeviceCards/Rack/DrumPadParameters.cs	DrumPadParameters	027-rack	added	retained	DrumPadParameters	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
+src/managed/Nota.App/DeviceCards/Rack/RackDragStep.cs	RackDragStep	027-rack	added	retained	RackDragStep, ValueGrab	--midi-views	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	EffectRackAccess	027-rack	seed	retained	EffectRackAccess	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	IRackAccess	027-rack	seed	retained	IRackAccess	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.App/DeviceCards/Rack/IRackAccess.cs	InstrumentRackAccess	027-rack	seed	retained	InstrumentRackAccess	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
@@ -220,6 +224,7 @@ src/managed/Nota.Presentation/Devices/DeviceTabs.cs	DeviceTabs	008-tabs	added	ve
 src/managed/Nota.Presentation/Devices/DeviceTabs.cs	DeviceTabs.Select	008-tabs	added	verified	DeviceTabs.Select	T1_EachPickRaisesOnceAfterTheSelectionMoved	specs/128-avalonia-ui-refactor/evidence/tabs.md	extracted
 src/managed/Nota.Presentation/Devices/CardRefresh.cs	CardRefresh	038-card-context	added	verified	CardRefresh	CardContextTests	specs/128-avalonia-ui-refactor/evidence/card-context.md	extracted
 src/managed/Nota.Presentation/Devices/CardRefresh.cs	CardRefreshHost	038-card-context	added	verified	CardRefreshHost	CardContextTests	specs/128-avalonia-ui-refactor/evidence/card-context.md	extracted
+src/managed/Nota.Presentation/Devices/PrismDynamics.cs	PrismDynamics	037-effects	added	verified	PrismDynamics	PrismDynamicsTests	specs/151-prism-dynamics/spec.md	extracted
 src/managed/Nota.Presentation/DrumPads.cs	DrumPad	027-rack	seed	retained	DrumPad	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.Presentation/DrumPads.cs	DrumPads	027-rack	seed	retained	DrumPads	-	specs/128-avalonia-ui-refactor/evidence/rack.md	retained
 src/managed/Nota.Presentation/MacroTarget.cs	MacroTarget	027-rack	added	verified	MacroTarget	OnlyTheSelectedPathMatches	specs/128-avalonia-ui-refactor/evidence/rack.md	extracted

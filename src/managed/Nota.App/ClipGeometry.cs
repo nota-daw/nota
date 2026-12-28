@@ -39,15 +39,18 @@ internal sealed class ClipBeatField
     private readonly Func<double, string> _format;
     private readonly Func<double, bool>? _set;
     private readonly double _min;
+    private readonly Func<object> _clip;
+    private object? _held;       // the clip a drag started on
+    private IPointer? _pointer;
     private bool _dragging;
     private double _startY, _startValue, _value;
 
     public Border Control { get; }
 
     public ClipBeatField(Func<double> get, Func<double, string> format, Func<string, double?> parse,
-        Func<double, bool>? set, double min, string name)
+        Func<double, bool>? set, double min, string name, PianoRollView? roll = null)
     {
-        _get = get; _format = format; _set = set; _min = min;
+        _get = get; _format = format; _set = set; _min = min; _clip = () => roll is null ? this : (roll.ActiveClip.TrackId, roll.ActiveClip.ClipIndex);
         Control = ClipEditorKit.Field(_text);
         Avalonia.Automation.AutomationProperties.SetName(Control, name);
         if (set is not null)
@@ -67,10 +70,16 @@ internal sealed class ClipBeatField
         Refresh();
     }
 
-    /// <summary>Shows the clip's current value (it changed elsewhere, or an edit was refused).</summary>
+    /// <summary>Shows the clip's current value (it changed elsewhere, or an edit was refused). A drag
+    /// goes on while its clip is the active one and has the value the drag started from.</summary>
     public void Refresh()
     {
-        if (_dragging) return;
+        if (_dragging)
+        {
+            if (Equals(_held, _clip()) && Math.Abs(_get() - _startValue) < 1e-9) return;
+            _dragging = false;
+            _pointer?.Capture(null);
+        }
         _value = _get();
         _text.Text = _format(_value);
     }
@@ -88,6 +97,7 @@ internal sealed class ClipBeatField
         _dragging = true;
         _startY = point.Position.Y;
         _startValue = _value = _get();
+        (_held, _pointer) = (_clip(), e.Pointer);
         e.Pointer.Capture(Control);
         e.Handled = true;
     }

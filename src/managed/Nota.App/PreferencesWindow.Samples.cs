@@ -229,7 +229,7 @@ public sealed partial class PreferencesWindow
         }
     }
 
-    private static string Megabytes(long bytes)
+    internal static string Megabytes(long bytes)
         => bytes >= 1L << 30 ? NotaNum.Unit(bytes / (double)(1L << 30), "0.0", "GB") : NotaNum.Unit(bytes / 1048576.0, "0.0", "MB");
 
     private Control PackRow(StorePack p, InstalledStorePack? inst)
@@ -337,7 +337,7 @@ public sealed partial class PreferencesWindow
     {
         RenderStoreList();
         RenderPackList();
-        RenderModelList();
+        _modelsPage?.RenderModelList();
         UpdateDock();   // RenderStoreList only reaches the dock while the Downloads pane is showing
     }
 }

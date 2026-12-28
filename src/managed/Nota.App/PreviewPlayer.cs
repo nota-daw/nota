@@ -73,7 +73,6 @@ public sealed class PreviewPlayer : UserControl
     private readonly StackPanel _time;
     private readonly Flyout _volFlyout;
     private string[] _metaParts = Array.Empty<string>();
-    private bool _volCompact;
     private readonly DispatcherTimer _poll, _renderHint;
 
     private EnginePreview? _preview;
@@ -87,7 +86,7 @@ public sealed class PreviewPlayer : UserControl
     private string _fxTrack = AuditionTrackIds.Auto;
     private double _duration;             // seconds; 0 until the header is read / the render lands
     private double _pos;                  // seconds into the file
-    private bool _playing, _loop, _spectrum;
+    private bool _playing, _loop, _spectrum, _volCompact;
     // Auto has two settings: Files (samples, on by default) and the device tabs (presets, off
     // by default). The chip shows the one of the tab the browser is on.
     private bool _autoFiles = true, _autoPresets, _filesContext = true;
@@ -119,6 +118,9 @@ public sealed class PreviewPlayer : UserControl
     private RenderJob? _job;
     private readonly List<Task> _previewWork = new();
     private string? _playWhenReady;       // audition key to start once its render lands
+
+    /// <summary>It is the one playing through the engine's audition voice.</summary>
+    public bool IsPlaying => _playing;
 
     /// <summary>Audition failed or started — for the status line.</summary>
     public event Action<string>? StatusChanged;

@@ -34,7 +34,7 @@ public partial class MainWindow
     private static bool MixerFloating => MixerSettings.Current.MixerFloating;
     internal bool IsMixerShown => _mixerDocked || _mixerWindow is not null;
     // On screen: a docked Mixer folds away while the clip editor fills the window (#516).
-    private bool IsMixerVisible => _mixerWindow is not null || (_mixerDocked && !_detailMaximized);
+    private bool IsMixerVisible => _mixerWindow is not null || (_mixerDocked && !_detailMaximized && !OnScreen.MixerFolded);
 
     private double MixerPanelMin => MixerPanelChrome + (_mixer?.MinContentHeight ?? 0);
     private double MixerPanelNatural => MixerPanelChrome + (_mixer?.NaturalContentHeight ?? 0);
@@ -88,8 +88,9 @@ public partial class MainWindow
     internal void ToggleMixer()
     {
         if (_mixerDocked && _detailMaximized) SetDetailMaximized(false);
-        else if (IsMixerShown) HideMixer();
+        else if (IsMixerVisible) HideMixer();
         else ShowMixer();
+        OnScreen.UnfoldMixer();
     }
 
     internal void ShowMixer()

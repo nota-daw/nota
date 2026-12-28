@@ -42,6 +42,8 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     int32_t pluginLoadReasonCode() const override;
     std::string pluginLoadReasonArg() const override;
     void pluginLoadAction(int32_t action) override;
+    dsp::PluginResidency setPluginResident(bool resident) override;
+    bool releasePlugin() override;
     bool takesTimedEvents() const override { return true; }
 
     void setSampleRate(double sr) override;
@@ -122,6 +124,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;
+    bool resident_ = true; // message thread: wanted in memory (specs/153)
     HostedProcessBuffer processBuffer_;
     std::unique_ptr<IHostedPluginInstance> plugin_;
     double sr_ = 44100.0;

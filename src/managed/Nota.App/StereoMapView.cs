@@ -23,15 +23,6 @@ using Nota.Engine;
 
 namespace Nota.App;
 
-/// <summary>The Mixer fader's value ↔ position mapping (linear gain, 0 … <see cref="Max"/>),
-/// shared by the strip fader and the Stereo Map so a handle and its fader always agree.</summary>
-internal static class FaderScale
-{
-    public const double Max = 1.5;
-    public static double Frac(double gain) => Math.Clamp(gain / Max, 0, 1);
-    public static double Gain(double frac) => Math.Clamp(frac, 0, 1) * Max;
-}
-
 public sealed class StereoMapView : Control, IValueEntryHost
 {
     // Panel geometry (contract): header and bottom rows, the well's inset and the plot padding.
@@ -159,16 +150,18 @@ public sealed class StereoMapView : Control, IValueEntryHost
         RequestFrame();
     }
 
-    private void RequestFrame()
+    /// <summary>Goes on drawing a frame at a time while the map can be seen. The Mixer's tick calls
+    /// this, so a map that was hidden starts again.</summary>
+    public void RequestFrame()
     {
-        if (_frameRequested) return;
-        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        if (_frameRequested || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top) return;
         _frameRequested = true;
         top.RequestAnimationFrame(_ =>
         {
             _frameRequested = false;
-            if (TopLevel.GetTopLevel(this) is null) return;   // detached: the loop ends
-            if (IsEffectivelyVisible) { Pull(); InvalidateVisual(); }
+            if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is null) return;   // hidden or detached: the loop ends
+            Pull();
+            InvalidateVisual();
             RequestFrame();
         });
     }

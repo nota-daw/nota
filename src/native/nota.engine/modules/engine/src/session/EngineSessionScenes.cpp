@@ -330,7 +330,7 @@ bool SessionOps::moveScene(int32_t from, int32_t to) {
 int32_t SessionOps::recordSessionScene(int32_t scene) {
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return 0;
     for (auto& t : rt_.authoring_->tracks) {
-        if (!t->armed() || !sessionLaunchable(*t)) continue;
+        if (!t->armActs() || !sessionLaunchable(*t)) continue;
         const SessionSlot* s = slotAt(*t, scene);
         if (s && s->hasClip) continue;
         recordSessionSlot(t->id(), scene);
@@ -400,11 +400,13 @@ void SessionOps::serviceSessionFollow() {
                 if (l.lenBeats > 0.0 && *played >= l.lenBeats - 1e-6) done.push_back(l.trackId);
             }
         } else {
-            const double now = rt_.transport_.uiPositionBeats();
             for (const auto& l : rt_.captureLanes_) {
                 if (l.scene < 0 || l.lenBeats <= 0.0) continue;
-                // A slot that joined later counts from its own start; the others from the take's.
-                const double lane = std::isnan(l.startBeat) ? el : now - l.startBeat;
+                // Measure the lane's elapsed by its own captured frames, not by the wrapped
+                // playhead: a Fixed length of a loop's length or more never arrives when the
+                // elapsed is the looped position minus the start (each wrap resets it to 0).
+                // A slot that joined later counts from its own start — its buffer is its own.
+                const double lane = rt_.recorder().audioRecordLengthBeats(l.trackId);
                 if (lane >= l.lenBeats - 1e-6) done.push_back(l.trackId);
             }
         }

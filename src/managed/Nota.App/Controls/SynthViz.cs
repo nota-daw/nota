@@ -48,7 +48,10 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
 
     private readonly K _k;
     private readonly InstrumentCardEditing _edit;
+    private readonly DrawnFrom<int> _drawn;
     private readonly Dictionary<string, int> _idx;
+    private readonly ValueGrab _grab;
+    private readonly ValueHold _hold = new();
     private int _drag = -1;   // Env: 0 attack · 1 decay/sustain · 2 release. Filter: 0 pad.
 
     /// <summary>The mini (S) card's filter window: short captions, no axis, a wash under the curve.</summary>
@@ -56,7 +59,8 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
 
     public SynthViz(K k, InstrumentCardEditing edit, Dictionary<string, int> idx)
     {
-        _k = k; _edit = edit; _idx = idx;
+        _k = k; _edit = edit; _idx = idx; _drawn = new DrawnFrom<int>(edit.Get);
+        _grab = new ValueGrab(this, () => { _drag = -1; InvalidateVisual(); _hold.Close(); });
         MinWidth = 180; MinHeight = 56;
         if (k != K.Osc) { Cursor = new Cursor(StandardCursorType.Hand); ValueEntry.AttachHost(this); }
     }
@@ -113,10 +117,10 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
         return ValueEntry.Near(field.Name switch { "Attack" => new Point(xa, top), "Release" => new Point(xr, bot), _ => new Point(xd, sy) }, Bounds.Size);
     }
 
-    public void Refresh() => InvalidateVisual();
+    public void Refresh() { if (_drawn.Changed()) InvalidateVisual(); }
 
     private int I(string id) => _idx.TryGetValue(id, out var i) ? i : -1;
-    private float G(string id) { int i = I(id); return i >= 0 ? _edit.Get(i) : 0f; }
+    private float G(string id) { int i = I(id); return i >= 0 ? _drawn.Get(i) : 0f; }
     private void Set(string id, double v) { int i = I(id); if (i >= 0) _edit.Set(i, (float)Math.Clamp(v, 0, 1)); }
 
     // ---- the engine's maps, mirrored (Synth.h) -----------------------------
@@ -171,7 +175,7 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
     // ---- interaction -------------------------------------------------------
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (_k == K.Osc || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (_k == K.Osc || !_grab.Take(e, () => { _hold.PutBack(); InvalidateVisual(); Changed?.Invoke(); })) return;
         var p = e.GetPosition(this);
         if (_k == K.Filter) _drag = 0;
         else
@@ -183,32 +187,18 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
             double dR = Math.Abs(p.X - xr) + Math.Abs(p.Y - bot);
             _drag = (dA <= dDS && dA <= dR) ? 0 : (dDS <= dR ? 1 : 2);
         }
-        Gesture(true); e.Pointer.Capture(this); Apply(p); e.Handled = true;
+        (int, string) P(string id) => (I(id), id);
+        if (_k == K.Filter) _hold.Add(_edit, P("cutoff"), P("resonance"));
+        else if (_drag == 0) _hold.Add(_edit, P("attack"));
+        else if (_drag == 1) _hold.Add(_edit, P("decay"), P("sustain"));
+        else _hold.Add(_edit, P("release"));
+        Apply(p);
     }
     protected override void OnPointerMoved(PointerEventArgs e) { if (_drag >= 0) Apply(e.GetPosition(this)); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    { if (_drag >= 0) { Gesture(false); _drag = -1; InvalidateVisual(); e.Pointer.Capture(null); } }
-
-    // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { if (_drag >= 0) { Gesture(false); _drag = -1; InvalidateVisual(); } base.OnPointerCaptureLost(e); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
 
     /// <summary>Raised after a drag writes a param, so the card's readouts follow.</summary>
     public event Action? Changed;
-
-    private void Gesture(bool begin)
-    {
-        void One(string id)
-        {
-            if (I(id) < 0) return;
-            if (begin) _edit.Begin(id);
-            else _edit.End(id);
-        }
-        if (_k == K.Filter) { One("cutoff"); One("resonance"); }
-        else if (_drag == 0) One("attack");
-        else if (_drag == 1) { One("decay"); One("sustain"); }
-        else One("release");
-    }
 
     private void Apply(Point p)
     {
@@ -243,7 +233,9 @@ internal sealed class SynthViz : Control, IMidiLearnRegions, IValueEntryHost
     }
 
     // ---- drawing -----------------------------------------------------------
-    public override void Render(DrawingContext ctx)
+    public override void Render(DrawingContext ctx) => _drawn.Draw(() => Paint(ctx));
+
+    private void Paint(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;

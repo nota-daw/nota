@@ -273,6 +273,7 @@ class EngineRuntime {
     int32_t trackMainOutput(int32_t trackId) const;
     bool setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends);
     uint64_t routingMidiOutputSerial(int32_t trackId, uint64_t identity) const;
+    std::array<uint64_t, 2> soundingNotes(int32_t trackId) const;
     uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
     SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
     SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;
@@ -358,6 +359,7 @@ class EngineRuntime {
     bool sessionMidiMonitoring(const Track& t) const;
     bool sessionTakesLiveEvent(const Track& t, const MidiEvent& e) const;
     // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
+    void restOffTrack(Track& t); // specs/153: a track that is off, once per block
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
     void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn, double blockStart, double spb,
@@ -437,6 +439,10 @@ class EngineRuntime {
     static void settleArticulations(Track& t);
     void publish(std::shared_ptr<Graph> g); // checkpoints (undo), then publishRaw
     void publishRaw(std::shared_ptr<Graph> g, bool restored = false);
+    // specs/153: works out Track::off for a graph about to be published. Returns whether a track
+    // went off or came back since the graph now playing. `own` copies a restored graph first.
+    template <class Own> bool settleTrackActivity(std::shared_ptr<Graph>& g, bool restored, Own&& own);
+    bool trackActivityUsed_ = false; // set by setTracksActive, the only way off: until then nothing is walked
     static void applyTelemetryMode(const Graph& g, dsp::TelemetryMode mode);
     void releaseVanishedClipNotes(const Graph& before, const Graph& after); // #649
     void propagateSampleRate(double sr);
@@ -478,6 +484,7 @@ class EngineRuntime {
     uint64_t nextMidiPipelineRevision_ = 0;
     SnapshotHistory<Graph> graphHist_; // retired once 2 renders pass after replacement
     int32_t nextTrackId_ = 1;
+    int32_t nextLaneId_ = 1; // TrackLane::id (specs/142); never reused, saved with the project
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;

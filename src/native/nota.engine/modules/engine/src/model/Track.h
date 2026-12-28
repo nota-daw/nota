@@ -21,6 +21,7 @@
 #include "model/MidiInputFilter.h"
 #include "model/MidiFanIn.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -341,6 +342,14 @@ class Track {
     bool armed() const { return armed_.load(std::memory_order_relaxed); }
     bool cue() const { return cue_.load(std::memory_order_relaxed); }
 
+    // specs/153: what a mix, a take or live input sees. A track that is off keeps its solo, arm
+    // and monitor settings, and none of them acts until it is on again.
+    bool soloActs() const { return !off && solo(); }
+    bool armActs() const { return !off && armed(); }
+    bool monitorActs() const { return !off && monitor(); }
+    // Whether the track's own notes go out as MIDI: not while it is off or plays a frozen print.
+    bool sendsMidi() const { return !off && !(frozen() && frozenBuf); }
+
     // MIDI → CV (modular editor): the track's latest MIDI-derived control values,
     // updated from the post-FX note stream each block (see computeInstrumentMidi) and
     // read by MIDI→CV modulators. Transient (audio-thread state, not snapshot-copied).
@@ -373,6 +382,9 @@ class Track {
         std::array<bool, kCtlCount> outputControlSeen{}, outputControlStartSeen{};
         bool outputHasControls = false;
         bool outputStartHasControls = false;
+        // Audio thread: the track is off and what it held was released (specs/153). Shared by the track's
+        // versions and cleared while it is on, so a redo that brings an off version back releases again.
+        bool offReleased = false;
         // Audio thread: the instrument the track's controller lanes were last played to (specs/020);
         // another one (swapped in while playing) is sent every lane's held value once. Identity only.
         const void* laneCtlInstrument = nullptr;
@@ -487,6 +499,18 @@ class Track {
             if (!midiKey.mask) return;
             midiKey = {};
             touchMidiKey();
+            publishSounding({});
+        }
+        // The pitches midiKey holds, for the UI to draw (specs/151): bit = pitch % 64. Written by the
+        // audio thread only when the set changes; a reader may see one word a block older than the other.
+        std::array<std::atomic<uint64_t>, 2> sounding{};
+        std::array<uint64_t, 2> soundingBits() const {
+            return {sounding[0].load(std::memory_order_relaxed), sounding[1].load(std::memory_order_relaxed)};
+        }
+        void publishSounding(const std::array<uint64_t, 2>& now) {
+            for (size_t word = 0; word < sounding.size(); ++word)
+                if (sounding[word].load(std::memory_order_relaxed) != now[word])
+                    sounding[word].store(now[word], std::memory_order_relaxed);
         }
         bool midiKeyArrangement = false;
         void resetMidiOutput() {
@@ -734,6 +758,12 @@ class Track {
     bool pianoFold = false; // piano roll Fold (specs/045): the editor shows the folded rows
     bool editLink = false;  // group Link (specs/076): the app links the group's tracks for arming
                             // and clip edits; group tracks only, never read by the audio thread
+
+    // Deactivated tracks (specs/153). `active` is the track's own saved state; `off` is what the
+    // audio thread reads: this track or a group above it isn't active. Derived in publishRaw and
+    // never changed on a published track.
+    bool active = true;
+    bool off = false;
 
     // Stable across snapshots (voice/DSP state must survive structural edits).
     std::shared_ptr<Instrument> instrument; // instrument tracks

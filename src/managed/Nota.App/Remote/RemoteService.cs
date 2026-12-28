@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using Nota.Application;
 using Nota.Infrastructure;
 using Nota.Remote;
+using System.Net.NetworkInformation;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -50,24 +51,37 @@ public sealed class RemoteService
             HostName = ComputerName(),
         };
         Pairing.Changed += RaiseChanged;
-        // A cable plugged in, Wi-Fi dropped: the addresses (and the QR) follow within a beat.
-        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => OnNetworkChanged();
+        NetworkChange.NetworkAddressChanged += OnNetworkAddress;
     }
 
+    // A cable plugged in, Wi-Fi dropped: the addresses (and the QR) follow within a beat, while
+    // phones can connect.
     private void OnNetworkChanged()
     {
         _linksAt = DateTime.MinValue;   // the USB map may have changed with the addresses
         RemoteLinks.Invalidate();
         _networkRetry?.Dispose();
-        _networkRetry = new System.Threading.Timer(_ => { RaiseChanged(); _networkRetry?.Dispose(); _networkRetry = null; },
-            null, 800, -1);
+        _networkRetry = !Running ? null : new System.Threading.Timer(_ => { if (Running) RaiseChanged(); }, null, 800, -1);
     }
+
+    private void OnNetworkAddress(object? sender, EventArgs e) => OnNetworkChanged();
 
     private System.Threading.Timer? _networkRetry;
     private DateTime _linksAt = DateTime.MinValue;
     private List<RemoteLink> _links = new();
 
     public void RaiseChanged() => Changed?.Invoke();
+
+    private (bool Enabled, bool Running, int Port, string? Error) _told;
+
+    // Applying settings that change nothing, as at a start with Remote off, is no news.
+    private void RaiseIfChanged()
+    {
+        var now = (_settings.Current.RemoteEnabled, Running, Port, Error);
+        if (now == _told) return;
+        _told = now;
+        RaiseChanged();
+    }
 
     /// <summary>The addresses phones can open, USB first, then Wi-Fi/Ethernet (cached a beat —
     /// the popup asks every second).</summary>
@@ -135,7 +149,7 @@ public sealed class RemoteService
             _log.Error($"Nota Remote: {e.Message}");
         }
         finally { _serverChanges.Release(); }
-        RaiseChanged();
+        RaiseIfChanged();
     }
 
     /// <summary>Stop on quit, releasing every phone's held notes before the engine goes.</summary>
@@ -145,6 +159,7 @@ public sealed class RemoteService
         try
         {
             _shuttingDown = true;
+            NetworkChange.NetworkAddressChanged -= OnNetworkAddress;
             Hub.DisconnectAll();
             await _server.StopAsync();
         }

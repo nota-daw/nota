@@ -15,6 +15,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -65,6 +66,7 @@ internal sealed class VelocityTransferViz : Control
             _tBot[i] = Math.Max(lo, y - spread.Down);
         }
         _tLo = lo; _tHi = hi;
+        bool moved = !_primed || bypassed != _bypassed || count != _count || !dots.SequenceEqual(_dots);
         if (!_primed)
         {
             Array.Copy(_tCurve, _curve, N); Array.Copy(_tTop, _top, N); Array.Copy(_tBot, _bot, N);
@@ -73,23 +75,28 @@ internal sealed class VelocityTransferViz : Control
         else
         {
             // Glide ~40 % of the way per tick (60 Hz): settles in about a tenth of a second.
-            const double k = 0.4;
             for (int i = 0; i < N; i++)
-            {
-                _curve[i] += (_tCurve[i] - _curve[i]) * k;
-                _top[i] += (_tTop[i] - _top[i]) * k;
-                _bot[i] += (_tBot[i] - _bot[i]) * k;
-            }
-            _lo += (_tLo - _lo) * k; _hi += (_tHi - _hi) * k;
+                moved |= Glide(ref _curve[i], _tCurve[i]) | Glide(ref _top[i], _tTop[i]) | Glide(ref _bot[i], _tBot[i]);
+            moved |= Glide(ref _lo, _tLo) | Glide(ref _hi, _tHi);
         }
 
         _dots.Clear();
         foreach (var d in dots) _dots.Add(d);
         if (_count >= 0 && count > _count) _popAt = Stopwatch.GetTimestamp();
         _count = count;
+        moved |= _popAt != 0;   // also once more after the ring is gone
         if (_popAt != 0 && Stopwatch.GetElapsedTime(_popAt).TotalMilliseconds > RingMs) _popAt = 0;
         _bypassed = bypassed;
-        InvalidateVisual();
+        if (moved) InvalidateVisual();
+    }
+
+    // False when it was there already.
+    private static bool Glide(ref double shown, double to)
+    {
+        if (shown == to) return false;
+        shown += (to - shown) * 0.4;
+        if (Math.Abs(to - shown) < 1e-3) shown = to;
+        return true;
     }
 
     public override void Render(DrawingContext ctx)

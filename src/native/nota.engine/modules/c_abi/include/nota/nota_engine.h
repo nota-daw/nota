@@ -463,6 +463,21 @@ NOTA_API double nota_tempo_mapping_convert(const NotaEngine* engine, uint64_t ha
 NOTA_API int32_t nota_tempo_mapping_points(
     const NotaEngine* engine, uint64_t handle, NotaAutomationPoint* points, int32_t cap);
 NOTA_API NotaResult nota_track_remove_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
+/* Lane ids (specs/142): an id names one lane for the life of the project and is never reused, while
+ * lane_index is its position now. lane_id returns 0 and lane_index_of -1 when there is no such lane. */
+NOTA_API int32_t nota_track_automation_lane_id(const NotaEngine* engine, int32_t track_id, int32_t lane_index);
+NOTA_API int32_t nota_track_automation_lane_index_of(const NotaEngine* engine, int32_t track_id, int32_t lane_id);
+/* Project load, no undo step: give a lane its saved id (refused when another lane has it), and set
+ * the id the next lane takes (never below one in use). */
+NOTA_API NotaResult nota_track_set_automation_lane_id(
+    NotaEngine* engine, int32_t track_id, int32_t lane_index, int32_t lane_id);
+NOTA_API int32_t nota_engine_next_automation_lane_id(const NotaEngine* engine);
+NOTA_API void nota_engine_set_next_automation_lane_id(NotaEngine* engine, int32_t next_id);
+/* A Send lane (target 5) is bound to its return's track id; lane_info's device_index is that
+ * return's position now. Project load: add (or reuse) one; -1 when the id isn't a return. The
+ * lane doesn't move the send level. lane_return is -1 for any other lane. */
+NOTA_API int32_t nota_track_add_send_automation_lane(NotaEngine* engine, int32_t track_id, int32_t return_track_id);
+NOTA_API int32_t nota_track_automation_lane_return(const NotaEngine* engine, int32_t track_id, int32_t lane_index);
 /* A lane on a device grouped into a rack (specs/044): its device_index (lane_info) is the rack's
  * address on the track (>= 0 effect, -1 instrument, -1000 - i MIDI effect) and the path names
  * the chain child: chain index and slot (>= 0 a device, -1 the chain instrument, -1000 - i the
@@ -1346,6 +1361,11 @@ NOTA_API NotaResult nota_clip_set_notes_live(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, const NotaNoteData* notes, int32_t count);
 /* Currently-pressed live-input pitches (keyboard + MIDI). Returns count written to `out`. */
 NOTA_API int32_t nota_engine_live_held_notes(const NotaEngine* engine, int32_t* out, int32_t max_n);
+/* The pitches a track's instrument is held on, whatever holds them (clips, Session, live input,
+   MIDI routed from other tracks), after MIDI effects: out_bits[0] = pitches 0..63,
+   out_bits[1] = 64..127, bit = pitch % 64. Returns how many are held; 0 and cleared bits for an
+   unknown track, a frozen one or one whose instrument is missing or bypassed. Lock-free; for drawing. */
+NOTA_API int32_t nota_track_sounding_notes(const NotaEngine* engine, int32_t track_id, uint64_t out_bits[2]);
 /* Reads notes of a clip into `out` (length >= max_notes). Returns note count written. */
 NOTA_API int32_t nota_clip_get_notes(
     const NotaEngine* engine, int32_t track_id, int32_t clip_index, NotaNoteData* out, int32_t max_notes);
@@ -2317,6 +2337,19 @@ NOTA_API int32_t nota_track_get_piano_fold(NotaEngine* engine, int32_t track_id)
  * get: 1 linked, 0 not, -1 unknown track (0 for a track that is not a group). */
 NOTA_API NotaResult nota_track_set_edit_link(NotaEngine* engine, int32_t track_id, int32_t on);
 NOTA_API int32_t nota_track_get_edit_link(NotaEngine* engine, int32_t track_id);
+/* Deactivated tracks (specs/153, #545). A track that is off isn't processed: no sound, notes or
+ * sends, no latency, and its hosted plug-ins leave memory (load state 5) until it is on again.
+ * Clips, devices, settings, mute, solo and arm are kept. Audio, instrument and group tracks; a
+ * group takes everything in it along. set changes the whole list in one undo step (none when
+ * nothing changes) and fails, changing nothing, for a return, the Master or an unknown track,
+ * and when turning tracks off while recording or freezing.
+ * get_active: the track's own state, 1 / 0, -1 for an unknown track.
+ * is_off: 1 when it, or a group above it, is deactivated. */
+NOTA_API NotaResult nota_engine_set_tracks_active(NotaEngine* engine, const int32_t* track_ids, int32_t n, int32_t on);
+NOTA_API int32_t nota_track_get_active(NotaEngine* engine, int32_t track_id);
+NOTA_API int32_t nota_track_is_off(NotaEngine* engine, int32_t track_id);
+/* How many of a track's hosted plug-ins, rack children included, are waiting or loading. */
+NOTA_API int32_t nota_track_loading_plugins(NotaEngine* engine, int32_t track_id);
 /* Track clipboard: copy stores independent clones (a group brings its children), paste
  * appends fresh copies (new ids) top-level. copy_many / paste_after are the multi-track forms:
  * paste_after lands the copies after after_track_id inside its group (-1 = top-level at the
@@ -2576,7 +2609,7 @@ NOTA_API int32_t nota_engine_plugin_loads_wait(NotaEngine* engine, int32_t timeo
 
 /* A device's load state (device_index -1 = the track's instrument): 0 loaded (or not a
  * hosted plug-in), 1 waiting for another plug-in to load, 2 loading, 3 not responding,
- * 4 couldn't load. */
+ * 4 couldn't load, 5 unloaded while its track is off (specs/153). */
 NOTA_API int32_t nota_device_plugin_load_state(const NotaEngine* engine, int32_t track_id, int32_t device_index);
 
 /* Why, for the app to word: 0 nothing to say, 1 waiting for another plug-in (arg: its

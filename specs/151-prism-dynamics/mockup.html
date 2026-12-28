@@ -1,0 +1,875 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specs/151 · Nota Prism dynamics — mockup</title>
+<style>
+@font-face { font-family:Geist; src:url("../../assets/fonts/Geist-Regular.ttf"); font-weight:400 }
+@font-face { font-family:Geist; src:url("../../assets/fonts/Geist-Medium.ttf"); font-weight:500 }
+@font-face { font-family:Geist; src:url("../../assets/fonts/Geist-SemiBold.ttf"); font-weight:600 }
+
+/* Studio tokens from Nota.App/Theme/Themes. */
+:root {
+  --BgApp:#1E1F22; --BgSunken:#17181A; --SurfaceDeep:#1B1C1F; --SurfaceCard:#2B2D31;
+  --SurfaceInset:#232427; --SurfaceRaised:#303237; --SurfaceHover:#393C41; --Panel:#26282C;
+  --Seam:#141517; --Rule:#45484E; --VizGrid:#2E2F32; --VizInk:#D6D8DC;
+  --TextPrimary:#E8E9EB; --TextStrong:#D4D6DA; --TextSecondary:#C0C4C9; --TextTertiary:#92969D;
+  --TextDisabled:#757981; --TextOnAccent:#17181A; --Accent:#FF9F1C; --AccentBright:#FFB547;
+  --AccentSoft:#4A3B28; --AccentPale:#FFD08A; --Teal:#5FB3A8; --TealBright:#86C9C0;
+  --Rose:#D77A8F; --RoseBright:#E49EAE; --Solo:#6A9FD8; --MeterSafe:#6CC673;
+  --MeterHot:#F2B53C; --MeterOver:#F06A6E; --SignalIn:#5A6170; --SignalInFill:#3A3E46;
+  --Track3:#5AA6C4; --DeviceHeader:#303237; --DeviceSection:#222327; --DeviceSectionEdge:#FFFFFF0B;
+  --KnobCap:#44474D; --KnobTrack:#FFFFFF1A; --Groove:#1A1B1E; --Well:#FFFFFF0E;
+  --WellTrack:#FFFFFF17; --Bevel:#FFFFFF14; --ShadowBevel:#FFFFFF12; --TooltipBg:#34363B;
+  --TooltipText:#E8E9EB; --ShadeDown:#17181A; --Danger:#F06A6E;
+  --picked:var(--AccentBright); color-scheme:dark;
+}
+[data-theme=light] {
+  --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --SurfaceDeep:#CFD1D4; --SurfaceCard:#E4E5E7;
+  --SurfaceInset:#DCDEE0; --SurfaceRaised:#EEEFF1; --SurfaceHover:#F7F8F9; --Panel:#E4E5E7;
+  --Seam:#9DA0A6; --Rule:#B3B6BB; --VizGrid:#C0C3C6; --VizInk:#252629;
+  --TextPrimary:#16171A; --TextStrong:#282A2E; --TextSecondary:#3A3D42; --TextTertiary:#65696F;
+  --TextDisabled:#797C81; --TextOnAccent:#17181A; --Accent:#EF8A0C; --AccentBright:#C46A00;
+  --AccentSoft:#FBE3C4; --AccentPale:#8A4A00; --Teal:#3A8A7F; --TealBright:#2E7067;
+  --Rose:#B4566B; --RoseBright:#93404F; --Solo:#3F78B8; --MeterSafe:#3E9E4A;
+  --MeterHot:#C98A12; --MeterOver:#C8343A; --SignalIn:#7A818C; --SignalInFill:#C9CDD3;
+  --Track3:#357C99; --DeviceHeader:#F3F4F5; --DeviceSection:#DCDEE1; --DeviceSectionEdge:#00000017;
+  --KnobCap:#FFFFFF; --KnobTrack:#00000021; --Groove:#C9CCD0; --Well:#0000000F;
+  --WellTrack:#0000001C; --Bevel:#FFFFFFFF; --ShadowBevel:#FFFFFFB3; --TooltipBg:#EEEFF1;
+  --TooltipText:#16171A; --ShadeDown:#16171A; --Danger:#B3262C;
+  --picked:var(--AccentPale); color-scheme:light;
+}
+
+* { box-sizing:border-box }
+body {
+  margin:0; background:var(--BgApp); color:var(--TextPrimary); min-height:100vh;
+  font:11px/1.2 Geist,sans-serif; font-variant-numeric:tabular-nums; user-select:none;
+}
+button,select,input { font:inherit; font-variant-numeric:inherit; color:inherit; border:0; padding:0; background:none }
+button,select { cursor:pointer; white-space:nowrap; border-radius:5px }
+button:hover,select:hover { background-color:var(--SurfaceHover); color:var(--TextPrimary) }
+button:focus-visible,select:focus-visible { outline:1.5px solid var(--Accent); outline-offset:1px }
+button:disabled { pointer-events:none; color:var(--TextDisabled) }
+svg { display:block; flex:none }
+.flex,.seg,.toolbar,.header,.tabs,.head,.tool,.line,.strip,.foot,.switch,.cell {
+  display:flex; align-items:center;
+}
+.flex { gap:6px }
+.fill { flex:1 }
+.tool { height:26px; padding:0 10px; background:var(--Well); gap:6px; border-radius:6px }
+.seg { padding:2px; gap:1px; border-radius:7px; background:var(--Well) }
+.seg button,.seg span { padding:0 10px; height:20px; line-height:20px; border-radius:5px }
+.seg .on,.picked { color:var(--picked); background:var(--AccentSoft); font-weight:500 }
+.strip { margin:0 18px; min-height:54px; flex-wrap:wrap; gap:10px }
+.strip strong { font-size:13px; font-weight:600 }
+.muted,.strip label { color:var(--TextTertiary) }
+.strip label { margin-left:6px }
+.strip select { color:var(--TextPrimary); background:var(--Panel); min-width:90px }
+#viewport { overflow:auto; padding:18px; border-block:1px solid var(--Seam); background:var(--BgSunken) }
+#frame { position:relative; margin:0 auto }
+#devices { background:var(--SurfaceDeep); width:752px; transform-origin:top left; border:1px solid var(--Seam) }
+.toolbar { padding:0 8px; height:32px; border-bottom:1px solid var(--Seam); color:var(--TextSecondary); gap:8px }
+.toolbar strong { font-weight:600; color:var(--TextPrimary) }
+.dot { height:8px; width:8px; border-radius:2px; background:var(--Track3); margin-left:6px }
+.toolbar .tool { height:22px; background:var(--Panel) }
+.divider { width:1px; height:16px; background:var(--Rule); margin:0 4px }
+.chain { display:flex; gap:6px; padding:6px }
+.plus { display:grid; place-items:center; width:28px; color:var(--TextTertiary); background:var(--Well); border-radius:7px }
+#card { width:700px; height:260px; position:relative; border-radius:9px; border:1px solid var(--Seam);
+  box-shadow:0 1px 2px var(--Seam); background:var(--SurfaceCard); font-size:9px }
+#card.mini { width:260px }
+.header { padding:0 10px; gap:8px; height:22px; background:var(--DeviceHeader); border-radius:8px 8px 0 0;
+  box-shadow:inset 0 1px var(--ShadowBevel); font-size:10px; color:var(--TextTertiary) }
+.header b { font-size:12px; font-weight:600; color:var(--TextPrimary) }
+.picker { margin-left:8px; gap:1px; color:var(--TextSecondary) }
+.picker button,.icon { display:grid; place-items:center; height:18px; width:18px }
+.picker .preset { display:flex; width:120px; justify-content:space-between; padding:0 8px;
+  color:var(--TextPrimary); background:var(--SurfaceHover); border-radius:6px; box-shadow:0 1px 1px var(--Seam) }
+#menu { position:absolute; z-index:12; left:108px; top:21px; width:150px; background:var(--SurfaceRaised);
+  padding:4px; border:1px solid var(--Seam); border-radius:7px; font-size:11px }
+.mini #menu { left:90px }
+#menu button { display:flex; align-items:center; gap:7px; width:100%; padding:0 8px; height:24px; text-align:left }
+#menu button:hover { color:var(--TextOnAccent); background:var(--Accent) }
+#menu button:first-child { margin-bottom:5px; border-bottom:1px solid var(--Rule) }
+#card .seg { background:var(--Groove); box-shadow:inset 0 1px 2px var(--Seam); padding:1px; font-size:8.5px }
+#card .seg button { height:14px; line-height:14px; min-width:19px; padding:0 6px }
+#card .seg .on { box-shadow:0 1px 1px var(--Seam), inset 0 1px var(--Bevel) }
+.switch { gap:5px; color:var(--TextSecondary) }
+.switch i { width:18px; height:10px; background:var(--Groove); box-shadow:inset 0 0 0 1px var(--Rule); border-radius:3px; padding:2px }
+.switch i:before { content:""; display:block; width:6px; height:6px; border-radius:2px; background:var(--TextSecondary) }
+.switch[aria-pressed=true] i { background:var(--Accent); box-shadow:none }
+.switch[aria-pressed=true] i:before { margin-left:8px; background:var(--TextOnAccent) }
+.body { padding:5px; height:236px; display:grid; gap:5px; grid-template-columns:1fr 186px; color:var(--TextSecondary) }
+section { border-radius:7px; background:var(--DeviceSection); border:1px solid var(--Seam);
+  box-shadow:0 1px var(--DeviceSectionEdge), inset 0 1px 2px color-mix(in srgb,var(--Seam) 45%,transparent);
+  display:flex; flex-direction:column; min-width:0 }
+.tabs,.head { height:21px; border-bottom:1px solid var(--Seam); padding-right:8px; gap:5px }
+.tabs { gap:0 }
+.tabs>button { color:var(--TextTertiary); padding:0 9px; height:20px; border-bottom:2px solid transparent; border-radius:0 }
+.tabs>button:first-child { border-top-left-radius:6px }
+.tabs>button:is(:hover,.active) { background:var(--SurfaceCard); color:var(--TextPrimary) }
+.tabs>button.active { font-weight:600; border-color:var(--Accent) }
+.head { padding-left:8px; justify-content:space-between; font-weight:500 }
+.output { margin:0 8px; border-top:1px solid var(--Rule); display:grid; grid-template-columns:repeat(3,1fr);
+  align-items:end; height:72px; padding-bottom:4px }
+.macros { height:131px; display:grid; grid-template-columns:1fr 1fr; align-items:center; padding:3px 8px }
+.cell { flex-direction:column; justify-content:end; gap:0; font-size:8.5px; line-height:10px; color:var(--TextSecondary) }
+.cell svg { margin-bottom:-1px }
+[data-p] { cursor:ns-resize; touch-action:none }
+[data-p]:is(:hover,.hot) { color:var(--picked) }
+.read { position:relative; font-size:9px; font-weight:500; color:var(--TextPrimary); white-space:nowrap; min-width:32px; text-align:center;
+  padding:1px 2px; line-height:11px; border-radius:4px }
+.read:is(:hover,.hot) { background:var(--AccentSoft) }
+.read small { font-size:8px; color:var(--TextTertiary) }
+.read input { position:absolute; inset:-1px 0; width:100%; text-align:center; background:var(--Groove); color:var(--TextPrimary);
+  outline:1px solid var(--Accent); border-radius:4px; font-size:9px; z-index:10; user-select:text }
+.read input.invalid { outline-color:var(--Danger) }
+.knob { border-radius:50% }
+.knob:hover { background:var(--Well) }
+.dynamics { flex:1; padding:3px 5px 2px; display:grid; grid-template-rows:44px 13px repeat(3,1fr) }
+.overview { display:grid; grid-template-columns:1fr 108px; gap:6px; padding:0 4px }
+.cuts { display:flex; align-items:center; justify-content:center; gap:2px }
+.cuts .cell { width:52px }
+.region { position:absolute; top:0; bottom:0; border-radius:0 }
+.region.active { background:var(--Well) }
+.region:hover { background:var(--WellTrack) }
+.cross { top:0; border-radius:0 }
+.cross::before { content:''; position:absolute; top:0; bottom:0; left:6px; width:1.5px; background:var(--TextSecondary) }
+.cross::after { content:''; position:absolute; top:0; left:3px; width:8px; height:6px; border-radius:0 0 2px 2px; background:var(--VizInk) }
+.cross:hover::before,.cross:hover::after,.cross.hot::before,.cross.hot::after { background:var(--Accent) }
+.tabs>.switch { margin-right:12px; border:0 }
+.line { display:grid; grid-template-columns:65px 56px minmax(0,1fr) 38px 40px 44px; gap:4px; padding:0 4px; border-bottom:1px solid var(--Rule) }
+.legend { color:var(--TextTertiary); font-size:7.5px }
+.legend>span:not(:first-child),.change { text-align:center }
+.legend .flex { gap:3px; justify-content:center }
+.sample { width:8px; height:2px; background:var(--TextTertiary) }
+.sample.post { height:4px; background:var(--VizInk); margin-left:3px }
+.sample.mark { width:2px; height:8px; background:var(--TextPrimary) }
+.sample.stereo { display:flex; flex-direction:column; gap:1px; width:9px; height:5px; background:none; margin-left:3px }
+.sample.stereo i { display:block; height:2px; background:var(--VizInk) }
+.up { color:var(--TealBright) }
+.down { color:var(--RoseBright) }
+.band { display:flex; gap:3px; align-items:center }
+.name { padding:2px 0; min-width:24px; font-size:9px; font-weight:600 }
+.solo { display:grid; place-items:center; background:var(--WellTrack); color:var(--TextSecondary); width:15px; height:15px; font-size:8px; font-weight:600 }
+.solo.on { background:var(--Solo); color:var(--TextOnAccent) }
+.lane { display:grid; grid-template-rows:13px 30px; min-width:0 }
+.values { display:flex; align-items:center; justify-content:space-between }
+.values .read { width:44px; font-size:8.5px }
+.below-col { display:flex; align-items:center; justify-content:center; gap:2px }
+.cell.inline { width:36px }
+.cell.inline .read { font-size:8px; min-width:30px }
+.change { font-weight:500; font-size:8.5px; font-variant-numeric:tabular-nums }
+.change svg { margin:3px auto 0 }
+.graph { border:1px solid var(--Rule); border-radius:6px; background:var(--SurfaceInset); position:relative; overflow:hidden }
+.plot { background:var(--BgSunken); border-radius:4px; position:relative; overflow:hidden; box-shadow:inset 0 0 0 1px var(--Seam) }
+.plot>svg,.graph>svg { width:100%; height:100%; position:absolute; top:0; left:0; pointer-events:none }
+.spring,.edge,.cross,.node { position:absolute; background:none }
+.spring { top:0; height:20px; border-radius:3px; color:var(--Teal) }
+.spring.right { color:var(--Rose) }
+.spring:is(:hover,.hot) { background:var(--WellTrack) }
+.edge { z-index:2; height:26px; top:-1px; width:10px; transform:translateX(-50%); cursor:ew-resize }
+.edge:is(:hover,.hot),.cross:is(:hover,.hot) { background:var(--WellTrack) }
+.edge:after { content:""; width:5px; height:12px; position:absolute; top:5px; left:2.5px;
+  background:currentColor; border-radius:2px; box-shadow:0 0 0 1px var(--BgSunken) }
+.edge:is(:hover,.hot):after { background:var(--Accent) }
+.foot { padding:4px 4px 0; gap:6px; font-size:8.5px }
+.foot .read { padding:1px 5px; min-width:46px; background:var(--Well) }
+.foot .divider { height:10px }
+.stage { padding:7px 8px; display:flex; flex-direction:column; gap:7px; flex:1 }
+.box { border:1px solid var(--Rule); background:var(--BgSunken); padding:5px 7px; border-radius:5px }
+.box .flex { justify-content:space-between; height:15px }
+.box strong { color:var(--TextPrimary); font-weight:500 }
+.detail,.time { display:grid; flex:1; padding:6px; gap:6px }
+.detail { grid-template-columns:176px 1fr }
+.time { grid-template-rows:1fr auto }
+.time-strip { display:grid; grid-template-columns:1fr 1px 1fr; gap:10px; align-items:start }
+.time-col { display:flex; flex-direction:column; gap:3px }
+.time-knobs { display:grid; grid-template-columns:1fr 1fr; justify-items:center }
+.knob-row-3 { display:grid; grid-template-columns:repeat(3,1fr); justify-items:center }
+.knob-row-2 { display:grid; grid-template-columns:repeat(2,1fr); justify-items:center }
+.detail-cards { display:grid; grid-template-rows:1fr 1fr; gap:6px }
+.detail-bottom { display:grid; grid-template-columns:1fr 1fr; gap:6px }
+.dcard { background:var(--SurfaceCard); border:1px solid var(--Rule); border-radius:6px; padding:5px 7px; display:flex; flex-direction:column; justify-content:space-between }
+.dcard-head { display:flex; align-items:center; justify-content:space-between; font-size:9px; font-weight:600 }
+.det-top { display:grid; grid-template-columns:auto 1fr; gap:8px; align-items:center }
+.det-meta { display:flex; flex-direction:column; gap:8px }
+.spec-view { flex:1; display:flex; gap:6px; padding:6px }
+.spec-knobs { display:flex; flex-direction:column; justify-content:center; gap:10px; width:54px }
+.graph .caption { position:absolute; left:7px; right:7px; top:5px; font-size:8px; pointer-events:none; color:var(--TextTertiary) }
+.node { width:15px; height:15px; border-radius:50%; transform:translate(-50%,-50%); cursor:move }
+.node:hover,.node.hot { background:var(--AccentSoft) }
+.node:after { content:""; display:block; margin:auto; width:7px; height:7px; border:2px solid var(--SurfaceInset); border-radius:50%; background:var(--VizInk) }
+.node:is(:hover,.hot):after { background:var(--Accent) }
+.params { display:flex; flex-direction:column; justify-content:center; gap:6px; padding:0 2px }
+.rule { height:1px; background:var(--Rule) }
+.vrule { width:1px; background:var(--Rule); height:100% }
+.spectrum { flex:1; display:flex; flex-direction:column; gap:3px; padding:6px }
+.cross { width:14px; height:100%; transform:translateX(-50%); cursor:ew-resize }
+.mini .body { grid-template-columns:1fr }
+.mini .spectrum { padding:0 0 4px }
+.mini .body section { padding:6px }
+.mini .output { padding-top:5px; margin:0; height:auto; padding-bottom:0 }
+.mini .foot { justify-content:center }
+.off,.bypass .body { pointer-events:none; --Accent:var(--TextDisabled); --picked:var(--TextDisabled);
+  --Teal:var(--TextDisabled); --TealBright:var(--TextDisabled); --Rose:var(--TextDisabled); --RoseBright:var(--TextDisabled);
+  --TextPrimary:var(--TextDisabled); --TextSecondary:var(--TextDisabled); --TextTertiary:var(--TextDisabled);
+  --VizInk:var(--TextDisabled); --AccentSoft:var(--Well); color:var(--TextDisabled) }
+footer { margin:16px auto; padding:0 18px; max-width:1370px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; color:var(--TextSecondary) }
+footer strong { font-weight:600; color:var(--TextPrimary) }
+footer .divider { margin:0 8px }
+#feedback { color:var(--picked); min-height:16px; text-align:center; font-size:12px }
+</style>
+</head>
+<body>
+<div class="strip">
+  <strong>Nota Prism</strong><span class="muted">Interaction preview · simulated levels</span>
+  <span class="fill"></span>
+  <div class="seg" id="theme"><button data-theme-choice="dark">Dark</button><button data-theme-choice="light">Light</button></div>
+  <label for="state">Preview</label>
+  <select id="state" class="tool">
+    <option value="ott">OTT</option><option value="init">Init</option><option value="squash">Upward Squash</option>
+    <option value="quiet">Silence</option><option value="loud">Loud input</option>
+    <option value="expand">Expansion</option><option value="solo">Solo</option><option value="hover">Hover</option>
+    <option value="drag">Drag ratio</option><option value="edit">Type a value</option><option value="error">Invalid value</option>
+    <option value="split">Drag crossover</option><option value="close">Narrow mid band</option>
+    <option value="two">Two bands</option><option value="one">One band</option><option value="bypass">Bypass</option>
+    <option value="menu">Presets</option><option value="detail">Band detail</option><option value="time">Time</option>
+    <option value="spectrum">Spectrum</option><option value="mini">Compact</option>
+  </select>
+  <div class="seg" id="scale"><button data-scale="1">100%</button><button data-scale="fit">Fit</button></div>
+  <button class="tool" id="reset">Reset preview</button>
+</div>
+<main id="viewport"><div id="frame">
+  <div id="devices">
+    <div class="toolbar">
+      <div class="seg"><span class="on">Devices</span><span>Clip</span></div>
+      <span class="dot"></span><strong>Drum bus</strong><span class="muted">Master · 0 ms</span>
+      <div class="fill"></div>
+      <span class="tool"><svg width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4M20 14l-4 1 1 4M4 14l4 1-1 4M20 10l-4-1 1-4"/></svg>Freeze</span>
+      <span class="divider"></span><span id="pop"></span><span id="close"></span>
+    </div>
+    <div class="chain"><div id="card"></div><span class="plus" id="add"></span></div>
+  </div>
+</div></main>
+<footer>
+  <strong>Crossover</strong> Drag a line in the spectrum.<span class="divider"></span>
+  <strong>Threshold</strong> Drag a handle sideways.<span class="divider"></span>
+  <strong>Ratio</strong> Turn the Below/Above knobs or drag up inside a zone for stronger lift/compression.<span class="divider"></span>
+  <strong>Fine</strong> Hold Shift.<span class="divider"></span><strong>Type</strong> Double-click a value.
+</footer>
+<div id="feedback" aria-live="polite"></div>
+<script>
+
+
+const $ = s => document.querySelector(s), card = $('#card'), query = new URLSearchParams(location.search);
+const clamp = (x, a=0, b=1) => Math.min(b, Math.max(a, x));
+const names = ['High','Mid','Low'], tabs = ['Dynamics','Band detail','Time','Spectrum'];
+const paths = {
+  down:'M6 9l6 6 6-6', prev:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7', close:'M5 5l14 14M5 19 19 5',
+  add:'M4 12h16M12 4v16', check:'M4 12l5 5L20 6', list:'M4 6h16M4 12h16M4 18h16',
+  pop:'M11 5H4v15h15v-7M13 3h8v8M21 3l-10 10', rise:'M12 20V4m-6 6 6-6 6 6', fall:'M12 4v16m-6-6 6 6 6-6',
+  power:'M12 3v8M7.5 6.3a7 7 0 1 0 9 0'
+};
+const icon = (id, w=14) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]||''}"/></svg>`;
+for(const id of ['pop','close','add']) $('#'+id).innerHTML = icon(id,16);
+const presets = ['Init','OTT','Upward Squash','Bus Glue','Noise Floor Cleanup','Single-Band Leveler'];
+const defaults = {
+  depth:100, time:100, up:100, down:100, input:0, mix:100, output:0, low:180, high:2400, look:0, link:100,
+  bands:3, solo:-1, clip:false, hold:false, makeup:false, detect:'Peak', listen:false, source:'Own input',
+  midSide:false, lowSide:true, feedback:false, delta:false, depthScale:false
+};
+const bandDefaults = i => ({
+  on:true, below:false, lo:-40, hi:-18, lower:-Math.log(1.4)/Math.log(4), upper:.5, gain:0,
+  attack:[5,10,20][i], release:[100,150,200][i], upAttack:30, upRelease:300, floor:24, knee:6, auto:false
+});
+let p, band, selected, preset, original, tab, small, active, menu, drag, hot, levels, scale, zoom, entry;
+let held = [0,0,0];
+const snapshot = () => JSON.stringify([p,band]);
+function applyPreset(name) {
+  preset = name;
+  p = {...defaults};
+  band = names.map((_,i)=>bandDefaults(i));
+  // Ratio controls use a signed log scale below and 1 − 1/R above.
+  // OTT is a proposed starting point for listening tests, independent of Upward Squash.
+  if(name==='OTT') {
+    Object.assign(p,{low:120, high:2500, output:-4, clip:true, link:0, depthScale:true});
+    band.forEach((b,i)=>Object.assign(b, {
+      below:true, lo:[-37,-41,-36][i], hi:[-29,-26,-22][i], lower:1, upper:[.96,.9,.875][i],
+      gain:[5,2,4][i], floor:[30,27,24][i], knee:3,
+      attack:[.8,2,6][i], release:[45,75,120][i], upAttack:[2,4,8][i], upRelease:[55,85,140][i]
+    }));
+  } else if(name==='Upward Squash') {
+    Object.assign(p,{depth:80,mix:65,output:-3,clip:true});
+    band.forEach((b,i)=>Object.assign(b,{below:true,hi:-28,lower:1,upper:.9,gain:i===1?0:3,
+      attack:3,release:80,upAttack:3,upRelease:80,floor:36}));
+  } else if(name==='Bus Glue') {
+    Object.assign(p,{depth:74,output:1.2,clip:true});
+    Object.assign(band[0],{hi:-24,upper:.75,gain:-.8});
+    Object.assign(band[1],{below:true,lo:-42});
+    Object.assign(band[2],{hi:-14,upper:.667,gain:1.4});
+  } else if(name==='Noise Floor Cleanup') {
+    band.forEach((b,i)=>Object.assign(b,{below:true,lo:i===0?-45:-50,upper:0,lower:-.7924,floor:i===0?30:24}));
+  } else if(name==='Single-Band Leveler') {
+    Object.assign(p,{bands:1,detect:'RMS',makeup:true});
+    Object.assign(band[1],{hi:-24,upper:.667,attack:30,release:150,auto:true});
+  }
+  selected=1; menu=false; hot=''; original=snapshot(); held=[0,0,0];
+}
+function configure(state) {
+  stopEntry();
+  active=state!=='bypass'; small=state==='mini'; tab=Math.max(0,['ott','detail','time','spectrum'].indexOf(state));
+  levels=state==='quiet'?[-120,-120,-120]:state==='loud'?[-4,-3,-1]:[-55,-11,-17];
+  applyPreset(({init:'Init',squash:'Upward Squash',expand:'Noise Floor Cleanup',one:'Single-Band Leveler'})[state]||'OTT');
+  menu=state==='menu';
+  if(state==='solo') p.solo=1;
+  if(state==='two') p.bands=2;
+  if(state==='split') { p.high=3800; hot='high'; }
+  if(state==='close') { p.low=1000; p.high=1260; }
+  if(state==='hover'||state==='drag') hot='1.upper';
+  if(state==='drag') band[1].upper=.96;
+  $('#feedback').textContent=state==='drag'?'Mid · Above ratio 25:1 · Drag down to compress more.':'';
+  render();
+  if(state==='edit'||state==='error') {
+    typeValue('1.hi');
+    if(state==='error') { entry.value='12'; validate(); }
+  }
+}
+const enabled = i => i===1 || (i===0?p.bands===3:p.bands>=2);
+const dbText = (n,sign=false) => `${n<-.049?'−':sign&&n>.049?'+':''}${Math.abs(n).toFixed(1)}`;
+const fmtRatio = n => !isFinite(n)||n>999?'∞:1':`${+(n.toFixed(n>=10?1:2))}:1`;
+const labels = {
+  depth:'Depth',time:'Time',up:'Upward',down:'Downward',input:'Input',output:'Output',mix:'Dry/wet',
+  high:'Mid / High',low:'Low / Mid',look:'Lookahead',lo:'Below threshold',hi:'Above threshold',
+  lower:'Below ratio',upper:'Above ratio',gain:'Gain',attack:'Attack',release:'Release',upAttack:'Attack',
+  upRelease:'Release',knee:'Knee',floor:'Range'
+};
+// One mapping is shared by the graph handles, readouts, detail view and compact card.
+function param(id) {
+  const [idx,field] = id.split('.');
+  const obj=field?band[idx]:p, key=field||id, v=obj[key];
+  const ranges = {
+    depth:[0,100,'%'],time:[20,500,'%',true],up:[0,100,'%'],down:[0,100,'%'],mix:[0,100,'%'],
+    low:[30,12000,'Hz',true],high:[40,16000,'Hz',true],look:[0,10,'ms'],
+    lo:[-80,0,'dB'],hi:[-60,0,'dB'],lower:[-1,1,''],upper:[0,1,''],
+    attack:[.1,300,'ms',true],upAttack:[.1,300,'ms',true],release:[5,3000,'ms',true],upRelease:[5,3000,'ms',true],
+    floor:[0,48,'dB'],knee:[0,24,'dB']
+  };
+  const [a,z,u,log] = ranges[key]||[-24,24,'dB'];
+  const norm = n=>log?Math.log(n/a)/Math.log(z/a):(n-a)/(z-a);
+  const number = t=>log?a*(z/a)**t:a+(z-a)*t;
+  const ratio = key==='upper'||key==='lower';
+  const display = key==='upper'?1/(1-v):key==='lower'?4**Math.abs(v):v;
+  let unit=u, str='';
+  if(ratio) str=fmtRatio(display);
+  else if(u==='dB') str=dbText(v,a===-24);
+  else if(u==='Hz'&&v>=1000) {str=(v/1000).toFixed(1);unit='kHz'}
+  else str=v.toFixed(u==='ms'&&v<10?1:0);
+  const set = n => {
+    if(key==='low'&&p.bands===3) n=Math.min(n,p.high/1.26);
+    if(key==='high') n=Math.max(n,p.low*1.26);
+    if(key==='hi') n=Math.max(n,obj.lo);
+    if(key==='lo') n=Math.min(n,obj.hi);
+    obj[key]=clamp(n,a,z);
+  };
+  return {obj,key,v,a,z,u,unit,str,ratio,norm,number,display,set,def:field?bandDefaults(+idx)[key]:defaults[key],
+    title:(field?names[idx]+' · ':'')+labels[key]};
+}
+function attributes(id,kind='',tooltip='') {
+  const q=param(id);
+  return `data-p="${id}" data-kind="${kind}" aria-label="${q.title}" title="${tooltip||q.title}"`;
+}
+function read(id,withUnit=true,extra='') {
+  const q=param(id);
+  return `<button class="read ${id===hot?'hot':''} ${extra}" ${attributes(id,'read',q.title+' · Drag vertically or double-click to type')}>${q.str}${withUnit&&q.unit?`<small> ${q.unit}</small>`:''}</button>`;
+}
+function knob(id,d=34,label=null,showLabel=true) {
+  const q=param(id), c=d/2, r=c-3, f=q.norm(q.v);
+  const bipolar=q.a===-24||q.key==='lower';
+  const xy = t => [c+r*Math.sin((t-.5)*Math.PI*1.5), c-r*Math.cos((t-.5)*Math.PI*1.5)];
+  const arc = (a,b,color) => Math.abs(a-b)<.0001?'':`<path d="M${xy(a)} A${r} ${r} 0 ${Math.abs(b-a)>2/3?1:0} ${b>a?1:0} ${xy(b)}" stroke="var(--${color})" stroke-width="2.4"/>`;
+  const hints = {depth:'Amount · Scale dynamics without changing the mix',time:'Scale all attack and release times',
+    up:'Scale upward compression below the thresholds',down:'Scale compression above the thresholds'};
+  return `<div class="cell ${showLabel?'':'inline'}">
+    <button class="knob" ${attributes(id,'knob',hints[id])}><svg width="${d}" height="${d}" fill="none" stroke-linecap="round">
+      ${arc(0,1,'KnobTrack')}${arc(bipolar?.5:0,f,'Accent')}
+      <circle cx="${c}" cy="${c}" r="${c-5}" fill="var(--KnobCap)" stroke="var(--Seam)"/>
+      <path d="M${c} ${c}L${xy(f)}" stroke="var(--TextPrimary)" stroke-width="1.6"/>
+    </svg></button>${read(id,showLabel)}${showLabel?`<span>${label||labels[q.key]}</span>`:''}</div>`;
+}
+function toggle(id,label,value,title) {
+  return `<button class="switch" aria-label="${title||label}" title="${title||label}" data-toggle="${id}" aria-pressed="${value}"><i></i>${label}</button>`;
+}
+function segment(id,options,current) {
+  return `<div class="seg">${options.map(x=>`<button data-seg="${id}" data-val="${x}" class="${x===current?'on':''}" aria-pressed="${x===current}">${x}</button>`).join('')}</div>`;
+}
+function rowName(i) {
+  return `<div class="band"><button class="switch" data-bandon="${i}" aria-pressed="${band[i].on}" title="Bypass ${names[i]} band dynamics"><i></i></button>
+    <button data-band="${i}" class="name ${i===selected?'picked':''}" title="${tab===0?'Open band detail for':'Select'} ${names[i]}">${names[i]}</button>
+    <button class="solo ${p.solo===i?'on':''}" data-solo="${i}" aria-pressed="${p.solo===i}" title="Solo ${names[i]}">S</button></div>`;
+}
+function bandSelector() {
+  return `<div class="flex">${names.map((name,i)=>`<button class="name ${i===selected?'picked':''}" data-band="${i}" ${enabled(i)?'':'disabled'}>${name}</button>`).join('')}
+    <button class="switch" data-bandon="${selected}" aria-pressed="${band[selected].on}" title="Bypass ${names[selected]} band dynamics"><i></i></button>
+    <button class="solo ${p.solo===selected?'on':''}" data-solo="${selected}" aria-pressed="${p.solo===selected}" title="Solo ${names[selected]}">S</button></div>`;
+}
+const bandCount = () => `<div class="flex">Bands ${segment('bands',[3,2,1],p.bands)}</div>`;
+const splits = () => `<span>Crossovers</span><span class="${p.bands<2?'off':''}">${read('low')}</span><span class="${p.bands<3?'off':''}">${read('high')}</span>`;
+const knee = (v,k) => v<=-k/2?0:v>=k/2?v:(v+k/2)**2/(2*k);
+function slopes(b) {
+  if(!b.on) return [0,0];
+  return [(1-4**(-b.lower))*p.depth/100*(b.lower>0?p.up/100:1), b.upper*p.depth*p.down/10000];
+}
+function change(b,db) {
+  if(!b.on) return 0;
+  const [lo,hi]=slopes(b);
+  return (b.below?clamp(lo*knee(b.lo-db,b.knee),-b.floor,b.floor):0)-hi*knee(db-b.hi,b.knee);
+}
+function reading(i) {
+  const b=band[i], silent=levels[i]===-120||!enabled(i)||!active;
+  const input=silent?-120:levels[i]+p.input, dyn=silent?0:change(b,input);
+  const out=silent?-120:input+dyn+(b.on?b.gain-(p.makeup?.5*slopes(b)[1]*b.hi:0):0);
+  return {input,dyn,out};
+}
+
+
+function peakMark(i,width,height) {
+  const {dyn}=reading(i);
+  if(!p.hold||!active||!enabled(i)) {held[i]=0; return ''}
+  if(Math.abs(dyn)>Math.abs(held[i])) held[i]=dyn;
+  const offset=clamp(held[i]/24,-1,1)*(width/2-1);
+  return `<path d="M${width/2+offset} 0v${height}" stroke="var(--VizInk)"/>`;
+}
+// On the common −80…0 dB scale the coloured teeth pack towards the threshold.
+// They follow the effective slope, so the macros never rewrite a band setting.
+const x = v=>clamp((v+80)/80)*100;
+function lane(i) {
+  const b=band[i], {input,dyn,out}=reading(i);
+  const [lo,hi]=slopes(b);
+  const loPct=x(b.lo), hiPct=x(b.hi);
+  const block = left=>{
+    const id=i+(left?'.lower':'.upper'), edge=i+(left?'.lo':'.hi');
+    const t=left?loPct:hiPct, width=left?t:100-t;
+    const c=left?'Teal':'Rose', className=left?'up':'down', off=!b.on||(left&&!b.below);
+    const tint=off?'TextDisabled':c, lit=hot===id||hot===edge;
+    let art=`<rect x="${left?0:t}%" width="${width}%" y="1" height="28" fill="var(--${tint})" fill-opacity="${off?.04:lit?.20:.10}"/>`;
+    if(!off && width>1.5) {
+      const bright=left?'TealBright':'RoseBright', cap=hot===id?'Accent':bright;
+      if(left) {
+        if(lo>0.005) { const fh=Math.max(1.5,clamp(lo/.75)**.75*9); art+=`<rect x="0" width="${t}%" y="${10-fh}" height="${fh}" fill="var(--${tint})" fill-opacity="${lit?.68:.52}"/><line x1="0" x2="${t}%" y1="${10-fh}" y2="${10-fh}" stroke="var(--${cap})" stroke-width="2"/>`; }
+        else if(lo<-0.005) { const fh=Math.max(1.5,clamp(-lo/3)**.75*9); art+=`<rect x="0" width="${t}%" y="20" height="${fh}" fill="var(--${tint})" fill-opacity="${lit?.68:.52}"/><line x1="0" x2="${t}%" y1="${20+fh}" y2="${20+fh}" stroke="var(--${cap})" stroke-width="2"/>`; }
+      } else if(hi>0.005) {
+        const fh=Math.max(1.5,clamp(hi)**.75*9);
+        art+=`<rect x="${t}%" width="${width}%" y="1" height="${fh}" fill="var(--${tint})" fill-opacity="${lit?.68:.52}"/><line x1="${t}%" x2="100%" y1="${1+fh}" y2="${1+fh}" stroke="var(--${cap})" stroke-width="2"/>`;
+        art+=`<rect x="${t}%" width="${width}%" y="${29-fh}" height="${fh}" fill="var(--${tint})" fill-opacity="${lit?.68:.52}"/><line x1="${t}%" x2="100%" y1="${29-fh}" y2="${29-fh}" stroke="var(--${cap})" stroke-width="2"/>`;
+      }
+    }
+    art+=`<line x1="${t}%" x2="${t}%" y1="1" y2="29" stroke="var(--${hot===edge?'Accent':tint})" stroke-width="1.5"/>`;
+    const gx=left?clamp(t-1.6,1.6,95):clamp(t+1.6,5,98.4);
+    const controls=`<button class="spring ${left?'':'right'} ${hot===id?'hot':''}" style="left:${left?0:t}%;width:${width}%"
+        ${attributes(id,'spring',left?'Drag up for upward compression, down for expansion':'Drag up for stronger compression, down towards 1:1')}></button>
+      <button style="left:${gx}%" class="edge ${off?'muted':className} ${hot===edge?'hot':''}" ${attributes(edge,'edge','Drag sideways to move the threshold')}></button>`;
+    return {art,controls};
+  };
+  const lower=block(true), upper=block(false);
+  const outWidth=(p.solo===-1||p.solo===i)?x(out):0;
+  return `<div class="line ${enabled(i)?'':'off'}" data-row="${i}">
+    ${rowName(i)}
+    <div class="below-col">
+      ${toggle(i+'.below','',b.below,names[i]+' · Enable below threshold')}
+      <div class="${b.below?'':'off'}">${knob(i+'.lower',24,null,false)}</div>
+    </div>
+    <div class="lane">
+      <div class="values">
+        <span class="${b.below?'up':'off'}">${read(i+'.lo')}</span>
+        <span class="down">${read(i+'.hi')}</span>
+      </div>
+      <div class="plot">
+        <svg>
+          ${Array.from({length:7},(_,j)=>`<line x1="${12.5*(j+1)}%" x2="${12.5*(j+1)}%" y1="1" y2="29" stroke="var(--VizGrid)"/>`).join('')}
+          ${lower.art}${upper.art}
+          <rect x="0" y="8" width="100%" height="14" fill="var(--BgSunken)" fill-opacity=".55"/>
+          <rect y="9.5" height="4.5" rx="1" width="${outWidth}%" fill="var(--VizInk)"/>
+          <rect y="15.5" height="4.5" rx="1" width="${Math.max(0,outWidth-2)}%" fill="var(--VizInk)"/>
+          ${input>-80?`<line x1="${x(input)}%" x2="${x(input)}%" y1="8.5" y2="21" stroke="var(--BgSunken)" stroke-width="3"/><line x1="${x(input)}%" x2="${x(input)}%" y1="8.5" y2="21" stroke="var(--TextPrimary)" stroke-width="1.5"/>`:''}
+          ${outWidth&&out>=0?'<rect x="98%" y="9.5" width="2%" height="10.5" fill="var(--MeterOver)"/>':''}
+        </svg>
+        ${lower.controls}${upper.controls}
+      </div>
+    </div>
+    ${knob(i+'.upper',24,null,false)}
+    ${knob(i+'.gain',24,null,false)}
+    <div class="change ${dyn>.05?'up':dyn<-.05?'down':''}" title="Gain change before makeup in dB">
+      ${enabled(i)?dbText(dyn,true):'—'}
+      <svg width="40" height="6"><rect y="1" width="40" height="4" fill="var(--Groove)" rx="2"/>
+        <rect y="1" x="${20+clamp(dyn,-24,0)*20/24}" width="${clamp(Math.abs(dyn)/24)*20}" height="4" rx="1" fill="currentColor"/>
+        <path d="M20 0v6" stroke="var(--TextTertiary)"/>${peakMark(i,40,6)}</svg>
+    </div>
+  </div>`;
+}
+function dynamics() {
+  return `<div class="dynamics">
+    ${spectrum(true)}
+    <div class="line legend"><span>Band</span><span class="up">Below</span>
+      <div class="flex"><i class="sample mark"></i>In<span class="sample stereo"><i></i><i></i></span>Out<span>· −80 to 0 dB</span></div>
+      <span class="down">Above</span><span>Gain</span><span>Δ dB</span>
+    </div>
+    ${names.map((_,i)=>lane(i)).join('')}
+  </div>`;
+}
+function detail() {
+  const i=selected,b=band[i], {input}=reading(i);
+  const xy = db=>[8+x(db)*1.69,164-clamp((db+change(b,db)+80)/80)*140];
+  const curve=Array.from({length:161},(_,j)=>xy(-80+j/2)).join(' ');
+  function node(left) {
+    const [u,v]=xy(left?b.lo:b.hi);
+    return `<button class="node" style="left:${u/185*100}%;top:${v/189*100}%" ${attributes(i+(left?'.lo':'.hi'),'node','Drag sideways for threshold and vertically for ratio')}></button>`;
+  }
+  return `<div class="detail">
+    <div class="graph">
+      <svg viewBox="0 0 185 189" preserveAspectRatio="none">
+        ${[1,2,3].map(n=>`<path d="M${8+n*42.25} 24v140 M8 ${24+n*35}h169" stroke="var(--VizGrid)"/>`).join('')}
+        <path d="M8 164L177 24" stroke="var(--TextDisabled)" stroke-dasharray="3 3"/>
+        <polyline points="${curve}" fill="none" stroke="var(--VizInk)" stroke-width="1.8"/>
+        ${input>-80?`<circle cx="${xy(input)[0]}" cy="${xy(input)[1]}" r="3" fill="var(--Accent)"/>`:''}
+        <g fill="var(--TextTertiary)" font-size="8"><text x="7" y="182">−80</text><text x="177" y="182" text-anchor="end">0 dB</text></g>
+      </svg><div class="caption">Transfer · ${names[i].toLowerCase()}</div>${b.below?node(true):''}${node(false)}
+    </div>
+    <div class="detail-cards">
+      <div class="dcard">
+        <div class="dcard-head">${toggle(i+'.below','Below',b.below)}<span class="${b.below&&b.lower>0?'up':'muted'}">${b.lower<0?'Expansion':'Upward compression'}</span></div>
+        <div class="knob-row-3 ${b.below?'':'off'}">${knob(i+'.lo',36,'Thresh')}${knob(i+'.lower',36,'Ratio')}${knob(i+'.floor',36,b.lower<0?'Floor':'Max boost')}</div>
+      </div>
+      <div class="detail-bottom">
+        <div class="dcard">
+          <div class="dcard-head"><span class="down">Above</span></div>
+          <div class="knob-row-2">${knob(i+'.hi',36,'Thresh')}${knob(i+'.upper',36,'Ratio')}</div>
+        </div>
+        <div class="dcard">
+          <div class="dcard-head"><span>Shape &amp; gain</span></div>
+          <div class="knob-row-2">${knob(i+'.knee',36,'Knee')}${knob(i+'.gain',36,'Gain')}</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function timeView() {
+  const b=band[selected], {input}=reading(selected);
+  let env=0; const peaks=[],trace=[];
+  for(let n=0;n<240;n++){
+    const a=clamp(1+input/80)*(.6+.25*Math.sin(n*.27)+.14*Math.sin(n*.49))*Math.exp(-((n+11)%44)/18);
+    const tau=(a>env?b.attack:b.release)*p.time/100;
+    env+= (a-env)*(1-Math.exp(-4/tau));
+    if(input>-100){peaks.push(`${n*2},${82-60*a}`);trace.push(`${n*2},${82-60*env}`)}
+  }
+  return `<div class="time"><div class="graph">
+    <div class="caption flex">Detector · ${names[selected].toLowerCase()}<span class="fill"></span>
+      <span class="sample"></span>Input<span class="sample post"></span>Envelope</div>
+    <svg viewBox="0 0 478 87" preserveAspectRatio="none">
+      <polyline points="${peaks.join(' ')}" fill="none" stroke="var(--SignalIn)" stroke-width="1.4"/>
+      <polyline points="${trace.join(' ')}" fill="none" stroke="var(--VizInk)" stroke-width="1.8"/>
+    </svg></div>
+    <div class="time-strip">
+      <div class="time-col ${b.below?'':'off'}"><span class="up">Below</span><div class="time-knobs">${knob(selected+'.upAttack',34,'Attack')}${knob(selected+'.upRelease',34,'Release')}</div></div>
+      <div class="vrule"></div>
+      <div class="time-col"><div class="flex"><span class="down">Above</span><span class="fill"></span>${toggle(selected+'.auto','Auto release',b.auto,'Auto release')}</div>
+        <div class="time-knobs">${knob(selected+'.attack',34,'Attack')}${knob(selected+'.release',34,'Release')}</div></div>
+    </div>
+  </div>`;
+}
+function spectrum(compact=false) {
+  const frac = hz=>Math.log(hz/20)/Math.log(1000);
+  const keys=p.bands===3?['low','high']:p.bands===2?['low']:[];
+  function curve(out){
+    const points=[];
+    for(let n=0;n<300;n++){
+      const hz=20*1000**(n/300);
+      const i=hz<p.low&&p.bands>=2?2:hz>=p.high&&p.bands===3?0:1;
+      const r=reading(i);
+      if(r.input<-100) continue;
+      const noise=4*Math.sin(n*.53)+4*Math.cos(n*.2)+3*Math.cos(n*1.4)+9*Math.sin(n*.11);
+      points.push(`${n},${clamp(75-(out?r.out:r.input)*1.18+noise-n*.04,27,158)}`);
+    }
+    return `<polyline points="${points.join(' ')}" fill="none" stroke="var(--${out?'VizInk':'SignalIn'})" stroke-width="${out?1.8:1.3}" vector-effect="non-scaling-stroke"/>`;
+  }
+  const edges=[0,...keys.map(k=>frac(p[k])),1];
+  const areas=names.map((_,i)=>i).reverse().filter(enabled).map((i,j)=>
+    `<button data-region="${i}" title="Select ${names[i]}" class="region ${i===selected?'active':''}" style="left:${edges[j]*100}%;width:${(edges[j+1]-edges[j])*100}%"></button>`).join('');
+  const handles=keys.map(key=>`<button class="cross ${key===hot?'hot':''}" style="left:${frac(p[key])*100}%" ${attributes(key,'cross','Drag to set the crossover')}></button>`).join('');
+  if(compact) return `<div class="overview">
+    <div class="graph">${areas}
+      <svg viewBox="0 50 300 110" preserveAspectRatio="none">
+        ${[100,1000,10000].map(hz=>`<path d="M${frac(hz)*300} 50v110" stroke="var(--VizGrid)"/>`).join('')}
+        ${curve(false)}${curve(true)}
+      </svg>${handles}
+    </div>
+    <div class="cuts">${['low','high'].map(k=>`<div class="${keys.includes(k)?'':'off'}">${knob(k,24,labels[k])}</div>`).join('')}</div>
+  </div>`;
+  if(small) return `<div class="spectrum">
+    <div class="graph fill">
+      ${areas}
+      <svg viewBox="0 0 300 180" preserveAspectRatio="none">
+        ${[50,100,200,500,1000,2000,5000,10000].map(hz=>`<path d="M${frac(hz)*300} 22v137" stroke="var(--VizGrid)"/>`).join('')}
+        ${curve(false)}${curve(true)}
+      </svg>
+      <div class="caption flex">Spectrum<span class="fill"></span><i class="sample"></i>In<i class="sample post"></i>Out</div>
+      ${handles}
+      <div class="caption flex" style="top:auto;bottom:5px">20<span class="fill"></span>20k Hz</div>
+    </div>
+    <div class="foot">${bandCount()}${keys.map(k=>read(k)).join('')}</div>
+  </div>`;
+  return `<div class="spec-view">
+    <div class="graph fill">
+      ${areas}
+      <svg viewBox="0 0 300 180" preserveAspectRatio="none">
+        ${[50,100,200,500,1000,2000,5000,10000].map(hz=>`<path d="M${frac(hz)*300} 22v137" stroke="var(--VizGrid)"/>`).join('')}
+        ${curve(false)}${curve(true)}
+      </svg>
+      <div class="caption flex">Spectrum<span class="fill"></span><i class="sample"></i>In<i class="sample post"></i>Out</div>
+      ${handles}
+      <div class="caption flex" style="top:auto;bottom:5px">20<span class="fill"></span>20k Hz</div>
+    </div>
+    <div class="spec-knobs">${['low','high'].map(k=>`<div class="${keys.includes(k)?'':'off'}">${knob(k,34,labels[k])}</div>`).join('')}</div>
+  </div>`;
+}
+
+
+function side() {
+  const {input,dyn}=reading(selected);
+  const title = (a,b='')=>`<div class="head">${a}${b}</div>`;
+  const info=(a,b)=>`<div class="flex">${a}<strong>${b}</strong></div>`;
+  switch(tab){
+    case 0:
+      return title('Macros',toggle('clip','Soft clip',p.clip,'Soft clip · −0.3 dBFS'))+
+        `<div class="macros">${['depth','time','up','down'].map(id=>knob(id)).join('')}</div>`;
+    case 1:
+      return title('Stage',toggle('makeup','Auto makeup',p.makeup))+
+        `<div class="stage"><div class="box">${info(names[selected],'dB')}${info('Detector',input<=-120?'−∞':dbText(input))}
+        ${info('Reduction',dbText(Math.min(0,dyn)))}${info('Boost',dbText(Math.max(0,dyn),true))}</div>
+        ${toggle('depthScale','Depth scale',p.depthScale)}
+        <div class="rule"></div>${info('Soft clip',p.clip?'−0.3 dBFS':'Off')}</div>`;
+    case 2:
+      return title('Detector',segment('detect',['Peak','OTT','RMS'],p.detect))+
+        `<div class="stage"><div class="knob-row-2">${knob('look',30,'Lookahead')}${knob('link',30,'Link')}</div>
+        <div class="knob-row-2">${toggle('midSide','Mid/Side',p.midSide)}${toggle('feedback','Feedback',p.feedback)}</div>
+        <div class="knob-row-2">${toggle('listen','Listen',p.listen)}${toggle('lowSide','Low-S',p.lowSide)}</div>
+        <label class="flex">Sidechain<select id="keySource" class="tool fill">${['Own input','Kick','Bass'].map(k=>`<option ${p.source===k?'selected':''}>${k}</option>`).join('')}</select></label></div>`;
+    case 3:
+      return title('Gain change','dB')+
+        `<div class="stage">${band.map((_,i)=>{
+          const {dyn}=reading(i);
+          return `<div class="flex ${enabled(i)?'':'off'}">${rowName(i)}
+            <svg width="61" height="9"><rect width="61" height="9" rx="2" fill="var(--Groove)"/>
+              <rect x="${30+clamp(dyn,-24,0)*1.25}" width="${clamp(Math.abs(dyn)/24)*30}" height="9" fill="var(--${dyn<0?'Rose':'Teal'})"/>
+              ${peakMark(i,61,9)}
+            </svg>${dbText(dyn,true)}</div>`;
+        }).join('')}<div class="rule"></div>${info('Change','±24 dB')}</div>`;
+  }
+}
+function header() {
+  const name=preset+(snapshot()!==original?' *':'');
+  return `<div class="header">
+    <b>${small?'Prism':'Nota Prism'}</b>
+    ${small?`<span class="fill"></span><button class="icon" data-menu title="${name}">${icon('list')}</button>`:
+      `<div class="flex picker">
+        <button data-step="-1" title="Previous preset">${icon('prev',11)}</button>
+        <button class="preset" data-menu aria-expanded="${menu}">${name}${icon('down',10)}</button>
+        <button data-step="1" title="Next preset">${icon('next',11)}</button>
+      </div>
+      <span class="fill"></span><span>Multiband</span>`}
+    ${segment('size',['S','L'],small?'S':'L')}${toggle('active','',active,'Bypass Prism')}${icon('close',11)}
+  </div>
+  ${menu?`<div id="menu">${presets.map(name=>`<button data-load="${name}">${icon(name===preset?'check':'',11)}${name}</button>`).join('')}</div>`:''}`;
+}
+function render() {
+  if(!enabled(selected)) selected=1;
+  if(p.solo!==-1&&!enabled(p.solo)) p.solo=-1;
+  card.className=`${small?'mini':''} ${active?'':'bypass'}`;
+  const output = `<div class="output">${knob(small?'depth':'input')}${knob('mix',small?34:44)}${knob('output')}</div>`;
+  const body=small?`<section>${spectrum()}${output}</section>`:
+    `<section>
+      <div class="tabs">${tabs.map((t,i)=>`<button data-tab="${i}" class="${tab===i?'active':''}">${t}</button>`).join('')}
+        <span class="fill"></span>${tab===0?`<div class="flex" style="gap:8px">${toggle('hold','Peak hold',p.hold)}${toggle('delta','Delta',p.delta)}</div>`:tab===1||tab===2?bandSelector():bandCount()}</div>
+      ${[dynamics,detail,timeView,spectrum][tab]()}
+    </section>
+    <section>${side()}${output}</section>`;
+  card.innerHTML=header()+`<div class="body" ${active?'':'inert'}>${body}</div>`;
+  card.querySelectorAll('.off').forEach(el=>el.inert=true);
+}
+function fit() {
+  zoom=scale==='fit'?clamp(($('#viewport').clientWidth-36)/752,1,2):1;
+  $('#devices').style.transform=`scale(${zoom})`;
+  $('#frame').style.width=752*zoom+'px';
+  $('#frame').style.height=$('#devices').offsetHeight*zoom+'px';
+  document.querySelectorAll('[data-scale]').forEach(el=>el.classList.toggle('on',el.dataset.scale===scale));
+}
+function theme(value) {
+  document.documentElement.dataset.theme=value;
+  document.querySelectorAll('[data-theme-choice]').forEach(el=>el.classList.toggle('on',el.dataset.themeChoice===value));
+}
+function feedback(id) {
+  const q=param(id);
+  const extra=q.key==='lower'?(q.v<0?' · Expansion':q.v>0?' · Upward compression':' · Unity'):'';
+  $('#feedback').textContent=`${q.title}  ${q.str} ${q.unit}${extra}`;
+}
+function update(id,v) {
+  const q=param(id);
+  if(id.includes('.')) selected=+id.split('.')[0];
+  if(q.key==='lo'||q.key==='lower') q.obj.below=true;
+  q.set(v); feedback(id);
+}
+function stopEntry() {
+  if(!entry) return;
+  const old=entry; entry=null; old.remove();
+  $('#feedback').textContent='';
+}
+function validate() {
+  const q=param(entry.dataset.id);
+  const raw=entry.value.trim().replace('−','-').replace(',','.').replace(/(:1|dB|Hz|ms|%)$/i,'').trim();
+  let n=raw===''?NaN:Number(raw);
+  if(q.u==='Hz'&&/k$/i.test(raw)) n=parseFloat(raw)*1000;
+  if(q.ratio) {
+    if(q.key==='lower') n=n<1||n>4?NaN:(q.v<0?-1:1)*Math.log(n)/Math.log(4);
+    else n=raw==='∞'?1:n<1?NaN:1-1/n;
+  }
+  let valid=Number.isFinite(n)&&n>=q.a&&n<=q.z;
+  if(q.key==='lo'&&n>q.obj.hi||q.key==='hi'&&n<q.obj.lo) valid=false;
+  if(p.bands===3&&(q.key==='low'&&n>p.high/1.26||q.key==='high'&&n<p.low*1.26)) valid=false;
+  entry.classList.toggle('invalid',!valid);
+  entry.setAttribute('aria-invalid',!valid);
+  const limits=q.ratio?(q.key==='lower'?'1:1 – 4:1':'1:1 – ∞:1'):`${q.a} to ${q.z} ${q.u}`;
+  $('#feedback').textContent=valid?'Enter to apply · Esc to cancel':`Check ${q.title.toLowerCase()} (${limits}) and the order of the thresholds or crossovers.`;
+  return valid?n:null;
+}
+function typeValue(id) {
+  stopEntry();
+  const host=card.querySelector(`.read[data-p="${id}"]`);
+  if(!host||host.closest('.off')) return;
+  const q=param(id);
+  entry=document.createElement('input'); entry.className='value'; entry.dataset.id=id; entry.setAttribute('aria-label',q.title);
+  entry.value=isFinite(q.display)?String(+q.display.toFixed(2)):'∞';
+  entry.addEventListener('input',validate);
+  entry.addEventListener('keydown',e=>{
+    if(e.key==='Escape') { e.stopPropagation(); stopEntry(); }
+    else if(e.key==='Enter') {
+      const n=validate();
+      if(n!==null) { stopEntry(); update(id,n); render(); }
+    }
+  });
+  entry.addEventListener('blur',()=>{if(entry&&!entry.matches(':focus')) stopEntry()});
+  host.append(entry); entry.focus(); entry.select(); validate();
+}
+function click(e) {
+  if(e.target===entry) return;
+  const el=e.target.closest('button');
+  if(!el||!card.contains(el)||el.closest('.off')||el.disabled) return;
+  const d=el.dataset;
+  if(d.p) {
+    if(e.detail===0) typeValue(d.p);
+    return;
+  }
+  hot=''; $('#feedback').textContent='';
+  if('menu' in d) menu=!menu;
+  else if(d.load) applyPreset(d.load);
+  else if(d.step) applyPreset(presets[(presets.indexOf(preset)+presets.length+Number(d.step))%presets.length]);
+  else if(d.tab) tab=+d.tab;
+  else if(d.region) selected=+d.region;
+  else if(d.band) {
+    if(tab===0) tab=1;
+    selected=+d.band;
+  }
+  else if(d.bandon) { band[+d.bandon].on=!band[+d.bandon].on; selected=+d.bandon; }
+  else if(d.solo) { p.solo=p.solo===+d.solo?-1:+d.solo; selected=+d.solo; }
+  else if(d.toggle==='active') active=!active;
+  else if(d.toggle) {
+    const [idx,field]=d.toggle.split('.');
+    const obj=field?band[idx]:p;
+    obj[field||idx]=!obj[field||idx];
+    if(field) selected=+idx;
+  }
+  else if(d.seg==='size') small=d.val==='S';
+  else if(d.seg==='bands') {
+    p.bands=+d.val;
+    if(p.bands===3) p.high=Math.max(p.high,p.low*1.26);
+  }
+  else if(d.seg==='detect') p.detect=d.val;
+  else return;
+  render();
+}
+card.addEventListener('click',click);
+card.addEventListener('change',e=>{ if(e.target.id==='keySource') {p.source=e.target.value;render()} });
+document.addEventListener('pointerdown',e=>{
+  if(menu&&!e.target.closest('#menu,[data-menu]')) { menu=false; $('#menu').remove(); }
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu) {menu=false; render()}});
+card.addEventListener('dblclick',e=>{
+  const el=e.target.closest('[data-p]');
+  if(!el||e.target===entry||el.closest('.off')||!active) return;
+  const {p:id,kind}=el.dataset;
+  if(kind==='read') typeValue(id);
+  else {update(id,param(id).def);render()}
+});
+card.addEventListener('pointerdown',e=>{
+  const el=e.target.closest('[data-p]');
+  if(e.button!==0||!el||el.closest('.off')||e.target===entry||!active) return;
+  const {p:id,kind}=el.dataset;
+  const q=param(id);
+  e.preventDefault();
+  if(e.altKey) {typeValue(id);return}
+  const other=kind==='node'?param(id.replace('.lo','.lower').replace('.hi','.upper')):null;
+  drag={id,kind,q,other,x:e.clientX,y:e.clientY,start: q.norm(q.v),width:
+    (kind==='slider'?el:el.parentNode).getBoundingClientRect().width, moved:false, pointer:e.pointerId};
+  card.style.cursor=getComputedStyle(el).cursor;
+});
+document.addEventListener('pointermove',e=>{
+  if(!drag||drag.pointer!==e.pointerId) return;
+  const {q,id,kind,start,width,other}=drag;
+  const dx=e.clientX-drag.x, dy=drag.y-e.clientY;
+  if(!drag.moved&&Math.hypot(dx,dy)<2) return;
+  const fine=(e.shiftKey||e.ctrlKey||e.metaKey) ? .1 : 1;
+  const delta=dy*fine/(140*zoom);
+  if(!drag.moved) card.setPointerCapture(e.pointerId);
+  drag.moved=true; hot=id;
+  if(kind==='edge') {
+    let targetId=id, targetQ=q;
+    if(!drag.locked && Math.abs(dx)>2 && Math.abs(q.obj.hi-q.obj.lo)<=0.5) {
+      if(q.key==='lo' && dx>2 && q.obj.hi<0) targetId=id.replace('.lo','.hi');
+      else if(q.key==='hi' && dx<-2 && q.obj.lo>-80) targetId=id.replace('.hi','.lo');
+      if(targetId!==id) { drag.id=targetId; drag.q=param(targetId); targetQ=drag.q; }
+      drag.locked=true;
+    }
+    update(targetId,targetQ.v+80*dx*fine/width);
+  } else if(kind==='node') {
+    update(id,q.v+80*dx*fine/width);
+    if(other) other.set(other.v+delta*(q.key==='lo'?2:-1));
+  } else if(kind==='cross') update(id,q.v*1000**(dx*fine/width));
+  else {
+    update(id,q.number(clamp(start+delta)));
+  }
+  render();
+});
+function endDrag(e) {
+  if(!drag||drag.pointer!==e.pointerId) return;
+  const moved=drag.moved;
+  drag=null; hot=''; card.style.cursor='';
+  if(moved) render();
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture']) document.addEventListener(event,endDrag);
+$('#theme').onclick=e=>{if(e.target.dataset.themeChoice) theme(e.target.dataset.themeChoice)};
+$('#scale').onclick=e=>{if(e.target.dataset.scale) {scale=e.target.dataset.scale;fit()}};
+$('#state').onchange=e=>configure(e.target.value);
+$('#reset').onclick=()=>{ $('#state').value='ott'; configure('ott') };
+window.addEventListener('resize',fit);
+theme(query.get('theme')==='light'?'light':'dark');
+scale=query.get('scale')==='1'?'1':'fit';
+$('#state').value=query.get('state')||'ott';
+configure($('#state').value||'ott');
+fit();
+
+</script>
+</body>
+</html>

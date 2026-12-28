@@ -69,6 +69,14 @@ public sealed partial class TrackCollection
     private EngineResult MoveId(int trackId, int index) => NativeMethods.MoveTrack(_engine.Handle, trackId, index);
     private EngineResult UngroupId(int groupId) => NativeMethods.Ungroup(_engine.Handle, groupId);
     private EngineResult SetGroupId(int trackId, int groupId) => NativeMethods.SetTrackGroup(_engine.Handle, trackId, groupId);
+    /// <summary>The id the next automation lane takes. Saved with the project so an id is never
+    /// used twice; setting it never goes below an id in use.</summary>
+    public int NextAutomationLaneId
+    {
+        get => NativeMethods.NextAutomationLaneId(_engine.Handle);
+        set => NativeMethods.SetNextAutomationLaneId(_engine.Handle, value);
+    }
+
     /// <summary>Get a track's return bus index, or -1 if the track is not a return.</summary>
     public int GetReturnIndex(int trackId) => NativeMethods.TrackReturnIndex(_engine.Handle, trackId);
 
@@ -93,6 +101,13 @@ public sealed partial class TrackCollection
         Removing?.Invoke();
         return RemoveIds(trackIds);
     }
+
+    /// <summary>Activates or deactivates tracks in one undo step (specs/153); a group takes everything in
+    /// it along. Returns false, changing nothing, for a return or an unknown track, and when turning
+    /// tracks off while recording or freezing. Their plug-ins report the new state at once.</summary>
+    public bool SetActive(int[] trackIds, bool active) => trackIds is { Length: > 0 }
+        && NativeMethods.SetTracksActive(_engine.Handle, trackIds, trackIds.Length, active ? 1 : 0) == EngineResult.Ok
+        && _engine.ServicePluginLoads() >= 0;
 
     private int GroupIds(int[] trackIds) => trackIds is { Length: > 0 }
         ? NativeMethods.CreateGroup(_engine.Handle, trackIds, trackIds.Length) : -1;

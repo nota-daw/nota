@@ -16,6 +16,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nota.Application.Palette;
+using Nota.App.Scripting;
 using Nota.Presentation;
 using Nota.Application.Localization;
 

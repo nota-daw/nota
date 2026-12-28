@@ -25,6 +25,14 @@ enum class PluginLoadState : int32_t {
     Loading = 2,
     Unresponsive = 3,
     Failed = 4,
+    Unloaded = 5, // specs/153: given back while its track is off; loads again when the track is on
+};
+
+/// What Device / Instrument::setPluginResident left to do (specs/153).
+enum class PluginResidency : int32_t {
+    Settled = 0,
+    ReleaseDue = 1, // still holds its instance: releasePlugin() once no render can be using it
+    Restored = 2,   // wanted again before it was released: the same instance plays on
 };
 
 enum class PluginLoadAction : int32_t {

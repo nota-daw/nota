@@ -265,7 +265,6 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
                     cells[i].Background = on ? NotaPalette.AccentSubtle : NotaPalette.BgSunken;
                     cells[i].BorderBrush = on ? Brass : BorderDef;
                     icons[i].Stroke = on ? AccentBright : TextTertiary;
-                    icons[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();

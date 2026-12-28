@@ -98,7 +98,7 @@ public partial class MainWindow
                 return;
             }
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        var win = new PreferencesWindow(settings, _vm);
+        var win = new PreferencesWindow(settings, _vm) { Generation = Generation };
         win.ShowDownloads(downloads);
         win.Show(this);
     }

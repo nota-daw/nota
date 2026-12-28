@@ -111,4 +111,17 @@ public sealed class ExpressionStrokeTests
         Assert.Equal(new (double Beat, float Value)[] { (1, -1f), (3, 1f) }, stroke.Samples());
         Assert.Equal((1, -1f), stroke.Current);
     }
+
+    [Fact]
+    public void ShiftedStrokeGoesOnFromItsNewPlace()
+    {
+        var stroke = new ExpressionStroke();
+        stroke.Add((1, 0f)); stroke.Add((2, 1f));
+        stroke.Shift(4);
+        Assert.Equal([(5, 0f), (6, 1f)], stroke.Samples());
+        stroke.Add((7, 0f));
+        Assert.Equal([(5, 0f), (6, 1f), (7, 0f)], stroke.Samples());
+        stroke.Straighten((8, 1f));
+        Assert.Equal([(5, 0f), (8, 1f)], stroke.Samples());
+    }
 }

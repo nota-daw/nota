@@ -65,7 +65,8 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
         Drive = 30, Gain = 31, Wet = 32, Midi = 33, Glide = 34, Bend = 35;
 
     private const double LeftWidth = 196;
-    private static readonly Dictionary<(int Track, long Device, ulong RackDevice), int> ActiveTabs = new();
+    private sealed class ViewState { public int Tab; }
+    private static readonly CardState<ViewState> Views = new();
     private static readonly string[] Beats = ["1/32", "1/16T", "1/16", "1/8T", "3/32", "1/8", "1/4", "3/8", "1/2", "5/8", "3/4", "7/8", "1/1"];
 
     private readonly List<Action> _sync = [];
@@ -213,9 +214,9 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
 
     private Control CentrePanel()
     {
-        var key = (ctx.TrackId, ctx.Devices?.GetAudioEffectId(index) ?? 0L, edit.RackEffectIdentity);
+        var view = Views.At(edit.Place);
         string[] tabs = [Loc.T("device.shifter.lfo"), Loc.T("device.shifter.midi")];
-        int selected = Math.Clamp(ActiveTabs.GetValueOrDefault(key), 0, tabs.Length - 1);
+        int selected = Math.Clamp(view.Tab, 0, tabs.Length - 1);
 
         var host = new ContentControl();
         var views = new Control?[tabs.Length];
@@ -256,7 +257,7 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
             {
                 if (!e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
                 selected = iv;
-                ActiveTabs[key] = iv;
+                view.Tab = iv;
                 PaintTabs();
                 ShowTab(iv);
                 for (int r = 0; r < _sync.Count; r++) _sync[r]();
@@ -327,34 +328,36 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
         };
     }
 
+    private void FillSources(MenuFlyout fly, Func<Control?> menu)
+    {
+        void Add(int id, string name, bool enabled, string? tip)
+        {
+            var item = new MenuItem { Header = name, IsChecked = edit.SidechainSource == id, ToggleType = MenuItemToggleType.Radio, IsEnabled = enabled };
+            if (tip != null) ToolTip.SetTip(item, tip);
+            if (enabled)
+                item.Click += (_, _) =>
+                {
+                    int result = edit.SetSidechainKey(id, Nota.Engine.SidechainKey.WholeTrack);
+                    if (result == 0) ctx.NotifyChanged();
+                    else if (result == -2 && menu() is { } shown) ToolTip.SetTip(shown, Loc.T("device.sidechain.no_free_routes_every_sidechain"));
+                };
+            fly.Items.Add(item);
+        }
+        Add(-1, Loc.T("device.shifter.none"), enabled: true, tip: null);
+        if (ctx.Tracks is not { } tracks) return;
+        var instrumentIds = new HashSet<int>();
+        for (int i = 0; i < tracks.Count; i++)
+            if (tracks.TryGetSnapshot(i, out var info) && info.Kind == Nota.Engine.TrackKind.Instrument)
+                instrumentIds.Add(info.Id);
+        foreach (var entry in SidechainSourcePicker.Entries(tracks, ctx.TrackId, edit.CurrentSidechainKey, parts: false))
+            if (instrumentIds.Contains(entry.Key.SourceTrackId))
+                Add(entry.Key.SourceTrackId, entry.Label, entry.Enabled, entry.Tip);
+    }
+
     private Control MidiTab()
     {
         Control? menuRef = null;
-        var (menu, sync) = Dropdown(() => edit.SidechainName(Loc.T("device.shifter.none")), fly =>
-        {
-            void Add(int id, string name, bool enabled, string? tip)
-            {
-                var item = new MenuItem { Header = name, IsChecked = edit.SidechainSource == id, ToggleType = MenuItemToggleType.Radio, IsEnabled = enabled };
-                if (tip != null) ToolTip.SetTip(item, tip);
-                if (enabled)
-                    item.Click += (_, _) =>
-                    {
-                        int result = edit.SetSidechainKey(id, Nota.Engine.SidechainKey.WholeTrack);
-                        if (result == 0) ctx.NotifyChanged();
-                        else if (result == -2 && menuRef is not null) ToolTip.SetTip(menuRef, Loc.T("device.sidechain.no_free_routes_every_sidechain"));
-                    };
-                fly.Items.Add(item);
-            }
-            Add(-1, Loc.T("device.shifter.none"), enabled: true, tip: null);
-            if (ctx.Tracks is not { } tracks) return;
-            var instrumentIds = new HashSet<int>();
-            for (int i = 0; i < tracks.Count; i++)
-                if (tracks.TryGetSnapshot(i, out var info) && info.Kind == Nota.Engine.TrackKind.Instrument)
-                    instrumentIds.Add(info.Id);
-            foreach (var entry in SidechainSourcePicker.Entries(tracks, ctx.TrackId, edit.CurrentSidechainKey, parts: false))
-                if (instrumentIds.Contains(entry.Key.SourceTrackId))
-                    Add(entry.Key.SourceTrackId, entry.Label, entry.Enabled, entry.Tip);
-        }, Loc.T("device.shifter.source_tip"), disabled: () => !On(Midi) || !edit.AcceptsSidechain);
+        var (menu, sync) = Dropdown(() => edit.SidechainName(Loc.T("device.shifter.none")), fly => FillSources(fly, () => menuRef), Loc.T("device.shifter.source_tip"), disabled: () => !On(Midi) || !edit.AcceptsSidechain);
         menuRef = menu;
         menu.HorizontalAlignment = HorizontalAlignment.Stretch;
         _sync.Add(sync);
@@ -468,7 +471,7 @@ internal sealed class ShifterPanel(DeviceCardContext ctx, EffectCardEditing edit
             graph.Cursor = new Cursor(IsHold ? StandardCursorType.SizeNorthSouth : StandardCursorType.SizeAll);
             ToolTip.SetTip(graph, IsHold ? Loc.T("device.shifter.width_drag") : Loc.T("device.shifter.drag"));
         });
-        _sync.Add(graph.InvalidateVisual);
+        _sync.Add(graph.Refresh);
         return graph;
     }
 

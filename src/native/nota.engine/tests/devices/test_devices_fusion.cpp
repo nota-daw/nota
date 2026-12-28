@@ -518,7 +518,8 @@ TEST_CASE("Fusion: SC-016 Clear midpoint continuity and SC-003 sweep stability",
     }
 }
 
-TEST_CASE("Fusion: SC-005 eight-instance AUX steady and simultaneous switch budget", "[fusion][sc005]") {
+TEST_CASE("Fusion: SC-005 eight-instance AUX steady and simultaneous switch budget [Measurement mode by default]",
+    "[fusion][sc005]") {
     constexpr double sr = 48000.0;
     constexpr int32_t block = 256;
     constexpr int32_t kInstances = 8;
@@ -542,8 +543,12 @@ TEST_CASE("Fusion: SC-005 eight-instance AUX steady and simultaneous switch budg
     std::vector<float> blkA(static_cast<size_t>(block) * 2u);
     std::vector<float> blkB(static_cast<size_t>(block) * 2u);
 
-    const char* ciEnv = std::getenv("CI");
-    const bool underCi = ciEnv != nullptr && ciEnv[0] != '\0' && std::string_view(ciEnv) != "false";
+    // Wall-clock budgets are meaningful only on a known reference runner. Never derive
+    // the limit from Fusion timings: a device slowdown would otherwise raise its own budget.
+    // The test name states the default mode because CTest hides skip reasons unless verbose.
+    // Set NOTA_FUSION_SC005_REFERENCE=1 for a Release run on that reference hardware.
+    const char* referenceEnv = std::getenv("NOTA_FUSION_SC005_REFERENCE");
+    const bool enforceBudget = referenceEnv != nullptr && std::string_view(referenceEnv) == "1";
 
     bool allFinite = true;
     auto runBlock = [&](int32_t bIdx) -> double {
@@ -590,12 +595,13 @@ TEST_CASE("Fusion: SC-005 eight-instance AUX steady and simultaneous switch budg
               << ") switch(avg=" << (switchSumMs / kSwitchBlocks) << "ms peak=" << switchMaxMs
               << "ms overruns=" << switchOverruns << ")";
     CHECK(allFinite);
-    if (underCi && (steadyOverruns > 0 || switchOverruns > 0)) {
-        std::cout << " — over budget, not enforced under CI\n";
-    } else {
-        std::cout << "\n";
+    if (enforceBudget) {
+        std::cout << " — enforced on reference host\n";
         CHECK(steadyOverruns == 0);
         CHECK(switchOverruns == 0);
+    } else {
+        SKIP("Measurement mode: performance budget not enforced; set "
+             "NOTA_FUSION_SC005_REFERENCE=1 on the reference runner");
     }
 }
 

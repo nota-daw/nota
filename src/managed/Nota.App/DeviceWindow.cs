@@ -118,7 +118,7 @@ internal sealed class DeviceWindow : NotaWindow
         if (owner is MainWindow mw)
         {
             EnableMidiLearn(mw.LearnService);
-            AddHandler(KeyDownEvent, (_, e) => mw.HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+            mw.TakeKeysFrom(this);
             KeyDown += (_, e) => { if (!e.Handled) mw.HandleFloatingKeyDown(e); };
             KeyUp += (_, e) => { if (!e.Handled) mw.HandleKeyUp(e); };
             MainWindow.ReleaseTextFocusOnOutsidePress(this);
@@ -128,6 +128,7 @@ internal sealed class DeviceWindow : NotaWindow
 
     private void Tick()
     {
+        if (!VisibleViews.Has(this)) return;   // minimized: nobody sees the graphs (#55)
         _live.Tick();
         SyncBypass();
         SyncStatus();

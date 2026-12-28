@@ -12,6 +12,7 @@
 
 using System;
 using Avalonia;
+using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -27,6 +28,7 @@ internal sealed class VocoderGraph : Control, IValueHandles
     private int _n;
     private double _low = 80, _high = 8000;
     private bool _on = true, _active = true;
+    private readonly ValueGrab _grab;
     private int _hover = -1, _drag = -1;   // 0 = Low edge, 1 = High edge
 
     /// <summary>An edge drag: 0 = Low, 1 = High, with the new frequency in Hz.</summary>
@@ -35,7 +37,12 @@ internal sealed class VocoderGraph : Control, IValueHandles
     public event Action<int>? GestureEnd;
     public event Action<int>? ResetRequested;
 
-    public VocoderGraph() { ClipToBounds = true; MinHeight = 60; }
+    public VocoderGraph()
+    {
+        _grab = new ValueGrab(this, () => { int edge = _drag; _drag = -1; GestureEnd?.Invoke(edge); InvalidateVisual(); });
+        ClipToBounds = true;
+        MinHeight = 60;
+    }
 
     /// <summary>A fresh reading: <paramref name="scope"/> in the Vocoder scope layout
     /// (band count at 3, envelopes from 4, carrier levels from 36, centres from 68).</summary>
@@ -53,8 +60,9 @@ internal sealed class VocoderGraph : Control, IValueHandles
         InvalidateVisual();
     }
 
-    private double X(double hz) => Math.Log(Math.Clamp(hz, LoHz, HiHz) / LoHz) / Math.Log(HiHz / LoHz) * Bounds.Width;
-    private double Hz(double x) => LoHz * Math.Pow(HiHz / LoHz, Math.Clamp(x / Math.Max(1, Bounds.Width), 0, 1));
+    private static readonly LogAxis Axis = new(LoHz, HiHz);
+    private double X(double hz) => Axis.Within(hz) * Bounds.Width;
+    private double Hz(double x) => Axis.Hz(x / Math.Max(1, Bounds.Width));
 
     private int EdgeAt(Point p)
     {
@@ -83,24 +91,14 @@ internal sealed class VocoderGraph : Control, IValueHandles
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         int edge = EdgeAt(e.GetPosition(this));
-        if (edge < 0) return;
-        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(edge); e.Handled = true; return; }
-        _drag = edge; GestureBegin?.Invoke(edge); e.Pointer.Capture(this); e.Handled = true; InvalidateVisual();
+        if (edge < 0 && !_grab.Held) return;
+        if (!_grab.Held && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && (e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { ResetRequested?.Invoke(edge); e.Handled = true; return; }
+        double hz = edge == 0 ? _low : _high;
+        if (!_grab.Take(e, () => EdgeChanged?.Invoke(edge, hz))) return;
+        _drag = edge; GestureBegin?.Invoke(edge); InvalidateVisual();
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        base.OnPointerReleased(e);
-        if (_drag < 0) return;
-        int edge = _drag; _drag = -1; e.Pointer.Capture(null); GestureEnd?.Invoke(edge); InvalidateVisual();
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        // Capture taken away mid-drag (the window deactivates): end the gesture and drop the accent.
-        if (_drag >= 0) { int edge = _drag; _drag = -1; GestureEnd?.Invoke(edge); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
-    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); _grab.LetGo(); }
 
     public override void Render(DrawingContext ctx)
     {

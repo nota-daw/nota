@@ -55,8 +55,7 @@ public sealed partial class PianoRollView
             _strokeSlot = slot;
             _strokeSeed = Environment.TickCount;
             _strokeHeard = 0;
-            _preDrag.Clear(); _preDrag.AddRange(_o._notes);
-            _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
+            _press.Take(_o._notes, _o._owner);
             _strokePath.Clear();
             _strokePath.Add((raw, YToPitch(p.Y)));
             _drag = Mode.Stroke;
@@ -85,7 +84,7 @@ public sealed partial class PianoRollView
         // The notes as they were before the press, plus the stroke's notes, selected.
         private void RebuildStroke()
         {
-            _o.ReplaceAll(_preDrag, _preDragOwners);
+            _o.ReplaceAll(_press.Notes, _press.Owners);
             _o._selection.Clear();
             var placed = _strokeTool == EditTool.Paint ? PaintNotes(out double len, out float vel) : LineNotes(out len, out vel);
             // Without Auto expand the stroke stays inside its own clip, both ends.
@@ -134,7 +133,7 @@ public sealed partial class PianoRollView
             Cursor = DrawCursor;
             if (!commit)
             {
-                _o.ReplaceAll(_preDrag, _preDragOwners);
+                _o.ReplaceAll(_press.Notes, _press.Owners);
                 _o._selection.Clear();
             }
             else if (_o._selection.Count > 0)

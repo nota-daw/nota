@@ -1,0 +1,118 @@
+name: Audio generators
+
+# Builds the two programs Generate audio runs its models in (specs/152): am-server for ACE Music
+# V1 Flash and ace-server for ACE-Step 1.5, both MIT. Neither project publishes binaries. Nothing
+# is published here either: a maintainer uploads the archives to a nota-daw/nota-models release,
+# and their sizes and sha256 (in the run's summary) go into GeneratorCatalog.cs.
+#
+# Metal on macOS; Vulkan elsewhere, as a library loaded at run time, so a computer without it
+# falls back to the processor.
+
+on:
+  push:
+    paths: [.github/workflows/generators.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VULKAN_SDK_VERSION: 1.4.309.0
+
+jobs:
+  build:
+    name: ${{ matrix.program.exe }} · ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [osx-arm64, linux-x64, win-x64]
+        program:
+          - { exe: am-server, repo: ServeurpersoCom/acemusic.cpp, commit: 53bc029db12cd8568658e71c077afa3a62274df2 }
+          - { exe: ace-server, repo: ServeurpersoCom/acestep.cpp, commit: dea01b490beb0a58dfd6d4b8d37bfb8392236176 }
+        include:
+          - { rid: osx-arm64, os: macos-15 }
+          - { rid: linux-x64, os: ubuntu-22.04 }
+          - { rid: win-x64, os: windows-2022 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ matrix.program.repo }}
+          ref: ${{ matrix.program.commit }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install the Vulkan SDK (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc | sudo tee /etc/apt/trusted.gpg.d/lunarg.asc >/dev/null
+          sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq vulkan-sdk ninja-build zip
+
+      - name: Install the Vulkan SDK (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sdk = "$env:RUNNER_TEMP\vulkan-sdk.exe"
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/VulkanSDK-$env:VULKAN_SDK_VERSION-Installer.exe" -OutFile $sdk
+          Start-Process $sdk -Wait -ArgumentList '--root', 'C:\VulkanSDK', '--accept-licenses', '--default-answer', '--confirm-command', 'install'
+          "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
+          "C:\VulkanSDK\Bin" >> $env:GITHUB_PATH
+          # ggml looks for this package, which the installer leaves out.
+          git clone -q --depth 1 -b "vulkan-sdk-$env:VULKAN_SDK_VERSION" https://github.com/KhronosGroup/SPIRV-Headers "$env:RUNNER_TEMP\spirv"
+          cmake -S "$env:RUNNER_TEMP\spirv" -B "$env:RUNNER_TEMP\spirv\build" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+          cmake --install "$env:RUNNER_TEMP\spirv\build" --config Release --prefix C:\SpirvHeaders
+
+      - name: Build
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL_EMBED_LIBRARY=ON \
+              -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          elif [ "$RUNNER_OS" = Linux ]; then
+            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+              -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN'
+          else
+            cmake -B build -A x64 -DCMAKE_PREFIX_PATH=C:/SpirvHeaders -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+          fi
+          cmake --build build --config Release --target ${{ matrix.program.exe }} --parallel 4
+
+      - name: Pack
+        run: |
+          mkdir dist
+          out=build; [ "$RUNNER_OS" = Windows ] && out=build/Release
+          name=${{ matrix.program.exe }}-${{ matrix.rid }}.zip
+          case "$RUNNER_OS" in
+            macOS) cp "$out/${{ matrix.program.exe }}" dist/; strip dist/* ;;
+            Linux) cp "$out/${{ matrix.program.exe }}" dist/; cp -L "$out"/*.so* dist/; strip dist/* ;;
+            Windows)
+              cp "$out/${{ matrix.program.exe }}.exe" "$out"/*.dll dist/
+              redist=$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Redist/MSVC/"14.*/x64/Microsoft.VC143.CRT | sort -V | tail -1)
+              cp "$redist"/{msvcp140,vcruntime140,vcruntime140_1}.dll dist/ ;;
+          esac
+          cp LICENSE dist/LICENSE.txt
+          cp ggml/LICENSE dist/LICENSE-ggml.txt
+          ls -la dist
+          if [ "$RUNNER_OS" = Windows ]; then (cd dist && 7z a -tzip "../$name" . >/dev/null); else (cd dist && zip -q -9 "../$name" ./*); fi
+          sha=$(python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$name" 2>/dev/null || sha256sum "$name" | cut -d' ' -f1)
+          size=$(wc -c < "$name" | tr -d ' '); unpacked=$(cat dist/* | wc -c | tr -d ' ')
+          echo "| $name | $size | $unpacked | $sha |" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # It has to load every library it needs and find a device before it asks for its models.
+      - name: Start it without a model
+        run: |
+          cd dist
+          exe=./${{ matrix.program.exe }}; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          "$exe" > ../started.txt 2>&1 || true
+          head -30 ../started.txt
+          grep -qi -- '--port' ../started.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.program.exe }}-${{ matrix.rid }}
+          path: ${{ matrix.program.exe }}-${{ matrix.rid }}.zip
+          if-no-files-found: error
