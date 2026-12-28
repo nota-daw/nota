@@ -39,6 +39,12 @@ class TrackOps {
     void setTrackSolo(int32_t trackId, bool s);
     bool trackMuteBeforeSolo(int32_t trackId) const;
     void setTrackMuteBeforeSolo(int32_t trackId, bool m);
+    // Solo safe (specs/156). False for a return, the Master or an unknown track.
+    bool trackSoloSafe(int32_t trackId) const;
+    bool setTrackSoloSafe(int32_t trackId, bool s);
+    // What M and S show for every track, and whether its clips are heard. Returns the track
+    // count; fills at most cap entries, in track order.
+    int32_t readTrackMix(engine::TrackMixInfo* out, int32_t cap) const;
     // Deactivated tracks (specs/153): one undo step for the whole set. False, changing nothing,
     // for a track that can't be switched, and for turning any off while recording or freezing.
     bool setTracksActive(const int32_t* ids, int32_t n, bool on);

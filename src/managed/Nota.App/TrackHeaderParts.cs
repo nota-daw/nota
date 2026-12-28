@@ -54,25 +54,6 @@ internal static class TrackHeaderParts
         return chip;
     }
 
-    public static Control ChipToggle(string text, bool initial, SolidColorBrush onFill, Action<bool> onChanged)
-    {
-        bool state = initial;
-        var tb = new TextBlock
-        {
-            Text = text, FontSize = NotaType.KeyLetter, FontWeight = FontWeight.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
-        var chip = HeaderKey(tb);
-        void Paint()
-        {
-            chip.Background = state ? onFill : NotaPalette.Well;
-            tb.Foreground = state ? NotaPalette.InkOn(onFill) : NotaPalette.TextSecondary;
-        }
-        Paint();
-        chip.PointerPressed += (_, e) => { e.Handled = true; state = !state; Paint(); onChanged(state); };
-        return chip;
-    }
-
     // The header meter (specs/094): a vertical stereo bar at the right, inside the card on every
     // row height — MeterBar's 40 px floor is for the mixer, a Compact header has 18 px for it.
     public static MeterBar HeaderMeter(double rowInner)

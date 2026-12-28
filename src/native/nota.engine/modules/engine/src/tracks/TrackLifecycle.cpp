@@ -10,6 +10,8 @@
 #include "model/Track.h"
 #include "model/MidiClip.h"
 #include "model/Graph.h"
+#include "model/MainAudioPlan.h"
+#include "render/SoloSpread.h"
 #include "core/TempoMap.h"
 
 #include <algorithm>
@@ -57,6 +59,82 @@ bool TrackOps::trackMuteBeforeSolo(int32_t id) const {
 }
 void TrackOps::setTrackMuteBeforeSolo(int32_t id, bool m) {
     if (auto t = rt_.findTrackAuthoring(id)) t->setMuteBeforeSolo(m);
+}
+bool TrackOps::trackSoloSafe(int32_t id) const {
+    auto t = rt_.findTrackAuthoring(id);
+    return t && t->soloSafe();
+}
+bool TrackOps::setTrackSoloSafe(int32_t id, bool s) {
+    auto t = rt_.findTrackAuthoring(id);
+    if (!t || t->type() == TrackType::Return || id == kMasterTrackId) return false;
+    t->setSoloSafe(s);
+    return true;
+}
+int32_t TrackOps::readTrackMix(engine::TrackMixInfo* out, int32_t cap) const {
+    using engine::TrackMixInfo;
+    const Graph& g = *rt_.authoring_;
+    const size_t n = g.tracks.size();
+    std::map<int32_t, size_t> groups;
+    bool anySolo = false;
+    for (size_t i = 0; i < n; ++i) {
+        if (g.tracks[i]->type() == TrackType::Group) groups.emplace(g.tracks[i]->id(), i);
+        anySolo = anySolo || g.tracks[i]->soloActs();
+    }
+    // Each track with the groups above it, nearest first.
+    const auto anyAbove = [&](size_t i, const auto& test) {
+        size_t hops = 0;
+        for (size_t at = i; hops <= n; ++hops) {
+            if (test(at)) return true;
+            const auto up = groups.find(g.tracks[at]->groupId());
+            if (up == groups.end()) return false;
+            at = up->second;
+        }
+        return false;
+    };
+    // Which tracks pass on what reaches them: muted by neither itself nor a group, and playing into
+    // something that passes it on in turn.
+    const bool routed = g.mainAudio && g.mainAudio->nodes.size() == n;
+    std::vector<uint8_t> passes(n, 1);
+    for (size_t i = 0; i < n; ++i)
+        passes[i] = !g.tracks[i]->off && !anyAbove(i, [&](size_t at) { return g.tracks[at]->mute(); });
+    if (routed)
+        for (auto it = g.mainAudio->order.rbegin(); it != g.mainAudio->order.rend(); ++it) {
+            const auto& edges = g.mainAudio->nodes[*it].edges;
+            if (!passes[*it] || edges.empty()) continue;
+            passes[*it] = std::any_of(edges.begin(), edges.end(), [&](const auto& edge) {
+                return (edge.sendBus < 0 || g.tracks[*it]->send(edge.sendBus) > 0.0f) &&
+                       (edge.to >= n || passes[edge.to]);
+            });
+        }
+    // The same answers the mix works out: own = its clips sound under a solo, heard = something
+    // of it reaches the mix.
+    std::vector<uint8_t> own(n, 1), heard(n, 1);
+    if (anySolo) {
+        for (size_t i = 0; i < n; ++i) own[i] = anyAbove(i, [&](size_t at) { return g.tracks[at]->heardInSolo(); });
+        if (routed) spreadSolo(*g.mainAudio, n, own.data(), heard.data());
+        else {
+            heard = own;
+            for (size_t i = 0; i < n; ++i)
+                if (own[i] && !g.tracks[i]->off)
+                    anyAbove(i, [&](size_t at) {
+                        heard[at] = 1;
+                        return false;
+                    });
+        }
+    }
+    for (size_t i = 0; out && i < n && i < static_cast<size_t>(std::max(cap, 0)); ++i) {
+        const Track& t = *g.tracks[i];
+        uint32_t flags = (t.mute() ? TrackMixInfo::kMuted : 0u) | (t.solo() ? TrackMixInfo::kSoloed : 0u) |
+                         (t.soloSafe() ? TrackMixInfo::kSoloSafe : 0u);
+        if (!t.off) { // a track that is off has a look of its own
+            const bool bus = t.type() == TrackType::Return;
+            if (!bus && !heard[i]) flags |= TrackMixInfo::kSoloSilenced;
+            const bool sounds = bus || (t.type() == TrackType::Group ? heard[i] : own[i]);
+            if (!sounds || !passes[i]) flags |= TrackMixInfo::kClipsUnheard;
+        }
+        out[i] = {t.id(), flags};
+    }
+    return static_cast<int32_t>(n);
 }
 bool TrackOps::setTracksActive(const int32_t* ids, int32_t n, bool on) {
     if (!ids || n <= 0) return false;
@@ -252,6 +330,7 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
     nt->setPan(src.pan());
     nt->setMute(src.mute());
     nt->setSolo(src.solo());
+    nt->setSoloSafe(src.soloSafe());
     nt->setMuteBeforeSolo(src.muteBeforeSolo());
     nt->setArmed(src.armed());
     nt->setCue(src.cue());

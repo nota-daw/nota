@@ -61,6 +61,15 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_track_set_solo")]
     internal static partial EngineResult SetTrackSolo(EngineHandle engine, int trackId, int solo);
 
+    [LibraryImport(Library, EntryPoint = "nota_track_set_solo_safe")]
+    internal static partial EngineResult SetTrackSoloSafe(EngineHandle engine, int trackId, int on);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_get_solo_safe")]
+    internal static partial int GetTrackSoloSafe(EngineHandle engine, int trackId);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_read_track_mix")]
+    internal static partial int ReadTrackMix(EngineHandle engine, [Out] TrackMixState[] states, int capacity);
+
     [LibraryImport(Library, EntryPoint = "nota_track_set_mute_before_solo")]
     internal static partial EngineResult SetTrackMuteBeforeSolo(EngineHandle engine, int trackId, int on);
 

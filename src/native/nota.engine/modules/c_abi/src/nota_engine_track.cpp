@@ -20,6 +20,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -74,6 +75,32 @@ NotaResult nota_track_set_mute_before_solo(NotaEngine* e, int32_t id, int32_t on
     if (!e) return NOTA_ERR_INVALID_ARG;
     nota::c_abi::trackHandle(nota::c_abi::eng(e), id).setMuteBeforeSolo(on != 0);
     return NOTA_OK;
+}
+
+NotaResult nota_track_set_solo_safe(NotaEngine* e, int32_t id, int32_t on) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    return nota::c_abi::trackHandle(nota::c_abi::eng(e), id).setSoloSafe(on != 0) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+}
+
+int32_t nota_track_get_solo_safe(const NotaEngine* e, int32_t id) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::ceng(e), id).soloSafe() ? 1 : 0;
+}
+
+int32_t nota_engine_read_track_mix(const NotaEngine* e, NotaTrackMix* out, int32_t cap) {
+    using nota::engine::TrackMixInfo;
+    static_assert(sizeof(NotaTrackMix) == sizeof(TrackMixInfo));
+    static_assert(TrackMixInfo::kMuted == NOTA_TRACK_MIX_MUTED && TrackMixInfo::kSoloed == NOTA_TRACK_MIX_SOLOED &&
+                  TrackMixInfo::kSoloSafe == NOTA_TRACK_MIX_SOLO_SAFE &&
+                  TrackMixInfo::kSoloSilenced == NOTA_TRACK_MIX_SOLO_SILENCED &&
+                  TrackMixInfo::kClipsUnheard == NOTA_TRACK_MIX_CLIPS_UNHEARD);
+    if (!e) return 0;
+    const auto tracks = nota::c_abi::ceng(e).tracks();
+    if (!out || cap <= 0) return tracks.count();
+    std::vector<TrackMixInfo> mix(static_cast<size_t>(cap));
+    const int32_t n = tracks.readMix(mix.data(), cap);
+    for (int32_t i = 0; i < n && i < cap; ++i)
+        out[i] = {mix[static_cast<size_t>(i)].trackId, mix[static_cast<size_t>(i)].flags};
+    return n;
 }
 
 int32_t nota_track_get_mute_before_solo(const NotaEngine* e, int32_t id) {

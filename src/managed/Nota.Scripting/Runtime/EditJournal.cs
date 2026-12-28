@@ -75,8 +75,12 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
             case "set_master_volume":
                 KeepValue(("master", 0, 0), () => mixer.MasterVolume, mixer.SetMasterVolume); break;
             case "set_track_mute" or "set_track_solo" when Info(track) is not null:
-                KeepRead(("mix", trackId, 0), () => track!.CaptureMuteSolo(),
-                    v => track!.ApplyMuteSolo((TrackMuteSolo)v)); break;
+                KeepRead(("mix", trackId, 0), () => (track!.CaptureMuteSolo(), track.IsSoloSafe), v =>
+                {
+                    var (mix, safe) = ((TrackMuteSolo, bool))v;
+                    track!.ApplyMuteSolo(mix);
+                    if (track.IsSoloSafe != safe) track.SetSoloSafe(safe);
+                }); break;
             case "set_track_arm" when Info(track) is not null:
                 KeepValue(("arm", trackId, 0), () => Info(track)?.IsArmed == true ? 1f : 0f, v => track!.SetArmed(v != 0)); break;
             case "set_send" when track is not null:

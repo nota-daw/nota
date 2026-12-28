@@ -188,6 +188,7 @@ public sealed partial class ArrangementView : UserControl
     private Engine? _engine;
 
     /// <summary>Switches tracks off and on (specs/153).</summary>
+    internal ArrangementTrackMix TrackKeys => field ??= new(() => _engine?.Tracks, Redraw);   // M, S and clips not heard (specs/156)
     internal ArrangementTrackActivity Activity => field ??= new(_tracks, () => _engine?.Tracks, RefreshAfterTrackEdit, RebuildHeaders);
 
     private readonly RulerControl _ruler;
@@ -964,6 +965,7 @@ public sealed partial class ArrangementView : UserControl
     {
         if (_engine is not { } live) return;
         Activity.Follow();
+        TrackKeys.Follow();
         Ara.Follow(live.AraRevision, live.Tracks, _tracks, _lanes);   // clip marks (specs/155)
         _meterBatch.Refresh(live.Mixer);
         foreach (var (id, bar) in _meters)
@@ -1132,8 +1134,6 @@ public sealed partial class ArrangementView : UserControl
                     IsGroup = group,
                     GroupId = ti.GroupId,
                     ColorIndex = effColor,
-                    Muted = ti.IsMuted,
-                    Soloed = ti.IsSoloed,
                     Armed = ti.IsArmed,
                     Off = track?.IsOff == true,                         // specs/153
                     Frozen = !returns && !group && track?.IsFrozen == true,   // M7
@@ -1233,6 +1233,7 @@ public sealed partial class ArrangementView : UserControl
         }
 
         Activity.AfterReload();
+        TrackKeys.Follow();
         _takePeaks = takePeaks;
         _takesOpen.RemoveWhere(id => !_tracks.Any(t => t.Id == id && t.Takes.Count > 0));
         ClipsAsShown = _tracks.ToDictionary(t => t.Id, t => t.Clips);
@@ -2327,8 +2328,8 @@ public sealed partial class ArrangementView : UserControl
             Orientation = Orientation.Horizontal, Spacing = classic ? ClassicChipGap : ChipGap, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                ChipToggle("M", t.Muted, NotaPalette.Mute, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: true, v, RebuildHeaders)),
-                ChipToggle("S", t.Soloed, NotaPalette.Solo, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: false, v, RebuildHeaders)),
+                TrackKeys.MuteKey(t.Id, t.Off),
+                TrackKeys.SoloKey(t.Id, t.Off),
                 LinkToggle(t),
             },
         };
@@ -2458,12 +2459,12 @@ public sealed partial class ArrangementView : UserControl
         Grid.SetColumn(nameAndTag, 1);
         nameRow.Children.Add(nameAndTag);
 
-        // M / S / ● (record-arm), 18 × 18 on the well. Each toggle also writes the TrackVM:
-        // resizing a row rebuilds its card from the VM without re-reading the engine, and a
-        // stale VM put the old state back (#255).
+        // M / S / ● (record-arm), 18 × 18 on the well. M and S follow the engine; the others also
+        // write the TrackVM: resizing a row rebuilds its card from the VM without re-reading the
+        // engine, and a stale VM put the old state back (#255).
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = ChipGap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
-        btnRow.Children.Add(ChipToggle("M", t.Muted, NotaPalette.Mute, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: true, v, RebuildHeaders)));
-        btnRow.Children.Add(ChipToggle("S", t.Soloed, NotaPalette.Solo, v => ArrangementTrackMix.Apply(_engine?.Tracks, t, mute: false, v, RebuildHeaders)));
+        btnRow.Children.Add(TrackKeys.MuteKey(t.Id, t.Off));
+        btnRow.Children.Add(TrackKeys.SoloKey(t.Id, t.Off));
         AutomationHeaderKey.Insert(btnRow.Children, t.Id, _engine?.Tracks, AutoShown, HeaderKey);   // show / hide its lane (specs/138)
         if (ArrangementCue(t) is { } cue) btnRow.Children.Add(cue);
         if (t.IsGroup) btnRow.Children.Add(LinkToggle(t));   // group Link (specs/076)
@@ -3027,7 +3028,7 @@ public sealed partial class ArrangementView : UserControl
             new Control[] { MenuKit.Header(vm?.Name ?? "", TrackBrush(EffectiveColorIndex(_engine.Tracks, trackId)), TrackBadge(trackId)) },
             new Control[] { TrackColourRow(one), TrackHeightRow(one) },
             new Control?[] { rename, showInModular, recInput, midiInput, midiFrom }.OfType<Control>(),
-            new[] { Activity.MenuItem(one) },
+            new[] { Activity.MenuItem(one) }.Concat(TrackMix.SoloSafeItem(_engine.Tracks, one, TrackKeys.Follow)),
             FreezeMenuItems?.Invoke(trackId),
             create,
             clipboard,
@@ -3415,7 +3416,7 @@ public sealed partial class ArrangementView : UserControl
         ValueEntry.Attach(fader, fader.EntryField(Loc.T("common.volume"), VolumeDbText), dbText);
 
         Control? mute = ret is null ? null
-            : ChipToggle("M", ret.Muted, NotaPalette.Mute, v => { ret.Muted = v; _engine?.Tracks.FindById(trackId)?.SetMute(v); });
+            : TrackKeys.MuteKey(trackId, off: false);
 
         // Room for the controls beside the name: card minus spine, padding and meter.
         double contentW = HeaderW - 3 - 16 - 11;
@@ -3579,7 +3580,6 @@ public sealed partial class ArrangementView : UserControl
     // Selection edges a clip with 1px brass — a state never thickens a border to 2px.
     private static readonly IPen ClipSelBorder = new Pen(NotaPalette.TextPrimary, 1.5);
     private static readonly IBrush EdgeHighlight = NotaPalette.MarkerHot; // resize-edge affordance
-    private static readonly IBrush InactiveVeil = NotaPalette.Wash(NotaPalette.Veil, 0xB0); // deactivated-clip scrim
     private static readonly IBrush RulerText = NotaPalette.TextSecondary; // Brush.TextSecondary
     // Drag position tooltip (req 2.9): dark pill + bright text near the cursor.
     private static readonly IBrush TooltipBg = NotaPalette.Wash(NotaPalette.TooltipBg, 0xDC);
@@ -3815,23 +3815,5 @@ public sealed partial class ArrangementView : UserControl
             }
 
         static bool IsWhole(double v) => Math.Abs(v - Math.Round(v)) < 1e-6;
-    }
-}
-
-// M/S are mutually exclusive in the engine; refresh both chips and the row VM from it.
-internal static class ArrangementTrackMix
-{
-    internal static void Apply(TrackCollection? tracks, ArrangementView.TrackVM track, bool mute, bool value, Action rebuild)
-    {
-        if (tracks?.FindById(track.Id) is { } target)
-        {
-            if (mute) target.SetMute(value); else target.SetSolo(value);
-            if (target.TryGetSnapshot(out var snapshot))
-            {
-                track.Muted = snapshot.IsMuted;
-                track.Soloed = snapshot.IsSoloed;
-            }
-        }
-        rebuild();
     }
 }

@@ -24,6 +24,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Solo and Mute show what you hear** (#370). In the Arrangement, the Mixer and Session:
+  - While something is soloed, **M** is tinted on every track the solo silences. Click a tinted M to clear
+    every solo. A track's own mute keeps its solid colour and is not touched.
+  - Clips you can't hear are dimmed in the Arrangement, more lightly than on a track that is off. They can
+    still be edited.
+  - Alt-click **S** solos that track alone; again clears it.
+  - **Solo safe**: Shift-click S, or the track menu, keeps a track audible while others are soloed, such as
+    a reverb or a guide vocal. S shows a shield. It is saved with the project.
 - **ARA2 plug-ins** (#668). VST3 plug-ins that support ARA2, such as pitch and timing editors, work on
   the audio clips of a track directly: no recording into the plug-in and no playing the song through first.
   - **Edit in** in an audio clip's menu lists them and puts the picked one first in the track's chain, with

@@ -387,6 +387,11 @@ own window — see
   arms that track alone, ⌘-click arms several; **Transport ▸ Auto-arm selected track** (off by
   default) arms the instrument track you select.
   Double-click resets to the default.
+- **Solo and Mute show what is heard**, the same in the Arrangement, Mixer and Session: while something
+  is soloed, M is tinted on every track the solo silences, and a click on a tinted M clears every solo.
+  Clips that aren't heard are dimmed in the Arrangement and stay editable. Alt-click S solos a track
+  alone. **Solo safe** (Shift-click S, or the track menu; also over MCP) keeps a track audible while
+  others are soloed; saved with the project.
 - **Mixer** (**View → Mixer**, ⌘⇧M / Ctrl+Shift+M, or the toolbar's **Mixer** button after
   Automation, which reads as on while the Mixer is shown, docked or in its window): a strip
   per track in the Arrangement's order — each group, then its tracks — then the returns,
