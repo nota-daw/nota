@@ -157,6 +157,7 @@ public sealed partial class MixerView : UserControl
     {
         public int Id, Depth, Parent, ColorIndex;
         public bool IsGroup;
+        public bool Off;                           // it, or a group above it, is deactivated (specs/153)
         public string Name = "";
         public Border Strip = null!;
         public Border Outline = null!;
@@ -387,7 +388,10 @@ public sealed partial class MixerView : UserControl
         int colorIdx = ArrangementView.EffectiveColorIndex(_tracks, ti.Id);
         var c = ArrangementView.TrackBrush(colorIdx);
         var e = new StripEntry { Id = ti.Id, Depth = depth, Parent = parent, IsGroup = ti.Kind == TrackKind.Group, ColorIndex = colorIdx, Name = TrackNames.Of(_tracks, ti) };
-        var body = _compact ? CompactStrip(ti, c, returns, e) : Strip(ti, c, returns, e);
+        e.Off = _tracks.FindById(ti.Id)?.IsOff == true;
+        var top = TrackPower.Stripe(c, e.Off);
+        var body = _compact ? CompactStrip(ti, top, returns, e) : Strip(ti, top, returns, e);
+        TrackPower.DimWhenShown(body, e.Off);
         // The selection outline sits over the strip's content, so selecting never resizes it.
         e.Outline = new Border { BorderBrush = NotaPalette.Accent, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Group, IsHitTestVisible = false, IsVisible = false };
         var inner = (Control)body.Child!;
@@ -507,6 +511,7 @@ public sealed partial class MixerView : UserControl
             if (!_tracks.TryGetSnapshot(i, out var ti)) continue;
             h.Add(ti.Id); h.Add(ti.GroupId); h.Add(ti.Kind == TrackKind.Group);
             h.Add(_tracks.At(i)?.ColorIndex ?? -1);
+            h.Add(_tracks.At(i)?.IsOff == true);   // specs/153
         }
         return h.ToHashCode();
     }
@@ -568,8 +573,8 @@ public sealed partial class MixerView : UserControl
         // Follow master volume changes made elsewhere (MST, Master row, Remote, project load).
         if (GetMasterVolume?.Invoke() is { } volume && _masterDb is { } db)
         {
-            if (_masterFader is { Dragging: false } f && Math.Abs(f.Value - volume) > 1e-3) { f.SetValueExternal(volume); db.Value = LinToDb(volume); }
-            if (_masterMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - volume) > 1e-3) { mf.SetValueExternal(volume); db.Value = LinToDb(volume); }
+            if (_masterFader is { Dragging: false } f && FaderScale.Moved(f.Value, volume)) { f.SetValueExternal(volume); db.Value = LinToDb(volume); }
+            if (_masterMeterFader is { Dragging: false } mf && FaderScale.Moved(mf.Value, volume)) { mf.SetValueExternal(volume); db.Value = LinToDb(volume); }
         }
         if (_masterPan is { Dragging: false } mp && Math.Abs(mp.Pan - _mixer.MasterPan) > 1e-3) mp.SetPanExternal(_mixer.MasterPan);
         if (_masterPanBar is { Dragging: false } mpb && Math.Abs(mpb.Pan - _mixer.MasterPan) > 1e-3) mpb.Pan = _mixer.MasterPan;
@@ -597,12 +602,12 @@ public sealed partial class MixerView : UserControl
             if (!_tracks.TryGetSnapshot(i, out var ti) || !_syncs.TryGetValue(ti.Id, out var s)) continue;
             // A strip hidden by folding catches up on the first tick after it is shown again.
             if (_stripById.TryGetValue(ti.Id, out var entry) && !entry.Strip.IsVisible) continue;
-            if (s.Fader is { Dragging: false } f && Math.Abs(f.Value - ti.Volume) > 1e-3)
+            if (s.Fader is { Dragging: false } f && FaderScale.Moved(f.Value, ti.Volume))
             {
                 f.SetValueExternal(ti.Volume);
                 if (s.Db is { } db) db.Value = LinToDb(ti.Volume);
             }
-            if (s.MeterFader is { Dragging: false } mf && Math.Abs(mf.Value - ti.Volume) > 1e-3)
+            if (s.MeterFader is { Dragging: false } mf && FaderScale.Moved(mf.Value, ti.Volume))
             {
                 mf.SetValueExternal(ti.Volume);
                 if (s.Db is { } db) db.Value = LinToDb(ti.Volume);
@@ -625,7 +630,7 @@ public sealed partial class MixerView : UserControl
         bool isReturn = ti.Kind == TrackKind.Return;
         var col = new StackPanel();
 
-        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null));
+        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null, entry.Off ? id : -1));
 
         string io1 = isReturn ? Loc.T("mixer.return_in") : ti.Kind == TrackKind.Group ? Loc.T("mixer.group_in") : ti.Kind == TrackKind.Instrument ? Loc.T("mixer.midi_in") : Loc.T("mixer.in_1");
         string io2 = isReturn ? Loc.T("mixer.master")
@@ -909,7 +914,10 @@ public sealed partial class MixerView : UserControl
         };
     }
 
-    private Control Header(string name, IBrush topColor, IBrush bg, StripEntry? group = null)
+    /// <summary>Raised after a strip's power key switched its track on (specs/153).</summary>
+    public event Action? TrackActivityChanged;
+
+    private Control Header(string name, IBrush topColor, IBrush bg, StripEntry? group = null, int offTrack = -1)
     {
         // The strip header: a 3px bar in the track colour on top (muted grey for master). A group
         // strip leads with its fold triangle and, folded, ends with its hidden members' state.
@@ -921,54 +929,34 @@ public sealed partial class MixerView : UserControl
         var line = new DockPanel { Margin = new Thickness(pad, 0, pad, 0), LastChildFill = true };
         if (group is not null)
         {
-            var fold = FoldKey(group, name);
+            var fold = new MixerFoldKey(name, () => _fold?.Toggle(group.Id));
+            group.PaintFold = fold.Paint;
             DockPanel.SetDock(fold, Dock.Left);
             line.Children.Add(fold);
             var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0) };
-            group.SoloDot = Dot(NotaPalette.Solo, Loc.T("mixer.a_hidden_track_is_soloed"));
-            group.ArmDot = Dot(NotaPalette.Record, Loc.T("mixer.a_hidden_track_is_armed"));
-            group.ClipDot = Dot(NotaPalette.Danger, Loc.T("mixer.a_hidden_track_clipped_click"));
+            group.SoloDot = MixerStripParts.Dot(NotaPalette.Solo, Loc.T("mixer.a_hidden_track_is_soloed"));
+            group.ArmDot = MixerStripParts.Dot(NotaPalette.Record, Loc.T("mixer.a_hidden_track_is_armed"));
+            group.ClipDot = MixerStripParts.Dot(NotaPalette.Danger, Loc.T("mixer.a_hidden_track_clipped_click"));
             group.ClipDot.PointerPressed += (_, e) => { e.Handled = true; _clipLatched.Remove(group.Id); group.ClipDot.IsVisible = false; };
             dots.Children.Add(group.SoloDot); dots.Children.Add(group.ArmDot); dots.Children.Add(group.ClipDot);
             DockPanel.SetDock(dots, Dock.Right);
             line.Children.Add(dots);
         }
+        if (offTrack > 0)
+        {
+            var power = TrackPower.CreateKey(name, 14, () =>
+            {
+                if (TrackPower.Toggle(_tracks, [offTrack]) is null) return;
+                Refresh();
+                TrackActivityChanged?.Invoke();
+            });
+            DockPanel.SetDock(power, Dock.Left);
+            line.Children.Add(power);
+        }
         line.Children.Add(label);
         Grid.SetRow(line, 1);
         grid.Children.Add(line);
         return new Border { Height = 24, Background = bg, BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };
-    }
-
-    // A group's fold triangle: the Arrangement's disclosure glyph; click, Space or Enter folds the
-    // group in both views (GroupFold). View state — no undo step.
-    private Control FoldKey(StripEntry group, string name)
-    {
-        var glyph = new Glyph(GlyphKind.ChevronDown, 8) { Foreground = TextSecondary };
-        var key = new Border
-        {
-            Width = 12, Height = 14, Margin = new Thickness(0, 0, 3, 0), Background = Brushes.Transparent, Focusable = true,
-            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = glyph,
-        };
-        void Toggle() { if (_fold is { } f) f.Toggle(group.Id); }
-        key.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(key).Properties.IsLeftButtonPressed) return; e.Handled = true; Toggle(); };
-        key.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { e.Handled = true; Toggle(); } };
-        group.PaintFold = folded =>
-        {
-            glyph.Kind = folded ? GlyphKind.ChevronRight : GlyphKind.ChevronDown;
-            string tip = folded ? Loc.F("mixer.unfold_group", name) : Loc.F("mixer.fold_group", name);
-            ToolTip.SetTip(key, tip);
-            Avalonia.Automation.AutomationProperties.SetName(key, tip);
-        };
-        group.PaintFold(false);
-        return key;
-    }
-
-    private static Border Dot(IBrush fill, string tip)
-    {
-        const double size = 6;
-        var d = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = fill, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-        ToolTip.SetTip(d, tip);
-        return d;
     }
 
     private Control IoRow(string io1, string io2) => new Border
@@ -1152,18 +1140,8 @@ public sealed partial class MixerView : UserControl
         db = dbNum;
 
         meter = new MeterBar();   // the almanac stereo meter: 11 + 5 + 11
-        var scaleGrid = new Grid { Width = 16, RowDefinitions = new RowDefinitions("*,*,*,*") };
-        string[] marks = { "+6", "0", "−12", "−48" };
-        for (int i = 0; i < 4; i++)
-        {
-            var t = new TextBlock { Text = marks[i], FontSize = 7, Foreground = TextDisabled, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = i == 0 ? VerticalAlignment.Top : i == 3 ? VerticalAlignment.Bottom : VerticalAlignment.Center };
-            t.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
-            Grid.SetRow(t, i);
-            scaleGrid.Children.Add(t);
-        }
-
         var grid = new Grid { Height = _faderH, ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(7, 8) };
-        grid.Children.Add(scaleGrid);
+        grid.Children.Add(new FaderMarks());
         Grid.SetColumn(fader, 1); grid.Children.Add(fader);
         // Channels lettered under the meter (almanac § level meters), one letter per 11px column.
         var letters = new Grid { ColumnDefinitions = new ColumnDefinitions($"{MeterScale.ChannelW},{MeterScale.Step},{MeterScale.ChannelW}"), Margin = new Thickness(0, 3, 0, 0) };

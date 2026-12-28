@@ -66,6 +66,8 @@ internal static class PluginCard
         var devices = ctx.Devices;
         if (LoadState(devices, di) is var ls && ls != PluginLoadState.Loaded)
             return Section(LoadColumn(ctx, devices, di, info, ls));
+        // Its track was switched off (specs/153): the card gives way to the note.
+        ctx.AddDeviceRefresher(() => { if (LoadState(devices, di) == PluginLoadState.Unloaded) ctx.RequestRebuild(); });
         if (state.Mini) return new Panel { Children = { Backdrop(ctx, di), Section(InfoColumn(ctx, di, info, mini: true), filled: false) } };
 
         bool sidechain = di >= 0 && devices?.DoesAudioEffectAcceptSidechain(di) == true;
@@ -130,6 +132,7 @@ internal static class PluginCard
                 PluginLoadState.Waiting => Loc.T("device.plugin.load.waiting"),
                 PluginLoadState.Loading => Loc.T("device.plugin.load.loading"),
                 PluginLoadState.NotResponding => Loc.T("device.plugin.load.not_responding"),
+                PluginLoadState.Unloaded => Loc.T("device.plugin.load.unloaded"),
                 _ => Loc.T("device.plugin.load.failed"),
             },
             FontSize = NotaType.Body, FontWeight = FontWeight.Medium, Margin = new Thickness(0, 6, 0, 0),
@@ -147,7 +150,7 @@ internal static class PluginCard
         }
         var detail = new TextBlock
         {
-            Text = reason.Length > 0 ? reason : shown == PluginLoadState.Failed ? ""
+            Text = reason.Length > 0 ? reason : shown is PluginLoadState.Failed or PluginLoadState.Unloaded ? ""
                 : info.IsInstrument ? Loc.T("device.plugin.load.silent") : Loc.T("device.plugin.load.passes_through"),
             FontSize = NotaType.Body, Foreground = TextTertiary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0),
         };

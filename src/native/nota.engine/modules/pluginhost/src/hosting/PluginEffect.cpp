@@ -77,7 +77,38 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
 }
 
 int32_t PluginEffect::pluginLoadState() const {
-    return load_ ? static_cast<int32_t>(load_->state()) : 0;
+    if (!load_) return 0;
+    if (!resident_ && load_->state() != LoadState::Failed) return static_cast<int32_t>(LoadState::Unloaded);
+    return static_cast<int32_t>(load_->state());
+}
+
+// Only one loaded from the catalog can come back, so one handed a ready instance keeps it.
+dsp::PluginResidency PluginEffect::setPluginResident(bool resident) {
+    if (!load_) return dsp::PluginResidency::Settled;
+    if (resident != resident_) {
+        resident_ = resident;
+        if (!resident) {
+            live_.store(false, std::memory_order_release);
+            editor_.close();
+            if (!plugin_) PluginLoader::instance().hold(load_);
+        } else if (plugin_) {
+            live_.store(true, std::memory_order_release);
+            gate_.wake();
+            return dsp::PluginResidency::Restored;
+        } else {
+            PluginLoader::instance().resume(load_);
+        }
+    }
+    return !resident_ && plugin_ ? dsp::PluginResidency::ReleaseDue : dsp::PluginResidency::Settled;
+}
+
+bool PluginEffect::releasePlugin() {
+    if (resident_ || !plugin_) return false;
+    pendingState_ = plugin_->getState();
+    plugin_->setListener(nullptr);
+    plugin_.reset();
+    PluginLoader::instance().hold(load_);
+    return true;
 }
 
 int32_t PluginEffect::pluginLoadReasonCode() const {
@@ -361,6 +392,7 @@ std::shared_ptr<dsp::Device> PluginEffect::clone() const {
     const auto st = getState();
     if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
     c->setSleepMode(sleepMode());
+    if (!resident_) c->setPluginResident(false); // a copy of one that is off doesn't load either
     c->setSidechainGainDb(sidechainGainDb());
     c->setSidechainMix(sidechainMix());
     c->setSidechainSourceTrackId(sidechainSourceTrackId());

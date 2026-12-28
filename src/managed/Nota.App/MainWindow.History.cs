@@ -192,6 +192,7 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
     // the file panel, so the prompt closes first. A Save that is cancelled or fails stays put.
     private async Task<bool> ConfirmLeaveChangesAsync(string title, string message)
     {
+        if (!await Generate.LeaveAsync()) return false;
         await StopAssistantEditsAsync();
         if (!HasUnsavedChanges()) return true;
         bool named = _projectPath is not null;
