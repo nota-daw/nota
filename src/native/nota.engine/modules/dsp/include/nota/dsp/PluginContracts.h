@@ -16,6 +16,11 @@
 
 namespace nota::dsp {
 
+// A rack may collect many opaque blobs through getState(). A capture checks the
+// calling thread's generation so a failed child cannot be mistaken for a stateless device.
+NOTA_DSP_API uint64_t pluginSaveFailures() noexcept;
+NOTA_DSP_API void reportPluginSaveFailure() noexcept;
+
 class Device;
 class Instrument;
 

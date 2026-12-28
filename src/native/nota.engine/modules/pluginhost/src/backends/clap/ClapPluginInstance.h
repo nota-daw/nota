@@ -95,6 +95,7 @@ class ClapPluginInstance final : public IHostedPluginInstance {
     void setListener(IHostedPluginListener* listener) override { listener_ = listener; }
     IHostedPluginListener* listener() const noexcept override { return listener_; }
 
+    bool saveStateFailed() const override { return saveFailed_; }
     std::vector<uint8_t> getState() const override;
     void setState(const uint8_t* data, int32_t size) override { restoreState(data, size); }
     bool restoreState(const uint8_t* data, int32_t size) override;
@@ -182,7 +183,20 @@ class ClapPluginInstance final : public IHostedPluginInstance {
     uint64_t servicedBlocks_ = 0;
     bool started_ = false;
     std::atomic<bool> offline_{false};
+    mutable bool saveFailed_ = false;
     bool sleeping_ = false;
+    bool hadTransport_ = false;
+    dsp::TransportInfo lastTransport_{};
+    // Only the render thread touches this queue, including while control owns the instance.
+    static constexpr int32_t maxNotes = 4096;
+    // A block can release a full pedal backlog as well as delivering its own notes.
+    static constexpr size_t noteCapacity = 2 * maxNotes;
+    std::array<dsp::HostedMidiEvent, maxNotes> deferred_{};
+    int32_t deferredCount_ = 0;
+    std::array<bool, 16> sustain_{};
+    std::array<std::array<uint8_t, 128>, 16> held_{};
+    int32_t heldCount_ = 0;
+    void releasePedal(int16_t channel, uint32_t offset);
     std::atomic<int32_t> latency_{};
     std::atomic<double> tail_{};
     double rate_ = 44100;

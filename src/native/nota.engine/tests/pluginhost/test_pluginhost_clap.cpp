@@ -3,6 +3,7 @@
 //
 // CLAP pluginhost tests: injected mock backend without SDK coupling, editor attach/detach.
 
+#include "nota/dsp/rt/TransportInfo.h"
 #include "fixtures/FakeCatalog.h"
 #include "fixtures/HostTestHelpers.h"
 #include "fixtures/MockClapHostBackend.h"
@@ -480,6 +481,89 @@ TEST_CASE("CLAP factory loads both products independently and preserves sample o
     CHECK_FALSE(inst->restoreState(bytes.data(), 1));
     CHECK(inst->paramGet(0) == 0.25f);
 
+    SECTION("native note ports defer note-off until the matching pedal is released") {
+        const nota::dsp::HostedMidiEvent pedal[] = {{0, 3, {0x90, 60, 90}}, {1, 3, {0xb0, 64, 127}},
+            {2, 3, {0x80, 60, 0}}, {3, 3, {0xb1, 64, 0}}, {7, 3, {0xb0, 64, 0}}};
+        inst->process(channels, 2, 64, pedal, 5, nullptr);
+        CHECK(l[6] == 0.125f);
+        CHECK(l[7] == 0.0f);
+    }
+
+    SECTION("a sleeping synth receives playback start without notes") {
+        nota::dsp::TransportInfo t{};
+        inst->paramSet(1, 0.0f);
+        inst->process(channels, 2, 64, nullptr, 0, &t);
+        CHECK(l[0] == 0.0f);
+        t.isPlaying = true;
+        inst->process(channels, 2, 64, nullptr, 0, &t);
+        CHECK(l[0] == 0.125f);
+    }
+
+    auto loadProbe = [&] {
+        auto catalog = std::make_shared<nota::test::FakeCatalog>();
+        catalog->addEntry(d);
+        auto host = createPluginHost(catalog);
+        auto effect = host->createEffectById(d.identifier, 48000, 64);
+        return std::pair{std::move(host), std::move(effect)};
+    };
+
+    SECTION("a rejected patch survives another load attempt") {
+        auto [host, effect] = loadProbe();
+        REQUIRE(effect);
+        const std::vector<uint8_t> invalid{0x42};
+        effect->setState(invalid.data(), 1);
+        const auto failed = static_cast<int32_t>(nota::dsp::PluginLoadState::Failed);
+        auto waitFailed = [&] {
+            return waitLoaded(*host, [&] { return effect->pluginLoadState() == failed ? 0 : 1; });
+        };
+        REQUIRE(waitFailed());
+        CHECK(effect->getState() == invalid);
+        effect->pluginLoadAction(static_cast<int32_t>(nota::dsp::PluginLoadAction::Retry));
+        REQUIRE(waitFailed());
+        CHECK(effect->getState() == invalid);
+    }
+
+    SECTION("a refused save keeps the live effect in memory") {
+        auto [host, effect] = loadProbe();
+        REQUIRE(effect);
+        REQUIRE(waitLoaded(*host, [&] { return effect->pluginLoadState(); }));
+        effect->pluginParamSet(0, 0.0f);
+        REQUIRE(effect->setPluginResident(false) == nota::dsp::PluginResidency::ReleaseDue);
+        const auto failures = nota::dsp::pluginSaveFailures();
+        CHECK_FALSE(effect->releasePlugin());
+        CHECK(nota::dsp::pluginSaveFailures() == failures + 1);
+        effect->setPluginResident(true);
+        CHECK(effect->pluginParamGet(0) == 0.0f);
+    }
+
+    SECTION("a failed live effect can retry after the graph has retired its render") {
+        auto [host, effect] = loadProbe();
+        REQUIRE(effect);
+        REQUIRE(waitLoaded(*host, [&] { return effect->pluginLoadState(); }));
+        effect->pluginParamSet(0, 0.0f);
+        effect->pluginParamSet(1, 0.0f);
+        float input[512]{};
+        effect->process(input, 256);
+        host->servicePluginLoads();
+        REQUIRE(effect->pluginLoadState() == static_cast<int32_t>(nota::dsp::PluginLoadState::Failed));
+        const auto patch = effect->getState();
+        REQUIRE_FALSE(patch.empty());
+        effect->pluginLoadAction(static_cast<int32_t>(nota::dsp::PluginLoadAction::Retry));
+        REQUIRE(effect->setPluginResident(true) == nota::dsp::PluginResidency::ReleaseDue);
+        REQUIRE(effect->releasePlugin());
+        REQUIRE(waitLoaded(*host, [&] { return effect->pluginLoadState(); }));
+        CHECK(effect->getState() == patch);
+    }
+
+    SECTION("a rejected save is different from a missing state extension") {
+        fx->paramSet(0, 0.0f);
+        CHECK(fx->getState().empty());
+        CHECK(fx->saveStateFailed());
+        fx->paramSet(0, 0.5f);
+        CHECK_FALSE(fx->getState().empty());
+        CHECK_FALSE(fx->saveStateFailed());
+    }
+
     SECTION("a restart changes reported latency on the control thread") {
         auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
         fx->paramSet(0, 1.0f);
@@ -650,6 +734,7 @@ TEST_CASE("CLAP factory loads both products independently and preserves sample o
         REQUIRE(nsInst != nullptr);
         REQUIRE(nsInst->prepare(48000, 64));
         CHECK(nsInst->getState().empty());
+        CHECK_FALSE(nsInst->saveStateFailed());
         const uint8_t dummy[8]{};
         CHECK_FALSE(nsInst->restoreState(dummy, sizeof(dummy)));
         nsInst->process(channels, 2, 64, events, 2, nullptr);

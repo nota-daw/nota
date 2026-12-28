@@ -55,12 +55,21 @@ void ClapPluginInstance::PortBuffers::allocate(const ClapPorts& ports, int32_t f
     }
 }
 
+void ClapPluginInstance::releasePedal(int16_t channel, uint32_t offset) {
+    auto& keys = held_[static_cast<size_t>(channel)];
+    for (size_t key = 0; key < keys.size(); ++key) {
+        while (keys[key]) {
+            auto& e = events_[used_++].note;
+            e = {{sizeof e, offset, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, 0}, -1, port_, channel,
+                static_cast<int16_t>(key), 0.0};
+            --keys[key];
+            --heldCount_;
+        }
+    }
+}
+
 void ClapPluginInstance::addNotes(const dsp::HostedMidiEvent* notes, int32_t count) {
     if (port_ < 0 || !notes) return;
-    if (count > 4096) {
-        if (plugin_->reset) plugin_->reset(plugin_.get());
-        return;
-    }
     uint32_t last = 0;
     for (int32_t i = 0; i < count; ++i) {
         const auto& m = notes[i];
@@ -72,7 +81,21 @@ void ClapPluginInstance::addNotes(const dsp::HostedMidiEvent* notes, int32_t cou
             std::copy_n(m.data, m.numBytes, e.data);
         } else {
             const int status = m.data[0] & 0xf0;
-            if (m.numBytes < 3 || (status != 0x80 && status != 0x90)) continue;
+            if (m.numBytes < 3) continue;
+            const auto channel = static_cast<uint8_t>(m.data[0] & 15);
+            const auto key = m.data[1] & 127u;
+            if (status == 0xb0 && key == 64) {
+                sustain_[channel] = m.data[2] >= 64;
+                if (!sustain_[channel]) releasePedal(channel, last);
+                continue;
+            }
+            if (status != 0x80 && status != 0x90) continue;
+            if (sustain_[channel] && (status == 0x80 || !m.data[2]) && held_[channel][key] < 255 &&
+                heldCount_ < maxNotes) {
+                ++held_[channel][key];
+                ++heldCount_;
+                continue;
+            }
             auto& e = events_[used_++].note;
             const uint16_t type = status == 0x90 && m.data[2] ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF;
             e = {{sizeof e, last, CLAP_CORE_EVENT_SPACE_ID, type, 0}, -1, port_, static_cast<int16_t>(m.data[0] & 15),
@@ -90,6 +113,18 @@ void ClapPluginInstance::process(float* const* channels, int32_t num, int32_t fr
             for (int32_t i = 0; i < num; i++) std::fill_n(channels[i], frames, 0.0f);
     };
     if (suspended_.load() || busy_.test_and_set()) {
+        // Preserve order across a restart. An overflow forces a reset on the next active block.
+        if (midi && count > 0) {
+            if (count > maxNotes - deferredCount_) {
+                deferredCount_ = maxNotes + 1;
+            } else {
+                for (int32_t i = 0; i < count; ++i) {
+                    auto& event = deferred_[static_cast<size_t>(deferredCount_++)];
+                    event = midi[i];
+                    event.samplePosition = 0;
+                }
+            }
+        }
         fallback();
         return;
     }
@@ -113,10 +148,30 @@ void ClapPluginInstance::process(float* const* channels, int32_t num, int32_t fr
     }
     frames_ = static_cast<uint32_t>(frames);
     beginEvents();
-    addNotes(midi, count);
+    if (deferredCount_ > maxNotes || count > maxNotes - deferredCount_) {
+        if (p->reset) p->reset(p);
+        sleeping_ = false;
+        sustain_ = {};
+        held_ = {};
+        heldCount_ = 0;
+    } else {
+        addNotes(deferred_.data(), deferredCount_);
+        addNotes(midi, count);
+    }
+    deferredCount_ = 0;
     renderedBlocks_.fetch_add(1, std::memory_order_relaxed);
     const bool wake = wakePending_.exchange(false);
-    bool quiet = sleeping_ && !used_ && !wake && !processRequested_.load();
+    const auto& prev = lastTransport_;
+    const bool transportChanged =
+        hadTransport_ != (time != nullptr) ||
+        (time &&
+            (time->isPlaying != prev.isPlaying || time->isLooping != prev.isLooping || time->bpm != prev.bpm ||
+                time->tsNum != prev.tsNum || time->tsDenom != prev.tsDenom || time->ppqLoopStart != prev.ppqLoopStart ||
+                time->ppqLoopEnd != prev.ppqLoopEnd || time->timeInSamples != prev.timeInSamples ||
+                time->ppqPosition != prev.ppqPosition || time->timeInSeconds != prev.timeInSeconds));
+    hadTransport_ = time != nullptr;
+    if (time) lastTransport_ = *time;
+    bool quiet = sleeping_ && !transportChanged && !used_ && !wake && !processRequested_.load();
     const auto available = static_cast<uint32_t>(num);
     for (uint32_t c = 0; c < inputs_.main; c++) {
         auto* src = channels[std::min(c, available - 1)];

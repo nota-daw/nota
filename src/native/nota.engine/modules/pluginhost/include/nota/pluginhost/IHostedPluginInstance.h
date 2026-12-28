@@ -90,6 +90,7 @@ class NOTA_PLUGINHOST_API IHostedPluginInstance {
         if (auto* l = listener()) l->onGestureEnd(index);
     }
 
+    virtual bool saveStateFailed() const { return false; }
     [[nodiscard]] virtual std::vector<uint8_t> getState() const = 0;
     virtual void setState(const uint8_t* data, int32_t size) = 0;
 

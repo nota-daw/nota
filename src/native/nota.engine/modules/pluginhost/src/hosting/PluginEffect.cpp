@@ -110,13 +110,14 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
         };
     }
     if (!pendingState_.empty()) {
-        const auto state = std::exchange(pendingState_, {});
+        const auto& state = pendingState_;
         if (araWanted_) {
             restoreState(state.data(), static_cast<int32_t>(state.size()));
         } else if (!plugin_->restoreState(state.data(), static_cast<int32_t>(state.size()))) {
             dropInstance();
             return false;
         }
+        std::vector<uint8_t>().swap(pendingState_);
         refreshGateConfig(sr_);
     }
     plugin_->setListener(this);
@@ -135,6 +136,11 @@ int32_t PluginEffect::pluginLoadState() const {
 // Only one loaded from the catalog can come back, so one handed a ready instance keeps it.
 dsp::PluginResidency PluginEffect::setPluginResident(bool resident) {
     if (!load_) return dsp::PluginResidency::Settled;
+    // Detach only after the last render that could have seen the failed instance.
+    if (retryPending_) {
+        resident_ = resident;
+        return dsp::PluginResidency::ReleaseDue;
+    }
     if (resident != resident_) {
         resident_ = resident;
         if (!resident) {
@@ -153,11 +159,20 @@ dsp::PluginResidency PluginEffect::setPluginResident(bool resident) {
 }
 
 bool PluginEffect::releasePlugin() {
-    if (resident_ || !plugin_) return false;
-    pendingState_ = getState();
+    if ((resident_ && !retryPending_) || !plugin_) return false;
+    auto snapshot = getState();
+    if (plugin_->saveStateFailed()) {
+        retryPending_ = false;
+        live_.store(resident_, std::memory_order_release);
+        return false;
+    }
+    pendingState_ = std::move(snapshot);
     araKept_.clear();
     dropInstance();
-    PluginLoader::instance().hold(load_);
+    auto& loader = PluginLoader::instance();
+    loader.hold(load_);
+    retryPending_ = false;
+    if (resident_) loader.resume(load_);
     return true;
 }
 
@@ -170,7 +185,14 @@ std::string PluginEffect::pluginLoadReasonArg() const {
 }
 
 void PluginEffect::pluginLoadAction(int32_t action) {
-    if (load_) PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
+    if (!load_) return;
+    if (static_cast<LoadAction>(action) == LoadAction::TryAgain && plugin_ && !plugin_->ready()) {
+        live_.store(false, std::memory_order_release);
+        editor_.close();
+        retryPending_ = true;
+        return;
+    }
+    PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
 }
 
 void PluginEffect::setSampleRate(double sr, int32_t maxBlock) {
@@ -370,6 +392,10 @@ void PluginEffect::closeEditor() {
 std::vector<uint8_t> PluginEffect::getState() const {
     if (!plugin_) return pendingState_;
     auto state = plugin_->getState();
+    if (plugin_->saveStateFailed()) {
+        dsp::reportPluginSaveFailure();
+        return {};
+    }
     auto archives = ara_ ? ara_->document().store() : araKept_;
     return archives.empty() ? state : packAraState({std::move(state), std::move(archives)});
 }

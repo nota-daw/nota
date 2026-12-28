@@ -60,7 +60,7 @@ bool ClapPluginInstance::init(std::shared_ptr<ClapModule> module, std::string& e
     }
     controls_ = extension<clap_plugin_params_t>(CLAP_EXT_PARAMS);
     scanParams();
-    events_.resize(4096 + params_.size());
+    events_.resize(noteCapacity + params_.size());
     editor_.init(p);
     registration_->target = this;
     return true;
@@ -97,7 +97,7 @@ bool ClapPluginInstance::activate() {
     }
     in_.allocate(inputs_, maxFrames_);
     out_.allocate(outputs_, maxFrames_);
-    events_.resize(4096 + params_.size());
+    events_.resize(noteCapacity + params_.size());
     sleeping_ = false;
     if (!p->activate(p, rate_, 1, static_cast<uint32_t>(maxFrames_))) return false;
     readTiming();

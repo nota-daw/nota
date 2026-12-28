@@ -55,6 +55,7 @@ struct Writer {
 
 std::vector<uint8_t> ClapPluginInstance::getState() const {
     const auto* state = extension<clap_plugin_state_t>(CLAP_EXT_STATE);
+    saveFailed_ = false;
     if (!state || !state->save) return {};
     auto& instance = const_cast<ClapPluginInstance&>(*this);
     if (dirty_.load() || flushRequested_.load()) {
@@ -63,7 +64,10 @@ std::vector<uint8_t> ClapPluginInstance::getState() const {
     }
     Writer w;
     const clap_ostream_t stream{&w, Writer::write};
-    if (!state->save(plugin_.get(), &stream) || w.failed) return {};
+    if (!state->save(plugin_.get(), &stream) || w.failed) {
+        saveFailed_ = true;
+        return {};
+    }
     return std::move(w.data);
 }
 

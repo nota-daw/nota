@@ -14,6 +14,15 @@
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
 
 namespace nota::dsp {
+namespace {
+thread_local uint64_t saveFailures = 0;
+}
+uint64_t pluginSaveFailures() noexcept {
+    return saveFailures;
+}
+void reportPluginSaveFailure() noexcept {
+    ++saveFailures;
+}
 
 // Anchor vtables and RTTI typeinfo cleanly inside libnota_dsp across shared library boundaries.
 IPluginCatalog::~IPluginCatalog() = default;

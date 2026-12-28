@@ -106,6 +106,11 @@ int32_t PluginInstrument::pluginLoadState() const {
 // Only one loaded from the catalog can come back, so one handed a ready instance keeps it.
 dsp::PluginResidency PluginInstrument::setPluginResident(bool resident) {
     if (!load_) return dsp::PluginResidency::Settled;
+    // Detach only after the last render that could have seen the failed instance.
+    if (retryPending_) {
+        resident_ = resident;
+        return dsp::PluginResidency::ReleaseDue;
+    }
     if (resident != resident_) {
         resident_ = resident;
         if (!resident) {
@@ -124,11 +129,20 @@ dsp::PluginResidency PluginInstrument::setPluginResident(bool resident) {
 }
 
 bool PluginInstrument::releasePlugin() {
-    if (resident_ || !plugin_) return false;
-    pendingState_ = plugin_->getState();
+    if ((resident_ && !retryPending_) || !plugin_) return false;
+    auto snapshot = getState();
+    if (plugin_->saveStateFailed()) {
+        retryPending_ = false;
+        live_.store(resident_, std::memory_order_release);
+        return false;
+    }
+    pendingState_ = std::move(snapshot);
     plugin_->setListener(nullptr);
     plugin_.reset();
-    PluginLoader::instance().hold(load_);
+    auto& loader = PluginLoader::instance();
+    loader.hold(load_);
+    retryPending_ = false;
+    if (resident_) loader.resume(load_);
     return true;
 }
 
@@ -141,7 +155,14 @@ std::string PluginInstrument::pluginLoadReasonArg() const {
 }
 
 void PluginInstrument::pluginLoadAction(int32_t action) {
-    if (load_) PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
+    if (!load_) return;
+    if (static_cast<LoadAction>(action) == LoadAction::TryAgain && plugin_ && !plugin_->ready()) {
+        live_.store(false, std::memory_order_release);
+        editor_.close();
+        retryPending_ = true;
+        return;
+    }
+    PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
 }
 
 void PluginInstrument::setSampleRate(double sr) {
@@ -445,7 +466,10 @@ void PluginInstrument::closeEditor() {
 }
 
 std::vector<uint8_t> PluginInstrument::getState() const {
-    return plugin_ ? plugin_->getState() : pendingState_;
+    if (!plugin_) return pendingState_;
+    auto state = plugin_->getState();
+    if (plugin_->saveStateFailed()) dsp::reportPluginSaveFailure();
+    return state;
 }
 
 void PluginInstrument::setState(const uint8_t* data, int32_t size) {

@@ -133,6 +133,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;
+    bool retryPending_ = false;
     bool resident_ = true; // message thread: wanted in memory (specs/153)
     HostedProcessBuffer processBuffer_;
     std::unique_ptr<IHostedPluginInstance> plugin_;

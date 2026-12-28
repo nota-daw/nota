@@ -237,6 +237,8 @@ int32_t DeviceOps::devicePluginLoadState(
 bool DeviceOps::devicePluginLoadAction(int32_t trackId, int32_t deviceIndex, int32_t action) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return false;
+    // Runtime retries also need the render grace period used for unloading tracks.
+    if (action == static_cast<int32_t>(dsp::PluginLoadAction::Retry)) rt_.trackActivityUsed_ = true;
     if (deviceIndex < 0) {
         if (!t->instrument) return false;
         t->instrument->pluginLoadAction(action);

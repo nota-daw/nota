@@ -3,6 +3,7 @@
 //
 // DeviceOps — sidechain sub-sources/keys, editor state/sleep, PDC latency, and self-test.
 
+#include "nota/dsp/PluginContracts.h"
 #include "automation/AutomationOps.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
@@ -287,6 +288,7 @@ int32_t DeviceOps::getPluginState(
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return 0;
     std::vector<uint8_t> v;
+    const auto failures = dsp::pluginSaveFailures();
     auto captureState = [includeEditorPreviews](const auto& device) {
         if (!device) return std::vector<uint8_t>{};
         const auto* rack = includeEditorPreviews ? nullptr : device->asRack();
@@ -295,6 +297,7 @@ int32_t DeviceOps::getPluginState(
     if (deviceIndex < 0) v = captureState(t->instrument);
     else if (deviceIndex < static_cast<int32_t>(t->devices.size()))
         v = captureState(t->devices[static_cast<size_t>(deviceIndex)]);
+    if (failures != dsp::pluginSaveFailures()) return -1;
     if (out && cap >= static_cast<int32_t>(v.size())) std::copy(v.begin(), v.end(), out);
     return static_cast<int32_t>(v.size());
 }

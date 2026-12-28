@@ -4,6 +4,7 @@
 // RackOps — chain CRUD, clipboard copy/paste/duplicate/move, Mosaic/Grain/Sampler,
 // and chain audio/MIDI effect devices.
 
+#include "nota/dsp/PluginContracts.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "devices/DeviceTypes.h"
@@ -363,7 +364,9 @@ int32_t RackOps::chainInstrumentGetState(int32_t t, int32_t di, int32_t c, uint8
     auto* r = coreAt(t, di);
     Instrument* inst = r ? r->chainInstrument(c) : nullptr;
     if (!inst) return 0;
+    const auto failures = dsp::pluginSaveFailures();
     std::vector<uint8_t> v = inst->getState();
+    if (failures != dsp::pluginSaveFailures()) return -1;
     if (out && cap >= static_cast<int32_t>(v.size())) std::copy(v.begin(), v.end(), out);
     return static_cast<int32_t>(v.size());
 }

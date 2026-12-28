@@ -183,13 +183,14 @@ const clap_plugin_params_t params = {
         out->try_push(out, &gesture.header);
     }};
 
-const clap_plugin_state_t state = {[](P p, const clap_ostream_t* out) {
-                                       double g = self(p).gain.load();
-                                       double st = self(p).steps.load();
-                                       // Write in two chunks to exercise multi-call stream handling.
-                                       return out->write(out, &g, sizeof g) == sizeof g &&
-                                              out->write(out, &st, sizeof st) == sizeof st;
-                                   },
+const clap_plugin_state_t state = {
+    [](P p, const clap_ostream_t* out) {
+        if (!self(p).instrument && self(p).gain.load() == 0.0 && self(p).steps.load() >= 0.5) return false;
+        double g = self(p).gain.load();
+        double st = self(p).steps.load();
+        // Write in two chunks to exercise multi-call stream handling.
+        return out->write(out, &g, sizeof g) == sizeof g && out->write(out, &st, sizeof st) == sizeof st;
+    },
     [](P p, const clap_istream_t* in) {
         double g{}, st{1.0};
         if (in->read(in, &g, sizeof g) != sizeof g) return false;
@@ -254,6 +255,7 @@ clap_process_status render(P p, const clap_process_t* block) {
     auto& s = self(p);
     if (!s.started || !s.active || !block->frames_count) return CLAP_PROCESS_ERROR;
     ++s.renderCalls;
+    if (s.instrument && block->transport && (block->transport->flags & CLAP_TRANSPORT_IS_PLAYING)) s.on = true;
     const auto* in = block->in_events;
     uint32_t pos = 0;
     for (uint32_t i = 0; i < block->frames_count; i++) {
