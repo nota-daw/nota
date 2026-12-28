@@ -97,6 +97,8 @@ For 005–063 apply the [existing test review](delivery.md#existing-test-review)
 
 63 packages · 444 child tasks · [511 path assignments](ownership.tsv) · [Shared checks](delivery.md). Former T001–T127 are mapped above. The tasks below supersede T128–T139 in the same order except that debt is removed before final enforcement. The original release gates also apply to every child.
 
+Packages 064–130 bring the architecture baseline to zero first. See the [debt plan](debt-plan.md).
+
 Start only after all child reviews have passed. Re-run D1–D6, B1–B4, A1–A2, T1–T2 and G1–G3 on the integrated revision. For each local Converged result, link its package, merged SHA and verification evidence in the acceptance record.
 
 ## Phase 1 · Integrated acceptance

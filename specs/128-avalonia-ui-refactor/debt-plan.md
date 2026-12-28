@@ -1,6 +1,6 @@
 # Bring the architecture baseline to zero · #1247
 
-Proposed 2026-12-29, awaiting agreement. Continues the [delivery map](tasks.md) after package 063.
+Agreed 2026-12-29. Continues the [delivery map](tasks.md) after package 063.
 
 Packages 001–063 gave each editing rule an owner and froze the remaining debt. Parent task T001 needs an empty [baseline](../../tests/Nota.ArchitectureTests/Baseline.json). It holds 1,468 entries: 947 forbidden dependencies, 250 complex members, 228 copied blocks and 43 oversized types. These packages remove them, and #1247 stays open until 130 lands.
 
