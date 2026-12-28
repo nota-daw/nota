@@ -55,6 +55,10 @@ int32_t Engine::DeviceChain::addBuiltin(int32_t kind) {
     auto p = impl_.lock();
     return p ? p->runtime.devices().addTrackBuiltinDevice(trackId_, kind) : -1;
 }
+int32_t Engine::DeviceChain::addMissingPlugin(const std::string& identifier, const std::string& name) {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().addMissingTrackEffect(trackId_, identifier, name) : -1;
+}
 int32_t Engine::DeviceChain::addPlugin(int32_t catalogIndex) {
     auto p = impl_.lock();
     return p ? p->runtime.devices().addTrackEffectPlugin(trackId_, catalogIndex) : -1;

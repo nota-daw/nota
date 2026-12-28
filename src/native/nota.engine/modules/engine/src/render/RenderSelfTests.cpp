@@ -647,6 +647,19 @@ int32_t EngineRuntime::articulationSelfTest() {
         if (!track.sessionPlayer->maybeApply(0, 1, 0) || track.sessionPlayer->articulationReleases.count != 0)
             return 37;
     }
+    // 41: a launch's start beat belongs to that request alone (#1440). The audio thread still applying
+    // an older request leaves it for its own launch, and a follow launch after it has none.
+    {
+        SessionPlayer sp;
+        sp.requestLaunch(0, 0.0);
+        const uint64_t older = sp.request.load();
+        sp.requestLaunch(1, 0.0, false, 1.0f, 0, 4.0, 0.0);
+        if (sp.takeStartOffset(older, 4.25) != 0.0) return 41;
+        if (!sp.maybeApply(4.25, 0.01, 4.0) || sp.localBeats != 0.25) return 41;
+        if (!sp.queueIfIdle(0) || !sp.maybeApply(4.5, 0.01, 0.0) || sp.localBeats != 0.0) return 41;
+        sp.requestLaunch(1, 0.0, false, 1.0f, 0, 7.75, 8.0); // the transport loop 0-8 wrapped since
+        if (!sp.maybeApply(0.25, 0.01, 4.0) || sp.localBeats != 0.5) return 41;
+    }
     // 38: mute/solo gating flushes an old latching hold. Its obsolete release must never resume
     // after unmuting and cut a new momentary hold of the same key.
     for (bool soloGate : {false, true}) {

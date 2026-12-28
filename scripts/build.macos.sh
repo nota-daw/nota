@@ -57,6 +57,8 @@ if [ "$part" != 2 ]; then
 
   echo "==> Headless device tabs"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-tabs
+  echo "==> Headless ARA2 plug-in card, panel and menus"
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --ara
   echo "==> Headless automation menu, markers and per-track lanes"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --tempo-hand
@@ -112,6 +114,7 @@ if [ "$part" != 1 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --curves
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skins
   echo "==> Headless Mute/Solo exclusion (#419)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
   echo "==> Headless menu and palette commands"

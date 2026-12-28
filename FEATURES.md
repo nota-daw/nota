@@ -128,7 +128,7 @@ plug-ins, groups and returns sleep until they have something to play.
   - **Show playhead** (P, View menu, or the arrow the ruler shows when it is off screen) —
     scrolls the arrangement to the playhead without moving it.
   - **Launch quantize** (Q): None … 1/16 … 4 Bars — applied when launching slots and
-    scenes in Session.
+    scenes in Session, and when a Session audio take starts recording.
   - **Position**: clicking the readout toggles bars ↔ time (mm:ss.ms).
   - **DSP meter**: the share of each audio buffer the engine needs; its tooltip adds the
     CPU used by the whole Nota process, in the system monitor's scale.
@@ -1723,6 +1723,15 @@ audio effects after it keep running and keep their settings; saved with the proj
   one that couldn't load keeps its saved settings and offers **Try again**. A plugin Nota stopped
   while loading is named at the next start and comes up as "couldn't load" in projects until
   tried again.
+- **ARA2** (VST3, #668): a plug-in that supports it works on a track's audio clips directly. **Edit in** in
+  an audio clip's menu, or adding it to the track, gives it all of the track's clips. Its card has the
+  size **ARA2** with the plug-in's own editor inside; one too tall for the card opens in a panel above the
+  chain, and either can move to its own window. Edits follow clips that are moved, trimmed, split, looped,
+  copied or warped, and are saved with the project. Clips show the analysis and play as recorded until it
+  is done; export, freeze and bounce wait for it. **Convert** puts the plug-in's notes on a new MIDI track.
+  One such plug-in per track has the clips; another works as an ordinary effect.
+- **Effect plug-ins that aren't installed** keep their place and settings in the project, and load with
+  **Try again** once they are installed and scanned.
 - **Scanning** and a catalogue of installed plugins (a separate `nota-scanworker`), per-format
   scan paths in Settings — the system's standard VST3 and VST2 folders (including `VST_PATH`
   for VST2) plus Nota's `<data>/plugins/VST3` and `<data>/plugins/VST2` folders listed as

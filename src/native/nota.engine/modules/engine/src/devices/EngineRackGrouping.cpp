@@ -305,6 +305,9 @@ int32_t RackOps::groupDevices(
         if (old->instrument->kind() == 20) return -6;
     }
 
+    for (int32_t i = 0; i < fxCount; ++i) // the card an editor is in goes (specs/155)
+        old->devices[static_cast<size_t>(fxFirst + i)]->detachEditor();
+
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
     auto nt = rt_.cloneTrack(*old);
     uint64_t uid = 0;

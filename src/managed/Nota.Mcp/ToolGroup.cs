@@ -63,9 +63,15 @@ public abstract class ToolGroup(IEngineDispatch dispatch, IArrangementRefresh re
     /// holds the UI thread, so nothing attaches during it) and before writing a hosted plug-in's
     /// parameters.
     /// </summary>
-    protected async Task<int> WaitForPluginLoadsAsync(Func<int> poll)
+    protected Task<int> WaitForPluginLoadsAsync(Func<int> poll) => WaitUntilNoneAsync(poll, 10);
+
+    /// <summary>Gives the clips an ARA plug-in still analyses (specs/155) up to a minute before an export, which
+    /// would otherwise render them as recorded. Returns how many are left.</summary>
+    protected Task<int> WaitForAraClipsAsync(Func<int> poll) => WaitUntilNoneAsync(poll, 60);
+
+    private async Task<int> WaitUntilNoneAsync(Func<int> poll, double seconds)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow.AddSeconds(seconds);
         int left = await Read(poll);
         while (left > 0 && DateTime.UtcNow < until)
         {

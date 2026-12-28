@@ -600,11 +600,21 @@ bool DeviceOps::setTrackInstrumentPlugin(int32_t trackId, int32_t catalogIndex) 
 }
 
 int32_t DeviceOps::addTrackEffectPlugin(int32_t trackId, int32_t catalogIndex) {
-    auto old = rt_.findTrackAuthoring(trackId);
-    if (!old) return -1;
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    auto dev = pluginhost::sharedPluginHost().createEffect(catalogIndex, sr, kMaxBlock);
-    if (!dev) return -1;
+    if (!rt_.findTrackAuthoring(trackId)) return -1;
+    return appendTrackEffect(trackId, pluginhost::sharedPluginHost().createEffect(catalogIndex, sr, kMaxBlock));
+}
+
+int32_t DeviceOps::addMissingTrackEffect(int32_t trackId, const std::string& identifier, const std::string& name) {
+    const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
+    if (!rt_.findTrackAuthoring(trackId)) return -1;
+    return appendTrackEffect(
+        trackId, pluginhost::sharedPluginHost().createMissingEffect(identifier, name, sr, kMaxBlock));
+}
+
+int32_t DeviceOps::appendTrackEffect(int32_t trackId, std::shared_ptr<dsp::Device> dev) {
+    auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || !dev) return -1;
     auto nt = rt_.cloneTrack(*old);
     nt->devices.push_back(dev);
     const int32_t idx = static_cast<int32_t>(nt->devices.size()) - 1;

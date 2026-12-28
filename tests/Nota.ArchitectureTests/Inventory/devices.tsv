@@ -238,3 +238,8 @@ src/managed/Nota.App/DeviceCards/Rack/RackSoundFont.cs	RackSoundFont	027-rack	ad
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontImport	030-mosaic	added	verified	SoundFontImport	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontInsert	030-mosaic	added	verified	SoundFontInsert	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
 src/managed/Nota.Presentation/SoundFontInsert.cs	SoundFontLoads	030-mosaic	added	verified	SoundFontLoads	MosaicTests	specs/128-avalonia-ui-refactor/evidence/mosaic.md	retained
+src/managed/Nota.App/DeviceChainView.Ara.cs	DeviceChainView	026-device-chain	added	verified	DeviceChainView	AraChecks	specs/155-ara2-hosting/plan.md	extracted
+src/managed/Nota.App/DeviceCards/PluginEditorSlot.cs	PluginEditorSlot	026-device-chain	added	verified	PluginEditorSlot	AraChecks	specs/155-ara2-hosting/plan.md	extracted
+src/managed/Nota.App/DeviceCards/PluginEditorSlot.cs	PluginEditorSlot.Host	026-device-chain	added	verified	PluginEditorSlot.Host	AraChecks	specs/155-ara2-hosting/plan.md	extracted
+src/managed/Nota.App/DeviceChainView.Ara.cs	DeviceChainView.AraDeck	026-device-chain	added	verified	DeviceChainView.AraDeck	AraChecks	specs/155-ara2-hosting/plan.md	extracted
+src/managed/Nota.App/DeviceCards/EditorPlaces.cs	EditorPlaces	026-device-chain	added	verified	EditorPlaces	AraChecks	specs/155-ara2-hosting/plan.md	extracted

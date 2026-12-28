@@ -53,6 +53,8 @@ if ($Part -ne '2') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-patch
   Write-Host "==> Headless saved custom devices"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --saved-devices
+  Write-Host "==> Headless ARA2 plug-in card, panel and menus"
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --ara
   Write-Host "==> Headless skill downloads and approval"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skill-downloads
   Write-Host "==> Headless Generate audio panel"
@@ -115,6 +117,7 @@ if ($Part -ne '1') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --curves
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skins
   Write-Host "==> Headless Mute/Solo exclusion (#419)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
   Write-Host "==> Headless menu and palette commands"
