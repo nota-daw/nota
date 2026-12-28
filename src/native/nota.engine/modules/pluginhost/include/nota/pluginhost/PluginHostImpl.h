@@ -40,6 +40,9 @@ class NOTA_PLUGINHOST_API PluginHostImpl final : public dsp::IPluginHost {
     [[nodiscard]] std::shared_ptr<dsp::Device> createEffectById(
         const std::string& identifier, double sampleRate, int32_t maxBlock) override;
 
+    [[nodiscard]] std::shared_ptr<dsp::Device> createMissingEffect(
+        const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) override;
+
     dsp::PluginLoadsServiced servicePluginLoads() override;
     int32_t pendingPluginLoads() const override;
     void setPluginAutoloadScope(bool enabled) override;

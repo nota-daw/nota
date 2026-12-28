@@ -62,6 +62,15 @@ public sealed partial class DeviceChain
     public int AddAudioPluginIndex(int catalogIndex) =>
         NativeMethods.AddTrackEffectPlugin(Handle, _track.Id, catalogIndex);
 
+    /// <summary>Puts in a plug-in that isn't installed here: it passes audio through, keeps the state
+    /// it is given, and its Try again looks for it anew (specs/155).</summary>
+    public int AddMissingAudioPluginIndex(string pluginId)
+    {
+        // An id is format-name-file hash-unique id; the name may hold dashes itself.
+        var parts = pluginId.Split('-');
+        return NativeMethods.AddMissingTrackEffectPlugin(Handle, _track.Id, pluginId, parts.Length > 3 ? string.Join('-', parts[1..^2]) : pluginId);
+    }
+
     public void MoveAudioEffect(int fromIndex, int toIndex) => EngineException.Check(
         NativeMethods.MoveDevice(Handle, _track.Id, fromIndex, toIndex), nameof(MoveAudioEffect));
 

@@ -653,11 +653,12 @@ AudioClip ClipOps::consolidateAudioClips(const std::vector<AudioClip>& clips, do
         out.warpMode = warped->warpMode;
         if (rt_.tempoMap()) {
             out.warpBeats = e - s;
-            out.warpMarkers.push_back({0, 0});
+            auto& markers = out.warpMarkers.write();
+            markers.push_back({0, 0});
             for (const auto& node : rt_.tempoMap()->nodes)
                 if (node.beat > s && node.beat < e)
-                    out.warpMarkers.push_back({clock.samplesAtBeat(node.beat) - origin, node.beat - s});
-            out.warpMarkers.push_back({static_cast<double>(frames), e - s});
+                    markers.push_back({clock.samplesAtBeat(node.beat) - origin, node.beat - s});
+            markers.push_back({static_cast<double>(frames), e - s});
         } else
             seedNeutralWarp(out, spb, devSR);
         configureClipWarp(out, spb, devSR);

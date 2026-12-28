@@ -101,6 +101,7 @@ class DeviceOps {
     bool setTrackBuiltinInstrument(int32_t trackId, int32_t kind); // replace with a built-in synth
     bool clearTrackInstrument(int32_t trackId); // leave an instrument track without an instrument (#451)
     int32_t addTrackEffectPlugin(int32_t trackId, int32_t catalogIndex); // returns device index or -1
+    int32_t addMissingTrackEffect(int32_t trackId, const std::string& identifier, const std::string& name);
     int32_t servicePluginLoads();
     int32_t waitPluginLoads(int32_t timeoutMs);
     int32_t loadingPlugins(int32_t trackId) const;
@@ -178,6 +179,8 @@ class DeviceOps {
     bool partIdAt(int32_t sourceTrackId, int32_t index, uint64_t* part) const;
     template <typename Consumer> int32_t applySidechainKey(Consumer& c, int32_t src, uint64_t part, bool routed = true);
     void openTrackEditor(int32_t trackId, int32_t deviceIndex);
+    bool attachTrackEditor(int32_t trackId, int32_t deviceIndex, void* parentWindow, int32_t& width, int32_t& height);
+    Device* editorDevice(int32_t trackId, int32_t deviceIndex) const;
     void closeTrackEditor(int32_t trackId, int32_t deviceIndex);
     bool trackEditorOpen(int32_t trackId, int32_t deviceIndex) const;
     EditorPreview trackEditorPreview(int32_t trackId, int32_t deviceIndex) const;
@@ -261,6 +264,7 @@ class DeviceOps {
     bool recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, bool midi = false);
 
   private:
+    int32_t appendTrackEffect(int32_t trackId, std::shared_ptr<dsp::Device> dev);
     const Device* lfoPreviewEffect(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm) const;
     std::shared_ptr<Instrument> cloneInstrumentBody(const Instrument& src) const;
     bool presetSurfaceValues(int32_t trackId, int32_t surface, int32_t index, std::vector<float>& out) const;

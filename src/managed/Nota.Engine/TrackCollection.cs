@@ -21,6 +21,10 @@ public sealed partial class TrackCollection
     public int WaitForPluginLoads(int timeoutMilliseconds = 0) =>
         NativeMethods.PluginLoadsWait(_engine.Handle, timeoutMilliseconds);
 
+    /// <summary>Audio clips whose ARA plug-in still analyses them (specs/155). An export or a freeze
+    /// waits for them.</summary>
+    public int PendingAraClips => NativeMethods.AraPending(_engine.Handle);
+
     /// <summary>Changes when another project replaces the tracks and their sample ids.</summary>
     public long ProjectGeneration => _engine.ProjectGeneration;
 

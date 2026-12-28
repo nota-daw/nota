@@ -37,6 +37,7 @@ internal enum GlyphKind
     // Path kinds (24-unit grid, see Paths)
     Arrangement, Session, Modular, Keyboard, Sliders, Downloads, Star, StarFilled, Bookmark, Doc, Midi, Map, History, Sidebar, Options, Search, CaretRight, CaretDown, Levels, Gamepad, Phone, Plug, Library, Appearance, Shortcuts, MidiPort, Action, Track, Device, Preset, Patch, PatchCable, Loop, Overdub, Replace, Speaker, SpeakerMute, SpeakerLow, SpeakerHigh, Metronome, Follow, Snap, Automation, Mixer, Apple, Windows, Linux, ChainLink, Update,
     Power,                         // a track that is switched off (specs/153)
+    Ara,                           // a clip an ARA plug-in plays: three pitches and the steps between them (specs/155)
     Output, Globe,                 // Settings → Outputs and Language
     Lock, LockOpen,                // a reference (read-only) clip in the multi-clip editor, and the unlocked toggle
     Flask,                         // Settings › Experimental: features that are still being tried out
@@ -652,6 +653,7 @@ internal sealed class Glyph : Control
         [GlyphKind.Shrink] = ("M20 4 L14 10 M14 5 V10 H19 M4 20 L10 14 M5 14 H10 V19", null),
         // A row turning into a column (specs/108): a bar across the top, a bar down the left, an arc between.
         [GlyphKind.TurnGrid] = ("M3.5 3.5 h17 v4 h-17 z M3.5 11 v9.5 h4 v-9.5 z M12 12 A6 6 0 0 1 18 18 M15.5 16.5 L18 19 L20.5 16.5", null),
+        [GlyphKind.Ara] = ("M4 15 h4 M10 9 h5 M17 5 h3 M8 15 L10 9 M15 9 L17 5", null),
         [GlyphKind.ChainLink] = ("M4.066 8.428 L9.399 13.763 A3.085 3.085 0 0 0 13.763 9.399 L8.428 4.066 A3.085 3.085 0 0 0 4.066 8.428 ZM10.238 14.601 L15.572 19.933 A3.085 3.085 0 0 0 19.933 15.572 L14.601 10.238 A3.085 3.085 0 0 0 10.238 14.601 Z", null),
     }.With(CardGlyphs.Paths);
 

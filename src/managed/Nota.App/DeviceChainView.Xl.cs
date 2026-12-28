@@ -31,7 +31,10 @@ public sealed partial class DeviceChainView
     private double _xlHeight = XlHeight;
 
     /// <summary>True while the shown track has a device in XL (the panel is up).</summary>
-    public bool XlOpen => _xlIndex >= 0;
+    public bool XlOpen => PanelOpen;
+
+    // A built-in device in XL, or an ARA plug-in too tall for its card (specs/155): one at a time.
+    private bool PanelOpen => _xlIndex >= 0 || Ara.InPanel;
 
     /// <summary>The XL panel's height (the Devices panel's splitter sets it; at least
     /// <see cref="XlMinHeight"/>). Changing it refits <see cref="PreferredHeight"/>.</summary>
@@ -97,28 +100,28 @@ public sealed partial class DeviceChainView
     // Fills the panel row for the shown track and lays the view out for it.
     private void BuildXl(int count)
     {
-        _xlHost.Child = _xlIndex >= 0 ? XlPanel(_xlIndex, count) : null;
-        _xlHost.IsVisible = _xlIndex >= 0;
+        _xlHost.Child = Ara.InPanel ? Ara.Panel(Ara.Index, count) : _xlIndex >= 0 ? XlPanel(_xlIndex, count) : null;
+        _xlHost.IsVisible = PanelOpen;
         // Without XL the chain fills the view exactly as before; with it the panel takes what the
         // chain's card row leaves.
         var rows = _layout.RowDefinitions;
-        rows[0].Height = _xlIndex >= 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-        rows[0].MinHeight = _xlIndex >= 0 ? XlMinHeight : 0;
-        rows[1].Height = _xlIndex >= 0 ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        rows[0].Height = PanelOpen ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        rows[0].MinHeight = PanelOpen ? XlMinHeight : 0;
+        rows[1].Height = PanelOpen ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         FitLayoutHeight();
         UpdatePreferredHeight();
     }
 
     private void UpdatePreferredHeight()
     {
-        double h = ChainHeight + (_xlIndex >= 0 ? _xlHeight + ChainInset : 0);
+        double h = ChainHeight + (PanelOpen ? _xlHeight + ChainInset : 0);
         if (Math.Abs(h - _preferredHeight) > 0.5) { _preferredHeight = h; PreferredHeightChanged?.Invoke(); }
     }
 
     // The grid fills the view, but never below the panel's minimum plus the chain (then it scrolls).
     private void FitLayoutHeight()
     {
-        double min = _xlIndex >= 0 ? XlMinHeight + XlChainPart : 0;
+        double min = PanelOpen ? XlMinHeight + XlChainPart : 0;
         double vh = _outer.Bounds.Height;
         _layout.Height = vh > 0 ? Math.Max(vh, min) : double.NaN;
     }
@@ -145,12 +148,7 @@ public sealed partial class DeviceChainView
             IsInstrument: false, Width: double.NaN, Kind: ChainKind.Effect, HeaderExtra: extras, Height: double.NaN, Xl: true);
         var card = BuildCardShell(spec, strategy.FullBleed ? body : new Border { Padding = new Thickness(NotaSpace.DeviceInset), Child = body });
         // Cancel (Esc) in the panel (a text box that takes it keeps it) closes it.
-        card.KeyDown += (_, e) =>
-        {
-            if (e.Handled || !Nota.App.Input.Keys.Is(e, "edit.cancel")) return;
-            e.Handled = true;
-            CloseXl(index);
-        };
+        EditorPlaces.CloseOnCancel(card, () => CloseXl(index));
         return card;
     }
 
@@ -160,21 +158,12 @@ public sealed partial class DeviceChainView
     {
         var strategy = _cardFactory.Resolve(kind);
         var ctx = NewCardContext();
-        var caption = new TextBlock
-        {
-            Text = Loc.T("device.xl.open_in_xl_above"), FontSize = NotaType.Caption, Foreground = TextSecondary,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center,
-        };
-        var body = new Border { Background = Brushes.Transparent, Child = Section(caption), Cursor = new Cursor(StandardCursorType.Hand) };
-        ToolTip.SetTip(body, Loc.T("device.xl.the_editor_is_open_in"));
         // A click selects the device, so its panel is the keyboard target.
-        body.PointerPressed += (_, e) =>
+        var body = EditorPlaces.ElsewhereBody(Loc.T("device.xl.open_in_xl_above"), Loc.T("device.xl.the_editor_is_open_in"), e =>
         {
-            if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed) return;
-            e.Handled = true;
             SelectDevice(ChainKind.Effect, index, e.KeyModifiers);
             _xlHost.BringIntoView();   // in a short window the panel may be scrolled away
-        };
+        });
         var spec = new ShellSpec(
             Name: name, Subtitle: strategy.Subtitle ?? "BUILT-IN", DeviceIndex: index, Count: count, Bypassed: bypassed, Bypassable: true,
             CanMove: true, CanDelete: true, PresetKind: kind, IsInstrument: false, Width: CardLayout.MiniWidth, Kind: ChainKind.Effect,
