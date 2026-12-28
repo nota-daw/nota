@@ -55,6 +55,7 @@ Build tools and optional downloads have their own sections.
 | Signalsmith Linear and Stretch | fft.h and Stretch v1.3.2 | signalsmith-linear for FFT and linear DSP primitives, signalsmith-stretch for clip warping and pitch shift | MIT | ✅ CPM pinned tarballs, byte-identical to former snapshot |
 | Steinberg ASIO SDK | 2.3.4 (2025-10-15) | ASIO driver I/O (Windows). Uses the GPLv3 option of the proprietary / GPLv3 dual license. | **GPL-3.0** | ✅ in use — CPM pinned zip, headers only, Windows only — see note 8 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |
+| [CLAP](https://github.com/free-audio/clap/tree/1.2.11) | 1.2.11 | Native CLAP scanner, host and test probe | **MIT** | CPM, headers only. [Notice](clap-MIT.txt) |
 | Xaymar vst2sdk | v0.4.0 (2025-08-18; commit `339d4f3`) | Clean-room VST 2.x interface headers | **BSD-3-Clause** | ✅ in use — CPM release tarball, headers only — see note 9 |
 
 ### Nota Remote

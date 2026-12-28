@@ -68,6 +68,10 @@ struct PluginFormatDescriptor {
     return {PluginFormatKind::AudioUnit, "AudioUnit", "Audio Unit", false, true, false};
 }
 
+[[nodiscard]] inline PluginFormatDescriptor clapFormatDescriptor() {
+    return {PluginFormatKind::Clap, "CLAP", "CLAP", false, true, true};
+}
+
 [[nodiscard]] inline PluginFormatDescriptor vst2FormatDescriptor() {
     return {PluginFormatKind::Vst2, "VST2", "VST2", false, true, true};
 }
@@ -106,6 +110,7 @@ struct PluginDescriptor {
     int32_t numOutputChannels = 0;
     bool hasSharedContainer = false;
     bool hasAra = false; // can work on a track's audio clips (specs/155)
+    int64_t scanStampMs = 0;
 };
 
 struct PluginScanProgress {
@@ -118,6 +123,7 @@ struct PluginScanProgress {
 struct PluginLoadsServiced {
     int32_t changed = 0;
     int32_t attached = 0;
+    bool latencyChanged = false;
 };
 
 struct HostedPluginFactory {

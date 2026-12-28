@@ -10,7 +10,7 @@
 #include "model/Track.h"
 #include "model/MidiClip.h"
 #include "model/Graph.h"
-#include "core/TempoMap.h"
+#include "render/RenderTypes.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -18,7 +18,6 @@
 #include <atomic>
 #include <cstring>
 #include <cmath>
-#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -289,12 +288,22 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
     nt->editLink = src.editLink;
     nt->active = src.active;
     nt->off = src.off;
-    nt->instrument = rt_.devices().cloneInstrument(src);
-    if (nt->instrument && src.instrument) nt->instrument->setBypassed(src.instrument->bypassed());
-    for (auto& m : src.midiEffects)
-        if (auto nm = rt_.devices().cloneMidiDevice(*m)) nt->midiEffects.push_back(nm);
-    for (auto& d : src.devices)
-        if (auto nd = rt_.devices().cloneDevice(*d)) nt->devices.push_back(nd);
+    // Automation and routing refer to device slots. A partial chain would point at the wrong devices.
+    if (src.instrument) {
+        nt->instrument = rt_.devices().cloneInstrument(src);
+        if (!nt->instrument) return nullptr;
+        nt->instrument->setBypassed(src.instrument->bypassed());
+    }
+    for (const auto& m : src.midiEffects) {
+        auto copy = rt_.devices().cloneMidiDevice(*m);
+        if (!copy) return nullptr;
+        nt->midiEffects.push_back(std::move(copy));
+    }
+    for (const auto& d : src.devices) {
+        auto copy = rt_.devices().cloneDevice(*d);
+        if (!copy) return nullptr;
+        nt->devices.push_back(std::move(copy));
+    }
     // Warped clips must not share a stretcher across tracks — rebuild per clip.
     const double spb = rt_.transport_.samplesPerBeat(), devSR = rt_.transport_.sampleRate();
     bool hasWarped = false;
@@ -315,6 +324,7 @@ int32_t TrackOps::duplicateTrack(int32_t trackId) {
     if (!src || src->type() == TrackType::Return || trackId == kMasterTrackId) return -1;
     const int32_t newId = rt_.nextTrackId_++;
     auto nt = deepCloneTrack(*src, newId);
+    if (!nt) return -1;
 
     // Insert the copy right after the source (new snapshot; checkpoints undo).
     auto g = std::make_shared<Graph>();
@@ -337,11 +347,7 @@ int32_t TrackOps::addTrackLike(int32_t trackId) {
     if (!src || src->type() == TrackType::Return || src->type() == TrackType::Group) return -1;
     const int32_t newId = rt_.nextTrackId_++;
     auto nt = deepCloneTrack(*src, newId, /*withContent=*/false); // publish sizes the Session slots, all empty
-    // The source's clips move onto this track, so it must sound the same: refuse it when the
-    // instrument or any device didn't copy (a plugin that won't load a second instance).
-    if (static_cast<bool>(src->instrument) != static_cast<bool>(nt->instrument) ||
-        src->midiEffects.size() != nt->midiEffects.size() || src->devices.size() != nt->devices.size())
-        return -1;
+    if (!nt) return -1;
     nt->setGroupId(-1);
     nt->setArmed(false);
     nt->name.clear();
@@ -621,6 +627,7 @@ std::vector<int32_t> TrackOps::insertTrackClones(
     for (auto& s : src) {
         if (s->type() == TrackType::Return) continue; // return-bus identity can't be duplicated
         auto nt = deepCloneTrack(*s, remap[s->id()]);
+        if (!nt) return {};
         auto it = remap.find(s->groupId());
         nt->setGroupId(it != remap.end() ? it->second : keepParent ? s->groupId() : rootParent);
         if (auto output = remap.find(s->mainOutput()); output != remap.end()) nt->setMainOutput(output->second);
@@ -717,7 +724,11 @@ bool TrackOps::copyTracks(const int32_t* ids, int32_t n) {
     if (set.empty()) return false;
     std::vector<std::shared_ptr<Track>> clip;
     clip.reserve(set.size());
-    for (auto& t : set) clip.push_back(deepCloneTrack(*t, t->id())); // source id kept for re-linking
+    for (const auto& t : set) {
+        auto copy = deepCloneTrack(*t, t->id()); // source id kept for re-linking
+        if (!copy) return false;
+        clip.push_back(std::move(copy));
+    }
     trackClipboard_ = std::move(clip);
     trackClipboardBpm_ = rt_.authoring_->flatLayoutBpm();
     return true;

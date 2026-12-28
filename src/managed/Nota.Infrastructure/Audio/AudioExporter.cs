@@ -12,12 +12,18 @@ namespace Nota.Infrastructure;
 /// offline to WAV / FLAC / MP3 (the format rides on the request). Runs with the
 /// audio backend stopped (exclusive engine access) and restarts it afterwards;
 /// the caller suspends the UI clock first.</summary>
-public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
+public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? runOnMainThread = null) : IAudioExporter
 {
     private const int Chunk = 8192; // must stay <= engine kMaxBlock
 
     // −1 dBTP normalize target (true-peak ceiling), as a linear amplitude.
     private const float NormalizeTarget = 0.8912509f; // 10^(-1/20)
+
+    private void RunOnMain(Action action)
+    {
+        if (runOnMainThread is not null) runOnMainThread(action);
+        else action();
+    }
 
     public void ExportMaster(ExportRequest r, IProgress<double>? progress = null)
     {
@@ -34,7 +40,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
 
         try
         {
-            engine.SetOfflineRender(true, sr);
+            RunOnMain(() => engine.SetOfflineRender(true, sr));
             bool firstOverall = true;
             if (r.Normalize)
             {
@@ -90,7 +96,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
         try
         {
             Directory.CreateDirectory(r.Path);
-            engine.SetOfflineRender(true, sr);
+            RunOnMain(() => engine.SetOfflineRender(true, sr));
             bool firstOverall = true;
             // Normalize applies one shared make-up gain (from the full-mix true peak) to every
             // stem, so the stems still sum to a −1 dBTP master and keep their relative balance.
@@ -150,6 +156,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
                 int m = (int)Math.Min(Chunk, remaining);
                 if (firstOverall) { engine.RenderOffline(buf, m, sr); firstOverall = false; } // sets export SR
                 else engine.RenderOffline(buf, m, null);
+                RunOnMain(() => engine.ServicePluginLoads());
                 sink.Write(buf, m);
                 remaining -= m;
                 done += m;
@@ -194,6 +201,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
             int m = (int)Math.Min(Chunk, remaining);
             if (firstOverall) { engine.RenderOffline(buf, m, sr); firstOverall = false; }
             else engine.RenderOffline(buf, m, null);
+            RunOnMain(() => engine.ServicePluginLoads());
             scanner.Feed(buf, m);
             wav.WriteFrames(buf, m);
             remaining -= m;
@@ -274,6 +282,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
             int m = (int)Math.Min(Chunk, remaining);
             if (firstOverall) { engine.RenderOffline(buf, m, sr); firstOverall = false; } // sets export SR
             else engine.RenderOffline(buf, m, null);
+            RunOnMain(() => engine.ServicePluginLoads());
             scanner.Feed(buf, m);
             remaining -= m;
             done += m;
@@ -358,20 +367,23 @@ public sealed class AudioExporter(Nota.Engine.Engine engine) : IAudioExporter
         engine.Transport.SetMetronome(r.RestoreMetronome);
         // Resume live audio at the device sample rate — only if it was live: an engine that
         // was never started (headless, no output device) has nothing to resume.
-        if (wasRunning)
+        RunOnMain(() =>
         {
-            try
+            if (wasRunning)
             {
-                engine.Audio.Start();
+                try
+                {
+                    engine.Audio.Start();
+                }
+                finally
+                {
+                    if (!engine.Audio.IsRunning) engine.SetOfflineRender(false);
+                }
             }
-            finally
+            else
             {
-                if (!engine.Audio.IsRunning) engine.SetOfflineRender(false);
+                engine.SetOfflineRender(false);
             }
-        }
-        else
-        {
-            engine.SetOfflineRender(false);
-        }
+        });
     }
 }
