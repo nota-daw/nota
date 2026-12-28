@@ -84,6 +84,9 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
     int32_t pluginParamIndexOfId(const std::string& id) const override { return macroParamIndexOfId(id); }
 
     std::vector<uint8_t> getState() const override { return serialize(); }
+    bool tryGetState(std::vector<uint8_t>& out, bool includeEditorPreviews = true) const override {
+        return trySerialize(out, includeEditorPreviews);
+    }
     void setState(const uint8_t* data, int32_t size) override {
         deserialize(data, size);
         ensureChainBlockCapacity(arena_.capacityFrames());

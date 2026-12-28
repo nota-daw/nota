@@ -37,6 +37,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - A warped clip is stretched by the plug-in when it can; the Warp section says so.
   - **Convert** in the clip menu can put the notes the plug-in found on a new MIDI track.
   - Edits are saved with the project.
+- **CLAP plug-ins** — scan installed instruments and effects in **Settings → Plug-ins → CLAP**,
+  open their native editors, automate controls and recall their settings with the project. (#75)
 - **Generate audio** (#1527). A new panel makes loops, melodies and vocals from a description, on
   this computer, and places them in time and in key: the sparkle button in the toolbar, View →
   Generate audio or the command palette. A key can be set for it in Settings → Shortcuts.

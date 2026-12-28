@@ -134,7 +134,6 @@ class DeviceOps {
     int32_t deviceScope(int32_t trackId, int32_t deviceIndex, float* out, int32_t maxSamples) const;
     void deviceAction(int32_t trackId, int32_t deviceIndex, int32_t id, int32_t iarg, float farg);
     int32_t deviceLayerWave(int32_t trackId, int32_t deviceIndex, int32_t layer, float* out, int32_t maxSamples) const;
-    int32_t deviceGetState(int32_t trackId, int32_t deviceIndex, uint8_t* out, int32_t cap) const;
     void deviceSetState(int32_t trackId, int32_t deviceIndex, const uint8_t* data, int32_t size);
     bool deviceLoadFile(int32_t trackId, int32_t deviceIndex, const std::string& path);
     std::string deviceText(int32_t trackId, int32_t deviceIndex, int32_t id) const;

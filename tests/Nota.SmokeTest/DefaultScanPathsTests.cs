@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Default plugin scan paths (nota-daw/nota#622), against the real engine:
-// - Contract: VST3 OS defaults are absolute and unique, unknown formats report none.
+// - Contract: file-based OS defaults are absolute and unique, unknown formats report none.
 // - Fresh profile: an empty data dir is seeded with the OS defaults on first load.
 // - Roundtrip: removing a default and restoring it keeps user folders, no dupes.
 // - Upgrade: a pre-feature list gains the defaults once, order kept; removals stay
@@ -30,11 +30,10 @@ internal static class DefaultScanPathsTests
     public static IEnumerable<(bool Ok, string Label)> RunContract()
     {
         var fmts = PluginHost.GetFormats();
-        yield return (fmts.Any(f => f.Id == "VST3" && f.IsFileBased) && fmts.Any(f => f.Id == "VST2" && f.IsFileBased),
-            $"host registry reports VST3 and VST2 as file-based formats ({fmts.Count} total)");
-
-        foreach (var fmt in new[] { "VST3", "VST2" })
+        foreach (var fmt in new[] { "VST3", "VST2", "CLAP" })
         {
+            yield return (fmts.Any(f => f.Id == fmt && f.IsFileBased),
+                $"host registry reports {fmt} as a file-based format ({fmts.Count} total)");
             int n = PluginHost.GetDefaultScanPathCount(fmt);
             yield return (n >= 1, $"{fmt} reports {n} OS default scan folder(s)");
             var paths = Enumerable.Range(0, n).Select(i => PluginHost.GetDefaultScanPath(fmt, i)).ToList();
@@ -45,11 +44,11 @@ internal static class DefaultScanPathsTests
             yield return (PluginHost.GetDefaultScanPath(fmt, -1) is null && PluginHost.GetDefaultScanPath(fmt, n) is null,
                 $"…and {fmt} out of range returns null");
         }
-        yield return (PluginHost.GetDefaultScanPathCount("CLAP") == 0
-                      && PluginHost.GetDefaultScanPath("CLAP", 0) is null
-                      && PluginHost.RestoreDefaultScanPaths("CLAP") == 0
+        yield return (PluginHost.GetDefaultScanPathCount("UNKNOWN") == 0
+                      && PluginHost.GetDefaultScanPath("UNKNOWN", 0) is null
+                      && PluginHost.RestoreDefaultScanPaths("UNKNOWN") == 0
                       && PluginHost.GetDefaultScanPathCount(null!) == 0,
-            "an unknown format (CLAP today) reports no defaults");
+            "an unknown format reports no defaults");
     }
 
     // ---- T011 + T014: seed state, list-level roundtrip (no scans) -----------------------
@@ -106,24 +105,25 @@ internal static class DefaultScanPathsTests
                       && File.Exists(Path.Combine(home, "scanpaths-vst2.txt")),
             "VST2 scan folders persist separately without altering VST3");
 
-        // Nota's per-format appdata folders (<data>/plugins/VST3 & <data>/plugins/VST2): created
-        // at startup unless removed by the user, and restored on "Restore defaults".
+        // A removed per-format appdata folder stays removed across startup.
         var store = new PluginStore(Path.Combine(home, "plugins"));
         PluginStoreScanPaths.Ensure(store);
-        var vst2UserDir = store.PluginsDirFor("VST2")!;
-        var ensuredVst2 = Enumerable.Range(0, PluginHost.GetScanPathCount("VST2")).Select(i => PluginHost.GetScanPath("VST2", i)!).ToList();
-        int vst2UserIdx = ensuredVst2.IndexOf(vst2UserDir);
-        bool vst2CreatedAndAdded = Directory.Exists(vst2UserDir) && vst2UserIdx >= 0;
-        PluginHost.RemoveScanPath("VST2", vst2UserIdx);
-        PluginStoreScanPaths.Ensure(store);
-        bool vst2StaysRemoved = !Enumerable.Range(0, PluginHost.GetScanPathCount("VST2")).Select(i => PluginHost.GetScanPath("VST2", i)).Contains(vst2UserDir)
-                                && PluginHost.IsScanPathRemoved("VST2", vst2UserDir);
-        int vst2RestoredCount = PluginStoreScanPaths.RestoreDefaults(store, "VST2");
-        bool vst2Restored = vst2RestoredCount >= 1
-                            && Enumerable.Range(0, PluginHost.GetScanPathCount("VST2")).Select(i => PluginHost.GetScanPath("VST2", i)).Contains(vst2UserDir)
-                            && !PluginHost.IsScanPathRemoved("VST2", vst2UserDir);
-        yield return (vst2CreatedAndAdded && vst2StaysRemoved && vst2Restored,
-            "appdata plugins/VST2 default folder is created, stays removed across restarts, and returns on restore");
+        foreach (string format in new[] { "VST2", "CLAP" })
+        {
+            var userDir = store.PluginsDirFor(format)!;
+            int FolderIndex() => Enumerable.Range(0, PluginHost.GetScanPathCount(format))
+                .FirstOrDefault(i => PluginHost.GetScanPath(format, i) == userDir, -1);
+
+            int index = FolderIndex();
+            bool created = Directory.Exists(userDir) && index >= 0;
+            if (index >= 0) PluginHost.RemoveScanPath(format, index);
+            PluginStoreScanPaths.Ensure(store);
+            bool staysRemoved = FolderIndex() < 0 && PluginHost.IsScanPathRemoved(format, userDir);
+            int restoredCount = PluginStoreScanPaths.RestoreDefaults(store, format);
+            bool restored = restoredCount >= 1 && FolderIndex() >= 0 && !PluginHost.IsScanPathRemoved(format, userDir);
+            yield return (created && staysRemoved && restored,
+                $"appdata plugins/{format} default folder is created, stays removed across restarts, and returns on restore");
+        }
     }
 
     // ---- T017/T030: upgrade a pre-feature list; removals stay removed ------------------
