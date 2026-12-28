@@ -283,7 +283,7 @@ internal static class ExternalRefreshChecks
         check(Math.Abs(vm.Transport.MasterVolume - 0.5) < 1e-3, $"the master volume follows a tool ({vm.Transport.MasterVolume:0.00})");
 
         // ---- off at startup: nothing runs and nothing calls back
-        var remote = services.GetRequiredService<RemoteService>();
+        var remote = services.GetRequiredService<IPhoneRemote>();
         var mcp = services.GetRequiredService<IToolServer>();
         int changed = 0;
         void Changed() => changed++;
@@ -305,15 +305,14 @@ internal static class ExternalRefreshChecks
         check(changed == 1 && news == "arrangement×1", $"a phone comes or goes: {news}");
 
         // ---- closed: nothing is left to call
-        dynamic hub = typeof(RemoteService).GetProperty("Hub")!.GetValue(remote)!;   // by name, as above
         remote.RaiseChanged();   // posted, but not run yet
         typeof(MainWindow).GetField("_closeConfirmed", Private)!.SetValue(window, true);
         counts.Clear();
         window.Close();
         pump();
         check(counts.Count == 0, $"news that arrives as the window closes refreshes nothing ({string.Join(" ", counts.Keys)})");
-        string late = After(() => { outside.Refresh(); remote.RaiseChanged(); hub.Tick(); });
-        check(late == "" && (object?)hub.Host is null, $"later news refreshes nothing ({late})");
+        string late = After(() => { outside.Refresh(); remote.RaiseChanged(); remote.Tick(); });
+        check(late == "" && remote.Host is null, $"later news refreshes nothing ({late})");
         foreach (var name in new[] { "_scriptEventsTick", "_midiToolsTick" })
             check(typeof(MainWindow).GetField(name, Private)?.GetValue(window) is not DispatcherTimer { IsEnabled: true }, $"{name} is stopped");
         var left = WindowBindingChecks.Attached(window, vm);
@@ -340,9 +339,10 @@ internal static class ExternalRefreshChecks
         for (long end = Environment.TickCount64 + ms; Environment.TickCount64 < end; Thread.Sleep(20)) pump();
     }
 
-    private static void NetworkMoved(RemoteService remote)
+    private static void NetworkMoved(IPhoneRemote remote)
     {
-        var handler = typeof(RemoteService).GetMethod("OnNetworkChanged", Private)!;
+        // By name: this suite does not reference Nota.Remote (EngineInteropBoundary).
+        var handler = remote.GetType().GetMethod("OnNetworkChanged", Private)!;
         handler.Invoke(remote, new object?[handler.GetParameters().Length]);
     }
 

@@ -184,7 +184,9 @@ public partial class App : Avalonia.Application
         });
         services.AddSingleton<ICustomDeviceEditing>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
         services.AddSingleton<ISavedDevices>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
-        services.AddSingleton<RemoteService>();
+        services.AddSingleton<Nota.Application.Remote.IPhoneRemote>(sp => new Nota.Remote.RemoteService(
+            sp.GetRequiredService<Nota.Engine.Engine>(), sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogSink>(),
+            System.IO.Path.Combine(NotaPaths.SubDir("remote"), "trusted.json")));
         // Presentation.
         services.AddSingleton(sp =>
         {

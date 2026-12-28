@@ -61,7 +61,7 @@ public sealed record RemoteControllerFocus(
 
 /// <summary>The app side of Nota Remote: everything that lives above the engine (the transport
 /// view-model, MIDI Learn, the arrangement's sections, track colours, redraws). Implemented by
-/// Nota.App. Every member is called on the UI thread, from the hub's Tick.</summary>
+/// Nota.App. Every member is called on the UI thread, from <see cref="IPhoneRemote.Tick"/>.</summary>
 public interface IRemoteHost
 {
     /// <summary>Editable notes on one track. A negative articulation means mixed.</summary>

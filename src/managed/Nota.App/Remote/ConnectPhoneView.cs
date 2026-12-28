@@ -20,14 +20,14 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application;
-using Nota.Remote;
+using Nota.Application.Remote;
 using Nota.Application.Localization;
 
 namespace Nota.App;
 
 internal sealed class ConnectPhoneView : Border
 {
-    private readonly RemoteService _remote;
+    private readonly IPhoneRemote _remote;
     private readonly ISettingsService _settings;
     private readonly Nota.Engine.TrackCollection _tracks;
     private readonly Func<int, IBrush> _trackColor;
@@ -38,7 +38,7 @@ internal sealed class ConnectPhoneView : Border
     private Arc? _ring;
     private string _lastDevices = "";
 
-    public ConnectPhoneView(RemoteService remote, ISettingsService settings, Nota.Engine.TrackCollection tracks, Func<int, IBrush> trackColor)
+    public ConnectPhoneView(IPhoneRemote remote, ISettingsService settings, Nota.Engine.TrackCollection tracks, Func<int, IBrush> trackColor)
     {
         _remote = remote;
         _settings = settings;
@@ -62,7 +62,7 @@ internal sealed class ConnectPhoneView : Border
         if (!_timer.IsEnabled) return;   // closed meanwhile
         // The code rotating or a phone's latency moving only updates text; a phone coming or
         // going, or the network's addresses changing (a cable plugged in), rebuilds.
-        string sig = string.Join("|", _remote.Hub.Devices.Select(d => $"{d.ConnectionId}:{d.Name}:{d.TrackId}")) + ";" + LinksSig();
+        string sig = string.Join("|", _remote.Devices.Select(d => $"{d.ConnectionId}:{d.Name}:{d.TrackId}")) + ";" + LinksSig();
         if (sig != _lastDevices || _qr is null != !_remote.Running) Build();
         else Tick();
     });
@@ -123,7 +123,7 @@ internal sealed class ConnectPhoneView : Border
         Grid.SetColumn(info, 1); top.Children.Add(info);
         _body.Children.Add(top);
 
-        var devices = _remote.Hub.Devices;
+        var devices = _remote.Devices;
         _lastDevices = string.Join("|", devices.Select(d => $"{d.ConnectionId}:{d.Name}:{d.TrackId}")) + ";" + LinksSig();
         if (devices.Count > 0)
         {
@@ -163,7 +163,7 @@ internal sealed class ConnectPhoneView : Border
         x.PointerEntered += (_, _) => x.Background = NotaPalette.SurfaceHover;
         x.PointerExited += (_, _) => x.Background = Brushes.Transparent;
         int conn = d.ConnectionId;
-        x.PointerPressed += (_, e) => { if (e.GetCurrentPoint(x).Properties.IsLeftButtonPressed) { _remote.Hub.Disconnect(conn); e.Handled = true; } };
+        x.PointerPressed += (_, e) => { if (e.GetCurrentPoint(x).Properties.IsLeftButtonPressed) { _remote.Disconnect(conn); e.Handled = true; } };
 
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 10, Height = 46, Margin = new Thickness(18, 0) };
         g.Children.Add(sig);
@@ -178,11 +178,11 @@ internal sealed class ConnectPhoneView : Border
     private void Tick()
     {
         if (_code is null || _left is null || _ring is null || _qr is null) return;
-        _code.Text = _remote.Pairing.Code;
+        _code.Text = _remote.Code;
         _qr.Text = _remote.QrText;
-        var left = _remote.Pairing.CodeRemaining;
+        var left = _remote.CodeRemaining;
         _left.Text = $"{(int)left.TotalMinutes}:{left.Seconds:00}";
-        _ring.SweepAngle = 360 * left.TotalSeconds / RemotePairing.CodeLifetime.TotalSeconds;
+        _ring.SweepAngle = 360 * left.TotalSeconds / _remote.CodeLifetime.TotalSeconds;
     }
 
     // The addresses and the interface chosen for the QR: a change to either rebuilds.
