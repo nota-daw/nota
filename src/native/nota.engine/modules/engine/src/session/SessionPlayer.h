@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace nota::detail {
@@ -39,6 +40,7 @@ class SessionPlayer {
         return (static_cast<uint64_t>(serial & 0xFFu) << 56) |
                (static_cast<uint64_t>(static_cast<uint32_t>(gen) & kGenMask) << 32) | static_cast<uint32_t>(slot);
     }
+    static constexpr uint64_t kId = ~0xFFFFFFFFull; // a request's identity: generation + serial, not its slot
     static constexpr int32_t slotOf(uint64_t r) { return static_cast<int32_t>(static_cast<uint32_t>(r)); }
     static constexpr int32_t genOf(uint64_t r) { return static_cast<int32_t>((r >> 32) & kGenMask); }
     std::atomic<uint32_t> serial{0};
@@ -54,7 +56,15 @@ class SessionPlayer {
     std::atomic<double> pendingQuant{-1.0}; // <0 = the global launch quantum
     std::atomic<bool> pendingLegato{false}; // keep the loop position across the switch
     std::atomic<float> pendingGain{1.0f};   // launch-velocity gain for the incoming slot
-    std::atomic<int32_t> repeatSlot{-1};    // Repeat mode: retrigger this slot every quantum while held
+    // An unquantized launch whose clip belongs on an earlier beat (a finished fixed-length take, whose
+    // end is only seen on the next poll, #1440): the beat its start sits on, and the length of the
+    // loop the transport runs in (0 = none). They belong to one request, startRequest (its generation
+    // and serial; kIdle = none): any other request — a newer one, a follow, a Repeat — starts its clip
+    // where it applies, and consuming it leaves them alone.
+    std::atomic<double> pendingStartBeat{0.0};
+    std::atomic<double> pendingLoopBeats{0.0};
+    std::atomic<uint64_t> startRequest{kIdle};
+    std::atomic<int32_t> repeatSlot{-1}; // Repeat mode: retrigger this slot every quantum while held
     // #480: the generation of the last scene-launch request that applied, so the engine can tell a
     // scene launch that started from one that was cancelled or replaced. Only scene requests write
     // it: a clip follow or a direct launch applying afterwards must not erase that proof before the
@@ -91,7 +101,11 @@ class SessionPlayer {
         followHeld = false;
     }
 
-    void requestLaunch(int32_t slot, double quant = -1.0, bool legato = false, float g = 1.0f, int32_t gen = 0);
+    void requestLaunch(int32_t slot, double quant = -1.0, bool legato = false, float g = 1.0f, int32_t gen = 0,
+        double startBeat = std::numeric_limits<double>::quiet_NaN(), double loopBeats = 0.0);
+    // Audio thread: how far into its clip the consumed request `r`, applying at `beat`, starts (0
+    // without a start beat of its own).
+    double takeStartOffset(uint64_t r, double beat);
     // quant < 0: the global launch quantum; >= 0: a scene launch's own (a landing rule, #481).
     void requestStop(int32_t gen = 0, double quant = -1.0) {
         repeatSlot.store(-1, std::memory_order_relaxed);
@@ -120,7 +134,6 @@ class SessionPlayer {
     // stays, while a row insert / move that renumbered the request's slot (remapPlayers) does not
     // make it a different request.
     bool withdraw(uint64_t target) {
-        constexpr uint64_t kId = ~0xFFFFFFFFull;
         uint64_t r = request.load();
         while ((r & kId) == (target & kId) && slotOf(r) != kNone)
             if (request.compare_exchange_weak(r, kIdle)) {
