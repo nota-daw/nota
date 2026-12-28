@@ -89,8 +89,10 @@ struct AudioClip {
     // Off => varispeed via pitchSemitones (above).
     bool warpEnabled = false;
     WarpMode warpMode = WarpMode::Complex;
-    double warpBeats = 0.0;              // full warped material length (beats) = last marker's beat
-    std::vector<WarpMarker> warpMarkers; // source↔beat anchors (≥2 when warped)
+    double warpBeats = 0.0; // full warped material length (beats) = last marker's beat
+    // source↔beat anchors (≥2 when warped). The clip's copies share them until one is written, so
+    // that an edit doesn't allocate them again for every clip of the track.
+    CowSlice<WarpMarker> warpMarkers;
     // Warp off keeps the markers (#310) so turning it back on restores them. They stay valid
     // only for the unwarped region they were made for: a split or trim with warp off moves
     // the region, and re-enabling then seeds fresh markers instead. -1 = no off-state stamp.
@@ -141,7 +143,7 @@ struct AudioClip {
         double originalStartBeat, double flatBpm, double startSeconds, double endSeconds) const {
         return std::make_shared<const RetainedTiming>(RetainedTiming{std::move(map), originalStartBeat, flatBpm,
             startSeconds, endSeconds, sample.get(), sourceOffsetFrames, lengthFrames, pitchSemitones, warpEnabled,
-            warpPlayStart, warpPlayEnd, warpBeats, warpMarkers});
+            warpPlayStart, warpPlayEnd, warpBeats, warpMarkers.read()});
     }
     bool retainedGeometryChanged() const {
         const auto* t = retainedTiming.get();
@@ -149,7 +151,7 @@ struct AudioClip {
                         t->sourceOffsetFrames != sourceOffsetFrames || t->lengthFrames != lengthFrames ||
                         t->pitchSemitones != pitchSemitones || t->warpEnabled != warpEnabled ||
                         t->warpPlayStart != warpPlayStart || t->warpPlayEnd != warpPlayEnd ||
-                        t->warpBeats != warpBeats || t->markers != warpMarkers);
+                        t->warpBeats != warpBeats || t->markers != warpMarkers.read());
     }
     const std::shared_ptr<const class TempoMap>& warpTimingMap(
         const std::shared_ptr<const class TempoMap>& projectMap) const {

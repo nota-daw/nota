@@ -678,7 +678,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                 const auto* cache = c.tempoWarpCache();
                 if (cache && c.tempoWarp->map == map && cache->devSR == transport_.sampleRate() &&
                     c.tempoWarp->startBeat == c.warpTimingStart() && c.tempoWarp->reversed == c.reversed &&
-                    cache->inputs.sample == c.sample.get() && cache->inputs.markers == c.warpMarkers &&
+                    cache->inputs.sample == c.sample.get() && cache->inputs.markers == c.warpMarkers.read() &&
                     cache->inputs.playStart == c.warpPlayStart && cache->inputs.playEnd == c.warpPlayEndEff() &&
                     cache->inputs.pitch == c.pitchSemitones && cache->inputs.mode == c.warpMode)
                     continue;

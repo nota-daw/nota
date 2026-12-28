@@ -75,6 +75,7 @@ Found in the review of the pull request and checked in `--ara`, `--ara-window` o
 - An export could start while a plug-in that had just loaded was still analysing.
 - Where an editor can't be cut to its place, one too large for it stayed hidden.
 - On macOS the transport keys didn't reach Nota while an editor in the card had the focus. Only built there, not tried.
+- Splitting a warped clip took 2.9 % more instructions than before (perf gate, `edit-warp-split`; the limit is 1 %): each clip has one more link to copy. The copies of a clip now share their warp markers instead of allocating them again, which saves more than the link costs.
 - A plug-in moved from an audio track to the master, a bus or an instrument track, or into a rack, kept the role of playing clips.
 - On Windows a text field of the plug-in lost the letters that are Nota's keys. A field is known by the caret it gives Windows; one that draws its own without it still loses them.
 - Moving the plug-in to another track, or into a rack, left its editor with the old card.

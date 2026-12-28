@@ -124,8 +124,8 @@ bool araAudioFits(const dsp::AraAudio& audio, const AudioClip& clip) {
 
 AraSpan araSourceSpan(const AudioClip& clip) {
     if (clip.warpEnabled && clip.warpMarkers.size() >= 2)
-        return {frameAtWarpBeat(clip.warpMarkers, clip.warpPlayStart),
-            frameAtWarpBeat(clip.warpMarkers, clip.warpPlayEndEff())};
+        return {frameAtWarpBeat(clip.warpMarkers.read(), clip.warpPlayStart),
+            frameAtWarpBeat(clip.warpMarkers.read(), clip.warpPlayEndEff())};
     return {clip.sourceOffsetFrames, clip.sourceOffsetFrames + static_cast<double>(clip.effectiveLength())};
 }
 
@@ -162,7 +162,7 @@ void appendAraRegions(const AudioClip& clip, const std::shared_ptr<dsp::AraVersi
             double begin = inClip(phase) * parts.rate;
             if (warped) {
                 const double at = clip.reversed ? clip.warpPlayEndEff() - phase : clip.warpPlayStart + phase;
-                const double frame = frameAtWarpBeat(clip.warpMarkers, at);
+                const double frame = frameAtWarpBeat(clip.warpMarkers.read(), at);
                 begin = clip.reversed ? whole.end - frame : frame - whole.begin;
             }
             const double frames = std::min(length * parts.rate, whole.end - whole.begin - begin);
@@ -186,8 +186,8 @@ void appendAraRegions(const AudioClip& clip, const std::shared_ptr<dsp::AraVersi
             const double a = cuts[i], b = cuts[i + 1];
             const double start = songAt(a);
             const double at = clip.reversed ? clip.warpPlayEndEff() - b : clip.warpPlayStart + a;
-            parts.add(frameAtWarpBeat(clip.warpMarkers, at), frameAtWarpBeat(clip.warpMarkers, at + b - a), start,
-                songAt(b) - start);
+            parts.add(frameAtWarpBeat(clip.warpMarkers.read(), at),
+                frameAtWarpBeat(clip.warpMarkers.read(), at + b - a), start, songAt(b) - start);
         }
     };
 
