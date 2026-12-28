@@ -20,7 +20,9 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 #include <utility>
@@ -35,6 +37,13 @@
 namespace nota::pluginscanner {
 namespace {
 
+// The app registers all formats in lookup order. A worker requests exactly one canonical ID.
+void registerBuiltinFormats(PluginFormatRegistry& registry, std::optional<std::string_view> only = std::nullopt) {
+    detail::registerJuceFormatBackends(registry, only);
+    if (!only || *only == dsp::clapFormatDescriptor().id) detail::registerClapFormatBackend(registry);
+    if (!only || *only == dsp::vst2FormatDescriptor().id) detail::registerVst2FormatBackend(registry);
+}
+
 [[noreturn]] void exitWorkerNow(int code) {
     std::fflush(stdout);
     std::fflush(stderr);
@@ -48,11 +57,7 @@ namespace {
 
 void registerBuiltinFormatBackends() {
     static std::once_flag once;
-    std::call_once(once, [] {
-        detail::registerJuceFormatBackends(PluginFormatRegistry::instance());
-        detail::registerClapFormatBackend(PluginFormatRegistry::instance());
-        detail::registerVst2FormatBackend(PluginFormatRegistry::instance());
-    });
+    std::call_once(once, [] { registerBuiltinFormats(PluginFormatRegistry::instance()); });
 }
 
 std::string supportDirPath() {
@@ -117,14 +122,9 @@ int runScannerWorker(int argc, char** argv) {
         return 2;
     }
 
-    const std::string formatName = argv[1];
-    // A worker probes one format and exits. Only JUCE formats need the JUCE format manager.
+    const std::string_view formatName = argv[1];
     PluginFormatRegistry registry;
-    if (formatName == "CLAP") detail::registerClapFormatBackend(registry);
-    else if (formatName == "VST2")
-        detail::registerVst2FormatBackend(registry);
-    else
-        detail::registerJuceFormatBackends(registry);
+    registerBuiltinFormats(registry, formatName);
     const std::string candidateId = argv[2];
     const auto backend = registry.find(formatName);
     if (!backend) {
