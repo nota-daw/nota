@@ -54,7 +54,7 @@ public static class CommandCatalog
         C("edit.copyToOtherView", Loc.T("commands.copy_clips_to_session_arrangement"), Loc.T("common.edit"), Shortcut.CmdShift('C'), "transfer"),
         C("edit.delete", Loc.T("common.delete"), Loc.T("common.edit"), "", "remove erase"),
         C("edit.selectAll", Loc.T("commands.select_all_clips"), Loc.T("common.edit"), Shortcut.Cmd('A'), "everything", view: "Arrangement"),
-        C("edit.toggleClipActive", Loc.T("commands.activate_deactivate_clip"), Loc.T("common.edit"), Shortcut.None('0'), "mute disable", view: "Arrangement"),
+        C("edit.toggleClipActive", Loc.T("commands.activate_deactivate_clip_or_track"), Loc.T("common.edit"), Shortcut.None('0'), "mute disable", view: "Arrangement"),
 
         // ---- View -------------------------------------------------------------------------
         C("view.arrangement", Loc.T("commands.show_arrangement"), Loc.T("commands.view"), "", "timeline linear"),
@@ -64,6 +64,7 @@ public static class CommandCatalog
         C("view.controller", Loc.T("commands.show_controller"), Loc.T("commands.view"), "", "on-screen midi keyboard piano keys play notes virtual"),
         C("view.assistant", Loc.T("commands.show_assistant"), Loc.T("commands.view"), Shortcut.CmdShift('H'), "help manual docs chat ask how assistant"),
         C("view.scripts", Loc.T("commands.show_scripts"), Loc.T("commands.view"), "", "code javascript tools user tool automate"),
+        C("view.generateAudio", Loc.T("commands.generate_audio"), Loc.T("commands.view"), "", "ai loop melody vocal voice lyrics make create music"),
         C("view.mixerFloat", Loc.T("commands.mixer_in_its_own_window"), Loc.T("commands.view"), "", "dock undock float pop out mixer window"),
         C("view.controllerFloat", Loc.T("controller.own_window"), Loc.T("commands.view"), "", "dock undock float pop out on-screen midi controller keyboard window"),
         C("view.midiRoutes", Loc.T("commands.midi_routes"), Loc.T("commands.view"), "", "midi routing routes ports inputs outputs external overview"),

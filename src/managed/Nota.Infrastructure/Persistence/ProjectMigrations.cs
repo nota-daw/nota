@@ -150,6 +150,8 @@ public static class ProjectMigrations
         // v39 -> v40 (specs/142): a send lane names its return by document index, not by the return's
         // position. Lane ids are new; lanes without one get theirs on load.
         new Migration(39, MigrateSendLanes),
+        // v40 -> v41 (specs/153): tracks gain Active, written only when off. Absent = on — no-op.
+        new Migration(40, _ => { }),
     };
 
     private static void MigrateSendLanes(JsonObject root)

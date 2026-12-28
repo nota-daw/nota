@@ -36,6 +36,7 @@ internal enum GlyphKind
     Palette, Note, Input, Arrow, Grid, Select, Save, List, Compare, Flatten,
     // Path kinds (24-unit grid, see Paths)
     Arrangement, Session, Modular, Keyboard, Sliders, Downloads, Star, StarFilled, Bookmark, Doc, Midi, Map, History, Sidebar, Options, Search, CaretRight, CaretDown, Levels, Gamepad, Phone, Plug, Library, Appearance, Shortcuts, MidiPort, Action, Track, Device, Preset, Patch, PatchCable, Loop, Overdub, Replace, Speaker, SpeakerMute, SpeakerLow, SpeakerHigh, Metronome, Follow, Snap, Automation, Mixer, Apple, Windows, Linux, ChainLink, Update,
+    Power,                         // a track that is switched off (specs/153)
     Output, Globe,                 // Settings → Outputs and Language
     Lock, LockOpen,                // a reference (read-only) clip in the multi-clip editor, and the unlocked toggle
     Flask,                         // Settings › Experimental: features that are still being tried out
@@ -612,6 +613,8 @@ internal sealed class Glyph : Control
         [GlyphKind.Speaker] = ("M4 9 h4 l5 -4 v14 l-5 -4 h-4 z", null),
         // A speaker with one wave (Settings → Outputs).
         [GlyphKind.Output] = ("M4 9 h4 l5 -4 v14 l-5 -4 h-4 z M16 9.5 a3.5 3.5 0 0 1 0 5 M18.5 7 a7 7 0 0 1 0 10", null),
+        // The power mark: a stem in an open ring (a deactivated track).
+        [GlyphKind.Power] = ("M12 3 v8 M6.8 6.8 a8 8 0 1 0 10.4 0", null),
         // A globe: its outline, the equator and one meridian (Settings → Language).
         [GlyphKind.Globe] = ("M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 Z M3 12 H21 M12 3 A13.5 13.5 0 0 1 12 21 A13.5 13.5 0 0 1 12 3", null),
         // A cross beside the speaker (muted).
@@ -672,28 +675,18 @@ internal sealed class Glyph : Control
         }
     }
 
-    private static void Fill(DrawingContext ctx, IBrush ink, params Point[] pts)
-    {
-        var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(pts[0], true);
-            for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
-            c.EndFigure(true);
-        }
-        ctx.DrawGeometry(ink, null, g);
-    }
+    private static void Fill(DrawingContext ctx, IBrush ink, params Point[] pts) => ctx.DrawGeometry(ink, null, Figure(pts, closed: true));
 
-    private static void Stroke(DrawingContext ctx, IPen pen, params Point[] pts)
+    private static void Stroke(DrawingContext ctx, IPen pen, params Point[] pts) => ctx.DrawGeometry(null, pen, Figure(pts, closed: false));
+
+    private static StreamGeometry Figure(Point[] pts, bool closed)
     {
         var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(pts[0], false);
-            for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
-            c.EndFigure(false);
-        }
-        ctx.DrawGeometry(null, pen, g);
+        using var c = g.Open();
+        c.BeginFigure(pts[0], closed);
+        for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
+        c.EndFigure(closed);
+        return g;
     }
 
     /// <summary>An existing caption followed by a drawn chevron whose ink follows the text's

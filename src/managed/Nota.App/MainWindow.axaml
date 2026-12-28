@@ -80,6 +80,7 @@
             <NativeMenuItem Header="{app:T 'common.mixer'}" app:Commands.Id="view.mixer"/>
             <NativeMenuItem Header="{app:T 'controller.title'}" app:Commands.Id="view.controller"/>
             <NativeMenuItem Header="{app:T 'scripts.tab'}" app:Commands.Id="view.scripts"/>
+            <NativeMenuItem Header="{app:T 'generate.title'}" app:Commands.Id="view.generateAudio"/>
             <NativeMenuItem Header="{app:T 'assistant.title'}" app:Commands.Id="view.assistant"/>
             <NativeMenuItem Header="{app:T 'main.mixer_in_its_own_window'}" app:Commands.Id="view.mixerFloat" ToggleType="CheckBox"/>
             <NativeMenuItem Header="{app:T 'controller.own_window'}" app:Commands.Id="view.controllerFloat" ToggleType="CheckBox"/>
@@ -355,6 +356,10 @@
           <!-- Scripts beside the Assistant (specs/127 FR-005a). Runs view.scripts. -->
           <ToggleButton x:Name="ScriptsToggle" Classes="tp-icon" Click="OnToggleScriptsButton">
             <app:Glyph Kind="Doc" Size="16"/>
+          </ToggleButton>
+          <!-- Generate audio (specs/152). Runs view.generateAudio. -->
+          <ToggleButton x:Name="GenerateToggle" Classes="tp-icon">
+            <app:Glyph Kind="SectionGenerate" Size="16"/>
           </ToggleButton>
           <!-- Assistant: answers from the manual and Show me (specs/098). Runs view.assistant. -->
           <ToggleButton x:Name="AssistantToggle" Classes="tp-icon" Click="OnToggleAssistantButton">
@@ -637,8 +642,8 @@
                       IsVisible="False" Click="OnLiveFreezeClick"
                       ToolTip.Tip="{app:T 'main.bounce_to_a_linked_audio'}">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <app:Glyph Kind="ChainLink" Size="14" Foreground="{DynamicResource Brush.TextSecondary}"/>
-                  <TextBlock Text="{app:T 'main.live_freeze'}" FontSize="11" VerticalAlignment="Center"
+                  <app:Glyph x:Name="LiveFreezeIcon" Kind="ChainLink" Size="14" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                  <TextBlock x:Name="LiveFreezeLabel" Text="{app:T 'main.live_freeze'}" FontSize="11" VerticalAlignment="Center"
                              Foreground="{DynamicResource Brush.TextSecondary}"/>
                 </StackPanel>
               </Button>
@@ -690,6 +695,12 @@
       <GridSplitter x:Name="AssistantSplitter" Grid.Column="1" Width="6" MinWidth="0" Margin="-2,0,-4,0"
                     IsVisible="False" Background="Transparent" ResizeDirection="Columns"/>
       <Grid x:Name="SideDock" Grid.Column="2" Margin="1,0,0,0" IsVisible="False" Background="{DynamicResource Brush.Seam}">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="0"/>
+        </Grid.RowDefinitions>
+      <Grid x:Name="SideUpper">
         <Grid.RowDefinitions>
           <RowDefinition Height="0"/>
           <RowDefinition Height="Auto"/>
@@ -763,6 +774,29 @@
             </Grid>
           </Border>
           <ContentControl x:Name="AssistantHost"/>
+        </DockPanel>
+      </Border>
+      </Grid>
+      <GridSplitter x:Name="GenerateSplitter" Grid.Row="1" Height="6" MinHeight="0" Margin="0,-3,0,-3"
+                    IsVisible="False" Background="Transparent" ResizeDirection="Rows"/>
+      <!-- Generate audio panel (specs/152); built on first use. -->
+      <Border x:Name="GenerateSide" Grid.Row="2" IsVisible="False" ClipToBounds="True"
+              Background="{DynamicResource Brush.Panel}" BorderThickness="0"
+              CornerRadius="{StaticResource Radius.Docked}">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Height="32" Background="{DynamicResource Brush.Panel}"
+                  BorderBrush="{DynamicResource Brush.Seam}" BorderThickness="0,0,0,1">
+            <Grid Margin="12,0,6,0" ColumnDefinitions="*,Auto">
+              <TextBlock Text="{app:T 'generate.title'}" Classes="Title" VerticalAlignment="Center"/>
+              <Button x:Name="GenerateClose" Grid.Column="1" Classes="ghost" Height="22" Padding="6,0"
+                      Foreground="{DynamicResource Brush.TextTertiary}"
+                      ToolTip.Tip="{app:T 'generate.close'}"
+                      AutomationProperties.Name="{app:T 'generate.close'}">
+                <app:Glyph Kind="Close"/>
+              </Button>
+            </Grid>
+          </Border>
+          <ContentControl x:Name="GeneratePaneHost"/>
         </DockPanel>
       </Border>
       </Grid>

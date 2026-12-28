@@ -24,6 +24,32 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Generate audio** (#1527). A new panel makes loops, melodies and vocals from a description, on
+  this computer, and places them in time and in key: the sparkle button in the toolbar, View →
+  Generate audio or the command palette. A key can be set for it in Settings → Shortcuts.
+  - Pick **Loop**, **Melody** or **Vocal** (with lyrics, 1 to 4 variations) and a length in bars or the
+    Arrangement selection. **Suggestions** build the description from 107 genres, sounds and voices.
+  - Every result is cut to whole bars from a downbeat and warped to the project's grid. Melodies
+    and vocals are checked against the key and moved only when their notes clearly do not fit.
+    **Voice only** cuts the voice out of the song.
+  - The first variation lands on a track as one undo step. Play the others in time with the
+    project, press **Replace**, or drag one to a track or Session slot. The files stay in the Generated
+    folder of your samples, so a project opens without the model.
+  - The model is an optional download: **ACE Music V1 Flash** by [ACE Music](https://acemusic.ai), whose
+    terms are shown and accepted first, or **ACE-Step 1.5** (MIT). Change it in the panel or in
+    Settings → Downloads → AI models. Nothing you write or make leaves the computer.
+  - AI tools: `generate_audio` makes and places one piece. Models and their terms stay with you.
+- **Deactivate tracks** (#545). Switch off a track you don't need now and it stops using the
+  processor and memory: nothing on it plays, it adds no delay to the other tracks, and its plug-ins
+  leave memory. Its clips, devices, settings, mute, solo and arm stay as they are.
+  - Right-click a header and choose **Deactivate track**, or press `0` after clicking a header. It
+    works on a group, with everything in it, and on several selected tracks, as one undo step. With
+    clips selected `0` still deactivates the clips.
+  - A track that is off is greyed out in the Arrangement, the Mixer and Session, with a power icon
+    beside its name. Click the icon, or **Activate** in the device panel, to bring it back: its
+    plug-ins load again in the background with the settings they had.
+  - The state is saved with the project. Plug-ins of a track that is off aren't loaded when the
+    project opens, nor for an export.
 - **Nota Transient** shapes the attack and the sustain of a sound without a threshold, so it
   behaves the same at any level (#670). Attack and Sustain go from −100 to +100 %; Speed,
   Rise and Release set how the detector follows each hit, and Lookahead delays the sound by
@@ -76,6 +102,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **Volume faders have room for quiet levels** (#452). In the track headers, the Session mixer, the
+  Mixer, the Master and Cue faders and the Stereo Map, −20 dB now stands at 41 % of the travel
+  instead of 7 %, and one level stands at the same point in every view. The marks
+  beside a Mixer fader now stand level with its cap at 0, −12 and −48 dB, and the top one reads
+  +3.5. Saved volumes don't change.
 - **The MIDI Map tab is grouped and fits a narrow browser** (#1495). Mappings are listed under the
   transport and master, each track with its colour, the Session and user tools. Each one shows the
   control and the parameter with its device, so two mappings called Cutoff can be told apart; an
@@ -85,8 +116,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   the percentages while you type, and reaches Invert, which Space turns.
 - **The MCP tools that add an automation lane return its id, not its position** (#636). Pass it as
   `laneId`. `laneIndex` still works in this release and is then removed.
-- **Projects are saved in format 40** (#636), for the lane ids and the send lanes below. Older
-  versions of Nota can't open them.
+- **Projects are saved in format 41**, for the lane ids and the send lanes below (#636) and for
+  deactivated tracks (#545). Older versions of Nota can't open them.
 
 ### Changed
 

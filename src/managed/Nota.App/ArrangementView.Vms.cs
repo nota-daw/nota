@@ -37,6 +37,7 @@ public sealed partial class ArrangementView
         public bool Muted;
         public bool Soloed;
         public bool Armed;
+        public bool Off;         // it, or a group above it, is deactivated (specs/153)
         public bool Frozen;      // M7: playing a captured buffer instead of the live chain
         public string? Player;   // Nota Remote: the phone(s) playing this track
         public int LiveRole;     // live-freeze (v1.1): 0 none, 1 sleeping source, 2 linked frozen
@@ -107,6 +108,7 @@ public sealed partial class ArrangementView
         public PeakSourceKey? PeakSource;
         public float[]? Peaks;
         public int PeakCount;
+        public double? Progress;      // a generation's placeholder: how far it is (specs/152)
         public double PeakSourceSpan; // played window in beats if warped, seconds otherwise
         public (double Offset, double Duration, int Fades)? AudioLoopTiming;
         /// <summary>RMS level per bucket of <see cref="Peaks"/> (null when unknown — an import placeholder).</summary>

@@ -339,6 +339,26 @@ bool Engine::Track::setEditLink(bool on) {
     auto p = impl_.lock();
     return p ? p->runtime.clips().setTrackEditLink(id_, on) : false;
 }
+int32_t Engine::Track::active() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.tracks().trackActive(id_) : -1;
+}
+bool Engine::Track::isOff() const {
+    auto p = impl_.lock();
+    return p && p->runtime.tracks().trackOff(id_);
+}
+int32_t Engine::Track::loadingPlugins() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().loadingPlugins(id_) : 0;
+}
+bool Engine::Track::setActive(bool on) {
+    auto p = impl_.lock();
+    return p && p->runtime.tracks().setTracksActive(&id_, 1, on);
+}
+bool Engine::TrackCollection::setActive(const int32_t* ids, int32_t count, bool on) {
+    auto p = impl_.lock();
+    return p && p->runtime.tracks().setTracksActive(ids, count, on);
+}
 bool Engine::Track::setGroup(int32_t groupId) {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().setTrackGroup(id_, groupId) : false;

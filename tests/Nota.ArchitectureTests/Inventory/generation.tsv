@@ -1,0 +1,10 @@
+path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/Generation/GenerateForm.cs	GenerateForm	152-generate-audio	added	verified	GenerateForm	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	extracted
+src/managed/Nota.App/Generation/GenerateModels.cs	GenerateModels	152-generate-audio	added	verified	GenerateModels	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	extracted
+src/managed/Nota.App/Generation/GeneratePanel.cs	GeneratePanel	152-generate-audio	added	verified	GeneratePanel	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	extracted
+src/managed/Nota.App/Generation/GenerateResults.cs	GenerateResults	152-generate-audio	added	verified	GenerateResults	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	extracted
+src/managed/Nota.App/Generation/GenerateUi.cs	GenerateUi	152-generate-audio	added	verified	GenerateUi	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	extracted
+src/managed/Nota.App/Generation/ModelTermsWindow.cs	ModelTermsWindow	152-generate-audio	added	verified	ModelTermsWindow	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	extracted
+src/managed/Nota.App/MainWindow.Generate.cs	MainWindow.GenerateHost	152-generate-audio	added	verified	MainWindow.GenerateHost	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	extracted
+src/managed/Nota.Presentation/Generation/GenerateAudioViewModel.cs	GenerateAudioViewModel	152-generate-audio	added	verified	GenerateAudioViewModel	GenerateAudioViewModelTests	specs/152-ai-audio-generation/quickstart.md	extracted
+src/managed/Nota.App/ModelsPage.cs	ModelsPage	152-generate-audio	added	verified	ModelsPage	GenerateAudioChecks	specs/152-ai-audio-generation/quickstart.md	extracted

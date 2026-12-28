@@ -43,6 +43,9 @@ internal static class DeviceInterfaceTests
     // Part C's download tools: skills from the registry, plug-ins and sample packs from Nota's stores.
     private static readonly string[] DownloadToolsAdded = ["list_downloads", "install_downloads", "remove_downloads"];
 
+    // Generate audio (specs/152).
+    private static readonly string[] GenerateToolsAdded = ["generate_audio"];
+
     // Tool count before spec 143 part A; the budget check keeps the list from growing back.
     private const int ToolsBefore = 407;
 
@@ -240,9 +243,10 @@ internal static class DeviceInterfaceTests
         var back = Removed.Where(names.Contains).ToArray();
         yield return (back.Length == 0, $"tool list: the per-device tools are gone ({string.Join(", ", back)})");
         yield return (Added.All(names.Contains), "tool list: the four device tools are listed");
-        int budget = ToolsBefore - Removed.Length + Added.Length + SkillToolsAdded.Length + DownloadToolsAdded.Length;
+        int budget = ToolsBefore - Removed.Length + Added.Length + SkillToolsAdded.Length + DownloadToolsAdded.Length + GenerateToolsAdded.Length;
         yield return (SkillToolsAdded.All(names.Contains), "tool list: the skill tools are listed");
         yield return (DownloadToolsAdded.All(names.Contains), "tool list: the download tools are listed");
+        yield return (GenerateToolsAdded.All(names.Contains), "tool list: generate_audio is listed");
         yield return (names.Count <= budget, $"tool list: {names.Count} tools, budget {budget}");
     }
 

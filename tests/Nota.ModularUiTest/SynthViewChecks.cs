@@ -43,7 +43,7 @@ internal static class SynthViewChecks
         if (Environment.GetCommandLineArgs().Contains("--cables")) return;
         Cancelled(check, pump);
         Repainted(check, pump);
-        Shown(check, pump, one: Environment.GetCommandLineArgs().Contains("--every"));
+        if (CardStage.Pixels) Shown(check, pump, one: Environment.GetCommandLineArgs().Contains("--every"));
         Rebuilt(check, pump);
         Remembered(check, pump);
     }
@@ -169,7 +169,7 @@ internal static class SynthViewChecks
             if (!held || (!loose && during == was)) { card.Window.MouseUp(from + new Vector(24, -16), MouseButton.Left); pump(); card.Esc(); engine.History.Undo(); continue; }
             card.Esc();
             string after = card.Sound();
-            CardStage.Frame(card.Window);   // drawn before the card's next tick
+            if (CardStage.Pixels) CardStage.Frame(card.Window);   // drawn before the card's next tick
             card.Window.MouseMove(from + new Vector(40, 12), RawInputModifiers.LeftMouseButton); pump();
             string later = card.Sound();
             card.Window.MouseUp(from + new Vector(40, 12), MouseButton.Left); pump();
@@ -180,8 +180,11 @@ internal static class SynthViewChecks
             engine.History.Undo();
             check(!undone && card.Sound() == was, $"{who}: and Undo has nothing of it to take back ({undone}, {Changes(was, card.Sound())})");
             card.Tick();
-            string? stale = CardStage.Stale(card.Window, pump);
-            check(stale is null, $"{who}: and the picture goes back with it (stale at {stale})");
+            if (CardStage.Pixels)
+            {
+                string? stale = CardStage.Stale(card.Window, pump);
+                check(stale is null, $"{who}: and the picture goes back with it (stale at {stale})");
+            }
             // The right button is for the menu: it drags nothing.
             was = card.Sound();   // a failed Esc above is not this check's
             card.Window.MouseDown(from, MouseButton.Right); pump();
@@ -290,7 +293,7 @@ internal static class SynthViewChecks
     }
 
     // Drawing less must not mean showing less: after a few parameters moved, a tick leaves the card as it
-    // would be if everything on it were drawn anew. With --every, after each parameter by itself.
+    // would be if everything on it were drawn anew. Only with --pixels; with --every too, after each parameter by itself.
     private static void Shown(Action<bool, string> check, Action pump, bool one)
     {
         foreach (var kind in Kinds)

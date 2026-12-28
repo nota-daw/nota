@@ -82,6 +82,8 @@ public abstract class ToolGroup(IEngineDispatch dispatch, IArrangementRefresh re
         if (tracks.FindById(trackId)?.Devices is not { } devices) return;
         var state = devices.GetPluginLoadStatus(deviceIndex).State;
         if (state == PluginLoadState.Loaded) return;
+        if (state == PluginLoadState.Unloaded)
+            throw new InvalidOperationException("the plug-in is unloaded while its track is off; activate the track first");
         throw new InvalidOperationException(state == PluginLoadState.Failed
             ? "the plug-in couldn't load, so it has no parameters to set (Try again on its card)"
             : "the plug-in is still loading; set its parameters once it has loaded");
