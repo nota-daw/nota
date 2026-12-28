@@ -480,12 +480,12 @@ class Document final : public AraDocument {
     // Finds the loaded edits for a version. A recording whose samples were rewritten since has
     // another id; it is still taken when nothing else in the archive could be meant.
     // A copy of a version that is still only stored leaves that one's edits where they are.
+    // The first match is the latest one, also when it turns out that the plug-in can't read it.
     void claim(const dsp::AraVersion& shared, Version& v, std::vector<Restore>& restores,
         const dsp::AraVersion* copied = nullptr) {
         const int32_t id = copied != nullptr ? copied->id : shared.id;
         const auto& audio = *shared.audio;
         for (auto& a : stored_) {
-            if (!reads(a.formatId)) continue;
             const auto matches = [&](const AraArchive::Entry& e, bool exact) {
                 return e.versionId == id && (exact ? e.audioId == audio.id()
                                                    : e.frames == audio.frames() && e.channels == audio.channels() &&
@@ -517,7 +517,9 @@ class Document final : public AraDocument {
                 r.sourceFrom.empty() ? ARA::kARAFalse : ARA::kARATrue, sf.size(), sf.data(), st.data(), vf.size(),
                 vf.data(), vt.data()};
             AraArchiveReader reader{&r.archive->bytes, r.archive->formatId.c_str()};
-            if (dc_.restoreObjectsFromArchive(AraArchiveReader::hostRef(&reader), &filter)) continue;
+            if (reads(r.archive->formatId) &&
+                dc_.restoreObjectsFromArchive(AraArchiveReader::hostRef(&reader), &filter))
+                continue;
             std::fprintf(stderr,
                 "[nota plugin] '%s' couldn't read its saved edits of %d clip version(s); they are kept\n",
                 factory().plugInName, static_cast<int>(r.versions.size()));
@@ -533,7 +535,9 @@ class Document final : public AraDocument {
     // After dropClaimed(), outside an edit: edits that couldn't be read are stored again as they were.
     void keepUnread() {
         if (unread_.empty()) return;
-        std::move(unread_.begin(), unread_.end(), std::back_inserter(stored_));
+        // Before any older ones of the same versions.
+        stored_.insert(
+            stored_.begin(), std::make_move_iterator(unread_.begin()), std::make_move_iterator(unread_.end()));
         unread_.clear();
         for (auto& s : sources_)
             for (auto& v : s->versions)

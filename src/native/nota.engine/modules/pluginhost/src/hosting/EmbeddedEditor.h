@@ -17,9 +17,15 @@ namespace nota::pluginhost::detail {
 /// A plug-in's editor inside a window of the app, for the ARA view of its device card (specs/155).
 /// Message thread.
 class EmbeddedEditor final : public juce::Component {
+  private:
+    struct Passkey {
+        explicit Passkey() = default;
+    };
+
   public:
     /// Null where a plug-in can't be shown inside another window, or has no editor.
     static std::unique_ptr<EmbeddedEditor> create(IHostedPluginInstance& p, void* parentWindow, int width, int height);
+    EmbeddedEditor(Passkey, std::unique_ptr<juce::Component> editor); // for create()
     ~EmbeddedEditor() override;
 
     /// Asks for a size, in pixels of the parent; the plug-in may take another one.
@@ -37,7 +43,6 @@ class EmbeddedEditor final : public juce::Component {
     class KeyWatch;
     [[nodiscard]] double pixelScale() const;
     [[nodiscard]] int pixels(int units) const { return juce::roundToInt(units * pixelScale()); }
-    explicit EmbeddedEditor(std::unique_ptr<juce::Component> editor);
 
     std::unique_ptr<juce::Component> editor_;
     std::unique_ptr<KeyWatch> keys_;

@@ -70,8 +70,9 @@ Left out, not in the spec: the mockup's line "is analysing 2 clips" in the track
 Found in the review of the pull request and checked in `--ara`, `--ara-window` or the unit tests:
 
 - Whether the clips had been given to the plug-in was not tied to its document, which is a new one after a reload. No way to lose them was found (turning a track off and on, also by undo, plays the edits), but nothing ruled it out.
-- Edits the plug-in couldn't read were replaced by the unedited version on the next save.
+- Edits the plug-in couldn't read were replaced by the unedited version on the next save. So were edits in an archive format it doesn't know.
 - Repetitions of a warped loop kept the tempo of the first one, and those after the 4096th were silent.
 - An export could start while a plug-in that had just loaded was still analysing.
 - Where an editor can't be cut to its place, one too large for it stayed hidden.
+- On macOS the transport keys didn't reach Nota while an editor in the card had the focus. Only built there, not tried.
 - Every edit and undo did some of this work in projects without ARA (perf gate `edit-warp-split`).

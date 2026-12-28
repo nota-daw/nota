@@ -3,6 +3,7 @@
 
 #include "hosting/EmbeddedEditor.h"
 
+#include "hosting/MacBridges.h"
 #include "nota/core/EditorKeys.h"
 #include "nota/pluginhost/IHostedPluginInstance.h"
 
@@ -23,10 +24,41 @@
 #endif
 
 namespace nota::pluginhost::detail {
+namespace {
+
+// The keys an editor gave to the app that are still down. Message thread.
+class ForwardedKeys {
+  public:
+    // True when the app takes the key, so the editor must not get it.
+    bool take(int32_t ch, int code, bool down, bool hasModifiers) {
+        const auto held = held_.find(code);
+        if (!down) {
+            if (held == held_.end()) return false;
+            core::editorkeys::push(held->second, false);
+            held_.erase(held);
+            return true;
+        }
+        if (held != held_.end()) return true;
+        if (hasModifiers || ch == 0 || !core::editorkeys::claims(ch)) return false;
+        held_[code] = core::editorkeys::tokenOf(ch);
+        core::editorkeys::push(ch, true);
+        return true;
+    }
+
+    void releaseAll() {
+        for (const auto& [code, token] : held_) core::editorkeys::push(token, false);
+        held_.clear();
+    }
+
+  private:
+    std::map<int, int32_t> held_;
+};
+
+} // namespace
 
 // Transport and other claimed keys go to the app while the editor has the focus, as they do from a
 // plug-in's own window. A VST3 editor keeps its key messages to itself, so on Windows they are
-// taken off the thread's queue before it gets them.
+// taken off the thread's queue before it gets them, and on macOS off the app's events.
 class EmbeddedEditor::KeyWatch {
   public:
 #if defined(_WIN32)
@@ -36,7 +68,7 @@ class EmbeddedEditor::KeyWatch {
             hook() = SetWindowsHookExW(WH_GETMESSAGE, &KeyWatch::onMessage, nullptr, GetCurrentThreadId());
     }
     ~KeyWatch() {
-        for (const auto& [code, token] : held_) core::editorkeys::push(token, false);
+        keys_.releaseAll();
         std::erase(watches(), this);
         if (watches().empty() && hook() != nullptr) {
             UnhookWindowsHookEx(hook());
@@ -89,29 +121,32 @@ class EmbeddedEditor::KeyWatch {
         return ch > 0x20 && ch != 0x7F ? static_cast<int32_t>(ch) : 0;
     }
     bool take(int vk, bool down) {
-        const auto held = held_.find(vk);
-        if (!down) {
-            if (held == held_.end()) return false;
-            core::editorkeys::push(held->second, false);
-            held_.erase(held);
-            return true;
-        }
-        if (held != held_.end()) return true;
         const auto pressed = [](int key) { return (GetKeyState(key) & 0x8000) != 0; };
-        if (pressed(VK_CONTROL) || pressed(VK_MENU) || pressed(VK_SHIFT)) return false;
-        const int32_t ch = charOf(vk);
-        if (ch == 0 || !core::editorkeys::claims(ch)) return false;
-        held_[vk] = core::editorkeys::tokenOf(ch);
-        core::editorkeys::push(ch, true);
-        return true;
+        return keys_.take(
+            down ? charOf(vk) : 0, vk, down, pressed(VK_CONTROL) || pressed(VK_MENU) || pressed(VK_SHIFT));
     }
 
     HWND root_;
-    std::map<int, int32_t> held_;
+    ForwardedKeys keys_;
+#elif defined(__APPLE__)
+    explicit KeyWatch(void* view)
+        : monitor_(mac::installEditorKeyMonitor(
+              view, [this](int32_t ch, int code, bool down, bool mods) { return keys_.take(ch, code, down, mods); },
+              true)) {}
+    ~KeyWatch() {
+        monitor_.reset();
+        keys_.releaseAll();
+    }
+    KeyWatch(const KeyWatch&) = delete;
+    KeyWatch& operator=(const KeyWatch&) = delete;
+
+  private:
+    ForwardedKeys keys_;
+    mac::ScopedEditorKeyMonitor monitor_;
 #endif
 };
 
-EmbeddedEditor::EmbeddedEditor(std::unique_ptr<juce::Component> editor) : editor_(std::move(editor)) {
+EmbeddedEditor::EmbeddedEditor(Passkey, std::unique_ptr<juce::Component> editor) : editor_(std::move(editor)) {
     setOpaque(true);
     addAndMakeVisible(*editor_);
     setSize(std::max(1, editor_->getWidth()), std::max(1, editor_->getHeight()));
@@ -133,7 +168,7 @@ std::unique_ptr<EmbeddedEditor> EmbeddedEditor::create(
         return nullptr;
     std::unique_ptr<juce::Component> editor(instance->createEditorAndMakeActive());
     if (!editor) return nullptr;
-    std::unique_ptr<EmbeddedEditor> out(new EmbeddedEditor(std::move(editor)));
+    auto out = std::make_unique<EmbeddedEditor>(Passkey{}, std::move(editor));
     out->parent_ = parentWindow;
     out->setTopLeftPosition(0, 0);
     out->addToDesktop(0, parentWindow);
@@ -142,6 +177,8 @@ std::unique_ptr<EmbeddedEditor> EmbeddedEditor::create(
 #if defined(_WIN32)
     if (auto* peer = out->getPeer())
         out->keys_ = std::make_unique<KeyWatch>(static_cast<HWND>(peer->getNativeHandle()));
+#else
+    if (auto* peer = out->getPeer()) out->keys_ = std::make_unique<KeyWatch>(peer->getNativeHandle());
 #endif
     return out;
 #else

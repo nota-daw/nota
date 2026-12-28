@@ -424,29 +424,32 @@ internal static class AraTests
             "and saves them again");
 
         // Edits this version of the plug-in can't read stay in the project until one can.
-        const string mark = "nota-ara-probe-1", strange = "nota-ara-probe-9";
         string bundled = Path.Combine(again, stored.Tracks[0].Devices.Single().State!);
         byte[] good = File.ReadAllBytes(bundled);
-        File.WriteAllBytes(bundled, Replaced(good, mark, strange));
-        string unread = Path.Combine(scratch, "unread.nota");
-        using (var refusing = new Song(new Nota.Engine.Engine(), again))
+        foreach (var (what, mark, strange) in new[]
+                 { ("edits", "nota-ara-probe-1", "nota-ara-probe-9"), ("a format", "aradocumentarchive", "aradocumentarchivx") })
         {
-            double unedited = Difference(refusing.Render(Bar * 2), original);
-            refusing.Engine.Tracks.SetActive([refusing.Track.Id], false);
-            refusing.Settle();
-            refusing.Engine.Tracks.SetActive([refusing.Track.Id], true);
-            refusing.Engine.WaitForPluginLoads(30000);
-            refusing.Settle();
-            ProjectService.Save(Captured(refusing.Engine), unread, refusing.Engine.Audio);
-            yield return (unedited < 2e-3, $"with edits the plug-in can't read, the clips play without them (off by {unedited:0.0000})");
-        }
-        File.WriteAllBytes(bundled, good);
-        string stateFile = Path.Combine(unread, ProjectService.Load(unread).Tracks[0].Devices.Single().State!);
-        File.WriteAllBytes(stateFile, Replaced(File.ReadAllBytes(stateFile), strange, mark));
-        using (var reading = new Song(new Nota.Engine.Engine(), unread))
-        {
-            d = Difference(reading.Render(Bar * 2), original, sign: -1);
-            yield return (d < 2e-3, $"and they are there again once it can (off by {d:0.0000})");
+            File.WriteAllBytes(bundled, Replaced(good, mark, strange));
+            string unread = Path.Combine(scratch, $"unread-{strange}.nota");
+            using (var refusing = new Song(new Nota.Engine.Engine(), again))
+            {
+                double unedited = Difference(refusing.Render(Bar * 2), original);
+                refusing.Engine.Tracks.SetActive([refusing.Track.Id], false);
+                refusing.Settle();
+                refusing.Engine.Tracks.SetActive([refusing.Track.Id], true);
+                refusing.Engine.WaitForPluginLoads(30000);
+                refusing.Settle();
+                ProjectService.Save(Captured(refusing.Engine), unread, refusing.Engine.Audio);
+                yield return (unedited < 2e-3, $"with {what} the plug-in can't read, the clips play without them (off by {unedited:0.0000})");
+            }
+            File.WriteAllBytes(bundled, good);
+            string stateFile = Path.Combine(unread, ProjectService.Load(unread).Tracks[0].Devices.Single().State!);
+            File.WriteAllBytes(stateFile, Replaced(File.ReadAllBytes(stateFile), strange, mark));
+            using (var reading = new Song(new Nota.Engine.Engine(), unread))
+            {
+                d = Difference(reading.Render(Bar * 2), original, sign: -1);
+                yield return (d < 2e-3, $"and the edits are there again once it can (off by {d:0.0000})");
+            }
         }
 
         // On a computer without the plug-in: a card in its place, clips as recorded, nothing lost.
