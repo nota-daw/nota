@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI — parameter automation lanes, master volume automation & write/latch.
 
@@ -169,6 +169,37 @@ NotaResult nota_track_remove_automation_lane(NotaEngine* e, int32_t track_id, in
     return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).removeAutomationLane(lane_index)
                ? NOTA_OK
                : NOTA_ERR_INVALID_ARG;
+}
+
+int32_t nota_track_automation_lane_id(const NotaEngine* e, int32_t track_id, int32_t lane_index) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).automationLane(lane_index).id() : 0;
+}
+
+int32_t nota_track_automation_lane_index_of(const NotaEngine* e, int32_t track_id, int32_t lane_id) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).automationLaneIndexOf(lane_id) : -1;
+}
+
+NotaResult nota_track_set_automation_lane_id(NotaEngine* e, int32_t track_id, int32_t lane_index, int32_t lane_id) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).automationLane(lane_index).setId(lane_id)
+               ? NOTA_OK
+               : NOTA_ERR_INVALID_ARG;
+}
+
+int32_t nota_engine_next_automation_lane_id(const NotaEngine* e) {
+    return e ? nota::Engine::AutomationLane::nextId(nota::c_abi::ceng(e)) : 1;
+}
+
+void nota_engine_set_next_automation_lane_id(NotaEngine* e, int32_t next_id) {
+    if (e) nota::Engine::AutomationLane::setNextId(nota::c_abi::eng(e), next_id);
+}
+
+int32_t nota_track_add_send_automation_lane(NotaEngine* e, int32_t track_id, int32_t return_track_id) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).addSendAutomationLane(return_track_id) : -1;
+}
+
+int32_t nota_track_automation_lane_return(const NotaEngine* e, int32_t track_id, int32_t lane_index) {
+    return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).automationLane(lane_index).returnTrackId() : -1;
 }
 
 void nota_engine_set_automation_record(NotaEngine* e, int32_t on) {

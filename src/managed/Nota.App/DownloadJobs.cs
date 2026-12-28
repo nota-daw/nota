@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The one running Downloads job (a plug-in, sample pack or AI model install / removal) and the
 // outcome of the last one. It lives for the app, not for Preferences: closing the window leaves

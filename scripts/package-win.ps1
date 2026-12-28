@@ -16,6 +16,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Stop on a failing native command (cmake, dotnet, iscc) too — without this a broken native
+# build still ends in an installer, with files missing (#1404). PowerShell 7.3+.
+$PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Join-Path $PSScriptRoot '..')
 
 $Version   = (Get-Content VERSION -Raw).Trim()
@@ -28,8 +31,9 @@ Write-Host "==> Building native engine ($Arch / WASAPI)…"
 # Let CMake pick the default (newest installed) Visual Studio generator instead of
 # hardcoding one — "Visual Studio 17 2022" fails on images that ship only VS 2026.
 # -A selects the target architecture; it is valid for any VS generator.
-cmake -A $CmakeArch -S src/native/nota.engine -B $Native
-cmake --build $Native --config Release
+# Only what ships is built: the tests run in CI, and an ARM64 build can't run them on x64.
+cmake -A $CmakeArch -S src/native/nota.engine -B $Native -DNOTA_BUILD_TESTS=OFF
+cmake --build $Native --config Release --target nota_engine nota-scanworker
 
 # Locate the freshly built engine DLL. The VS (multi-config) generator usually writes
 # to build-<arch>/Release, but the exact layout varies across CMake/VS versions and CI
@@ -49,7 +53,8 @@ dotnet publish src/managed/Nota.App -c Release -r $Rid --self-contained true `
 # copy them explicitly too as a safety net.
 Copy-Item (Join-Path $NativeOut 'nota_*.dll') $PubDir -Force
 $scanWorker = Join-Path $NativeOut 'nota-scanworker.exe'
-if (Test-Path $scanWorker) { Copy-Item $scanWorker $PubDir -Force }
+if (-not (Test-Path $scanWorker)) { throw "nota-scanworker.exe not found in $NativeOut — without it the app can't scan plug-ins." }
+Copy-Item $scanWorker $PubDir -Force
 # No debug symbols in the installer (DebugType=none above; this also drops any .pdb a
 # package ships alongside its assembly).
 Get-ChildItem -Path $PubDir -Recurse -Filter *.pdb | Remove-Item -Force

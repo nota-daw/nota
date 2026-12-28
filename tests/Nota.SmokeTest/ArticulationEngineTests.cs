@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Articulation maps through the engine (specs/085): the note's articulation id crosses the C ABI
 // intact with the note's other fields, the track MIDI offset is clamped, copied with

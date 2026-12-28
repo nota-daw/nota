@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // PluginHostImpl — format-agnostic in-process plugin host implementing nota::dsp::IPluginHost.
 // Consumes an injected IPluginCatalog and PluginHostBackendRegistry with zero dependency on nota_pluginscanner.
@@ -39,6 +39,9 @@ class NOTA_PLUGINHOST_API PluginHostImpl final : public dsp::IPluginHost {
         const std::string& identifier, double sampleRate, int32_t maxBlock) override;
     [[nodiscard]] std::shared_ptr<dsp::Device> createEffectById(
         const std::string& identifier, double sampleRate, int32_t maxBlock) override;
+
+    [[nodiscard]] std::shared_ptr<dsp::Device> createMissingEffect(
+        const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) override;
 
     dsp::PluginLoadsServiced servicePluginLoads() override;
     int32_t pendingPluginLoads() const override;

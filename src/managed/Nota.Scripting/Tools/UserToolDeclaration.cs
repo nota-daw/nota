@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Reads and checks a tool({...}) declaration (contracts/script-api.md § tool, data-model.md §
 // ToolDeclaration): name 1–48 chars, description ≤ 400 chars, can read | change | destroy,

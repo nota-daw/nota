@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session view — which way the grid runs (specs/108, issue #968). Scenes down is the grid as it
 // always was: a scene per row, a track per column, headers pinned at the top, Stop and the mixer

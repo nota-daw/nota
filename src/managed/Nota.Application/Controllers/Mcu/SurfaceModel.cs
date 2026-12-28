@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What a Mackie Control / HUI surface should show (specs/051, data-model § SurfaceStripState):
 // eight channel strips and the global lights, independent of the protocol. The app fills a

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Rack card — moving, selecting, copying and pasting a chain's devices (specs/042), the way the
 // track's device chain does it:
@@ -173,11 +173,17 @@ internal sealed partial class RackCardView
     // a checkpoint forks the rack first (children and held notes carry over), and a drag's moves
     // land inside one undo group, so a zone drag that forks on every move undoes as one.
 
-    private (Action Begin, Action End) RcEditGesture()
+    private void RcCloseStep(RackDragStep step)
     {
-        bool open = false;
-        return (() => { if (open) return; open = true; BeginUndoGroup(); _ra.Checkpoint(); },
-                () => { if (!open) return; open = false; EndUndoGroup(); });
+        if (step.End()) DeferRebuild();
+    }
+
+    // A zone, a range or the selector dragged.
+    private void RcDragged(RackRangeBar bar, Action<int, int> set, Action? kept = null)
+    {
+        var step = new RackDragStep(_ra, _ctx.History);
+        bar.Changed += (lo, hi) => { step.Begin(); step.Do(() => set(lo, hi)); RcProbeUpdate(); };
+        bar.Committed += () => { RcCloseStep(step); kept?.Invoke(); DeferRebuild(); };
     }
 
     private void RcStep(Action set)

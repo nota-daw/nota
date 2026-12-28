@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Specification Quality Checklist: VST2 Plug-in Hosting & Universal Format Architecture
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning  

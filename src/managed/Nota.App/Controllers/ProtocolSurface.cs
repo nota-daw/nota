@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Mackie Control or HUI surface driven by Nota (specs/051 US4 / US6). The port is claimed
 // whole; what it sends is decoded by the protocol's codec into strip / transport events, and

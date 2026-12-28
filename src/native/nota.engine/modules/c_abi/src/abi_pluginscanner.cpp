@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI adapter for plugin discovery and catalog (AR-7).
 // Delegates strictly to nota::pluginscanner (JUCE-free interface).
@@ -75,6 +75,13 @@ extern "C" NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaP
             descriptor.category.c_str(), descriptor.isInstrument ? 1 : 0};
         return NOTA_OK;
     } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
+extern "C" NOTA_API int32_t nota_pluginhost_plugin_has_ara(int32_t index) {
+    auto& catalog = nota::pluginscanner::sharedCatalog();
+    catalog.loadOnce();
+    nota::dsp::PluginDescriptor descriptor;
+    return catalog.descriptorAt(index, descriptor) && descriptor.hasAra ? 1 : 0;
 }
 
 extern "C" NOTA_API const char* nota_pluginhost_plugin_id(int32_t index) {

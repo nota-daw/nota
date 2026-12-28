@@ -1,0 +1,6 @@
+# Commits that git blame skips: mechanical changes across the whole tree.
+# GitHub reads this file by itself. For local blame, run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# File headers: "Nota DAW Team and contributors" (#1457)
+b342e022762cd7541f0975e9eb23767ffb1766df

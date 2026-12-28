@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One rebindable keyboard action (specs/096): what Preferences → Shortcuts lists and what a
 // key handler asks about. Commands from CommandCatalog keep their ids; view-level actions

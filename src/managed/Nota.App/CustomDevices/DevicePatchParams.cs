@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A device patch's parameters (specs/127 T130): one row each — its name in the patch (the
 // Parameters box's output and the knob's label), its range and default, and its unit — with Add

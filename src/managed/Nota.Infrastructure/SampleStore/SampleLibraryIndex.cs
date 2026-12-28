@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The sample library's analysis index (ISampleIndex). A background scan walks the Samples
 // folder and has the engine measure every audio file it doesn't know yet — tempo, key,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sidechain sub-sources (specs/050, #190): a Compressor on one track keys off a single Drum Rack
 // pad (or Instrument Rack chain) on another, Pre or Post, and only that pad drives it. The key

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Bass editor (instrument kind 7): a mono-first bass
 // synth in the 700 × 260 card the almanac draws for it.
@@ -227,7 +227,6 @@ internal sealed class BassInstrumentCard : IInstrumentCard
                     bool on = i == cur;
                     cells[i].Background = on ? Brass : Brushes.Transparent;
                     marks[i].Stroke = on ? OnAccent : TextTertiary;
-                    marks[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();
@@ -494,7 +493,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         globalHead.Children.Add(globalCap);
         Grid.SetColumn(monoChips, 1); globalHead.Children.Add(monoChips);
 
-        var bendChips = Segments(BendNames, () => NearestExact(G("bendrange"), BendStops),
+        var bendChips = Segments(BendNames, () => PickedCell.NearestExact(G("bendrange"), BendStops),
             iv => { SetP("bendrange", BendStops[iv]); Refresh(); }, out var bendSync, padX: 3);
         readouts.Add(bendSync);
         if (I("bendrange") is var bri and >= 0) edit.BindLearn(bendChips, bri, "Bend Range");

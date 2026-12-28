@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 using Nota.Engine.Interop;
@@ -39,7 +39,7 @@ public static class PluginHost
             Utf8(value.Identifier) is not { Length: > 0 } id)
             return null;
         return new PluginEntry(index, id, Utf8(value.Name) ?? "", Utf8(value.Format) ?? "", Utf8(value.Vendor) ?? "",
-            Utf8(value.Category) ?? "", value.IsInstrument != 0);
+            Utf8(value.Category) ?? "", value.IsInstrument != 0, NativeMethods.PluginHasAra(index) != 0);
     }
 
     public static IReadOnlyList<PluginFormat> GetFormats()
@@ -108,4 +108,5 @@ public static class PluginHost
 
 public readonly record struct PluginScanProgress(int Done, int Total, string Current);
 public readonly record struct PluginFormat(string Id, string DisplayName, bool IsFileBased);
-public sealed record PluginEntry(int Index, string Id, string Name, string Format, string Vendor, string Category, bool IsInstrument);
+public sealed record PluginEntry(int Index, string Id, string Name, string Format, string Vendor, string Category, bool IsInstrument,
+    bool HasAra = false);

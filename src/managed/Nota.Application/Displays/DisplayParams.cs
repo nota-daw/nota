@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A device's parameters by name, for its LED display (specs/114 research R3). Two kinds of
 // parameter reach a display: a built-in audio or MIDI effect's, read raw in its own min..max

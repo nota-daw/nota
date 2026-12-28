@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Turns the raw messages of a profiled control into what it means (specs/051 research R6):
 // an absolute position 0..1, or a number of relative steps. Relative encoders come in the
@@ -22,8 +22,9 @@ public sealed class ControlDecoder
     // controller that sends only the MSB runs at 7-bit.
     private readonly Dictionary<(int, int, int), int> _lsb = new();
     private readonly Dictionary<(int, int, int), int> _msb = new();
-    // NRPN: selected parameter and data MSB per (source, channel).
-    private readonly Dictionary<(int, int), (int param, int dataMsb)> _nrpn = new();
+    // NRPN: selected parameter and data MSB per (source, channel); the last family (NRPN or RPN)
+    // selected there decides which the Data Entry belongs to (#1018).
+    private readonly Dictionary<(int, int), (int param, int dataMsb, bool nrpn)> _nrpn = new();
 
     /// <summary>Relative value of one encoder byte in <paramref name="mode"/> (0 = no movement).</summary>
     public static int RelativeSteps(EncoderMode mode, int v) => mode switch
@@ -77,28 +78,34 @@ public sealed class ControlDecoder
         return null;
     }
 
-    /// <summary>Feed the NRPN bookkeeping CCs (99 / 98) even when no declared control matches
-    /// them yet, so the parameter number is known when the data arrives.</summary>
+    /// <summary>Feed the selector bookkeeping CCs (99 / 98 for NRPN, 101 / 100 for RPN) even when
+    /// no declared control matches them yet, so the parameter number is known when the data
+    /// arrives. The Data Entry CCs (6 / 38) are shared by both families: the last selector pair on
+    /// a channel selects one of them, and Data Entry belongs to that family alone, so an RPN
+    /// selected after an NRPN takes the Data Entry with it (#1018).</summary>
     public void Observe(int source, int status, int channel, int d1, int d2)
     {
         if (status != 0xB0) return;
         var key = (source, channel);
         _nrpn.TryGetValue(key, out var s);
-        if (d1 == 99) _nrpn[key] = (((d2 & 0x7F) << 7) | (s.param & 0x7F), -1);
-        else if (d1 == 98) _nrpn[key] = ((s.param & ~0x7F) | (d2 & 0x7F), -1);
+        if (d1 == 99) _nrpn[key] = (((d2 & 0x7F) << 7) | (s.param & 0x7F), -1, true);
+        else if (d1 == 98) _nrpn[key] = ((s.param & ~0x7F) | (d2 & 0x7F), -1, true);
+        else if (d1 is 101 or 100) _nrpn[key] = (s.param, -1, false);   // the NRPN number is its own: a controller may resend only its 98
     }
 
-    /// <summary>The NRPN parameter selected on a source's channel, or null when none was.</summary>
-    public int? NrpnParam(int source, int channel) => _nrpn.TryGetValue((source, channel), out var s) ? s.param : null;
+    /// <summary>The NRPN parameter selected on a source's channel, or null when none was: a channel
+    /// that selected an RPN last has no NRPN selected, so a mapped NRPN holds its last value until
+    /// its selector pair is sent again (#1018).</summary>
+    public int? NrpnParam(int source, int channel) => _nrpn.TryGetValue((source, channel), out var s) && s.nrpn ? s.param : null;
 
     private ControlValue? Nrpn(ControlDecl decl, int source, int channel, int d1, int d2)
     {
         var key = (source, channel);
-        if (!_nrpn.TryGetValue(key, out var s) || s.param != decl.Number) return null;
+        if (!_nrpn.TryGetValue(key, out var s) || !s.nrpn || s.param != decl.Number) return null;
         switch (d1)
         {
             case 6:   // data MSB: apply now at 7-bit-in-14 resolution, refined by 38
-                _nrpn[key] = (s.param, d2);
+                _nrpn[key] = (s.param, d2, true);
                 return ControlValue.Absolute((d2 << 7) / 16383.0);
             case 38:
                 return s.dataMsb >= 0 ? ControlValue.Absolute(((s.dataMsb << 7) | d2) / 16383.0) : null;
@@ -119,4 +126,10 @@ public sealed class ControlDecoder
         ControlMessage.PitchBend => new[] { (0xE0, 0) },
         _ => Array.Empty<(int, int)>(),
     };
+
+    /// <summary>What a declared control takes from the port: its <see cref="Messages"/>, and for an
+    /// NRPN the RPN selectors (101 / 100) too. They never move it, so it doesn't answer to them, but
+    /// they say that the Data Entry it owns is no longer its own (#1018).</summary>
+    public static IEnumerable<(int status, int number)> ClaimedMessages(ControlDecl decl)
+        => decl.Message == ControlMessage.Nrpn ? Messages(decl).Concat(new[] { (0xB0, 101), (0xB0, 100) }) : Messages(decl);
 }

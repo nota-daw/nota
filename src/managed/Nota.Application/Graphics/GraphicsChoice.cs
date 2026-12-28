@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // How Nota draws (spec 121, #1172): what settings.json's graphics fields mean on this OS, and the
 // fallback rule that turns a choice into the ordered list the UI framework walks until one method

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session performance → Arrangement (#971, specs/109): the engine side of a pass. An Arrangement
 // take starts a pass; poll() folds the audio thread's launch reports into played spans
@@ -123,7 +123,7 @@ void SessionOps::beginSessionPass(bool performanceOnly) {
     passGraph_ = rt_.authoring_;
     passArmed_.clear();
     for (const auto& t : passBase_)
-        if (t && t->armed()) passArmed_.push_back(t->id());
+        if (t && t->armActs()) passArmed_.push_back(t->id());
     rt_.passUndoBase_ = rt_.undoStack_.size();
     passDropped_.store(0, std::memory_order_relaxed);
     rt_.passSerial_.store(rt_.sessionPass_.serial, std::memory_order_release);
@@ -203,7 +203,7 @@ NoteKey keyOf(int32_t ctl, const AutomationPoint& p, double clipStart) {
 
 bool SessionOps::passRecordsInput(const Track& t) const {
     if (rt_.sessionPass_.performanceOnly) return false;
-    return t.armed() || std::find(passArmed_.begin(), passArmed_.end(), t.id()) != passArmed_.end();
+    return t.armActs() || std::find(passArmed_.begin(), passArmed_.end(), t.id()) != passArmed_.end();
 }
 
 void SessionOps::writePassTrack(int32_t trackId, const std::vector<const PlayedSpan*>& spans) {
@@ -346,6 +346,8 @@ void SessionOps::writePassTrack(int32_t trackId, const std::vector<const PlayedS
 // (with one, the scene tempo does not apply and the lane already plays what was heard).
 void SessionOps::writePassTempo() {
     if (rt_.sessionPass_.tempoSteps.empty() || rt_.tempoMap()) return;
+    if (const auto* held = EngineRuntime::masterTempoLane(*rt_.authoring_); held && !held->points.empty())
+        return; // taken over by hand (specs/146): its points stay
     const int32_t lane =
         rt_.automation().addAutomationLane(kMasterTrackId, static_cast<int32_t>(AutomationTarget::Tempo), -1, -1);
     if (lane < 0) return;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // DeviceOps — sidechain sub-sources/keys, editor state/sleep, PDC latency, and self-test.
 
@@ -215,12 +215,28 @@ bool DeviceOps::sidechainRouteInUse(int32_t sourceTrackId, int32_t part) const {
 void DeviceOps::openTrackEditor(int32_t trackId, int32_t deviceIndex) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;
+    rt_.editorsUsed_ = true;
     if (deviceIndex < 0) {
         if (t->instrument) t->instrument->openEditor();
     } else if (deviceIndex < static_cast<int32_t>(t->devices.size())) {
         if (t->devices[static_cast<size_t>(deviceIndex)]) t->devices[static_cast<size_t>(deviceIndex)]->openEditor();
     }
     if (rt_.hybrid_ && rt_.hybrid_->mode() == HybridBufferMode::Auto) rt_.hybrid_->invalidate(true);
+}
+
+Device* DeviceOps::editorDevice(int32_t trackId, int32_t deviceIndex) const {
+    const auto t = rt_.findTrackAuthoring(trackId);
+    if (!t || deviceIndex < 0 || deviceIndex >= static_cast<int32_t>(t->devices.size())) return nullptr;
+    return t->devices[static_cast<size_t>(deviceIndex)].get();
+}
+
+bool DeviceOps::attachTrackEditor(
+    int32_t trackId, int32_t deviceIndex, void* parentWindow, int32_t& width, int32_t& height) {
+    auto* d = editorDevice(trackId, deviceIndex);
+    const bool attached = d != nullptr && d->attachEditor(parentWindow, width, height);
+    rt_.editorsUsed_ |= attached;
+    if (attached && rt_.hybrid_ && rt_.hybrid_->mode() == HybridBufferMode::Auto) rt_.hybrid_->invalidate(true);
+    return attached;
 }
 
 void DeviceOps::closeTrackEditor(int32_t trackId, int32_t deviceIndex) {
@@ -370,6 +386,7 @@ bool DeviceOps::trackDeviceFolded(int32_t trackId, int32_t deviceIndex) const {
 // --- plugin delay compensation (M3-7) --------------------------------------
 
 int32_t DeviceOps::trackLatency(const Track& t) const {
+    if (t.off) return 0; // specs/153: nothing on it runs, so nothing waits for it
     if (t.frozen() && t.frozenBuf && t.frozenRoutingLatency >= 0) {
         const double sr = rt_.transport_.sampleRate();
         const double ratio = sr > 0 && t.frozenLatencyRate > 0 ? sr / t.frozenLatencyRate : 1.0;

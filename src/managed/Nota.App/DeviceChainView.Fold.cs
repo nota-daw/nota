@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — folding a card into a narrow strip (specs/022), so a long chain fits
 // the panel. A double-click on a card's header (or "Fold" in its menu) folds it; the strip
@@ -73,8 +73,8 @@ public sealed partial class DeviceChainView
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
         };
         DockPanel.SetDock(power, Dock.Top);
-        // The Remove control (#110) at the strip's foot; on the instrument it takes the track.
-        var remove = RemoveButton(k == ChainKind.Instrument ? Loc.T("device_chain.remove_track") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(k, di));
+        // The Remove control (#110) at the strip's foot; on the instrument it clears the slot (#451).
+        var remove = RemoveButton(k == ChainKind.Instrument ? Loc.T("device_chain.remove_instrument") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(k, di));
         DockPanel.SetDock(remove, Dock.Bottom);
         var strip = new Border
         {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M4.1-A: root view model. Owns the playhead and autosave clocks and
 // exposes child VMs. As later sub-steps land, more of the window (arrangement,
@@ -86,6 +86,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Dispose the reservation when the modal render ends. A competing
     /// request returns null even while plug-ins are still settling.</summary>
     public Task<IDisposable?> TryBeginRenderAsync() => _renders.TryAcquireAsync(SettlePluginLoadsAsync);
+
+    /// <summary>As above, with every clip an ARA plug-in plays analysed, those of a plug-in that was still
+    /// loading too. <paramref name="analyse"/> waits for them and returns false when the user cancelled.</summary>
+    public Task<IDisposable?> TryBeginRenderAsync(Func<Task<bool>> analyse) =>
+        _renders.TryAcquireAsync(SettlePluginLoadsAsync, () => Engine.Tracks.PendingAraClips > 0, analyse);
 
     /// <summary>Prevent new renders and wait for an existing render to release the engine.</summary>
     public Task QuiesceAsync()

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement · Sections — the song-structure lane between the Overview and the ruler
 // (design 1a, "structure first"). A bar of numbers says nothing about a song; a row of named
@@ -169,7 +169,7 @@ public sealed partial class ArrangementView
     {
         bool automatic = SectionNames.IsAutomatic(s.Name);
         string automaticName = SectionNames.Automatic(SectionIndex(s));
-        var box = new TextBox { Text = automatic ? "" : s.Name, PlaceholderText = automaticName, Width = 180, FontSize = 11 };
+        var box = new TextBox { Classes = { "field" }, Text = automatic ? "" : s.Name, PlaceholderText = automaticName, Width = 180, FontSize = 11 };
         var caption = new TextBlock { Classes = { "Caption" }, VerticalAlignment = VerticalAlignment.Center };
         void Caption() => caption.Text = SectionNames.IsAutomatic(box.Text) ? Loc.T("arrangement.sections.automatic_name") : Loc.T("arrangement.sections.custom_name");
         Caption();
@@ -443,7 +443,7 @@ public sealed partial class ArrangementView
             }
 
             double beat = BeatAt(pos.X);
-            if (!_moved && Math.Abs(beat - _pressBeat) * _o._pixelsPerBeat > 3)
+            if (!_moved && Math.Abs(beat - _pressBeat) * _o._viewport.PixelsPerBeat > 3)
             {
                 _moved = true;
                 if (_overlapping && _active is not null) _o.StatusMessage?.Invoke(_o.OverlapNote(_active));
@@ -590,10 +590,7 @@ public sealed partial class ArrangementView
 
         // Wheel over the lane drives the timeline exactly as it does over the ruler and lanes.
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
-        {
-            _o.HandleLaneWheel(e, e.GetPosition(this).X);
-            if (!e.Handled) { _o.ScrollByBeats(-WheelInput.Pixels(e.Delta.Y) / _o._pixelsPerBeat); e.Handled = true; }
-        }
+            => _o.HandleLaneWheel(e, e.GetPosition(this).X, strip: true);
 
         private void ShowMenu(ArrangementSection? s, double beat)
         {

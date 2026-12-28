@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Modular Scope node (specs/047): a CV monitor whose trace can be resized by the grip
 // under it or popped out into its own window, with a time window (ms, or beats when

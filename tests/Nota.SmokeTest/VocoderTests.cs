@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Vocoder (effect kind 26, specs/028-vocoder-effect): the track is the voice (modulator),
 // the carrier a saw, noise or another track. Identity, the param contract

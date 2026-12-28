@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Reflection;
 using Avalonia.Controls;
@@ -39,7 +39,7 @@ internal static class MosaicWaveChecks
             var chain = new DeviceChainView(engine.Tracks, new FactoryPresetCatalog(), engine.Audio,
                 midi: engine.Midi, transport: engine.Transport, mixer: engine.Mixer, history: engine.History);
             var window = new Window { Width = 900, Height = 360, Content = chain };
-            var ui = MosaicInstrumentCard.Ui(track.Id);
+            var ui = MosaicInstrumentCard.Ui(engine.ProjectGeneration, track.Id);
             var saved = (ui.Tab, ui.Zone);
             try
             {

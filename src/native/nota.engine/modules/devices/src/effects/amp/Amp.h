@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota Valve (device kind 6, was "Amp") — a guitar-amp insert. A preamp
 // waveshaper (tanh cascade, per-model drive + bias — or an even-harmonics-only stage)

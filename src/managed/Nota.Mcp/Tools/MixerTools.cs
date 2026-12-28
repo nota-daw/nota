@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — mixer read/routing detail: return-bus sends, live level meters (per track + master),
 // and a track's record-input source and hardware input (any input of the device, specs/086). Adding return buses and setting send levels live in TrackTools

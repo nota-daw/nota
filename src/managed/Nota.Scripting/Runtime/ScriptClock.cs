@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The run's time limit as a Jint constraint, paused while a catalogue operation runs so a script
 // is charged only for its own statements (research R6), and the Stop button's cancellation.

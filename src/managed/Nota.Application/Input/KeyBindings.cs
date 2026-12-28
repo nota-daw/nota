@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The user's keys (specs/096, #61): the defaults of KeyActionCatalog with the overrides from
 // settings on top (only changed slots are stored, so new defaults still arrive with updates).

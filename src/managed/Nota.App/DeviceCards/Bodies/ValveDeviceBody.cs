@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Valve body (guitar amp, device kind 6), a build of the
 // "Nota Valve" mockup (700 × 260) on the Vintage / Auto Filter / Lens frame: a centre panel

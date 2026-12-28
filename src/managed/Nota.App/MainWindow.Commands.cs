@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-24): what every catalog command does. The menu (app:Commands.Id), the
 // keyboard shortcuts and the palette all run commands from this one registry by id; the
@@ -32,7 +32,8 @@ public partial class MainWindow
     {
         var r = _commands;
         r.ContextProvider = () => SnapshotContext(null);
-        void B(string id, Action run, Func<PaletteContext, Availability>? can = null) => r.Bind(id, (_, _) => run(), can);
+        void B(string id, Action run, Func<PaletteContext, Availability>? can = null) => r.Bind(id, (c, _) => EnvelopeKeys.Run(id, c, run), can);
+        EnvelopeCommands.Bind(r);
         // Section edits with content (specs/073) report in the status bar; the Session view's
         // clip lists may have changed with them.
         void SectionStatus(string status) { if (_vm is not null) _vm.StatusText = status; _session?.Refresh(); }
@@ -66,16 +67,19 @@ public partial class MainWindow
         B("edit.copyToOtherView", () => OnMenuCopyToOtherView(this, e));
         B("edit.delete", () => OnMenuDeleteSel(this, e));
         B("edit.selectAll", () => Timeline.SelectAllClips());
-        B("edit.toggleClipActive", () => { if (Timeline.ToggleSelectedClipsActive()) { _session?.Refresh(); if (_vm is not null) _vm.StatusText = Loc.T("main.toggled_clip_s"); } },
-            c => Need(c.SelectedClips > 0, Loc.T("main.commands.select_a_clip_first")));
+        B("edit.toggleClipActive", ToggleClipsOrTracksActive,
+            c => Need(c.SelectedClips > 0 || (_trackHeadersFocused && Timeline.SelectedTrackIds().Count > 0), Loc.T("main.commands.select_a_clip_or_track_first")));
 
         // ---- View
         B("view.arrangement", () => SetView(MainView.Arrangement));
         B("view.session", () => SetView(MainView.Session));
         B("view.modular", () => SetView(MainView.Modular));
         B("view.mixer", ToggleMixer);
+        B("view.controller", OnScreen.Toggle);
+        B("view.controllerFloat", OnScreen.ToggleFloating);
         B("view.assistant", ToggleAssistant);
         B("view.scripts", ToggleScripts);
+        B("view.generateAudio", Generate.Toggle);
         B("view.mixerFloat", () => SetMixerFloating(!MixerFloating));
         B("view.midiRoutes", ToggleMidiRoutes);   // specs/115
         B("view.connectPhone", ShowConnectPhone);
@@ -209,7 +213,7 @@ public partial class MainWindow
         foreach (var w in OwnedWindows)
             if (w is PreferencesWindow open) { open.ShowPage(page); open.Activate(); return; }
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        var win = new PreferencesWindow(settings, _vm);
+        var win = new PreferencesWindow(settings, _vm) { Generation = Generation };
         win.ShowPage(page);
         win.Show(this);
     }

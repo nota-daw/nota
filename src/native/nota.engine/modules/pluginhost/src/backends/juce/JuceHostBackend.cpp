@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "backends/juce/JuceHostBackend.h"
 
@@ -120,6 +120,7 @@ dsp::PluginDescriptor descriptorFromJuce(const juce::PluginDescription& src) {
     out.numInputChannels = src.numInputChannels;
     out.numOutputChannels = src.numOutputChannels;
     out.hasSharedContainer = src.hasSharedContainer;
+    out.hasAra = src.hasARAExtension;
     return out;
 }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 using Nota.Engine.Interop;
@@ -75,6 +75,9 @@ public sealed class Engine : IDisposable
     public int ServicePluginLoads() => NativeMethods.PluginLoadsService(Handle);
 
     public int WaitForPluginLoads(int timeoutMilliseconds) => NativeMethods.PluginLoadsWait(Handle, timeoutMilliseconds);
+
+    /// <summary>Counts up when something the clips show of their ARA plug-in changes.</summary>
+    public int AraRevision => NativeMethods.AraRevision(Handle);
 
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     /// <summary>A version stamp that changes when the engine resets its project.</summary>

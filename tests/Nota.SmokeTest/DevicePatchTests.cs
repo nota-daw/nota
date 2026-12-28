@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Device patches (specs/127 step 7, T124/T125): a tremolo drawn as a patch with a formula box
 // plays what the same tremolo written as code plays; a code-written device opens as one script

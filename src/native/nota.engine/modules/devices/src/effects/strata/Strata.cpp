@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Strata implementation. Control-path math untouched. Silent stretches auto-sleep via isIdle():
 // only once no layer can still sound (stopped / empty / no layers) and nothing is

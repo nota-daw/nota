@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // The Arrangement's horizontal axis under a changing tempo (specs/086, kept by specs/099):
 // time-linear, so bars widen where the tempo is slower and unwarped audio keeps its physical
 // length. The tempo itself is the master track's Tempo automation lane; these only convert.
 
 using System;
 using System.Threading.Tasks;
+using Nota.Presentation.Arrangement;
 
 namespace Nota.App;
 
@@ -46,15 +47,19 @@ public sealed partial class ArrangementView
         double span = f[hi] - f[lo];
         return (lo + (span > 0 ? (seconds - f[lo]) / span : 0)) * FrozenAxisStep;
     }
-    private double AxisOriginSeconds => _mappingHandle != 0 ? _mappingOrigin : TempoSeconds(_scrollBeats);
-    private double SecondsToX(double seconds) => (seconds - AxisOriginSeconds) * (_mappingHandle != 0 ? _mappingScale : _pixelsPerBeat * 2);
-    private double XToSeconds(double x) => AxisOriginSeconds + x / (_mappingHandle != 0 ? _mappingScale : _pixelsPerBeat * 2);
-    private double XToBeat(double x) => TempoAxis ? TempoBeat(XToSeconds(x)) : _scrollBeats + x / _pixelsPerBeat;
-    private double ScrollBeatForX(double beat, double x, double? pixelsPerBeat = null)
+    private double AxisOriginSeconds => _mappingHandle != 0 ? _mappingOrigin : TempoSeconds(_viewport.ScrollBeats);
+    private double SecondsToX(double seconds) => (seconds - AxisOriginSeconds) * (_mappingHandle != 0 ? _mappingScale : _viewport.PixelsPerSecond);
+    private double XToSeconds(double x) => AxisOriginSeconds + x / (_mappingHandle != 0 ? _mappingScale : _viewport.PixelsPerSecond);
+    private double XToBeat(double x) => TempoAxis ? TempoBeat(XToSeconds(x)) : _viewport.ScrollBeats + x / _viewport.PixelsPerBeat;
+    private double ScrollBeatForX(double beat, double x, double? pixelsPerBeat = null) => _viewport.ScrollFor(beat, x, pixelsPerBeat);
+
+    private sealed class Axis(ArrangementView view) : ITimelineAxis
     {
-        double ppb = pixelsPerBeat ?? _pixelsPerBeat;
-        return Math.Max(0, TempoAxis ? TempoBeat(TempoSeconds(beat) - x / (ppb * 2)) : beat - x / ppb);
+        public bool IsMapped => view.TempoAxis;
+        public double Seconds(double beat) => view.TempoSeconds(beat);
+        public double Beat(double seconds) => view.TempoBeat(seconds);
     }
+
     public int TimeSignatureDenominator { get; set; } = 4;
     private double TempoBarLength => _beatsPerBar * 4.0 / Math.Max(1, TimeSignatureDenominator);
     private double GridBarLength => _meterGrid?.AtBeat(PlayheadBeats).BarLength ?? (TempoAxis ? TempoBarLength : _beatsPerBar);

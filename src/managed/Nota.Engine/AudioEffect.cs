@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 using Nota.Engine.Interop;
@@ -101,7 +101,8 @@ public sealed class AudioEffect
 
 public readonly record struct AudioEffectInfo(string Name, int? BuiltinKind, string? PluginId);
 public readonly record struct DeviceParameterInfo(int Index, string Name, float Value, float Minimum, float Maximum, float DefaultValue);
-public enum PluginLoadState { Loaded = 0, Waiting = 1, Loading = 2, NotResponding = 3, Failed = 4 }
+/// <summary><see cref="Unloaded"/>: out of memory while its track is off (specs/153).</summary>
+public enum PluginLoadState { Loaded = 0, Waiting = 1, Loading = 2, NotResponding = 3, Failed = 4, Unloaded = 5 }
 public readonly record struct PluginLoadStatus(PluginLoadState State, int ReasonCode, string? ReasonArgument);
 
 /// <summary>What the device card's buttons do to a load.</summary>
@@ -113,7 +114,7 @@ public enum PluginLoadAction { KeepWaiting = 1, GiveUp = 2, TryAgain = 3 }
 public enum PluginLoadReason
 {
     None = 0, WaitingFor = 1, NotResponding = 2, GaveUp = 3, RestartRequired = 4,
-    FrozeNota = 5, Failed = 6, Removed = 7,
+    FrozeNota = 5, Failed = 6, Removed = 7, NotInstalled = 8,
 }
 
 /// <summary>Auto-sleep policy for hosted plugins and instruments (matches native NotaPluginSleepMode).</summary>

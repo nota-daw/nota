@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Session slot's length and its open clip editor (#315), run in the main window by
 // --detail-selection: the ruler shows a loop shorter than a beat where it ends, follows the slot

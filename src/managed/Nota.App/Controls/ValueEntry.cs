@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Typing an exact value into any parameter control (HANDOFF §4: "all numerics editable by
 // drag (vertical) and double-click-type"; specs/035-typed-value-entry). One gesture scheme
@@ -283,6 +283,11 @@ internal static partial class ValueEntry
         if (string.IsNullOrWhiteSpace(typed)) return;
         double before = f.Get();
         string was = f.TextAt(before);
+        if (f.CommitTyped is { } commit)
+        {
+            if (typed != was) commit(typed);
+            return;
+        }
         double? to = ValueText.Solve(typed, was, f.TextAt);
         string? now = to is { } n ? f.TextAt(n) : null;
         if (f.Probes) f.Set(before);   // the probes moved it: the gesture must open on the old value (undo, specs/016)
@@ -358,6 +363,10 @@ internal static partial class ValueEntry
     {
         if (Entries.TryGetValue(control, out var en)) Open(control, field, en.AnchorOf(field));
     }
+
+    /// <summary>Open the box over <paramref name="at"/> (in <paramref name="control"/>'s coordinates), for
+    /// a value a custom-drawn view paints itself.</summary>
+    public static void Open(Control control, ValueField field, Rect at) => Open(control, field, new Anchor(control, at, null));
 
     private static void Open(Control owner, ValueField field, Anchor at)
     {
@@ -485,6 +494,9 @@ internal static partial class ValueEntry
             var fs = en.Fields();
             for (int i = 0; i < fs.Count; i++) items.Add((c, fs[i], at, i));
         }
+        // A value on a graph handle and on a read-out too (a range bar and its numbers) is one stop: the read-out.
+        var written = items.Where(i => Entries.TryGetValue(i.owner, out var en) && en.AnchorOf(i.field).Font is not null).Select(i => i.field).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+        items.RemoveAll(i => written.Contains(i.field) && Entries.TryGetValue(i.owner, out var en) && en.AnchorOf(i.field).Font is null);
         if (items.Count == 0) return;
         var rows = new List<List<(Control owner, ValueField field, Rect at, int sub)>>();
         foreach (var it in items.OrderBy(i => i.at.Top))
@@ -495,6 +507,7 @@ internal static partial class ValueEntry
         }
         var order = rows.SelectMany(r => r.OrderBy(i => i.at.Left).ThenBy(i => i.sub)).ToList();
         int k = order.FindIndex(i => i.owner == owner && ReferenceEquals(i.field, from));
+        if (k < 0) k = order.FindIndex(i => ReferenceEquals(i.field, from));   // typed on the handle
         if (k < 0) k = order.FindIndex(i => i.owner == owner);
         var next = order[((k < 0 ? 0 : k) + dir + order.Count) % order.Count];
         next.owner.BringIntoView();

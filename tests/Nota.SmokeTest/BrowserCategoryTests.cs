@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The browser's category chips (spec 013), driven through BrowserViewModel over the factory
 // catalogue and fake plug-ins: with no chip the list is exactly today's; a chip narrows a
@@ -62,6 +62,9 @@ internal static class BrowserCategoryTests
         vm.SetCategoryFilter(1, "Dynamics");
         vm.FilterTree(1, "Prism");
         yield return (Devices(vm.Effects).SequenceEqual(new[] { "Nota Prism" }), "a chip and a search narrow together");
+        vm.FilterTree(1, "ott");
+        yield return (Devices(vm.Effects).Contains("Nota Prism") && vm.Effects.Any(i => i.Path == "factory:prism/OTT"),
+            "searching Dynamics for ott opens Prism at the OTT factory preset");
         vm.FilterTree(1, "Delay");
         yield return (Devices(vm.Effects).Count == 0, "a search with no match inside the chip lists nothing");
         vm.FilterTree(1, "");

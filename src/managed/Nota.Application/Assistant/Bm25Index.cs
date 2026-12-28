@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The words half of the Assistant's searches (specs/098 R3, specs/124 R4): BM25 over documents
 // made of weighted text fields, with the palette's normalisation (ё → е, accents, Russian

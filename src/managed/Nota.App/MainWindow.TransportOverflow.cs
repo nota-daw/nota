@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The transport bar's ⋯ key (specs/097, #520). A narrow bar sheds parts (TransportFit); this
 // menu lists every part it shed, in bar order, each doing what the part does — so nothing on
@@ -201,9 +201,13 @@ public partial class MainWindow
                     break;
                 case ToolbarPart.Mixer:
                     yield return Check(Loc.T("common.mixer"), MixerToggle.IsChecked == true, "view.mixer", MenuKit.Bound("view.mixer"));
+                    yield return Check(Loc.T("controller.title"), ControllerToggle.IsChecked == true, "view.controller", MenuKit.Bound("view.controller"));
                     break;
                 case ToolbarPart.Assistant:
                     yield return Check(Loc.T("scripts.tab"), ScriptsToggle.IsChecked == true, "view.scripts", MenuKit.Bound("view.scripts"));
+                    var generate = Check(Loc.T("generate.title"), GenerateToggle.IsChecked == true, "view.generateAudio", MenuKit.Bound("view.generateAudio"));
+                    generate.IsVisible = Generation is not null;
+                    yield return generate;
                     yield return Check(Loc.T("assistant.title"), AssistantToggle.IsChecked == true, "view.assistant", MenuKit.Bound("view.assistant"));
                     break;
                 case ToolbarPart.MeterTrack:

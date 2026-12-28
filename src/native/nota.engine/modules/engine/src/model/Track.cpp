@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "model/Track.h"
 #include "core/EnginePrelude.h"
 #include "core/TempoMap.h" // IWYU pragma: keep
+#include "nota/dsp/rt/AutomationTypes.h"
+#include <cmath>
 #include <cstdint>
 #include <cstddef>
 #include <atomic>
@@ -24,19 +26,47 @@ double AudioTake::frameAtBeat(double beat) const {
                                : 0.0;
 }
 
+ClipAdsr ClipAdsr::sanitized() const {
+    auto beats = [](double v) { return std::isfinite(v) ? std::max(0.0, v) : 0.0; };
+    auto curve = [](float v, double length) {
+        return length > 0.0 && std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f;
+    };
+    ClipAdsr a;
+    a.attack = beats(attack);
+    a.decay = beats(decay);
+    a.release = beats(release);
+    a.sustain = std::isfinite(sustain) ? std::clamp(sustain, 0.0f, 1.0f) : 1.0f;
+    a.attackCurve = curve(attackCurve, a.attack);
+    a.decayCurve = curve(decayCurve, a.decay);
+    a.releaseCurve = curve(releaseCurve, a.release);
+    return a;
+}
+
+namespace {
+// How far a stage has come at fraction `t` of its length. Straight stages keep the plain ratio,
+// so a project without curves renders as it always did.
+double stageShape(double t, float curve) {
+    return curve == 0.0f ? t : AutomationLane::shape(t, curve);
+}
+} // namespace
+
 float ClipAdsr::gainAt(double t, double len) const {
     double g;
     // No decay stage: rise straight to the sustain level. A split clears the right
     // piece's decay, and rising to 1 before dropping to sustain would click there.
     if (decay <= 0.0)
-        g = (attack > 0.0 && t < attack) ? static_cast<double>(sustain) * (t / attack) : static_cast<double>(sustain);
+        g = (attack > 0.0 && t < attack) ? static_cast<double>(sustain) * stageShape(t / attack, attackCurve)
+                                         : static_cast<double>(sustain);
     else if (t < attack)
-        g = attack > 0.0 ? t / attack : 0.0;
+        g = attack > 0.0 ? stageShape(t / attack, attackCurve) : 0.0;
     else if (t < attack + decay)
-        g = 1.0 - (1.0 - sustain) * ((t - attack) / decay);
+        g = 1.0 - (1.0 - sustain) * stageShape((t - attack) / decay, decayCurve);
     else
         g = sustain;
-    if (release > 0.0 && t > len - release) g *= std::max(0.0, (len - t) / release);
+    if (release > 0.0 && t > len - release) {
+        const double left = (len - t) / release;
+        g *= std::max(0.0, releaseCurve == 0.0f ? left : 1.0 - stageShape(std::min(1.0, 1.0 - left), releaseCurve));
+    }
     return static_cast<float>(std::clamp(g, 0.0, 1.0));
 }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A device-card section (style guide, spec 038): pressed into the card — the section grey,
 // a 1px inner edge and a soft inner shadow along the top, corner 7 — so a card reads as one

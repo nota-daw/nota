@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // macOS Objective-C++ bridges for PluginEditorWindow: app activation & local NSEvent keyboard monitor.
 
@@ -22,6 +22,11 @@ bool takesTyping(NSResponder* responder) {
         return [(id<NSTextInputClient>)responder selectedRange].location != NSNotFound;
     }
     return false;
+}
+
+bool hasFocus(NSView* view) {
+    NSResponder* responder = view.window.firstResponder;
+    return [responder isKindOfClass:[NSView class]] && [static_cast<NSView*>(responder) isDescendantOf:view];
 }
 
 struct MonitorHolder {
@@ -95,7 +100,7 @@ void releasePluginContainerNsView(void* nsViewHandle) {
     [view release];
 }
 
-ScopedEditorKeyMonitor installEditorKeyMonitor(void* nsViewHandle, EditorKeyCallback callback) {
+ScopedEditorKeyMonitor installEditorKeyMonitor(void* nsViewHandle, EditorKeyCallback callback, bool focusedOnly) {
     auto holder = std::make_shared<MonitorHolder>(std::move(callback));
     MonitorHolder* raw = holder.get();
     raw->monitor = [[NSEvent
@@ -110,6 +115,8 @@ ScopedEditorKeyMonitor installEditorKeyMonitor(void* nsViewHandle, EditorKeyCall
                                            chars.length > 0 ? static_cast<int32_t>([chars characterAtIndex:0]) : 0;
                                        const int code = static_cast<int>(ev.keyCode);
                                        const bool isKeyDown = (ev.type == NSEventTypeKeyDown);
+                                       // A key that was taken is let go wherever the focus went.
+                                       if (focusedOnly && isKeyDown && !hasFocus(view)) return ev;
                                        const bool hasMods =
                                            (ev.modifierFlags &
                                                (NSEventModifierFlagCommand | NSEventModifierFlagControl |

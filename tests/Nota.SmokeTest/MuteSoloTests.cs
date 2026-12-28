@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Issue #419: Mute and Solo are mutually exclusive on a track; Solo temporarily overrides
 // Mute and restores it, while an explicit Mute cancels Solo without restoring it.

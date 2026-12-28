@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Phrase lines in the arrangement (specs/092, #517): a heavier grid line every 4, 8, 16 or
 // 32 bars, counted from bar 1, so a song's phrase structure reads at a glance. A user

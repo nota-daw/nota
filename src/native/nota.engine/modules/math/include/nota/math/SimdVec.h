@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // SimdVec — portable 4-lane SIMD register abstractions (`Vec4f`, `Vec4i`, `Vec4u`)
 // over ARM NEON, x86 SSE2/FMA, and scalar fallback (AR-6 safe, header-inline).

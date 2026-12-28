@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Shutter body (noise gate / ducker, device kind 19), a build
 // of the "Nota Shutter" mockup (700 × 260) on the Utility / Valve / Vintage frame: a centre
@@ -23,6 +23,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
+using Nota.Presentation.Devices;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
@@ -153,17 +154,12 @@ internal sealed class ShutterDeviceBody : IDeviceBody
         {
             var val = Mono(fmt(P(p)), 7, TextPrimary);
             var knob = new Knob(P(p), 1.0) { Accent = true, ArcColor = arc, Default = Def(p), Width = size, Height = size };
-            knob.Format = v => fmt(steps > 1 ? Math.Round(v * (steps - 1)) / (steps - 1) : v);   // read-out at any value: typing searches it
-            knob.ValueChanged += v =>
-            {
-                if (steps > 1) v = Math.Round(v * (steps - 1)) / (steps - 1);
-                Raw(p, v); val.Text = fmt(P(p)); RefreshAll();
-            };
-            knob.GestureBegin += () => Begin(p);
-            knob.GestureEnd += () => End(p);
+            knob.Format = v => fmt(DynamicsParameter.Snap(v, steps));
+            var parameter = new DynamicsParameter(p, i => P(i),
+                (i, v) => Raw(i, DynamicsParameter.Snap(v, steps)), Begin, End);
+            readouts.Add(DynamicsKnob.Bind(knob, val, parameter, () => fmt(P(p)), RefreshAll));
             Learn(knob, p);
             if (tip is not null) ToolTip.SetTip(knob, tip);
-            readouts.Add(() => { if (knob.Dragging) return; double c = P(p); if (Math.Abs(c - knob.Value) > 1e-4) knob.Value = c; val.Text = fmt(P(p)); });
             return KnobCell(name, knob, val, cellW);
         }
 
@@ -435,13 +431,13 @@ internal sealed class ShutterDeviceBody : IDeviceBody
                 Height = 18, Background = Sunken, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Cell,
                 ClipToBounds = true, Cursor = new Cursor(StandardCursorType.SizeWestEast), Child = grid,
             };
-            bool drag = false;
+            var grab = new ValueGrab(host, () => { End(p); RefreshAll(); });
             void Paint()
             {
                 double v = P(p);
                 fill.Width = Math.Max(0, grid.Bounds.Width * v);
                 tb.Text = fmt(P(p));
-                host.BorderBrush = drag ? Brass : v > 0.004 ? NotaPalette.BorderStrong : BorderDef;
+                host.BorderBrush = grab.Held ? Brass : v > 0.004 ? NotaPalette.BorderStrong : BorderDef;
                 tb.Foreground = v > 0.004 ? TextPrimary : TextSecondary;
             }
             void SetX(double x) { Raw(p, x / Math.Max(1, grid.Bounds.Width)); Paint(); RefreshAll(); }
@@ -449,13 +445,13 @@ internal sealed class ShutterDeviceBody : IDeviceBody
             {
                 if (!e.GetCurrentPoint(host).Properties.IsLeftButtonPressed) return;
                 if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { Reset(p); Paint(); RefreshAll(); e.Handled = true; return; }
-                drag = true; Begin(p); e.Pointer.Capture(host); SetX(e.GetPosition(grid).X); e.Handled = true;
+                if (!grab.Take(e, () => { })) return;   // EffectCardEditing puts the value back
+                Begin(p); SetX(e.GetPosition(grid).X);
             };
-            host.PointerMoved += (_, e) => { if (drag) SetX(e.GetPosition(grid).X); };
-            host.PointerReleased += (_, e) => { if (!drag) return; drag = false; e.Pointer.Capture(null); End(p); };
-            host.PointerCaptureLost += (_, _) => { if (!drag) return; drag = false; End(p); };
+            host.PointerMoved += (_, e) => { if (grab.Held) SetX(e.GetPosition(grid).X); };
+            host.PointerReleased += (_, _) => grab.LetGo();
             grid.SizeChanged += (_, _) => Paint();
-            readouts.Add(() => { if (!drag) Paint(); });
+            readouts.Add(() => { if (!grab.Held) Paint(); });
             Learn(host, p);
             ToolTip.SetTip(host, MenuKit.Keys(tip + Loc.T("device.shutter.click_to_type")));
             ValueEntry.Attach(host, F(p, name, fmt), tb);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MIDI routing (specs/115, #1103): an External MIDI track sends its post-MIDI-effect stream to a
 // MIDI output, releases what it owns on every route change, survives unplug and reconnect, and

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Random visualisers (almanac mockups 1a / 1b):
 //   • RandomModel supplies a preview until the first live input.
@@ -115,7 +115,8 @@ internal sealed class RandomOutputViz : Control
 
     public void Set(RandomModel.Note[] notes, double nowBeats, bool bypassed)
     {
-        _notes = notes; _now = nowBeats; _off = bypassed;
+        if ((nowBeats, bypassed) == (_now, _off) && notes.AsSpan().SequenceEqual(_notes)) return;
+        (_notes, _now, _off) = ([.. notes], nowBeats, bypassed);   // a copy: the card reads the next bar into its array
         InvalidateVisual();
     }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Background audio import. A long WAV used to freeze the UI while it decoded, tempo-
 // detected and time-stretched on the UI thread. Now:
@@ -84,14 +84,14 @@ public partial class MainWindow
             pending.Peaks = tick.Peaks;
             pending.PeakCount = tick.Count;
             pending.Label = Loc.F("main.audio_import.processing_n", name, tick.Fraction * 100);
-            Timeline.UpdatePendingImport();
+            Timeline.RepaintLanes();
         });
 
         AudioImport? job = null;
         try
         {
             string? project = _projectPath;
-            (job, double bpm, Nota.Application.Samples.SampleInfo? info) = await Task.Run(() => DecodeImport(path, project, progress, target.Token));
+            (job, double bpm, Nota.Application.Samples.SampleInfo? info) = await ImportSession.DecodeAsync(() => DecodeImport(path, project, progress, target.Token));
             if (job is null) { Report(Loc.F("main.audio_import.failed_to_load", name)); return; }
             if (!target.Alive()) { Report(Loc.F("main.audio_import.import_of_cancelled", name)); return; }
 

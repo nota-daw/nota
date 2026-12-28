@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota Crush (device kind 12) — a bit crusher: bit-depth reduction and sample-rate
 // reduction with three characters (Digital hard truncate / Analog soft clip / Fold wavefold),

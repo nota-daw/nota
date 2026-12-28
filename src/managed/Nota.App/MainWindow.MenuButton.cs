@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Menu key (#518, specs/093). On Windows / Linux the in-window menu row costs a full row
 // for something used now and then, so it is hidden by default and the transport bar starts

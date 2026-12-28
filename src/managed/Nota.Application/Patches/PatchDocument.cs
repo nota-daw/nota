@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The patch document (specs/127 T069, contracts/patch-format.md): format "nota.patch", version
 // 1, blocks, wires and layout. The JSON is kept as read, so keys this version does not know (a

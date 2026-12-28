@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Port and control evidence
 
 [Arturia’s MIDI implementation chart and USB port list](https://support.arturia.com/hc/en-us/articles/6189475866396-MiniLab-3-General-Questions) distinguish DAW CCs from the Arturia and User programs. Use only the DAW column to avoid stealing unrelated CCs. Leave the encoder click free for user mapping.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The boxes a device patch is made of (specs/127 T128, contracts/patch-format.md § Kinds): the
 // device's ends (audio.in, audio.out, midi.in, midi.out, voice.note), its parameters

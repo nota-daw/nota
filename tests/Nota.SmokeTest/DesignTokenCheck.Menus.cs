@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Context-menu guard (spec 034). Every menu is drawn by the Nota MenuItem theme and built
 // from MenuKit, so a menu stays consistent only if call sites don't route around it: a

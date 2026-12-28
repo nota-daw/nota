@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The snap grid shared by the arrangement and the piano roll (specs/003-adaptive-snap-grid).
 // One rule turns an editor's grid setting and its zoom into the step to snap to and the step

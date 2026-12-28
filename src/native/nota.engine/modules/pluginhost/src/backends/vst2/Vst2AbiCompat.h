@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Vst2AbiCompat — clean-room binary-ABI definitions extending Xaymar/vst2sdk v0.4.0 for
 // missing @todo opcodes (GetTime 0x07, SetProcessPrecision 0x4D) and binary VstEvents ABI.

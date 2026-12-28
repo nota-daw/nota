@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -13,6 +13,7 @@ using Avalonia.Media;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Infrastructure;
+using Nota.Presentation.Devices;
 using static Nota.App.DeviceCardKit;
 
 namespace Nota.App;
@@ -49,7 +50,8 @@ internal sealed class SamplerSlicePanel : Grid
     private SamplerSliceProgram _program = SamplerSliceProgram.Default;
     private SamplerSlice[] _regions = [];
     private byte[] _state = [];
-    private long _start, _end, _selected;
+    private long _start, _end;
+    private readonly SamplerSliceSelection _selection;
     private int _methodIdx;
     private double _sensitivity = 55, _regionsCount = 8;
     private int _divisionIndex = 6; // 1/16
@@ -72,6 +74,7 @@ internal sealed class SamplerSlicePanel : Grid
         Func<double> editBeat, Action changed, Action<bool> showLoop, Action statusChanged)
     {
         _access = access;
+        _selection = new SamplerSliceSelection(sampleId);
         _classicWave = classicWave;
         _classicControls = classicControls;
         _window = window;
@@ -146,7 +149,8 @@ internal sealed class SamplerSlicePanel : Grid
 
         _bpm = new DragNumber(120, 20, 400, 0.5, "0.0", fontSize: NotaType.KnobValue) { Width = 34, VerticalAlignment = VerticalAlignment.Center };
         _bpm.GestureBegin += () => _bpmDragging = true;
-        _bpm.GestureEnd += () => { _bpmDragging = false; SetBpm(_bpm.Value); };
+        _bpm.GestureEnd += () => _bpmDragging = false;
+        _bpm.GestureEnd += ValueGrab.Kept(() => SetBpm(_bpm.Value));
         _bpmUnknown = new TextBlock
         {
             Text = "—", FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily, Foreground = TextTertiary,
@@ -227,11 +231,8 @@ internal sealed class SamplerSlicePanel : Grid
             Width = 42, VerticalAlignment = VerticalAlignment.Center,
         };
         _formant.GestureBegin += () => _formantDragging = true;
-        _formant.GestureEnd += () =>
-        {
-            _formantDragging = false;
-            Apply(_program with { FormantShift = (float)Math.Clamp(_formant.Value, -12, 12) });
-        };
+        _formant.GestureEnd += () => _formantDragging = false;
+        _formant.GestureEnd += ValueGrab.Kept(() => Apply(_program with { FormantShift = (float)Math.Clamp(_formant.Value, -12, 12) }));
         _formantBox = new Border
         {
             Height = 17, CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1),
@@ -273,9 +274,9 @@ internal sealed class SamplerSlicePanel : Grid
         _generateBtn = Pill(Loc.T("device.sampler.generate_slices"), () => _ = Analyze(true),
             Loc.T("device.sampler.generate_slices_tip"), glyph: GlyphKind.Split,
             enabled: () => hasSource && !Busy && _methodIdx != 3, primary: true);
-        _removeBtn = Pill(Loc.T("device.sampler.remove"), () => { if (_selected != 0) EditCut(_selected, 0); },
+        _removeBtn = Pill(Loc.T("device.sampler.remove"), () => { if (_selection.Frame != 0) EditCut(_selection.Frame, 0); },
             Loc.T("device.sampler.remove_marker_tip"), glyph: GlyphKind.Trash,
-            enabled: () => _program.Cuts.Any(c => c.Frame == _selected));
+            enabled: () => _program.Cuts.Any(c => c.Frame == _selection.Frame));
         var sliceActionRow = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center,
@@ -322,7 +323,7 @@ internal sealed class SamplerSlicePanel : Grid
             Format = FormatFade,
         };
         _fadeInKnob.ValueChanged += v => _fadeInVal.Text = FormatFade(v);
-        _fadeInKnob.GestureEnd += () => Apply(_program with { FadeInSec = (float)(Math.Clamp(_fadeInKnob.Value, 0, 1) * 0.5) });
+        _fadeInKnob.GestureEnd += ValueGrab.Kept(() => Apply(_program with { FadeInSec = (float)(Math.Clamp(_fadeInKnob.Value, 0, 1) * 0.5) }));
         var fadeInCell = KnobCell(Loc.T("device.sampler.fade_in"), _fadeInKnob, _fadeInVal, 38);
         fadeInCell.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(fadeInCell, Loc.T("device.sampler.fade_in_tip"));
@@ -334,7 +335,7 @@ internal sealed class SamplerSlicePanel : Grid
             Format = FormatFade,
         };
         _fadeOutKnob.ValueChanged += v => _fadeOutVal.Text = FormatFade(v);
-        _fadeOutKnob.GestureEnd += () => Apply(_program with { FadeOutSec = (float)(Math.Clamp(_fadeOutKnob.Value, 0, 1) * 0.5) });
+        _fadeOutKnob.GestureEnd += ValueGrab.Kept(() => Apply(_program with { FadeOutSec = (float)(Math.Clamp(_fadeOutKnob.Value, 0, 1) * 0.5) }));
         var fadeOutCell = KnobCell(Loc.T("device.sampler.fade_out"), _fadeOutKnob, _fadeOutVal, 38);
         fadeOutCell.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(fadeOutCell, Loc.T("device.sampler.fade_out_tip"));
@@ -472,7 +473,7 @@ internal sealed class SamplerSlicePanel : Grid
             _cutDirty = false;
             unchecked { _cutGen++; }
             var cuts = _program.Cuts.Where(c => c.Frame != previous);
-            _selected = next;
+            _selection.Select(next);
             var edited = next > 0 ? cuts.Append(new SamplerCut(next, true)) : cuts;
             _message = "";
             Apply(_program.WithCuts(edited, _start, _end));
@@ -481,7 +482,7 @@ internal sealed class SamplerSlicePanel : Grid
         _wave.Insert += frame => EditCut(0, frame);
         _wave.Move += EditCut;
         _wave.Remove += frame => EditCut(frame, 0);
-        _wave.SelectMarker += frame => { _selected = frame; ShowProgram(); };
+        _wave.SelectMarker += frame => { _selection.Select(frame); ShowProgram(); };
         _wave.Audition += _access.Audition;
         _wave.EdgeDragBegin += h => { _edgeDragging = true; beginEdge(h); };
         _wave.EdgeMoved += (h, v) => moveEdge(h, v);
@@ -497,25 +498,6 @@ internal sealed class SamplerSlicePanel : Grid
             if (_program.Enabled && _methodIdx != 3 && hasSource) ResliceCurrentWindow();
         };
 
-        SamplerCut[] BuildGridCuts(int method, long from, long to)
-        {
-            if (from >= to || !hasSource) return Array.Empty<SamplerCut>();
-            if (method == 1 && _program.Bpm <= 0) return Array.Empty<SamplerCut>();
-            double div = BeatDivisions[_divisionIndex];
-            int count = method == 1 ? SamplerSliceProgram.MaxSlices : (int)Math.Clamp(_regionsCount, 2, SamplerSliceProgram.MaxSlices);
-            var list = new List<SamplerCut>();
-            for (int i = 1; i < count; i++)
-            {
-                double offset = method == 1
-                    ? i * sampleRate * (60 / _program.Bpm) * (4 / div)
-                    : i * (to - from) / (double)count;
-                long frame = from + (long)Math.Round(offset);
-                if (frame >= to) break;
-                if (frame > from) list.Add(new SamplerCut(frame, false));
-            }
-            return list.ToArray();
-        }
-
         void ResliceGrid(long from, long to, bool commit)
         {
             if (_methodIdx == 1 && _program.Bpm <= 0)
@@ -524,14 +506,16 @@ internal sealed class SamplerSlicePanel : Grid
                 return;
             }
             var manual = _program.Cuts.Where(c => c.Manual);
-            var generated = BuildGridCuts(_methodIdx, from, to);
+            double amount = _methodIdx == 1 ? BeatDivisions[_divisionIndex] : (int)Math.Clamp(_regionsCount, 2, SamplerSliceProgram.MaxSlices);
+            var generated = hasSource ? SamplerSliceGrid.Frames(_methodIdx == 1, amount, _program.Bpm, sampleRate, from, to)
+                .Select(frame => new SamplerCut(frame, false)) : Array.Empty<SamplerCut>();
             var next = _program.WithCuts(manual.Concat(generated), from, to);
             _message = "";
             if (commit) { _cutDirty = false; unchecked { _cutGen++; } Apply(next); return; }
             _start = from;
             _end = to;
             _regions = next.Slices(from, to);
-            _wave.Set(from, to, _regions, next.Cuts, _selected);
+            _wave.Set(from, to, _regions, next.Cuts, _selection.Frame);
         }
 
         void ResliceCurrentWindow()
@@ -547,16 +531,7 @@ internal sealed class SamplerSlicePanel : Grid
         {
             if (method == 0)
                 return SamplerAnalysis.Transients(pcm, channels, (int)from, (int)to, sampleRate, amount / 100);
-            var cuts = new List<long>();
-            int count = method == 1 ? SamplerSliceProgram.MaxSlices : (int)amount;
-            for (int i = 1; i < count; i++)
-            {
-                double offset = method == 1 ? i * sampleRate * (60 / bpm) * (4 / amount) : i * (to - from) / amount;
-                long frame = from + (long)Math.Round(offset);
-                if (frame >= to) break;
-                if (frame > from) cuts.Add(frame);
-            }
-            return cuts.ToArray();
+            return SamplerSliceGrid.Frames(method == 1, amount, bpm, sampleRate, from, to);
         }
 
         async Task Analyze(bool generate)
@@ -679,7 +654,7 @@ internal sealed class SamplerSlicePanel : Grid
         };
         k.Format = fmt;
         k.ValueChanged += v => { commit(v); value.Text = fmt(v); };
-        if (release is not null) k.GestureEnd += release;
+        if (release is not null) k.GestureEnd += ValueGrab.Kept(release, () => { _cutDirty = false; ShowProgram(); });   // the cuts as they are
         knob = k;
         var cell = KnobCell(label, k, value, 40, emphasised: true);
         cell.VerticalAlignment = VerticalAlignment.Center;
@@ -799,9 +774,23 @@ internal sealed class SamplerSlicePanel : Grid
         }
     }
 
+    internal void ClearSelection()
+    {
+        if (_selection.Frame == 0) return;
+        _selection.Select(0);
+        ShowProgram();
+    }
+
+    private void ReconcileSelection()
+    {
+        if (_selection.Frame != 0)
+            _selection.Reconcile(_access.Info(out long id, out _) ? id : 0, _program, _start, _end);
+    }
+
     private void ShowProgram()
     {
         (_start, _end) = _window();
+        ReconcileSelection();
         _regions = _program.Slices(_start, _end);
         _syncing = true;
         _syncSlice();
@@ -845,7 +834,7 @@ internal sealed class SamplerSlicePanel : Grid
         _showLoop(CanLoop);
         _midiBtn.IsVisible = _access.CanCreateMidi;
         _rackBtn.IsVisible = _access.CanCreateMidi;
-        _wave.Set(_start, _end, _regions, _program.Cuts, _selected);
+        _wave.Set(_start, _end, _regions, _program.Cuts, _selection.Frame);
         RepaintAll();
 
         StatusText = _message.Length > 0 ? _message

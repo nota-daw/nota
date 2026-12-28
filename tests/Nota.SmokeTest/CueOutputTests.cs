@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Main and Cue on separate output pairs (specs/089, #483). Output placement is driven
 // without a device through nota_audio_scatter_test — the same code every backend runs —

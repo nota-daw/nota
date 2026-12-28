@@ -39,6 +39,28 @@ The script detects macOS or Linux and runs `scripts/build.macos.sh` or `scripts/
 Both scripts build the native engine and managed solution, then run the smoke and scanner
 checks. The macOS engine is a universal arm64 + x86_64 binary.
 
+The desktop build uses Python 3 and the local Git history to generate the **About Nota**
+contributor list automatically. The build embeds the names in the app and keeps the
+generated file under `obj/`. MSBuild looks for `python3` on macOS and Linux and
+`python` on Windows. Set `-p:NotaPython=/path/to/python` to use another executable.
+If Python or full Git history is unavailable, the build hides the contributor section.
+Release packaging installs Python and checks out the full history on each platform.
+
+Contributors appear in descending order of distinct commits, with alphabetical ties.
+The build matches Git names and GitHub logins against [AUTHORS](AUTHORS) for
+public display names. New contributors appear from Git even before an AUTHORS
+entry is added. For spelling exceptions, add a Git name and its preferred display
+name to `ALIASES` at the top of [scripts/about_contributors.py](scripts/about_contributors.py).
+These pairs take precedence. Shared email addresses also connect names. Each
+person gets one credit per commit, including co-authored commits.
+
+## Programs for Generate audio
+
+The models behind **Generate audio** run in separate programs, `am-server` and `ace-server`, that the app
+downloads with a model. `.github/workflows/generators.yml` builds them from pinned commits for
+macOS arm64, Linux x64 and Windows x64; they are not part of a Nota build. To use your own build, put
+the programs in one folder and start Nota with `NOTA_GENERATOR_DIR` set to it.
+
 ## Using `Nota.Engine` in a C# tool
 
 Add a .NET 10 project reference to `src/managed/Nota.Engine/Nota.Engine.csproj`. Deploy the

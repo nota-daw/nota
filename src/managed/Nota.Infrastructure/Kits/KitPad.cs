@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The recipe for one drum one-shot, and its placement on a Drum Rack pad. A kit is
 // just a list of these: the whole factory library is code, not audio files, so the

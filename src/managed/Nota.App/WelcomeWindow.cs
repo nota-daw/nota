@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Welcome screen — the launcher shown on startup (see MainWindow.ShowWelcomeAsync), as
 // drawn in nota-design/Nota Start.html. Brand header, New / Open actions, a list of
@@ -67,19 +67,19 @@ public sealed class WelcomeWindow : NotaWindow
         // --- Brand header --------------------------------------------------
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
         header.Children.Add(new BrandMark { VerticalAlignment = VerticalAlignment.Center });
-        var brand = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var brand = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         brand.Children.Add(new TextBlock
         {
             Text = Loc.T("common.nota"),
-            FontSize = NotaType.Title,
+            FontSize = 24,
             FontWeight = FontWeight.SemiBold,
             LetterSpacing = -0.4,
-            LineHeight = NotaType.Title,
+            LineHeight = 26,
             Foreground = NotaPalette.TextHeading,
         });
         brand.Children.Add(new TextBlock
         {
-            Text = Loc.F("welcome.version_engine_desktop_daw", AppInfo.Version, App.Services.GetRequiredService<EngineBuildInfo>().Version),
+            Text = Loc.F("welcome.version_engine", AppInfo.Version, App.Services.GetRequiredService<EngineBuildInfo>().Version),
             FontFamily = NotaFonts.ValuesFamily,
             FontSize = NotaType.Value,
             Foreground = NotaPalette.TextMuted,

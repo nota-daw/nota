@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Materializes Nota Grain's factory sources on disk, the way KitLibrary does the drum kits:
 // a source is rendered the first time something asks for it (a preset applied, a preview)

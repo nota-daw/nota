@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant acting through Nota's tools (specs/124 US3, T040/T052): the in-process catalog
 // equals what the MCP server lists; the selector offers the right dozen; arguments are checked

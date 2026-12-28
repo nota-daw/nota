@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RecordingOps — capture abort/stop/finish, lane materialisation, loop takes, peaks, and recording self-tests.
 
@@ -437,7 +437,8 @@ void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& out
     if (l.channels < 2) ch = engine::ClipPeakChannel::Mix;
     const auto* pyramid = l.peaks;
     if (ch == engine::ClipPeakChannel::Left) pyramid = l.peaksL;
-    else if (ch == engine::ClipPeakChannel::Right) pyramid = l.peaksR;
+    else if (ch == engine::ClipPeakChannel::Right)
+        pyramid = l.peaksR;
     bool have = false;
     float mn = 0.0f, mx = 0.0f;
     auto acc = [&](float lo, float hi) {
@@ -469,9 +470,8 @@ void sampleLanePeak(const CaptureLane& l, int64_t begin, int64_t end, float& out
         }
         if (took) continue;
         // Unaligned head/tail or missing cache: scan raw samples until the next L0 boundary or end.
-        const int64_t next = (pos % blk0 != 0 && pyramid[0].size() >= 2)
-                                 ? std::min(end, ((pos / blk0) + 1) * blk0)
-                                 : end;
+        const int64_t next =
+            (pos % blk0 != 0 && pyramid[0].size() >= 2) ? std::min(end, ((pos / blk0) + 1) * blk0) : end;
         for (; pos < next; ++pos) {
             const float m = laneSampleAt(l, static_cast<size_t>(pos), ch);
             acc(m, m);
@@ -736,7 +736,8 @@ bool RecordingOps::audioRecordSelfTest() {
 
         std::vector<float> first(24000 * 2, 0.0f);
         for (int32_t i = 0; i < 24000; ++i) {
-            const float v = 0.25f * static_cast<float>(std::sin(2.0 * nota::math::rounded::piTo14Places * 440.0 * i / 48000.0));
+            const float v =
+                0.25f * static_cast<float>(std::sin(2.0 * nota::math::rounded::piTo14Places * 440.0 * i / 48000.0));
             first[static_cast<size_t>(i) * 2] = v;
             first[static_cast<size_t>(i) * 2 + 1] = v;
         }
@@ -808,6 +809,25 @@ bool RecordingOps::audioRecordSelfTest() {
         live.recorder().feedInputForTest(passQuiet.data(), 1024, 2);
         if (live.recorder().audioRecordPeaksRange(loopPx, 4, 0.0, 1.0, track) != 4) return false;
         if (loopPx[1] > 0.21f || loopPx[0] > 0.11f) return false;
+    }
+    { // specs/147: a BPM change during a take leaves it where it was played, 2 s in
+        auto storage = std::make_unique<EngineRuntime>();
+        EngineRuntime& rec = *storage;
+        rec.transport_.setSampleRate(48000);
+        const int32_t track = rec.tracks().addAudioTrack();
+        rec.recorder().beginTestLane(track, 0, 2);
+        rec.audioRecordStartBeat_ = 4.0;
+        rec.recorder().audioRecordSampleRate_ = 48000;
+        rec.recorder().audioRecordLatencyFrames_ = 0;
+        rec.audioRecording_ = true;
+        std::vector<float> input(4800 * 2, .25f);
+        rec.recorder().feedInputForTest(input.data(), 4800, 2);
+        if (!rec.setBpm(150)) return false;
+        rec.recorder().feedInputForTest(input.data(), 4800, 2);
+        rec.recorder().stopAudioRecording();
+        auto recorded = rec.findTrackAuthoring(track);
+        if (!recorded || recorded->clips.size() != 1 || std::abs(recorded->clips[0].startBeat - 5.0) > 1e-9)
+            return false;
     }
     for (double start : {0.0, 5.0}) {
         auto mappedStorage = std::make_unique<EngineRuntime>();

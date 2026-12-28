@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RC envelopes (Consort, Pentad, Twin; EnvShape.h advanceRcEnv) follow a live Sustain change
 // on a held note, as the analog generator does, whether the envelope runs the generator

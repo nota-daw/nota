@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A line diff between a script's allowed text and a draft or an incoming copy (specs/127 T042,
 // T048): the draft bar's counts, the editor's diff view and the trust review show it. A longest

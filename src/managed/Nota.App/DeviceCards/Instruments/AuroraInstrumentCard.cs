@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Aurora editor (instrument kind 5): a wavetable synth in
 // the 700 × 260 card the almanac draws for it, the same body Operator and Volt wear.
@@ -360,7 +360,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             return seg;
         }
         Control StopChips(string id, string[] names, float[] stops, bool fill = false)
-            => Chips(id, names, () => NearestExact(G(id), stops), iv => { SetP(id, stops[iv]); Touch(); }, fill);
+            => Chips(id, names, () => PickedCell.NearestExact(G(id), stops), iv => { SetP(id, stops[iv]); Touch(); }, fill);
 
         Control Toggle(string label, string id, Func<string>? live = null)
         {

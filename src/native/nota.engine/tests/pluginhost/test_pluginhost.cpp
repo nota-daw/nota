@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Format-agnostic pluginhost tests: host construction and catalog wiring.
 
 #include "fixtures/FakeCatalog.h"
 
+#include "nota/dsp/Device.h"
 #include "nota/pluginhost/PluginHostModule.h"
 
 #include <cstdint>
@@ -55,6 +56,23 @@ TEST_CASE("Pluginhost: Host with null and fake catalog") {
         // Unknown indices / ids return null cleanly.
         CHECK(host->createEffect(99, 48000.0, 512) == nullptr);
         CHECK(host->createEffectById("unknown-id", 48000.0, 512) == nullptr);
+    }
+
+    SECTION("An effect that isn't installed keeps its place and state") {
+        auto host = nota::pluginhost::createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        REQUIRE(host != nullptr);
+        CHECK(host->createMissingEffect("", "Gone", 48000.0, 512) == nullptr);
+        const auto gone = host->createMissingEffect("VST3-Gone-0-1", "Gone", 48000.0, 512);
+        REQUIRE(gone != nullptr);
+        const uint8_t state[] = {1, 2, 3};
+        gone->setState(state, 3);
+        const auto copy = gone->clone();
+        REQUIRE(copy != nullptr);
+        for (const auto& d : {gone, copy}) {
+            CHECK(d->pluginLoadState() == 4);
+            CHECK(d->pluginIdentifier() == "VST3-Gone-0-1");
+            CHECK(d->getState() == std::vector<uint8_t>{1, 2, 3});
+        }
     }
 }
 

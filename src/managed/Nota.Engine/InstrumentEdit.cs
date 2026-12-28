@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Engine.Interop;
 
@@ -25,6 +25,7 @@ public sealed class InstrumentEdit
     }
 
     public Track Track { get; }
+    public InstrumentPlace Place => _chain is { } chain ? new(_generation, Track.Id, chain.RackAddress, chain.ChainId) : new(_generation, Track.Id);
     public EditHistory History => _engine.History;
     public bool InChain => _chain is not null;
     public bool IsAvailable => _chain?.Target.IsAvailable

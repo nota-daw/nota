@@ -1,6 +1,6 @@
 using Nota.Application.Localization;
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — what differs between the three racks on the shared rack card
 // (specs/040): the zone tab's name and rows, how chains can run, the right panel's output

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — custom audio effects (specs/127 T104, contracts/dsp-script.md). The AI reads the
 // DSP library and a device's script, checks scripts and writes a draft for a device. The draft

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Implementation Plan: VST2 Plug-in Hosting (`Xaymar/vst2sdk`), Universal Backend API, Per-Format Scan Paths & Preferences UI
 
 **Branch**: `117-vst2-universal-plugins` | **Date**: 2026-11-29 | **Spec**: [`spec.md`](spec.md)

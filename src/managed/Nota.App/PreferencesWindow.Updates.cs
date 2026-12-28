@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings → Updates (#58): whether Nota looks for new versions on its own (on launch and once
 // a day), the state of the last check with Check now, and the update itself when one is out —

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Deleting a return track (.specify/bugs/return-track-delete): the surviving returns move
 // down to bus slots 0..n-1, every send follows its bus, the survivor keeps sounding, undo

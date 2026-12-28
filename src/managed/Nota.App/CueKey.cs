@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A track's Cue key (specs/089): headphones, solid accent while the track is in Cue — the
 // one key every surface shows (mixer strips, Session mixer, track headers, the inspector),

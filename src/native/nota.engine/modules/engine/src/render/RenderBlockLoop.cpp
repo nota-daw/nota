@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
@@ -393,7 +393,10 @@ void EngineRuntime::processBlock(float* out, float* cue, int32_t numFrames) {
             }
         renderSidechainSlots_ = slots;
     }
-    const bool tempoChanged = transport_.attachTempoMap(g ? g->tempoMap.get() : nullptr);
+    const bool tempoChanged = transport_.attachTempoMap(
+        g ? g->tempoMap.get() : nullptr, g && g->tempoHeld, heldBpm_.load(std::memory_order_relaxed));
+    if (g && !g->tempoMap && !g->tempoHeld && transport_.followFlatBpm(g->flatBpm) && hybrid_)
+        hybrid_->invalidate(false);
     const bool meterChanged = transport_.attachMeterMap(g ? g->meterMap.get() : nullptr);
     struct TempoScope {
         Transport& t;
@@ -781,7 +784,7 @@ size_t EngineRuntime::captureMasterMidi(const Graph& g, MasterMidiSlice* dst, Mi
         const auto source = renderSidechainSlots_.keys[std::countr_zero(mask)].track;
         const int32_t index = g.routingPlan->findTrackIndex(source);
         const auto* track = index >= 0 ? g.tracks[static_cast<size_t>(index)].get() : nullptr;
-        dst->playable = track && track->type() == TrackType::Instrument && !(track->frozen() && track->frozenBuf);
+        dst->playable = track && track->type() == TrackType::Instrument && track->sendsMidi();
         dst->eventOffset = static_cast<uint32_t>(cursor);
         dst->count = 0;
         dst->endMask = 0;

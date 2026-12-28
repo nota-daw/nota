@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which colour theme to wear, from what settings.json says (spec 011). Pure: no UI, no
 // I/O, so the smoke test can walk every case. Themes themselves live in the app layer;
@@ -7,6 +7,7 @@
 // System) migrate here, and an unknown or wrong-kind id falls back to the Studio theme of
 // the kind needed — resolving never throws and never writes.
 
+using System;
 using System.Collections.Generic;
 
 namespace Nota.Application;
@@ -21,6 +22,12 @@ public sealed record AppearanceChoice(bool FollowSystem, string Single, string D
 {
     /// <summary>The theme to wear now, given whether the OS is in dark mode.</summary>
     public string Active(bool osIsDark) => FollowSystem ? (osIsDark ? Dark : Light) : Single;
+
+    /// <summary><see cref="Active"/>, or while its file is gone or broken the Studio theme of the kind needed.
+    /// The choice itself is kept, so the theme is back once its file loads again.</summary>
+    public string Worn(bool osIsDark, Func<string, bool> loaded) =>
+        loaded(Active(osIsDark)) ? Active(osIsDark)
+        : FollowSystem && !osIsDark && loaded(Appearance.StudioLight) ? Appearance.StudioLight : Appearance.StudioDark;
 }
 
 public static class Appearance

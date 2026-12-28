@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Aurora's table window, one per oscillator on the Osc tab (specs/053): the table's
 // frames drawn as a skewed 3-D stack, the frame the oscillator plays in bright neutral ink

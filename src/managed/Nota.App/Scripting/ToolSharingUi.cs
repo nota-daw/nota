@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sharing in the Scripts panel (specs/127 T135, T136): Import… beside New script reads a
 // .notatool file into the library (off until allowed); a tool's menu has Export…, and a

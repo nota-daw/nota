@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application.Editing;
 using Nota.Engine;
@@ -63,9 +63,15 @@ public abstract class ToolGroup(IEngineDispatch dispatch, IArrangementRefresh re
     /// holds the UI thread, so nothing attaches during it) and before writing a hosted plug-in's
     /// parameters.
     /// </summary>
-    protected async Task<int> WaitForPluginLoadsAsync(Func<int> poll)
+    protected Task<int> WaitForPluginLoadsAsync(Func<int> poll) => WaitUntilNoneAsync(poll, 10);
+
+    /// <summary>Gives the clips an ARA plug-in still analyses (specs/155) up to a minute before an export, which
+    /// would otherwise render them as recorded. Returns how many are left.</summary>
+    protected Task<int> WaitForAraClipsAsync(Func<int> poll) => WaitUntilNoneAsync(poll, 60);
+
+    private async Task<int> WaitUntilNoneAsync(Func<int> poll, double seconds)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow.AddSeconds(seconds);
         int left = await Read(poll);
         while (left > 0 && DateTime.UtcNow < until)
         {
@@ -82,6 +88,8 @@ public abstract class ToolGroup(IEngineDispatch dispatch, IArrangementRefresh re
         if (tracks.FindById(trackId)?.Devices is not { } devices) return;
         var state = devices.GetPluginLoadStatus(deviceIndex).State;
         if (state == PluginLoadState.Loaded) return;
+        if (state == PluginLoadState.Unloaded)
+            throw new InvalidOperationException("the plug-in is unloaded while its track is off; activate the track first");
         throw new InvalidOperationException(state == PluginLoadState.Failed
             ? "the plug-in couldn't load, so it has no parameters to set (Try again on its card)"
             : "the plug-in is still loading; set its parameters once it has loaded");

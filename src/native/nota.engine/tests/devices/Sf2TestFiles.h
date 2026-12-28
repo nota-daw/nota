@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sf2TestFiles — writes small SoundFont 2 files for Nota Mosaic's SF2 tests
 // (specs/134, 138), so no binary fixture is checked in. A file holds one looped sine sample

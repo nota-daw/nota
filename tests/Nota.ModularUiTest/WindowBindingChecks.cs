@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // B1–B2 (#1247, 012): what the main window leaves attached to services and static events
 // that outlive it. A handler counts as the window's when its method belongs to MainWindow or
@@ -133,11 +133,8 @@ internal static class WindowBindingChecks
         typeof(MainWindow).GetField("_closeConfirmed", Instance)!.SetValue(window, true);
         window.Close();
         var left = Attached(window, vm);
-        // Package 053-external owns subscriptions to the integration adapters' own events;
-        // releasing this one here would add an adapter dependency the baseline refuses.
-        bool deferred = left.Remove("UserToolRegistry.Changed");
-        check(left.Count == 0 && deferred,
-            $"B2 Closing releases every handler on outside sources (left: {Show(left)}; the user tool registry's waits for 053)");
+        check(left.Count == 0,
+            $"B2 Closing releases every handler on outside sources (left: {Show(left)})");
         // The view model's own Dispose takes its settings listener off; it runs after ours.
         bool vmListens = vm.Settings.GetType().GetFields(Instance)
             .Where(f => typeof(Delegate).IsAssignableFrom(f.FieldType)).Select(f => f.GetValue(vm.Settings) as Delegate)

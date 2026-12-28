@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Linq;
@@ -34,14 +34,14 @@ public sealed partial class ArrangementView
         if (_meterGrid is { } meter)
         {
             double from = Math.Max(0, XToBeat(x - 8)), to = XToBeat(x + 8);
-            return meter.Lines(from, to, region => _pixelsPerBeat >= 30 ? region.BeatLength : region.BarLength)
+            return meter.Lines(from, to, region => _viewport.PixelsPerBeat >= 30 ? region.BeatLength : region.BarLength)
                 .Where(beat => beat > 0 && Math.Abs(BeatToX(beat) - x) <= 8)
                 .OrderBy(beat => Math.Abs(BeatToX(beat) - x)).FirstOrDefault();
         }
         double under = XToBeat(x);
         double beat = Math.Round(under / TempoBarLength) * TempoBarLength;
         double whole = Math.Round(under);
-        if (_pixelsPerBeat >= 30 && Math.Abs(BeatToX(whole) - x) < Math.Abs(BeatToX(beat) - x))
+        if (_viewport.PixelsPerBeat >= 30 && Math.Abs(BeatToX(whole) - x) < Math.Abs(BeatToX(beat) - x))
             beat = whole;
         return beat > 0 && Math.Abs(BeatToX(beat) - x) <= 8 ? beat : 0;
     }
@@ -52,8 +52,8 @@ public sealed partial class ArrangementView
         var transport = engine.Transport;
         ulong handle = transport.BeginTempoMapping(beat);
         if (handle == 0) return false;
-        _mappingOrigin = transport.BeatToSeconds(_scrollBeats);
-        _mappingScale = _pixelsPerBeat * (TempoAxis ? 2 : transport.Bpm / 60.0);
+        _mappingOrigin = transport.BeatToSeconds(_viewport.ScrollBeats);
+        _mappingScale = _viewport.PixelsPerBeat * (TempoAxis ? 2 : transport.Bpm / 60.0);
         _mappingPressX = x;
         _mappingStartSeconds = transport.BeatToSeconds(beat);
         if (!transport.TryPreviewTempoMapping(handle, _mappingStartSeconds, out _mappingLimits))
@@ -67,7 +67,7 @@ public sealed partial class ArrangementView
         _mappingSnapStep = _meterGrid?.Regions.Max(region => _mappingGridStep.Beats(region.BarLength))
             ?? SnapStepBeats;
         _mappingBar = GridBarLength;
-        _mappingScrollBeat = _scrollBeats;
+        _mappingScrollBeat = _viewport.ScrollBeats;
         _mappingEngine = engine;
         _mappingGeneration = engine.ProjectGeneration;
         _mappingHandle = handle;
@@ -120,10 +120,9 @@ public sealed partial class ArrangementView
         bool finished = transport.FinishTempoMapping(handle, commit);
         if (commit && finished && transport.IsTempoAutomated)
         {
-            _scrollBeats = Math.Max(0, transport.SecondsToBeat(_mappingOrigin));
-            _pixelsPerBeat = _mappingScale / 2;
+            _viewport.KeepScale(_mappingScale, transport.SecondsToBeat(_mappingOrigin));
         }
-        else _scrollBeats = _mappingScrollBeat;
+        else _viewport.StartAt(_mappingScrollBeat);
         ReloadTempo();
         if (commit && finished) BuildTempoWarpCaches();
         Refresh();

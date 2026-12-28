@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // HQ scale coloration with a piano-style note selector.
 using System;
 using System.Collections.Generic;
@@ -14,6 +14,7 @@ using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
 using static Nota.App.DeviceCardKit;
+using Nota.Presentation.Devices;
 using SidechainKey = Nota.Engine.SidechainKey;
 
 namespace Nota.App;
@@ -425,7 +426,14 @@ internal sealed class ColorSpectrumView : Control
     public event Action<int>? EdgeGestureEnd;
     public event Action<int>? EdgeReset;
 
-    public ColorSpectrumView() => ClipToBounds = true;
+    private readonly LastInputs last = new();
+    private readonly ValueGrab grab;
+
+    public ColorSpectrumView()
+    {
+        ClipToBounds = true;
+        grab = new ValueGrab(this, () => { int edge = dragEdge; dragEdge = -1; EdgeGestureEnd?.Invoke(edge); InvalidateVisual(); });
+    }
 
     public void Update(float[] source, int count, double low, double high, double bandLow, double bandHigh)
     {
@@ -438,7 +446,7 @@ internal sealed class ColorSpectrumView : Control
         highHz = Math.Clamp(high, MinHz, MaxHz);
         effectiveLow = bandLow;
         effectiveHigh = bandHigh;
-        InvalidateVisual();
+        if (last.Start().Add(levels).Add(tunedLevels).Add(low).Add(high).Add(bandLow).Add(bandHigh).Changed) InvalidateVisual();
     }
 
     private (double x0, double x1, double top, double bot) Plot()
@@ -495,28 +503,16 @@ internal sealed class ColorSpectrumView : Control
             e.Handled = true;
             return;
         }
+        if (!grab.Take(e, () => { })) return;   // EffectCardEditing puts the value back
         dragEdge = edge;
         EdgeGestureBegin?.Invoke(edge);
-        e.Pointer.Capture(this);
-        e.Handled = true;
         InvalidateVisual();
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (dragEdge < 0) return;
-        int edge = dragEdge;
-        dragEdge = -1;
-        e.Pointer.Capture(null);
-        EdgeGestureEnd?.Invoke(edge);
-        InvalidateVisual();
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (dragEdge >= 0) { int edge = dragEdge; dragEdge = -1; EdgeGestureEnd?.Invoke(edge); InvalidateVisual(); }
-        base.OnPointerCaptureLost(e);
+        grab.LetGo();
     }
 
     private static float SpectrumColumnLevel(float[] data, int column, int columns)

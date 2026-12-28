@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // PluginContracts — JUCE-free contracts for plugin discovery, catalog storage & hosting.
 
@@ -25,6 +25,14 @@ enum class PluginLoadState : int32_t {
     Loading = 2,
     Unresponsive = 3,
     Failed = 4,
+    Unloaded = 5, // specs/153: given back while its track is off; loads again when the track is on
+};
+
+/// What Device / Instrument::setPluginResident left to do (specs/153).
+enum class PluginResidency : int32_t {
+    Settled = 0,
+    ReleaseDue = 1, // still holds its instance: releasePlugin() once no render can be using it
+    Restored = 2,   // wanted again before it was released: the same instance plays on
 };
 
 enum class PluginLoadAction : int32_t {
@@ -97,6 +105,7 @@ struct PluginDescriptor {
     int32_t numInputChannels = 0;
     int32_t numOutputChannels = 0;
     bool hasSharedContainer = false;
+    bool hasAra = false; // can work on a track's audio clips (specs/155)
 };
 
 struct PluginScanProgress {
@@ -166,6 +175,10 @@ class NOTA_DSP_API IPluginHost {
         const std::string& identifier, double sampleRate, int32_t maxBlock) = 0;
     [[nodiscard]] virtual std::shared_ptr<Device> createEffectById(
         const std::string& identifier, double sampleRate, int32_t maxBlock) = 0;
+
+    /// Stands in for an effect the catalog doesn't have: it passes audio through and keeps its state.
+    [[nodiscard]] virtual std::shared_ptr<Device> createMissingEffect(
+        const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) = 0;
 
     virtual PluginLoadsServiced servicePluginLoads() = 0;
     virtual int32_t pendingPluginLoads() const = 0;

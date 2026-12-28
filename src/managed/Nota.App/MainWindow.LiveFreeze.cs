@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Live / Linked Freeze (v1.1). Unlike the in-place Freeze (MainWindow.Freeze.cs), this
 // bounces a source track into a *separate linked audio track* placed right below it, then
@@ -74,6 +74,8 @@ public partial class MainWindow
         bool plainFreezable = IsFreezable(trackId) && link is null && !(Engine.Tracks.FindById(trackId)?.IsFrozen ?? false);
         // A frozen (in-place) track or a return/group can't be live-frozen either.
         LiveFreezeBtn.IsVisible = plainFreezable;
+        LiveFreezeBtn.IsEnabled = Engine.Tracks.FindById(trackId)?.IsOff != true;
+        PaintHeaderKey(LiveFreezeIcon, LiveFreezeLabel, LiveFreezeBtn.IsEnabled);
 
         bool editing = link is { State: LinkState.Editing };
         EditBtn.IsVisible = link is not null && !editing;
@@ -238,7 +240,7 @@ public partial class MainWindow
         if (endBeats <= 0.0) return null;
 
         bool ok = false;
-        if (await _vm.TryBeginRenderAsync() is not { } render) return null;
+        if (await _ara.BeginRenderAsync(title) is not { } render) return null;
         using (render)
         try
         {

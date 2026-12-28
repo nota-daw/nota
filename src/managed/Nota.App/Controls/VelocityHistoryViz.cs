@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Velocity last-12-notes view (almanac mockup 1a): one column per note, oldest left. The
 // outline is the velocity that came in, the fill the velocity that went out — the newest in
@@ -37,6 +37,7 @@ internal sealed class VelocityHistoryViz : Control
     public void Set(IReadOnlyList<(double In, double Out)> notes, long count, bool bypassed)
     {
         int n = Math.Min(Slots, notes.Count);
+        bool moved = (n, bypassed) != (_filled, _bypassed) || count != _count;
         // A new note: shift the shown columns left so the newcomer grows from nothing.
         if (_count >= 0 && count > _count)
         {
@@ -56,14 +57,21 @@ internal sealed class VelocityHistoryViz : Control
             _tOut[i] = k >= 0 ? notes[k].Out : 0;
         }
         _filled = n;
-        const double ease = 0.35;
         for (int i = 0; i < Slots; i++)
         {
-            _in[i] += (_tIn[i] - _in[i]) * ease;
-            _out[i] += (_tOut[i] - _out[i]) * ease;
+            moved |= Ease(ref _in[i], _tIn[i]) | Ease(ref _out[i], _tOut[i]);
         }
         _bypassed = bypassed;
-        InvalidateVisual();
+        if (moved) InvalidateVisual();
+    }
+
+    // Closer by a third each tick, and there once the rest cannot be seen. False when it was there.
+    private static bool Ease(ref double shown, double to)
+    {
+        if (shown == to) return false;
+        shown += (to - shown) * 0.35;
+        if (Math.Abs(to - shown) < 1e-3) shown = to;
+        return true;
     }
 
     public override void Render(DrawingContext ctx)

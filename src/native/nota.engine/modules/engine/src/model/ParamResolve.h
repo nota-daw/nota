@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Finding the owner of a nested parameter (specs/044) on a track snapshot: the rack at a
 // ParamPath host, then its chain child. Used by automation, CV links, Arp CC routes and

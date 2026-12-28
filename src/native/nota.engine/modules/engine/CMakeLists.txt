@@ -33,6 +33,7 @@ set(NOTA_ENGINE_SOURCES
     src/core/AudioThreadPool.cpp
     src/core/EngineHistory.cpp
     src/core/EngineLifecycle.cpp
+    src/core/EngineTempoPlacement.cpp
     src/core/EngineTransport.cpp
     src/core/Transport.cpp
 
@@ -45,6 +46,7 @@ set(NOTA_ENGINE_SOURCES
 
     src/render/HybridBufferController.cpp
     src/render/RenderAudioClips.cpp
+    src/render/RenderAraClips.cpp
     src/render/RenderBlockLoop.cpp
     src/render/RenderGraphExecutor.cpp
     src/render/RenderGraphWaves.cpp
@@ -92,10 +94,13 @@ set(NOTA_ENGINE_SOURCES
     src/recording/EngineRecordingMidi.cpp
     src/recording/EngineTakeRetry.cpp
     src/recording/EngineTakes.cpp
+    src/ara/AraClipGeometry.cpp
+    src/ara/AraOps.cpp
     src/recording/RecordingMidiFold.cpp
 
     src/automation/EngineAutomation.cpp
     src/automation/EngineAutomationClipMaster.cpp
+    src/automation/EngineAutomationLaneIds.cpp
     src/automation/EngineAutomationWrite.cpp
     src/automation/EngineModulation.cpp
     src/automation/EngineCvTopology.cpp
@@ -111,6 +116,7 @@ set(NOTA_ENGINE_SOURCES
     src/routing/EngineRouting.cpp
 
     src/api/EngineCoreApi.cpp
+    src/api/AraApi.cpp
     src/api/TrackAndClipApi.cpp
     src/api/ClipAndAutomationApi.cpp
     src/api/DeviceChainApi.cpp

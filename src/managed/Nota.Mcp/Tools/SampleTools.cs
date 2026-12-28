@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — loading audio samples into sample-based instruments: the built-in Sampler (kind 1),
 // the Grain granular synth (kind 10), and a Sampler inside a rack chain. rootNote is the MIDI note

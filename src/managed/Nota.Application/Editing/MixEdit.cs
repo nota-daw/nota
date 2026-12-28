@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Volume / pan / master-volume edits that land in the undo history (specs/009-mix-param-undo).
 // A gesture is opened on the engine, the value is set through the plain setter, and the

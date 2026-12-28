@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The macOS application menu has a few items that Avalonia adds itself, in English, below the ones
 // App.axaml declares: Hide <app>, Hide Others, Show All and Quit <app> (Services is the same word

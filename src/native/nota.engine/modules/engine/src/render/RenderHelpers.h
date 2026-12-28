@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
 #include "core/EnginePrelude.h"
+#include <nota/devices/racks/RackCore.h>
 #include <nota/math/Constants.h>
 #include "model/Graph.h"
 #include "model/EngineTypes.h"
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <cmath>
 #include <atomic>
+#include <bit>
 #include <algorithm>
 
 namespace nota::detail {
@@ -92,6 +94,19 @@ inline void sendController(Instrument& inst, int32_t ctl, float value) {
 // Stop / jump: pedals left down and a bent wheel go back to rest (the chase that follows a jump
 // sets them again where the clip has them).
 inline void releaseHeldControllers(Instrument& inst) {
+    const auto saved = inst.eventChannel;
+    for (int pedal = 0; pedal < 6; ++pedal) {
+        auto& channels = inst.channelPedals[pedal];
+        for (int ch = 0; channels && ch < 16; ++ch) {
+            const auto bit = static_cast<uint16_t>(1u << ch);
+            if (!(channels & bit)) continue;
+            channels &= ~bit;
+            inst.eventChannel = ch + 1;
+            sendController(inst, pedal + 64, kCtlRest);
+        }
+    }
+    inst.eventChannel = saved;
+    for (auto& down : inst.channelPedalsDown) down = 0;
     for (int32_t ctl : {64, 65, 66, 67, 68, 69, static_cast<int32_t>(kCtlPitchWheel)}) {
         const float v = inst.deliveredCtl[ctl].load(std::memory_order_relaxed);
         if (std::isnan(v) || v == kCtlRest) continue;
@@ -100,15 +115,66 @@ inline void releaseHeldControllers(Instrument& inst) {
     }
 }
 
+// The track instrument owns the holds. Each destination decides which channels coincide.
+inline bool pedalHeldElsewhere(
+    const Instrument& source, const Instrument& target, int32_t pedal, int32_t outputChannel) {
+    const int32_t lands = target.controllerChannel(outputChannel);
+    if (outputChannel) {
+        const float v = source.deliveredCtl[64 + pedal].load(std::memory_order_relaxed);
+        if (v >= 0.5f && target.controllerChannel(0) == lands) return true; // NaN compares false
+    }
+    for (auto bits = source.channelPedalsDown[pedal]; bits; bits &= bits - 1) {
+        const int32_t ch = std::countr_zero(bits) + 1;
+        if (ch != outputChannel && target.controllerChannel(ch) == lands) return true;
+    }
+    return false;
+}
+
+// Only the track instrument records the holds. Follow nested racks to the instruments
+// that route the controller, keeping the original source for every comparison.
+inline void releaseRackPedal(
+    const Instrument& source, const RackCore& rack, int32_t ctl, float value, int32_t outputChannel) {
+    rack.forEachChildInstrument([&](Instrument& child) {
+        if (const auto* nested = child.asRack()) {
+            releaseRackPedal(source, *nested, ctl, value, outputChannel);
+            return;
+        }
+        if (pedalHeldElsewhere(source, child, ctl - 64, outputChannel)) return;
+        const auto saved = child.eventChannel;
+        child.eventChannel = outputChannel;
+        child.controller(ctl, value);
+        child.eventChannel = saved;
+    });
+}
+
 // One expression-wire value into an instrument: a controller (dim >= kCtlDimBase, pitch −1)
 // or a note's / the instrument's expression. Controllers are remembered on the instrument for
-// the stop reset.
-inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float value) {
+// the stop reset. A pedal let go on one channel stays down while another holder (the default
+// routing or another addressed channel) holds it where the instrument sends both (#1158).
+inline void deliverExpr(Instrument& inst, int32_t pitch, int32_t dim, float value, int32_t outputChannel = 0) {
     if (dim >= kCtlDimBase) {
         const int32_t ctl = dim - kCtlDimBase;
         if (ctl < 0 || ctl >= kCtlCount) return;
-        inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
+        const bool pedal = ctl >= 64 && ctl <= 69;
+        if (outputChannel >= 1 && outputChannel <= 16 && pedal) {
+            const auto bit = static_cast<uint16_t>(1u << (outputChannel - 1));
+            auto& channels = inst.channelPedals[ctl - 64];
+            auto& down = inst.channelPedalsDown[ctl - 64];
+            channels = static_cast<uint16_t>(value != kCtlRest ? channels | bit : channels & ~bit);
+            down = static_cast<uint16_t>(value >= 0.5f ? down | bit : down & ~bit);
+        } else if (!outputChannel) {
+            inst.deliveredCtl[ctl].store(value, std::memory_order_relaxed);
+        }
+        if (pedal && value < 0.5f && pedalHeldElsewhere(inst, inst, ctl - 64, outputChannel)) {
+            // Keep the rack's shared sustain down, but release independent child channels.
+            // The last release goes through the usual rack broadcast below.
+            if (const auto* rack = inst.asRack()) releaseRackPedal(inst, *rack, ctl, value, outputChannel);
+            return;
+        }
+        const auto saved = inst.eventChannel;
+        if (outputChannel) inst.eventChannel = outputChannel;
         sendController(inst, ctl, value);
+        inst.eventChannel = saved;
     } else {
         inst.noteExpression(pitch, dim, value);
     }
@@ -208,7 +274,7 @@ bool playEvents(Instrument& inst, float* dst, int32_t frames, const MidiEv* evs,
     };
     auto expression = [&](const ExprEv& e) {
         if (e.route.packed) inst.eventRoute = e.route;
-        deliverExpr(inst, e.pitch, e.dim, e.value);
+        deliverExpr(inst, e.pitch, e.dim, e.value, e.outputChannel);
         if (e.route.packed) inst.eventRoute = {};
     };
     auto deliverNext = [&](int32_t aOff, int32_t nOff, int32_t xOff) {

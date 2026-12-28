@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — hosted AU/VST3 plugins: browse the scanned catalog, add a plugin as a track
 // instrument or an insert effect, open/close its native editor, and read/write its parameters and

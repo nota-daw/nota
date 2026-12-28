@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
@@ -115,7 +115,7 @@ void EngineRuntime::poll() {
             if (any && playing && rec) {
                 const std::vector<std::shared_ptr<Track>> tracks = authoring_->tracks; // a copy: each write republishes
                 for (const auto& tptr : tracks) {
-                    if (!tptr || !tptr->armed() || tptr->type() != TrackType::Instrument) continue;
+                    if (!tptr || !tptr->armActs() || tptr->type() != TrackType::Instrument) continue;
                     const CtlSet lanes = automatedCtls(tptr->automation, false);
                     const MidiInputFilter f = resolveMidiInput(*tptr);
                     for (int32_t c = 0; c < kCtlCount; ++c) {

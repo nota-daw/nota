@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // External MIDI (specs/115, #690): the instrument that plays a hardware (or software) synth
 // over a MIDI output instead of making sound. It sits in the instrument slot like any built-in,
@@ -82,6 +82,7 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     void allNotesOff() override; // any thread: the flush goes out with the next audio-thread event
     void noteExpression(int32_t pitch, int32_t dim, float value) override;
     void controller(int32_t ctl, float value) override;
+    int32_t controllerChannel(int32_t eventChannel) const override;
     void programChange(int32_t program) override;
     void render(float* out, int32_t frames) override;
 

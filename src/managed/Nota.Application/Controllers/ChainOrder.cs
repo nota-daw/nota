@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Next / Previous device (specs/107 FR-010): the order a track's devices are walked in — the
 // MIDI effects, then the instrument, then the audio effects, as the Devices panel lays them out.

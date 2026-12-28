@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The AI features on an audio clip, shared by the clip menu and the MCP tools. Each runs in
 // three steps so the caller can keep the engine on its own thread: read the clip (engine

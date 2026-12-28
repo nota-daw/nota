@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Walking the Session grid by meaning, not by screen direction (specs/108). The grid can run
 // either way — Scenes down (a scene per row) or Scenes across (a scene per column) — so an

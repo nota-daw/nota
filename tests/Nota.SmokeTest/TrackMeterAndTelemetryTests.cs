@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Batch track-meter C ABI parity, DeviceTelemetry gating (AlwaysOff / OnDemand /
 // AlwaysOn + 3s observation lease), AutoFilter S_SampleRate scope invariant under

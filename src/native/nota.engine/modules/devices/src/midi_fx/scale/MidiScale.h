@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Scale — a MIDI effect (midiKind 2), almanac mockups 1a / 1b. Snaps incoming pitches
 // into a scale — a preset (Scale 0..9) or the editable 12-note mask (Scale 10 = Custom,

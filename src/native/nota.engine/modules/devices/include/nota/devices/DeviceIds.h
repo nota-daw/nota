@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // DeviceIds — canonical numeric kinds and stable string slugs for built-in devices.
 
@@ -44,6 +44,7 @@ enum class AudioEffectKind : int32_t {
     Custom = 28, // a user DSP script (specs/127), modules/customdevice
     Fusion = 29,
     Shifter = 30,
+    Transient = 31,
 };
 
 enum class InstrumentKind : int32_t {

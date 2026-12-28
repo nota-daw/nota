@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Minimal pure C++20 XML DOM + JUCE-compatible PluginDescriptor ID helpers.
 // Strictly private to nota_pluginscanner so zero third-party XML or JUCE headers are needed.

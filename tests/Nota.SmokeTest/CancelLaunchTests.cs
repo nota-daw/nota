@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Cancelling a queued Session launch before its quantized start (#480, specs/104). A cancelled
 // slot never starts and the clip playing on its track plays on, unbroken; a cancelled scene takes

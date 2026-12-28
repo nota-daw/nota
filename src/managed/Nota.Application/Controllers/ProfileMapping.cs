@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The controller mapping editor's working copy of a profile (specs/110, #973): the profile's
 // control entries, each paired with its JSON object, and the user's edits to them — learn one

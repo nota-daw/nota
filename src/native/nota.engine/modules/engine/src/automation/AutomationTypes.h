@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Parameter automation write, touch gesture, and override tracking types.
 
@@ -21,6 +21,7 @@ struct ActiveWrite {
     bool latch;
     bool sampled = false;
     float before = 0.0f;
+    int32_t laneId = 0; // finds laneIndex again after undo / redo (specs/142)
 };
 
 struct OverrideTarget {

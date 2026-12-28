@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The browser keeps two "last tab" memories (spec 095, #592): one for Arrangement / Session
 // and one for Modular, whose rail carries the Modular tab only there. The first time Modular

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One box on the Patch editor's board (specs/127 T074, mockup § 3). Raised like a Modular node
 // (corner 7, Shadow.Card) with a 22-px header tinted by family (event: orange wash 16 %,

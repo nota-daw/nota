@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sf2Header — thin managed view over the single native SF2 parser (Sf2Reader.cpp / Sf2Inspect.cpp).
 // Keeps the DTO types (Sf2Status, Sf2Preset, Sf2Header) with zero RIFF parsing in managed code.

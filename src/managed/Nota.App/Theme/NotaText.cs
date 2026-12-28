@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Labels are sentence case at letter-spacing 0 (no shouting). Views and device
 // bodies still pass many labels as caps literals ("PRE-DELAY", "FREQ") — the strings double
@@ -25,7 +25,7 @@ internal static class NotaText
         ["MPE"] = "MPE", ["CV"] = "CV", ["FM"] = "FM", ["AM"] = "AM", ["PM"] = "PM", ["RM"] = "RM",
         ["HP"] = "HP", ["LP"] = "LP", ["BP"] = "BP", ["HPF"] = "HPF", ["LPF"] = "LPF", ["BPF"] = "BPF",
         ["XY"] = "XY", ["VST"] = "VST", ["VST2"] = "VST2", ["VST3"] = "VST3", ["AU"] = "AU", ["CLAP"] = "CLAP", ["LV2"] = "LV2",
-        ["DC"] = "DC", ["RMS"] = "RMS", ["FX"] = "FX", ["AI"] = "AI", ["MCP"] = "MCP",
+        ["DC"] = "DC", ["RMS"] = "RMS", ["OTT"] = "OTT", ["FX"] = "FX", ["AI"] = "AI", ["MCP"] = "MCP",
         ["PDC"] = "PDC", ["DSP"] = "DSP", ["CPU"] = "CPU", ["ID"] = "ID", ["UI"] = "UI",
         ["IR"] = "IR", ["FFT"] = "FFT", ["DJ"] = "DJ", ["OSC"] = "Osc", ["ENV"] = "Env",
         ["WAV"] = "WAV", ["MP3"] = "MP3", ["FLAC"] = "FLAC", ["AIFF"] = "AIFF", ["OGG"] = "OGG",

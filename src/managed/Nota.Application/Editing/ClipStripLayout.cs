@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clip editor's clip strip, laid out (specs/125, US7): one row per track — the edited
 // track first, then the other tracks in the order given — at most `maxRows` rows, the rest

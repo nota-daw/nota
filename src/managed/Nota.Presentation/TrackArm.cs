@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Exclusive record-arm (#332): arming a track with a plain click arms that track alone, so
 // picking which instrument the keyboard plays is one click; the additive form (⌘-click, or

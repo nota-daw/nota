@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The SoundFonts in the browser's sample folders (specs/134, 138), end to end with generated .sf2 files: the library finds
 // the files in a folder tree, lists each one's presets, keeps its index, follows the folder list,

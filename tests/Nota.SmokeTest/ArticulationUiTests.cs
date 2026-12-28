@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Note colour by articulation (specs/085, US4, T059): which articulation's colour a note shows —
 // its own, else the default it plays as; a missing or disabled id keeps the track colour (it is

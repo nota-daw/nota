@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Engine contracts
 
 - `nota_transport_set_click_preview` accepts the zero-based bar of a meter marker. Pass -1 to stop. Playback and count-in take priority over audition. The preview advances a private phase using the current samples per beat and the region length, and reads the current graph each block.

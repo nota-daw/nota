@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement keyboard moves and drop-below-the-last-track (specs/039-arrangement-keyboard-moves):
 // the nudge step stops at the song start (#302), ⌥↑/⌥↓ skip rows that can't take the clips

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
 # Custom devices (specs/127 step 4): user DSP programs verified and run on the audio thread.
 

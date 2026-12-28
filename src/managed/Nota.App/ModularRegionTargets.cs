@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Region-aware CV target resolution and unified context-menu builder for controls that
 // expose multiple parameters via IMidiLearnRegions (XY pads, ADSR editors, filter graphs).

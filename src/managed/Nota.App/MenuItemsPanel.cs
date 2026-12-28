@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The items panel of every menu, flyout menu and submenu (NotaTheme.axaml). The Nota
 // MenuItem theme lines its columns up through shared-size groups (icon · label · value ·

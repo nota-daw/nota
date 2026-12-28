@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // User skins (spec 087, 091): the shared theme-file validator (formats 1–3), the skin
 // geometry's radius mapping, and the user themes folder — as data, with no UI. The

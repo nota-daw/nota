@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // DeviceOps — instruments, built-in/plugin devices, Aurora wavetables, Mosaic,
 // Grain/Sampler/Rhythm helpers, clipboard/transfer, sidechain routing, PDC, and preset tags.
@@ -41,22 +41,23 @@ class DeviceOps {
     int64_t trackDeviceId(int32_t trackId, int32_t deviceIndex) const; // nota_track_device_id (#540)
     std::string trackInstrumentPluginId(int32_t trackId) const;
     std::string trackDevicePluginId(int32_t trackId, int32_t deviceIndex) const;
-    int32_t addInstrumentTrack();     // built-in Nota Synth
-    int32_t addPhysicalSynthTrack();  // built-in Nota Physical
-    int32_t addWavetableSynthTrack(); // built-in Nota Aurora
-    int32_t addVoltSynthTrack();      // built-in Nota Volt (virtual analog)
-    int32_t addBassSynthTrack();      // built-in Nota Bass (bass synthesizer)
-    int32_t addPendulumSynthTrack();  // built-in Nota Pendulum (generative keys)
-    int32_t addOperatorSynthTrack();  // built-in Nota Operator (4-op FM)
-    int32_t addGrainSynthTrack();     // built-in Nota Grain (granular)
-    int32_t addFluxSynthTrack();      // built-in Nota Flux (vector-morph, sidechain React)
-    int32_t addRhythmSynthTrack();    // built-in Nota Rhythm (drum machine, kind 12)
-    int32_t addMonolithTrack();       // built-in Nota Monolith (mono Model-D synth, kind 13)
-    int32_t addPentadTrack();         // built-in Nota Pentad (5-voice Prophet-5 poly, kind 14)
-    int32_t addConsortTrack();        // built-in Nota Consort (paraphonic semi-modular, kind 15)
-    int32_t addKeysTrack();           // built-in Nota Keys (modelled electric piano, kind 16)
-    int32_t addMosaicTrack();         // built-in Nota Mosaic (multisample instrument, kind 17)
-    int32_t addTwinTrack();           // built-in Nota Twin (two-part morphing analog poly, kind 18)
+    int32_t addEmptyInstrumentTrack(); // instrument track with no instrument yet (#451)
+    int32_t addInstrumentTrack();      // built-in Nota Synth
+    int32_t addPhysicalSynthTrack();   // built-in Nota Physical
+    int32_t addWavetableSynthTrack();  // built-in Nota Aurora
+    int32_t addVoltSynthTrack();       // built-in Nota Volt (virtual analog)
+    int32_t addBassSynthTrack();       // built-in Nota Bass (bass synthesizer)
+    int32_t addPendulumSynthTrack();   // built-in Nota Pendulum (generative keys)
+    int32_t addOperatorSynthTrack();   // built-in Nota Operator (4-op FM)
+    int32_t addGrainSynthTrack();      // built-in Nota Grain (granular)
+    int32_t addFluxSynthTrack();       // built-in Nota Flux (vector-morph, sidechain React)
+    int32_t addRhythmSynthTrack();     // built-in Nota Rhythm (drum machine, kind 12)
+    int32_t addMonolithTrack();        // built-in Nota Monolith (mono Model-D synth, kind 13)
+    int32_t addPentadTrack();          // built-in Nota Pentad (5-voice Prophet-5 poly, kind 14)
+    int32_t addConsortTrack();         // built-in Nota Consort (paraphonic semi-modular, kind 15)
+    int32_t addKeysTrack();            // built-in Nota Keys (modelled electric piano, kind 16)
+    int32_t addMosaicTrack();          // built-in Nota Mosaic (multisample instrument, kind 17)
+    int32_t addTwinTrack();            // built-in Nota Twin (two-part morphing analog poly, kind 18)
     int32_t addBuiltinTrack(int32_t kind);
     bool mosaicSetProgram(int32_t trackId, const std::string& text, bool checkpoint);
     std::string mosaicProgram(int32_t trackId) const;
@@ -97,10 +98,13 @@ class DeviceOps {
     float samplerPlayPosition(int32_t trackId) const;       // 0..1 of the sample, -1 = silent
     int32_t addPluginInstrumentTrack(int32_t catalogIndex); // new track, plugin as instrument
     bool setTrackInstrumentPlugin(int32_t trackId, int32_t catalogIndex);
-    bool setTrackBuiltinInstrument(int32_t trackId, int32_t kind);       // replace with a built-in synth
+    bool setTrackBuiltinInstrument(int32_t trackId, int32_t kind); // replace with a built-in synth
+    bool clearTrackInstrument(int32_t trackId); // leave an instrument track without an instrument (#451)
     int32_t addTrackEffectPlugin(int32_t trackId, int32_t catalogIndex); // returns device index or -1
+    int32_t addMissingTrackEffect(int32_t trackId, const std::string& identifier, const std::string& name);
     int32_t servicePluginLoads();
     int32_t waitPluginLoads(int32_t timeoutMs);
+    int32_t loadingPlugins(int32_t trackId) const;
     int32_t devicePluginLoadState(
         int32_t trackId, int32_t deviceIndex, int32_t* reasonCode, std::string* reasonArg) const;
     bool devicePluginLoadAction(int32_t trackId, int32_t deviceIndex, int32_t action);
@@ -175,6 +179,8 @@ class DeviceOps {
     bool partIdAt(int32_t sourceTrackId, int32_t index, uint64_t* part) const;
     template <typename Consumer> int32_t applySidechainKey(Consumer& c, int32_t src, uint64_t part, bool routed = true);
     void openTrackEditor(int32_t trackId, int32_t deviceIndex);
+    bool attachTrackEditor(int32_t trackId, int32_t deviceIndex, void* parentWindow, int32_t& width, int32_t& height);
+    Device* editorDevice(int32_t trackId, int32_t deviceIndex) const;
     void closeTrackEditor(int32_t trackId, int32_t deviceIndex);
     bool trackEditorOpen(int32_t trackId, int32_t deviceIndex) const;
     EditorPreview trackEditorPreview(int32_t trackId, int32_t deviceIndex) const;
@@ -223,6 +229,13 @@ class DeviceOps {
     bool setMidiEffectCcDestPath(int32_t trackId, int32_t index, int32_t chainIndex, int32_t slot);
     bool deviceClipboardSidechain() const;
     void resolveLoadedPluginLanes(); // plug-in-param lanes made while their plug-in loaded (specs/113)
+    // specs/153: plug-ins on tracks that are off give their instance back, the others get it.
+    int32_t settlePluginResidency();
+    struct PluginRelease {
+        uint64_t epoch; // of the renders, when its plug-ins stopped being used
+        std::shared_ptr<Track> track;
+    };
+    std::vector<PluginRelease> pluginReleases_;
     void giveUpVanishedPluginLoads(const Graph& before, const Graph& after);
     int32_t trackLatency(const Track& t) const;
     std::shared_ptr<Instrument> cloneInstrument(const Track& src) const; // duplicateTrack helper
@@ -251,6 +264,7 @@ class DeviceOps {
     bool recordDeviceState(int32_t trackId, int32_t deviceIndex, std::vector<uint8_t> before, bool midi = false);
 
   private:
+    int32_t appendTrackEffect(int32_t trackId, std::shared_ptr<dsp::Device> dev);
     const Device* lfoPreviewEffect(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm) const;
     std::shared_ptr<Instrument> cloneInstrumentBody(const Instrument& src) const;
     bool presetSurfaceValues(int32_t trackId, int32_t surface, int32_t index, std::vector<float>& out) const;

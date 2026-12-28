@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The built-in MIDI effects' LED pictures (specs/114): notes rather than sound — the
 // arpeggiator's pattern stepping with the song, Chord's added notes on a keyboard over the last

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // nota-scanner-selftest — OutOfProcessScanner against misbehaving workers.
 // The binary is its own stub worker: run as `<self> STUB <mode>` it plays a

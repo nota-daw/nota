@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The events scripts listen to (specs/127 T060, contracts/script-api.md § on). The app calls
 // Tick on its UI position timer: the hub reads the transport, the bar and beat, the section,

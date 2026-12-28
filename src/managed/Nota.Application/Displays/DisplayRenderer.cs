@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One frame of a device page's LED display (specs/114, FR-011): the page's picture under a
 // header row — "DEVICE PAGE" on the left, the page's short readout on the right — or, while a

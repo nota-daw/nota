@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // IntrinsicRegistry — the library a device program calls (research R16): an OOP registry of
 // intrinsics, each with a name, its arguments (some with defaults), its outputs, the state a

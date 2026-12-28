@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — a device in its own window (specs/085, #540). A device that opens in XL
 // (IDeviceBody.SupportsXl: Nota EQ-8, Dynamic EQ-8, Lens) also has a pop-out key in its card
@@ -164,20 +164,11 @@ public sealed partial class DeviceChainView
     private Control WindowPlaceholder(int index, int count, int kind, string name, bool bypassed)
     {
         var strategy = _cardFactory.Resolve(kind);
-        var caption = new TextBlock
+        var body = EditorPlaces.ElsewhereBody(Loc.T("device.window.open_in_its_own_window"), Loc.T("device.window.the_editor_is_open_in"), e =>
         {
-            Text = Loc.T("device.window.open_in_its_own_window"), FontSize = NotaType.Caption, Foreground = TextSecondary,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center,
-        };
-        var body = new Border { Background = Brushes.Transparent, Child = Section(caption), Cursor = new Cursor(StandardCursorType.Hand) };
-        ToolTip.SetTip(body, Loc.T("device.window.the_editor_is_open_in"));
-        body.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(body).Properties.IsLeftButtonPressed) return;
-            e.Handled = true;
             SelectDevice(ChainKind.Effect, index, e.KeyModifiers);
             OpenDeviceWindow(index);   // brings it forward
-        };
+        });
         var spec = new ShellSpec(
             Name: name, Subtitle: strategy.Subtitle ?? "BUILT-IN", DeviceIndex: index, Count: count, Bypassed: bypassed, Bypassable: true,
             CanMove: true, CanDelete: true, PresetKind: kind, IsInstrument: false, Width: CardLayout.MiniWidth, Kind: ChainKind.Effect,

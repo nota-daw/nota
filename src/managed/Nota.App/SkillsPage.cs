@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Preferences → Downloads → Skills (specs/143 T038): the skills in the Nota skill registry —
 // reference notes for agents on devices, plug-ins, genres and workflows — with Install, Update

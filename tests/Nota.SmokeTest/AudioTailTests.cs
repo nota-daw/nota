@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Effects on an audio track ring out after Stop (#449). A stopped audio track used to skip
 // its whole chain, so a reverb on it fell to digital silence the instant the transport

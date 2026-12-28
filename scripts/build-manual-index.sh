@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
 # Rebuilds the Assistant panel's manual index (specs/098) from a nota-docs checkout:
 #   scripts/build-manual-index.sh [path/to/nota-docs]     (default ../nota-docs)

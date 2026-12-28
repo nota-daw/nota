@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The transport bar on a narrow window: rather than clip the right end (master, CPU, Remote)
 // or let the row run past the island's edge, it sheds parts in order of how little they are
@@ -49,8 +49,8 @@ public partial class MainWindow
         ToolbarPart.Remote => [RemoteBtn],              // View ▸ Connect Phone…
         ToolbarPart.Follow => [FollowBtn],              // View ▸ Follow playhead
         ToolbarPart.Automation => [AutomationToggle],   // ⌘⇧A
-        ToolbarPart.Mixer => [MixerToggle],             // View ▸ Mixer, ⌘⇧M
-        ToolbarPart.Assistant => [ScriptsToggle, AssistantToggle],   // View ▸ Scripts, View ▸ Assistant (⌘⇧H)
+        ToolbarPart.Mixer => [MixerToggle, ControllerToggle],   // View ▸ Mixer (⌘⇧M), View ▸ Controller
+        ToolbarPart.Assistant => [ScriptsToggle, GenerateToggle, AssistantToggle],   // View ▸ Scripts, View ▸ Generate audio, View ▸ Assistant (⌘⇧H)
         ToolbarPart.MeterTrack => [MeterTrackToggle],
         ToolbarPart.TimeSignature => [TimeSigCell],     // set once per project
         ToolbarPart.MidiLearn => [RemotePanel],         // MIDI learn (the panel goes with its last chip)

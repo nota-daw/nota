@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The routing descriptor a note's Bend curve needs to reach a hosted instrument (#1343).
 // Built-in synths take the semitone bend straight from the engine; a VST3/AU receives ordinary

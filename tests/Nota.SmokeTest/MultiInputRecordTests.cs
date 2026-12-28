@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Multi-channel input (specs/086, #353): an audio track takes any input of the capture device
 // alone or an odd-aligned stereo pair; a take records exactly that input; a pick the device

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Twin's side edits (specs/055 FR-022): copy one morph side onto the other, or swap them.
 // Every sound parameter of a part exists as "<part>.a.<name>" and "<part>.b.<name>", so a side

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota's own articulation map file (specs/085, contracts/nota-articulation-map-file.md): the same
 // JSON in the library folder (*.notamap), in an export, and embedded in a project's track. Writing

@@ -1,0 +1,331 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/146 · Advanced envelope editing — mockup</title>
+<style>
+  @font-face { font-family:Geist; font-weight:400; src:url(../../assets/fonts/Geist-Regular.ttf); }
+  @font-face { font-family:Geist; font-weight:500; src:url(../../assets/fonts/Geist-Medium.ttf); }
+  @font-face { font-family:Geist; font-weight:600; src:url(../../assets/fonts/Geist-SemiBold.ttf); }
+  /* Theme/Themes/studio-dark.json and studio-light.json */
+  :root { --BgSunken:#17181A; --Gutter:#141517; --Panel:#26282C; --SurfaceCard:#2B2D31; --SurfaceRaised:#303237;
+    --GridBeat:#2A2C30; --GridBar:#3A3C41; --TextPrimary:#E8E9EB; --TextStrong:#D4D6DA; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#757981;
+    --VizInk:#D6D8DC; --Seam:#141517; --Rule:#45484E; --Accent:#FF9F1C; --AccentInk:#FFB547; --AccentSoft:#4A3B28; --AccentSubtle:#4D3F2E;
+    --BorderBrass:#BF7D22; --TextOnAccent:#17181A; --Well:rgba(255,255,255,.055); --WellTrack:rgba(255,255,255,.09); --Track2:#5FB3A8; --Teal:#5FB3A8; }
+  :root.light { --BgSunken:#D6D8DB; --Gutter:#9DA0A6; --Panel:#E4E5E7; --SurfaceCard:#E4E5E7; --SurfaceRaised:#EEEFF1;
+    --GridBeat:#BDC0C4; --GridBar:#ADB0B5; --TextPrimary:#16171A; --TextStrong:#282A2E; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TextDisabled:#797C81;
+    --VizInk:#252629; --Seam:#9DA0A6; --Rule:#B3B6BB; --Accent:#EF8A0C; --AccentInk:#8A4A00; --AccentSoft:#FBE3C4; --AccentSubtle:#E6D6C4;
+    --BorderBrass:#ECA54E; --TextOnAccent:#17181A; --Well:rgba(0,0,0,.06); --WellTrack:rgba(0,0,0,.11); --Track2:#3A8A7F; --Teal:#3A8A7F; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:18px 22px 40px; background:var(--Gutter); color:var(--TextPrimary); font:11px Geist,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  :root.light body { background:#C9CBCF; }
+  .page { width:1180px; }
+  .bar { display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .seg { display:inline-flex; gap:2px; height:26px; padding:2px; border-radius:7px; background:var(--Well); }
+  .bar .seg { background:var(--SurfaceCard); }
+  .seg button { border:0; background:none; color:var(--TextSecondary); font:inherit; padding:0 9px; border-radius:5px; cursor:pointer; white-space:nowrap; }
+  .seg button:hover { background:var(--WellTrack); }
+  .seg button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  .seg.fill { display:flex; } .seg.fill button { flex:1; padding:0; }
+  .cap { color:var(--TextSecondary); line-height:1.5; margin:0 0 10px; min-height:34px; max-width:1120px; }
+  .win { position:relative; border:1px solid var(--Seam); background:var(--Panel); }
+  .hd { height:38px; display:flex; align-items:center; gap:12px; padding-right:12px; border-bottom:1px solid var(--Seam); }
+  .cell { height:100%; display:flex; align-items:center; gap:9px; padding:0 16px 0 11px; border-left:3px solid var(--Track2); border-right:1px solid var(--Seam); }
+  .cell b { font-size:12px; font-weight:600; } .cell span { font-size:10px; color:var(--TextTertiary); }
+  .hd .seg .ic { width:30px; padding:0; display:grid; place-items:center; }
+  .drop { height:26px; padding:0 9px; display:inline-flex; gap:12px; align-items:center; background:var(--Well); border:0; border-radius:6px; color:var(--TextPrimary); font:inherit; cursor:pointer; }
+  .drop:hover,.btn:hover { background:var(--WellTrack); }
+  .sp { flex:1; }
+  .vr { width:1px; height:18px; background:var(--Seam); }
+  .sw { width:18px; height:10px; border-radius:3px; background:var(--WellTrack); display:inline-block; position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; left:1px; top:1px; width:8px; height:8px; border-radius:2px; background:var(--TextSecondary); }
+  .sw.on { background:var(--Accent); } .sw.on::after { left:9px; background:var(--TextOnAccent); }
+  .body { display:flex; height:372px; }
+  .canvas { width:890px; height:372px; background:var(--BgSunken); }
+  svg { display:block; user-select:none; touch-action:none; } text { font-family:Geist,system-ui; }
+  .side { width:248px; border-left:1px solid var(--Seam); padding:11px 14px 0; overflow:hidden; }
+  .rail { width:40px; border-left:1px solid var(--Seam); padding:6px 5px; display:flex; flex-direction:column; gap:3px; align-items:center; }
+  .rail button { width:28px; height:28px; border:0; border-radius:7px; background:none; color:var(--TextSecondary); display:grid; place-items:center; cursor:pointer; padding:0; }
+  .rail button:hover { background:var(--Well); } .rail button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  .g { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; } .g .f { fill:currentColor; stroke:none; }
+  .sec { padding-bottom:12px; margin-bottom:11px; border-bottom:1px solid var(--Rule); display:grid; gap:7px; }
+  .sec:last-child { border:0; }
+  .sec h3 { margin:0; font-size:12px; font-weight:600; display:flex; justify-content:space-between; align-items:baseline; }
+  .sec h3.on { color:var(--AccentInk); } .sec h3 span { font-size:10px; font-weight:400; color:var(--TextTertiary); }
+  .row { display:grid; grid-template-columns:62px 1fr; gap:8px; align-items:center; min-height:22px; color:var(--TextTertiary); font-size:10px; }
+  .row .seg { height:24px; font-size:10px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .num { height:22px; border-radius:6px; background:var(--Well); display:grid; place-items:center; color:var(--TextPrimary); font-size:10.5px; cursor:ns-resize; white-space:nowrap; }
+  .num:hover { background:var(--WellTrack); } .num.hot { color:var(--AccentInk); }
+  .btn { height:26px; border:0; border-radius:6px; background:var(--Well); color:var(--TextPrimary); font:inherit; cursor:pointer; padding:0 8px; }
+  .btn.pri { font-weight:600; background:var(--WellTrack); }
+  .off, .off * { color:var(--TextDisabled) !important; cursor:default !important; } .off .seg button.on { background:var(--WellTrack); }
+  .swr { display:flex; gap:8px; align-items:center; height:22px; color:var(--TextStrong); cursor:pointer; }
+  .shapes { display:grid; grid-template-columns:repeat(5,1fr); gap:3px; }
+  .shapes button { height:36px; border:0; border-radius:7px; background:var(--Well); color:var(--TextSecondary); font:9.5px Geist,system-ui,sans-serif; display:grid; place-items:center; padding:3px 0 2px; cursor:pointer; }
+  .shapes button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  .st { height:24px; display:flex; align-items:center; justify-content:space-between; padding:0 12px; border-top:1px solid var(--Seam); color:var(--TextTertiary); font-size:10px; }
+  .menu { position:absolute; z-index:5; min-width:212px; padding:4px; border-radius:7px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam); }
+  .menu div { height:22px; display:flex; justify-content:space-between; gap:22px; align-items:center; padding:0 9px; border-radius:6px; cursor:pointer; white-space:nowrap; }
+  .menu div:hover { background:var(--Accent); color:var(--TextOnAccent); } .menu div:hover i { color:inherit; }
+  .menu i { font-style:normal; color:var(--TextTertiary); font-size:10px; } .menu hr { border:0; border-top:1px solid var(--Rule); margin:4px 6px; }
+  .menu .dis { color:var(--TextDisabled); pointer-events:none; } .menu .dis i { color:inherit; }
+  .keys { margin-top:16px; display:grid; grid-template-columns:repeat(3,1fr); gap:3px 28px; color:var(--TextSecondary); }
+  .keys p { margin:0; display:flex; justify-content:space-between; gap:12px; line-height:19px; border-bottom:1px solid var(--SurfaceCard); } .keys b { font-weight:500; color:var(--TextPrimary); white-space:nowrap; }
+  :root.light .keys p { border-color:var(--Rule); }
+</style>
+</head>
+<body><div class="page">
+<div class="bar"><span class="seg" id="theme"></span><span class="seg" id="state"></span></div>
+<p class="cap" id="cap"></p>
+<div class="win" id="win">
+  <div class="hd">
+    <div class="cell"><b>Guitar take 3</b><span>Audio</span></div>
+    <span class="seg"><button>Sample</button><button class="on">Envelope</button><button>ADSR</button></span>
+    <span class="seg" id="tools"></span>
+    <button class="drop" id="target"></button>
+    <button class="drop" id="reset">Reset <svg width="8" height="8" viewBox="0 0 24 24" class="g" style="stroke-width:3"><path d="M4 8 L12 16 L20 8"/></svg></button>
+    <span class="sp"></span>
+    <button class="drop">Snap 1/16</button>
+    <span class="drop"><i class="sw on"></i>Warp <span style="color:var(--TextTertiary);margin-left:-6px">120.00</span></span>
+    <span class="vr"></span>
+    <span class="seg"><button class="on ic" id="pr"></button></span>
+  </div>
+  <div class="body"><div class="canvas"><svg id="C" width="890" height="372"></svg></div><div class="side" id="side"></div><div class="rail" id="rail"></div></div>
+  <div class="st"><span id="hint"></span><span id="info"></span></div>
+</div>
+<div class="keys" id="keys"></div>
+</div>
+<script>
+const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id), M = '\u2212', TH = '\u2009';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), copy = a => a.map(p => ({ ...p }));
+const shape = (t, c) => { const k = -(c || 0) * 8; return Math.abs(k) < 1e-6 ? t : Math.expm1(k * t) / Math.expm1(k); };   // AutomationCurve.Shape
+const fromMid = f => { f = clamp(f, 1e-4, 1 - 1e-4); return clamp(-2 * Math.log(1 / f - 1) / 8, -1, 1); };
+const num = (v, d = 1) => (v < -.5 * 10 ** -d ? M : '') + Math.abs(v).toFixed(d), sgn = (v, d = 1) => (v > .5 * 10 ** -d ? '+' : '') + num(v, d);
+const toDb = v => 20 * Math.log10(Math.max(v, 1e-3)), fromDb = d => d <= -59.9 ? 0 : 10 ** (d / 20);
+const W = 890, H = 372, TOP = 52, BOT = 362, L = 16;
+const S = { theme: Q.get('theme') || 'dark', state: Q.get('state') || 'rest', tool: 'select', target: 'vol', sec: 'points', env: {}, sel: new Set(), range: null, hot: -1, box: null, drag: null, menu: null,
+  anchor: 'centre', custom: 8, from: 'mid', dom: 'db', shape: 'sine', cycles: 2, lo: .2, hi: .9, mode: 'replace', smooth: 0, tol: 0, keep: true, prev: null, undo: [], redo: [], clip: null, note: '' };
+const pan = () => S.target === 'pan', P = () => S.env[S.target], min = () => pan() ? -1 : 0;
+const X = b => b / L * W, B = x => x / W * L, Y = v => TOP + (1 - v) / (1 - min()) * (BOT - TOP), V = y => clamp(1 - (y - TOP) / (BOT - TOP) * (1 - min()), min(), 1);
+const val = v => pan() ? (Math.abs(v) < .005 ? 'C' : Math.round(Math.abs(v) * 50) + (v < 0 ? 'L' : 'R')) : v < .0011 ? M + '∞' + TH + 'dB' : num(toDb(v)) + TH + 'dB';
+const pos = b => { const s = Math.round(b * 4 * 100) / 100; return `${5 + Math.floor(b / 4)}.${1 + Math.floor(b % 4)}.${1 + Math.floor(s % 4 + 1e-6)}`; };
+const dur = b => `${Math.floor(b / 4)}.${Math.floor(b % 4)}.${Math.floor(b * 4 % 4 + 1e-6)}`;
+const at = (pts, b) => { if (!pts.length) return pan() ? 0 : 1; if (b <= pts[0].b) return pts[0].v; for (let i = 1; i < pts.length; i++) if (b < pts[i].b || (b === pts[i].b && !(pts[i + 1]?.b === b))) { const a = pts[i - 1], n = pts[i];
+  return n.b === a.b ? n.v : a.v + (n.v - a.v) * shape((b - a.b) / (n.b - a.b), a.c); } return pts.at(-1).v; };
+const sel = (pts = P()) => pts.filter(p => S.sel.has(p.id)), sort = pts => pts.map((p, i) => [p, i]).sort((a, b) => a[0].b - b[0].b || a[1] - b[1]).map(x => x[0]);
+let nid = 1; const mk = (b, v, c = 0) => ({ id: nid++, b, v, c });
+const span = pts => ({ a: Math.min(...pts.map(p => p.b)), z: Math.max(...pts.map(p => p.b)), lo: Math.min(...pts.map(p => p.v)), hi: Math.max(...pts.map(p => p.v)) });
+const snap = b => Math.round(b * 4) / 4;
+
+/* ---- edits: one function moves, stretches, scales and tilts; a group stops as a whole at the limits ---- */
+function transform(pts, o) {
+  const s = sel(pts); if (!s.length) return { pts, k: 1 }; const r = span(s), db = !pan() && S.dom === 'db';
+  const ref = o.va ?? (r.lo + r.hi) / 2, one = (p, k) => { const kk = 1 + ((o.st ?? 1) - 1) * k, kv = 1 + ((o.sv ?? 1) - 1) * k; let v = p.v;
+    if (kv !== 1) v = db ? 10 ** ((toDb(ref) + (toDb(Math.max(p.v, 1e-3)) - toDb(ref)) * kv) / 20) : ref + (v - ref) * kv;
+    v += (o.dv || 0) * k + (o.tilt || 0) * k * (r.z > r.a ? (p.b - (o.tl ?? r.a)) / (r.z - r.a) : 0);
+    return { ...p, b: (o.ta ?? r.a) + (p.b - (o.ta ?? r.a)) * kk + (o.dt || 0) * k, v }; };
+  const ok = k => s.every(p => { const q = one(p, k); return q.b > -1e-6 && q.b < L + 1e-6 && q.v > min() - 1e-6 && q.v < 1 + 1e-6; });
+  let k = 1; if (!ok(1)) { let a = 0, z = 1; for (let i = 0; i < 30; i++) { const m = (a + z) / 2; ok(m) ? a = m : z = m; } k = a; }
+  return { pts: sort(pts.map(p => S.sel.has(p.id) ? one(p, k) : p)), k };
+}
+// Time and value have their own limit, so a move that hits the top still slides along it.
+const move = (pts, dt, dv) => { const a = transform(pts, { dt }), b = transform(a.pts, { dv }); return { pts: b.pts, k: Math.min(a.k, b.k) }; };
+const anchorBeat = r => ({ first: r.a, centre: (r.a + r.z) / 2, last: r.z, custom: S.custom })[S.anchor];
+const anchorVal = r => ({ low: r.lo, mid: (r.lo + r.hi) / 2, high: r.hi, zero: 0 })[S.from];
+const mirror = pts => { const r = span(sel(pts)), s = sel(pts), n = s.length; const cur = new Map(s.map((p, i) => [p.id, i < n - 1 ? -(p.c || 0) : 0]));
+  const rev = new Map(s.map((p, i) => [p.id, { ...p, b: r.a + r.z - p.b, c: i ? -(s[i - 1].c || 0) : 0 }])); return sort(pts.filter(p => !rev.has(p.id)).concat([...rev.values()].reverse())); };
+const flip = pts => { const r = span(sel(pts)); return pts.map(p => S.sel.has(p.id) ? { ...p, v: pan() ? -p.v : r.lo + r.hi - p.v } : p); };
+// The segments between neighbouring selected points; with one selected, the one after it.
+const segs = () => { const a = P(), i = a.map((p, i) => S.sel.has(p.id) && a[i + 1] && (S.sel.has(a[i + 1].id) || S.sel.size === 1) ? i : -1).filter(i => i >= 0); return i; };
+const kindOf = i => { const a = P(); return a[i + 1].v === a[i].v && a[i + 2]?.b === a[i + 1].b ? 'step' : a[i].c ? 'curve' : 'line'; };
+function setSeg(kind) { const a = copy(P()), out = [], on = new Set(segs().map(i => a[i].id)); a.forEach((p, i) => { const q = { ...p }; out.push(q); if (!on.has(p.id) || !a[i + 1] || a[i + 1].b <= p.b) return;
+  q.c = kind === 'curve' ? (p.c || .4) : 0; if (kind === 'step' && a[i + 1].v !== p.v) { const h = mk(a[i + 1].b, p.v); out.push(h); S.sel.add(h.id); } }); commit(out); }
+function edge(pts, b) { if (pts.some(p => Math.abs(p.b - b) < 1e-6)) return pts; const v = at(pts, b), i = pts.findLastIndex(p => p.b < b), out = copy(pts); const l = out[i], n = out[i + 1]; const q = mk(b, v);
+  if (l && n && l.c) { const f = (b - l.b) / (n.b - l.b); q.c = l.c * (1 - f); l.c *= f; } out.splice(i + 1, 0, q); return out; }
+// A range keeps the line outside: a pair of points on each edge, the inner one moves with the range.
+function hold(pts, r) { let out = edge(edge(pts, r[0]), r[1]); const i = out.findIndex(p => p.b === r[0]); out.splice(i, 0, mk(r[0], out[i].v)); const j = out.findLastIndex(p => p.b === r[1]); out.splice(j + 1, 0, { ...out[j], id: nid++ }); out[j].c = 0;
+  S.sel = new Set(out.slice(i + 1, j + 1).map(p => p.id)); return out; }
+function gen(r) { const [a, z] = r, w = z - a, o = [], mid = (S.lo + S.hi) / 2, amp = (S.hi - S.lo) / 2, m = v => pan() ? v * 2 - 1 : v, add = (t, v, c = 0) => o.push(mk(a + t * w, m(v), c)), n = S.cycles;
+  if (S.shape === 'ramp') for (let i = 0; i < n; i++) { add(i / n, S.lo); add((i + 1) / n, S.hi); }
+  if (S.shape === 'sine') for (let i = 0; i <= n * 8; i++) { const f = t => mid - amp * Math.cos(t / 8 * 2 * Math.PI), d = f(i + 1) - f(i); add(i / n / 8, f(i), i < n * 8 ? fromMid((f(i + .5) - f(i)) / d) : 0); }
+  if (S.shape === 'tri') for (let i = 0; i <= n * 2; i++) add(i / n / 2, i % 2 ? S.hi : S.lo);
+  if (S.shape === 'square') for (let i = 0; i < n * 2; i++) { const v = i % 2 ? S.lo : S.hi; add(i / n / 2, v); add((i + 1) / n / 2, v); }
+  if (S.shape === 'adsr') for (let i = 0; i < n; i++) { const s = S.lo + (S.hi - S.lo) * .55; add(i / n, S.lo, .3); add((i + .12) / n, S.hi, .35); add((i + .35) / n, s); add((i + .7) / n, s, .35); add((i + 1) / n, S.lo); }
+  if (S.mode === 'combine') { const base = P(); const all = sort(o.concat(base.filter(p => p.b > a && p.b < z).map(p => mk(p.b, at(o, p.b))))); return all.map(p => ({ ...p, v: pan() ? clamp(p.v + at(base, p.b), -1, 1) : p.v * at(base, p.b) })); }
+  return o; }
+const area = () => S.range || (S.sel.size > 1 ? [span(sel()).a, span(sel()).z] : [0, L]);
+function place(o, r) { const base = P(), keepL = r[0] > 0 && base.length ? [mk(r[0], at(base, r[0]))] : [], keepR = r[1] < L && base.length ? [mk(r[1], at(base, r[1]))] : [];
+  return [...base.filter(p => p.b < r[0]), ...keepL, ...o, ...keepR, ...base.filter(p => p.b > r[1])]; }
+function clean() { const pts = copy(P()), all = !S.sel.size || S.keep, k = S.keep ? S.sel : new Set(), n = pts.length; const inS = p => all || S.sel.has(p.id);
+  const w = S.smooth / 100, sm = pts.map((p, i) => { if (!w || !i || i === n - 1 || k.has(p.id) || !inS(p)) return p; let s = 0, q = 0; for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { const g = Math.exp(-((j - i) ** 2) / 4); s += pts[j].v * g; q += g; } return { ...p, v: p.v + (s / q - p.v) * w }; });
+  const e = S.tol / 100 * .3, stay = new Set([0, n - 1]); sm.forEach((p, i) => { if (k.has(p.id) || !inS(p)) stay.add(i); });
+  const cut = (a, z) => { let m = 0, at = -1; for (let i = a + 1; i < z; i++) { const d = Math.abs(sm[i].v - (sm[a].v + (sm[z].v - sm[a].v) * (sm[i].b - sm[a].b) / Math.max(1e-6, sm[z].b - sm[a].b))); if (d > m) { m = d; at = i; } } if (m > e) { stay.add(at); cut(a, at); cut(at, z); } };
+  if (e) { const f = [...stay].sort((a, b) => a - b); for (let i = 1; i < f.length; i++) cut(f[i - 1], f[i]); return sm.filter((_, i) => stay.has(i)); } return sm; }
+const snapS = () => ({ env: { vol: copy(S.env.vol), pan: copy(S.env.pan) }, sel: new Set(S.sel), range: S.range });
+function commit(pts, before) { S.undo.push(before || snapS()); S.redo = []; S.env[S.target] = pts; const ids = new Set(pts.map(p => p.id)); S.sel = new Set([...S.sel].filter(i => ids.has(i))); S.prev = null; draw(); }
+const step = (from, to) => { if (!from.length) return; to.push(snapS()); Object.assign(S, from.pop()); draw(); };
+
+/* ---- drawing ---- */
+const G = { select: 'M6.5 3.5 V18 L10.2 14.6 L12.8 20.3 L15.2 19.2 L12.7 13.6 H17.8 Z', draw: 'M15.5 4.5 L19.5 8.5 L8.5 19.5 L4 20 L4.5 15.5 Z M13 7 L17 11', line: 'M6.5 17.5 L17.5 6.5 M4 17.5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M15 6.5 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0',
+  erase: 'M14 4.5 L20 10.5 L11 19.5 H7.5 L3.5 15.5 Z M8.5 9.5 L14.5 15.5 M11 19.5 H20.5', split: 'M12 3.5 V20.5 M3.5 8 H9 V16 H3.5 Z M15 8 H20.5 V16 H15 Z',
+  points: 'M3 17.5 H9 L14.5 7.5 H21', transform: 'M5 7 V17 H19 V7 Z M3 5 h4 v4 h-4 z M17 5 h4 v4 h-4 z M3 15 h4 v4 h-4 z M17 15 h4 v4 h-4 z', shapes: 'M3 12 C5.5 3 8.5 3 12 12 S18.5 21 21 12', clean: 'M3 9 L6 5 L9 10 L12 5 L15 10 L18 5 L21 9 M3 18 C9 13 15 13 21 18',
+  clip: 'M4 6.5 H20 V17.5 H4 Z M4 10 H20', play: 'M12 3.5 A8.5 8.5 0 1 0 12 20.5 A8.5 8.5 0 1 0 12 3.5 Z', warp: 'M3 12 C5 7 7 17 9.5 12 S14 7 16 12 S19 17 21 12 M7 4 V20 M17 4 V20', panel: 'M3.5 5.5 h17 v13 h-17 zM14.5 5.5 v13' };
+const GF = { points: 'M7.1 17.5 a1.9 1.9 0 1 0 3.8 0 a1.9 1.9 0 1 0 -3.8 0 M12.6 7.5 a1.9 1.9 0 1 0 3.8 0 a1.9 1.9 0 1 0 -3.8 0', play: 'M10 8.5 L15.5 12 L10 15.5 Z', panel: 'M14.5 5.5 H20.5 V18.5 H14.5 Z' };
+const glyph = k => `<svg class="g" width="16" height="16" viewBox="0 0 24 24"><path d="${G[k]}"/>${GF[k] ? `<path class="f" d="${GF[k]}"/>` : ''}</svg>`;
+const ln = (x1, y1, x2, y2, s, w = 1, x = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--${s})" stroke-width="${w}" ${x}/>`;
+const rc = (x, y, w, h, f, x2 = '') => `<rect x="${x}" y="${y}" width="${Math.max(0, w)}" height="${Math.max(0, h)}" fill="${f === 'none' ? f : `var(--${f})`}" ${x2}/>`;
+const chip = (x, y, t) => { const w = t.length * 4.9 + 14; x = clamp(x, 2, W - w - 2); y = clamp(y, TOP - 2, H - 18); return rc(x, y, w, 16, 'AccentSubtle', 'rx="4" stroke="var(--BorderBrass)"') + `<text x="${x + w / 2}" y="${y + 11.5}" font-size="9" text-anchor="middle" fill="var(--AccentInk)">${t}</text>`; };
+const curve = (pts, ends = true) => { if (!pts.length) return `M0 ${Y(at(pts, 0))}H${W}`; let d = ends ? `M0 ${Y(pts[0].v)}L` : 'M'; pts.forEach((p, i) => { d += `${i ? 'L' : ''}${X(p.b)} ${Y(p.v)}`; const n = pts[i + 1]; if (n && p.c) for (let s = 1; s < 32; s++) d += `L${X(p.b + (n.b - p.b) * s / 32)} ${Y(p.v + (n.v - p.v) * shape(s / 32, p.c))}`; }); return d + (ends ? `H${W}` : ''); };
+const path = (d, s, w, x = '') => `<path d="${d}" fill="none" stroke="var(--${s})" stroke-width="${w}" stroke-linejoin="round" ${x}/>`;
+const amp = t => (.25 + .75 * Math.exp(-((t * 9) % 1) * 2.6)) * (.62 + .38 * Math.sin(t * 91) * Math.sin(t * 37));
+function wave() { let a = '', b = ''; for (let i = 0; i <= 445; i++) { const t = i / 445, v = Math.abs(amp(t)) * (pan() ? .8 : at(P(), t * L)) * 150; a += `${i ? 'L' : 'M'}${t * W} ${207 - v}`; b = `L${t * W} ${207 + v}` + b; } return `<path d="${a}${b}Z" fill="var(--Track2)"/>`; }
+const boxOf = () => { const s = sel(); if (s.length < 2 || S.range) return null; const r = span(s); let y0 = Y(r.hi) - 10, y1 = Y(r.lo) + 10; return { ...r, x0: X(r.a) - 10, x1: X(r.z) + 10, y0, y1 }; };
+const grips = b => { const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; return { l: [b.x0, cy], r: [b.x1, cy], t: [cx, b.y0], b: [cx, b.y1], tl: [b.x0, b.y0], tr: [b.x1, b.y0] }; };
+function draw() {
+  const pts = P(), D = S.drag; let o = rc(0, 0, W, H, 'BgSunken') + rc(0, 0, W, 46, 'Panel') + ln(0, 24, W, 24, 'Seam') + ln(0, 46, W, 46, 'Seam');
+  for (let i = 0; i <= 64; i++) if (i % 4 === 0) o += ln(X(i / 4), 46, X(i / 4), H, i % 16 ? 'GridBeat' : 'GridBar');
+  for (let i = 0; i < 16; i++) o += `<text x="${X(i) + 4}" y="16" font-size="9" fill="var(--${i % 4 ? 'TextTertiary' : 'TextSecondary'})">${5 + Math.floor(i / 4)}${i % 4 ? '.' + (i % 4 + 1) : ''}</text>`;
+  [0, 6.2, 11.9, 16].forEach(b => o += `<path d="M${clamp(X(b), 5, W - 5) - 5} 30h10l-5 8z" fill="var(--TextTertiary)"/>`);
+  o += wave() + rc(0, 47, W, H, 'BgSunken', 'fill-opacity=".6"'); if (pan()) o += ln(0, Y(0), W, Y(0), 'GridBar');
+  if (S.range) { const [a, z] = S.range; o += rc(X(a), 47, X(z) - X(a), H, 'Teal', 'fill-opacity=".19"') + ln(X(a), 47, X(a), H, 'Teal') + ln(X(z), 47, X(z), H, 'Teal'); }
+  if (D?.before && D.moved) o += path(curve(D.before.env[S.target]), 'TextDisabled', 1, 'stroke-dasharray="3 3"');
+  if (S.prev) o += path(curve(pts), 'TextDisabled', 1, 'stroke-dasharray="3 3"');
+  if (!pts.length && !S.prev) o += path(curve(pts), 'TextDisabled', 1.4) + `<text x="${W / 2}" y="200" text-anchor="middle" font-size="11" fill="var(--TextTertiary)">No points: ${pan() ? 'the clip plays at the centre' : `the clip plays at 0${TH}dB`}</text>`;
+  else o += path(curve(S.prev || pts), 'VizInk', 1.8);
+  const on = segs(); if (S.sel.size > 1) on.forEach(i => o += path(curve([pts[i], { ...pts[i + 1], c: 0 }], false), 'Accent', 2.2));
+  if (S.hotSeg >= 0 && pts[S.hotSeg + 1] && !D) o += path(curve([pts[S.hotSeg], { ...pts[S.hotSeg + 1], c: 0 }], false), 'Accent', 2.6);
+  (S.prev || pts).forEach((p, i) => { const s = S.sel.has(p.id), h = i === S.hot || D?.id === p.id; o += `<circle cx="${X(p.b)}" cy="${Y(p.v)}" r="${S.prev?.length > 30 || pts.length > 30 ? 3.5 : 4.5}" fill="var(--${s || h ? 'Accent' : 'TextSecondary'})" stroke="var(--${s ? 'TextPrimary' : 'BgSunken'})" stroke-width="${s ? 1.4 : 2}"/>`; });
+  const b = S.prev || S.range ? null : boxOf(); S.box = b;
+  if (b) { o += rc(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, 'none', 'stroke="var(--TextTertiary)" stroke-dasharray="4 3"'); const g = grips(b);
+    for (const k in g) { const f = `fill="var(--${D?.grip === k || S.hotGrip === k ? 'Accent' : 'TextPrimary'})" stroke="var(--BgSunken)"`; o += k.length > 1 ? `<path d="M${g[k][0]} ${g[k][1] - 5.5}l5.5 5.5l-5.5 5.5l-5.5 -5.5z" ${f}/>` : rc(g[k][0] - 4, g[k][1] - 4, 8, 8, 'x', '').replace('fill="var(--x)"', f); } }
+  const showA = D?.grip ? (D.grip === 'l' || D.grip === 'tl' ? 'z' : D.grip === 'r' || D.grip === 'tr' ? 'a' : null) : null, ax = b && (showA ? X(b[showA]) : D?.k === 'field' && ['st', 'tilt'].includes(D.f) || S.anchor === 'custom' && S.sec === 'transform' ? X(anchorBeat(b)) : null);
+  if (ax != null) o += ln(ax, 47, ax, H, 'TextSecondary', 1, 'stroke-dasharray="2 3"') + `<text x="${ax + 4}" y="${H - 6}" font-size="9" fill="var(--TextSecondary)">Anchor</text>`;
+  if (D?.k === 'marq') o += rc(Math.min(D.x, D.x2), Math.min(D.y, D.y2), Math.abs(D.x2 - D.x), Math.abs(D.y2 - D.y), 'TextPrimary', 'fill-opacity=".08" stroke="var(--TextSecondary)"');
+  if (D?.say) o += chip(D.sx ?? 0, D.sy ?? 0, D.say + (D.lim ? ' · at the limit' : ''));
+  $('C').innerHTML = o; chrome(); }
+const segx = (id, items, on, fill = 1) => `<span class="seg ${fill ? 'fill' : ''}" data-seg="${id}">${items.map(([k, t]) => `<button data-v="${k}" class="${k === on ? 'on' : ''}">${t}</button>`).join('')}</span>`;
+const row = (t, c) => `<div class="row"><span>${t}</span>${c}</div>`, nf = (f, t) => `<div class="num ${S.drag?.f === f ? 'hot' : ''}" data-f="${f}">${t}</div>`;
+function sections() {
+  const s = sel(), n = s.length, r = n ? span(s) : null, off = n ? '' : 'off', D = S.drag?.f ? S.drag : null, on = segs(), kinds = new Set(on.map(kindOf)), cs = new Set(on.map(i => (P()[i].c || 0).toFixed(2)));
+  const mixed = (a, z, f) => !n ? '–' : Math.abs(a - z) < 1e-6 ? f(a) : `${f(a)} – ${f(z)}`, h = (k, t, m = '') => `<h3 class="${S.sec === k ? 'on' : ''}">${t}<span>${m}</span></h3>`;
+  const area1 = S.range ? 'range' : S.sel.size > 1 ? 'selection' : 'whole clip', c = S.sec === 'clean' && S.prev ? S.prev.length : null;
+  return { points: `<div class="sec">${h('points', 'Points', n ? `${n} of ${P().length} selected` : `${P().length} points`)}<div class="${off}" style="display:grid;gap:7px">${row('Position', nf('t', mixed(r?.a, r?.z, pos)))}${row('Value', nf('v', mixed(r?.lo, r?.hi, val)))}
+      <div class="${on.length ? '' : 'off'}" style="display:grid;gap:7px">${row('Line', segx('kind', [['line', 'Straight'], ['curve', 'Curve'], ['step', 'Step']], kinds.size === 1 ? [...kinds][0] : ''))}${row('Curve', nf('c', !on.length ? '–' : cs.size > 1 ? 'Mixed' : sgn(+[...cs][0] * 100, 0) + TH + '%'))}</div></div></div>`,
+    transform: `<div class="sec ${n > 1 ? '' : 'off'}">${h('transform', 'Transform')}${row('Anchor', segx('anchor', [['first', 'First'], ['centre', 'Centre'], ['last', 'Last'], ['custom', 'Set']], S.anchor))}<div class="${S.range ? 'off' : ''}">${row('Time', nf('st', Math.round((D?.f === 'st' ? D.v : 1) * 100) + TH + '%'))}</div>${row('Tilt', nf('tilt', pan() ? sgn((D?.f === 'tilt' ? D.v : 0) * 50, 0) : sgn((D?.f === 'tilt' ? D.v : 0) * 100, 0) + TH + '%'))}
+      ${row('Values', nf('sv', Math.round((D?.f === 'sv' ? D.v : 1) * 100) + TH + '%'))}${row('Around', segx('from', pan() ? [['low', 'Low'], ['mid', 'Mid'], ['high', 'High'], ['zero', 'Centre']] : [['low', 'Low'], ['mid', 'Middle'], ['high', 'High']], S.from))}${pan() ? '' : row('Scale in', segx('dom', [['db', 'dB'], ['lin', 'Linear']], S.dom))}<div class="two"><button class="btn" data-do="mirror">Reverse time</button><button class="btn" data-do="flip">Flip values</button></div></div>`,
+    shapes: `<div class="sec">${h('shapes', 'Shapes', 'into the ' + area1)}<div class="shapes">${[['ramp', 'Ramp', 'M3 13 L21 3'], ['sine', 'Sine', 'M3 13 C8 13 7 3 12 3 S16 13 21 13'], ['tri', 'Triangle', 'M3 13 L12 3 L21 13'], ['square', 'Square', 'M3 13 V3 H12 V13 H21 V3'], ['adsr', 'ADSR', 'M3 13 L7 3 L11 8 H16 L21 13']].map(([k, t, d]) => `<button data-shape="${k}" class="${S.shape === k ? 'on' : ''}"><svg class="g" width="24" height="16" viewBox="0 0 24 16"><path d="${d}"/></svg>${t}</button>`).join('')}</div>
+      ${row('Repeats', nf('cycles', S.cycles))}${row('Low, high', `<div class="two">${nf('lo', val(pan() ? S.lo * 2 - 1 : S.lo))}${nf('hi', val(pan() ? S.hi * 2 - 1 : S.hi))}</div>`)}${row('Points there', segx('mode', [['replace', 'Replace'], ['combine', 'Combine']], S.mode))}<button class="btn pri" data-do="insert">Insert</button></div>`,
+    clean: `<div class="sec ${P().length > 2 ? '' : 'off'}">${h('clean', 'Clean up', c ? `${P().length} to ${c} points` : 'the ' + (n && !S.keep ? 'selection' : 'whole envelope'))}${row('Smooth', nf('smooth', S.smooth + TH + '%'))}${row('Simplify', nf('tol', S.tol + TH + '%'))}<div class="swr" data-do="keep"><i class="sw ${S.keep ? 'on' : ''}"></i>Leave selected points alone</div><button class="btn pri" data-do="apply">Apply</button></div>`,
+    clip: `<div class="sec">${h('clip', 'Clip')}${row('Start', '<div class="num">5.1.1</div>')}${row('Length', '<div class="num">4.0.0</div>')}</div>`, play: `<div class="sec">${h('play', 'Playback')}${row('Gain', `<div class="num">0.0${TH}dB</div>`)}${row('Pitch', `<div class="num">0${TH}st</div>`)}<div class="swr"><i class="sw"></i>Reverse</div></div>`,
+    warp: `<div class="sec">${h('warp', 'Warp', '4 markers')}${row('Tempo', '<div class="num">120.00</div>')}<div class="two"><button class="btn">Detect tempo</button><button class="btn">To transients</button></div></div>` }; }
+const names = { points: 'Points', transform: 'Transform', shapes: 'Shapes', clean: 'Clean up', clip: 'Clip', play: 'Playback', warp: 'Warp' };
+function chrome() {
+  document.documentElement.classList.toggle('light', S.theme === 'light');
+  $('theme').innerHTML = [['dark', 'Dark'], ['light', 'Light']].map(([k, t]) => `<button data-v="${k}" class="${S.theme === k ? 'on' : ''}">${t}</button>`).join('');
+  $('state').innerHTML = Object.entries(STATES).map(([k, s]) => `<button data-v="${k}" class="${S.state === k ? 'on' : ''}">${s[0]}</button>`).join(''); $('cap').textContent = STATES[S.state][1];
+  $('tools').innerHTML = ['select', 'draw', 'line', 'erase', 'split'].map(k => `<button class="ic ${S.tool === k ? 'on' : ''}" data-v="${k}" title="${k[0].toUpperCase() + k.slice(1)}">${glyph(k)}</button>`).join('');
+  $('target').innerHTML = `${pan() ? 'Pan' : 'Volume'} <svg width="8" height="8" viewBox="0 0 24 24" class="g" style="stroke-width:3"><path d="M4 8 L12 16 L20 8"/></svg>`; $('pr').innerHTML = glyph('panel');
+  const all = sections(), k = Object.keys(all); let html = '', i = k.indexOf(S.sec), side = $('side'); side.innerHTML = '';   // the picked section, then as many of the next as fit (ClipSidePanel)
+  for (; i < k.length; i++) { side.innerHTML = html + all[k[i]]; if (html && side.scrollHeight > side.clientHeight) break; html += all[k[i]]; } side.innerHTML = html;
+  $('rail').innerHTML = k.map(x => `<button data-v="${x}" title="${names[x]}" class="${x === S.sec ? 'on' : ''}">${glyph(x)}</button>`).join('');
+  $('hint').textContent = { draw: 'Click to add an envelope point · drag a point to move it · right-click deletes', line: 'Drag a ramp on the envelope · drag from a clip edge to set its fade', erase: 'Click or drag across envelope points to delete them', split: 'Click to split the clip there' }[S.tool]
+    || (S.drag ? '⇧ — one direction · Ctrl — fine · Alt — off the grid · Esc — cancel' : S.range ? 'Drag up or down to move the range · right-click for commands' : S.sel.size > 1 ? 'Drag a point to move all · drag the frame to stretch · drag a corner to tilt · right-click for commands' : 'Click to add a point · drag to select · ⇧-drag to select time · drag a line to bend it');
+  $('info').textContent = S.note || (S.range ? `Range ${pos(S.range[0])} – ${pos(S.range[1])}` : S.sel.size ? `${S.sel.size} selected · ${dur(span(sel()).z - span(sel()).a)}` : '');
+  $('win').querySelectorAll('.menu').forEach(m => m.remove()); if (S.menu) { const d = document.createElement('div'); d.className = 'menu'; d.style.left = S.menu.x + 'px'; d.style.top = S.menu.y + 'px'; d.innerHTML = MENUS[S.menu.id](); $('win').append(d); } }
+const mi = (k, t, s = '', dis = 0) => `<div data-do="${k}" class="${dis ? 'dis' : ''}"><span>${t}</span><i>${s}</i></div>`;
+const MENUS = { ctx: () => { const n = S.sel.size, r = S.range; return mi('cut', 'Cut', 'Ctrl X', !n && !r) + mi('copy', 'Copy', 'Ctrl C', !n && !r) + mi('paste', 'Paste', 'Ctrl V', !S.clip) + mi('merge', 'Paste between points', '', !S.clip) + mi('dup', 'Duplicate', 'Ctrl D', !n && !r) + mi('del', 'Delete points', 'Del', !n) + '<hr>'
+      + mi('all', 'Select all', 'Ctrl A') + mi('inv', 'Invert selection') + mi('none', 'Clear selection', 'Esc', !n && !r) + '<hr>' + mi('mirror', 'Reverse time', '', n < 2) + mi('flip', 'Flip values', '', n < 2) + mi('shapesec', 'Insert shape…') + mi('cleansec', 'Clean up…') + '<hr>'
+      + (r ? mi('rrange', 'Reset range', pan() ? 'to centre' : `to 0${TH}dB`) : '') + (pan() ? mi('rpan', 'Reset pan envelope', 'to centre') : mi('rvol', 'Reset volume envelope', `to 0${TH}dB`)); },
+  reset: () => mi('rvol', 'Reset volume envelope', `to 0${TH}dB`, !S.env.vol.length) + mi('rpan', 'Reset pan envelope', 'to centre', !S.env.pan.length) + '<hr>' + mi('rall', 'Reset all envelopes', '', !S.env.vol.length && !S.env.pan.length),
+  target: () => mi('tvol', 'Volume') + mi('tpan', 'Pan') };
+
+/* ---- commands ---- */
+function take() { if (S.range) { const [a, z] = S.range, e = edge(edge(P(), a), z).filter(p => p.b >= a && p.b <= z); return { pts: e.map(p => ({ ...p, b: p.b - a })), len: z - a, kind: S.target }; } const s = sel(), r = span(s); return { pts: s.map(p => ({ ...p, b: p.b - r.a })), len: r.z - r.a, kind: S.target }; }
+function put(clip, to, merge) { const cv = clip.kind === S.target ? v => v : pan() ? v => v * 2 - 1 : v => (v + 1) / 2, o = clip.pts.map(p => ({ ...mk(p.b + to, cv(p.v), p.c) })).filter(p => p.b <= L), z = Math.min(L, to + clip.len);
+  const gone = P().filter(p => p.b >= to && p.b <= z).length, next = merge ? sort(P().concat(o)) : place(o, [to, z]), before = snapS(); S.range = null; S.sel = new Set(o.map(p => p.id));
+  S.note = `Pasted ${o.length} points` + (merge ? '' : gone ? ` · replaced ${gone}` : '') + (clip.kind === S.target ? '' : ` · ${pan() ? 'volume to pan, by height' : 'pan to volume, by height'}`); commit(next, before); }
+const wipe = pts => { if (!S.range) return pts.filter(p => !S.sel.has(p.id)); return pts; };
+const DO = { all: () => { S.range = null; S.sel = new Set(P().map(p => p.id)); draw(); }, none: () => { S.sel.clear(); S.range = null; draw(); }, inv: () => { S.sel = new Set(P().filter(p => !S.sel.has(p.id)).map(p => p.id)); S.range = null; draw(); },
+  del: () => S.sel.size && commit(P().filter(p => !S.sel.has(p.id))), copy: () => { if (S.sel.size || S.range) { S.clip = take(); S.note = `Copied ${S.clip.pts.length} points`; draw(); } }, cut: () => { if (!S.sel.size && !S.range) return; S.clip = take(); if (S.range) DO.rrange(); else DO.del(); },
+  paste: () => S.clip && put(S.clip, S.range?.[0] ?? S.play), merge: () => S.clip && put(S.clip, S.range?.[0] ?? S.play, true), dup: () => { if (!S.sel.size && !S.range) return; const c = take(), r = S.range || [span(sel()).a, span(sel()).z]; if (r[1] + (S.range ? 0 : .25) < L) put(c, r[1] + (S.range ? 0 : .25)); },
+  mirror: () => S.sel.size > 1 && commit(mirror(P())), flip: () => S.sel.size > 1 && commit(flip(P())), shapesec: () => pick('shapes'), cleansec: () => pick('clean'),
+  insert: () => { const r = area(), o = gen(r), b = snapS(); const n = place(o, r); S.sel.clear(); commit(n, b); }, keep: () => { S.keep = !S.keep; if (S.smooth || S.tol) S.prev = clean(); draw(); }, apply: () => { const c = clean(); S.smooth = S.tol = 0; commit(c); },
+  rrange: () => { const b = snapS(), d = pan() ? 0 : 1, r = S.range; S.sel.clear(); commit(place([mk(r[0], d), mk(r[1], d)], r), b); }, rvol: () => { S.undo.push(snapS()); S.env.vol = []; S.sel.clear(); S.note = 'Volume envelope reset'; draw(); }, rpan: () => { S.undo.push(snapS()); S.env.pan = []; S.sel.clear(); S.note = 'Pan envelope reset'; draw(); },
+  rall: () => { S.undo.push(snapS()); S.env = { vol: [], pan: [] }; S.sel.clear(); S.note = 'Volume and pan envelopes reset'; draw(); }, tvol: () => { S.target = 'vol'; if (S.from === 'zero') S.from = 'mid'; DO.none(); }, tpan: () => { S.target = 'pan'; DO.none(); } };
+function pick(k) { S.sec = k; S.prev = k === 'shapes' ? place(gen(area()), area()) : null; draw(); }
+
+/* ---- pointer ---- */
+const C = $('C'), xy = e => { const r = C.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, hit = (x, y) => P().findIndex(p => Math.abs(X(p.b) - x) <= 7 && Math.abs(Y(p.v) - y) <= 7);
+const hitSeg = (x, y) => P().findIndex((p, i, a) => a[i + 1] && a[i + 1].b > p.b && B(x) > p.b && B(x) < a[i + 1].b && Math.abs(Y(at(a, B(x))) - y) < 6), hitGrip = (x, y) => S.box ? Object.entries(grips(S.box)).find(([, g]) => Math.abs(g[0] - x) < 8 && Math.abs(g[1] - y) < 8)?.[0] : undefined;
+C.onpointermove = e => { if (S.drag) return drag(e); const [x, y] = xy(e), g = hitGrip(x, y), h = g ? -1 : hit(x, y), s = g || h >= 0 ? -1 : hitSeg(x, y); C.style.cursor = g ? ({ l: 'ew-resize', r: 'ew-resize', t: 'ns-resize', b: 'ns-resize' }[g] || 'ns-resize') : h >= 0 ? 'pointer' : S.range && B(x) > S.range[0] && B(x) < S.range[1] ? 'ns-resize' : s >= 0 ? 'ns-resize' : '';
+  if (h !== S.hot || g !== S.hotGrip || s !== S.hotSeg) { S.hot = h; S.hotGrip = g; S.hotSeg = s; draw(); } };
+C.onpointerdown = e => { if (e.button) return; if (S.menu) { S.menu = null; draw(); return; } S.note = ''; if (S.prev) { S.prev = null; } const [x, y] = xy(e), g = hitGrip(x, y), h = hit(x, y), add = e.shiftKey, tog = e.ctrlKey || e.metaKey; C.setPointerCapture(e.pointerId); const before = snapS(), base = { before, x, y, x2: x, y2: y };
+  if (S.tool === 'erase') { if (h >= 0) commit(P().filter((_, i) => i !== h)); return; }
+  if (g) S.drag = { ...base, k: 'grip', grip: g, r: span(sel()) };
+  else if (S.range && B(x) > S.range[0] && B(x) < S.range[1] && !add) S.drag = { ...base, k: 'range' };
+  else if (h >= 0) { const p = P()[h]; S.range = null; if (e.detail === 2 && !add && !tog) { commit(P().filter(q => q !== p)); return; } if (tog) { S.sel.has(p.id) ? S.sel.delete(p.id) : S.sel.add(p.id); draw(); return; } if (add) { S.sel.add(p.id); } else if (!S.sel.has(p.id)) S.sel = new Set([p.id]); S.drag = { ...base, k: 'move', id: p.id, only: !add }; }
+  else if (hitSeg(x, y) >= 0 && !add && !tog) { const i = hitSeg(x, y), a = P(); if (e.detail === 2) { commit(a.map((p, j) => j === i ? { ...p, c: 0 } : p)); return; } const on = segs(); S.drag = { ...base, k: 'bend', i, all: on.includes(i) && on.length > 1 ? on : [i] }; }
+  else if (S.tool === 'draw') { const p = mk(snap(B(x)), V(y)); S.env[S.target] = sort([...P(), p]); S.sel = new Set([p.id]); S.range = null; S.drag = { ...base, k: 'move', id: p.id, moved: 1 }; }
+  else S.drag = { ...base, k: add ? 'time' : 'marq', keep: tog ? new Set(S.sel) : new Set() };
+  draw(); };
+function drag(e) { const D = S.drag; if (!D.before || D.k === 'field') return; const [x, y] = xy(e), src = copy(D.before.env[S.target]), fine = e.ctrlKey || e.metaKey ? .25 : 1; D.x2 = x; D.y2 = y; if (!D.moved && Math.hypot(x - D.x, y - D.y) < 3) return; D.moved = 1; const grid = b => e.altKey || fine < 1 ? b : snap(b); let dx = (x - D.x) * fine, dy = (y - D.y) * fine;
+  if (D.k === 'move') { D.before.sel.has(D.id) || (S.sel = new Set([D.id])); if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? dy = 0 : dx = 0; const s0 = D.before.env[S.target].find(p => p.id === D.id) || { b: B(D.x), v: V(D.y) }; let base = src; if (!src.some(p => p.id === D.id)) base = sort([...src, { id: D.id, b: s0.b, v: s0.v, c: 0 }]);
+    const r = move(base, dx ? grid(s0.b + B(dx)) - s0.b : 0, -dy / (BOT - TOP) * (1 - min())); S.env[S.target] = r.pts; const p = r.pts.find(p => p.id === D.id); D.lim = r.k < .999; D.say = `${pos(p.b)} · ${val(p.v)}`; D.sx = X(p.b) + 12; D.sy = Y(p.v) - 24; }
+  if (D.k === 'grip') { const r = D.r, w = r.z - r.a, hgt = Y(r.lo) - Y(r.hi) + 20; let o = {};
+    if (D.grip === 'l' || D.grip === 'r') { const to = grid((D.grip === 'l' ? r.a : r.z) + B(dx)); o = D.grip === 'l' ? { ta: r.z, st: Math.max(.02, (r.z - to) / w) } : { ta: r.a, st: Math.max(.02, (to - r.a) / w) }; D.say = `Time ${Math.round(o.st * 100)}${TH}%`; }
+    if (D.grip === 't' || D.grip === 'b') { o = D.grip === 't' ? { va: r.lo, sv: Math.max(0, (hgt - dy) / hgt) } : { va: r.hi, sv: Math.max(0, (hgt + dy) / hgt) }; D.say = `Values ${Math.round(o.sv * 100)}${TH}%`; }
+    if (D.grip.length > 1) { const t = -dy / (BOT - TOP) * (1 - min()); o = D.grip === 'tr' ? { tilt: t, tl: r.a } : { tilt: -t, tl: r.z }; D.say = `Tilt ${sgn(t * 100, 0)}${TH}%`; }
+    const q = transform(src, o); S.env[S.target] = q.pts; D.lim = q.k < .999; D.sx = x + 14; D.sy = y - 24; D.f = o.st ? 'st' : o.sv != null ? 'sv' : 'tilt'; D.v = o.st ?? o.sv ?? o.tilt; }
+  if (D.k === 'range') { S.env[S.target] = src; const p = D.held || (D.held = hold(src, S.range)); const q = transform(p, { dv: -dy / (BOT - TOP) * (1 - min()) }); S.env[S.target] = q.pts; D.lim = q.k < .999; D.say = sgn(-dy / (BOT - TOP) * 100 * q.k, 0) + TH + '%'; D.sx = x + 14; D.sy = y - 24; }
+  if (D.k === 'bend') { const a = src[D.i], n = src[D.i + 1]; if (Math.abs(n.v - a.v) > 1e-4) { const c = fromMid((V(y) - a.v) / (n.v - a.v)); D.all.forEach(i => src[i].c = c); S.env[S.target] = src; D.say = `Curve ${sgn(c * 100, 0)}${TH}%`; D.sx = x + 14; D.sy = y - 24; } }
+  if (D.k === 'marq') { S.range = null; const [a, z] = [Math.min(D.x, x), Math.max(D.x, x)], [t, b] = [Math.min(D.y, y), Math.max(D.y, y)]; S.sel = new Set(D.keep); P().forEach(p => { if (X(p.b) >= a && X(p.b) <= z && Y(p.v) >= t && Y(p.v) <= b) D.keep.has(p.id) ? S.sel.delete(p.id) : S.sel.add(p.id); }); }
+  if (D.k === 'time') { const q = [grid(clamp(B(D.x), 0, L)), grid(clamp(B(x), 0, L))].sort((a, b) => a - b); S.range = q[1] > q[0] ? q : null; S.sel = new Set(P().filter(p => S.range && p.b >= q[0] && p.b <= q[1]).map(p => p.id)); }
+  draw(); }
+C.onpointerup = () => { const D = S.drag; if (!D) return; S.drag = null; if (!D.moved) { if (D.k === 'move' && D.only) S.sel = new Set([D.id]);
+    if (D.k === 'marq') { if (S.sel.size || S.range) { S.sel.clear(); S.range = null; } else { const p = mk(snap(B(D.x)), V(D.y)), n = sort([...P(), p]); S.sel = new Set(); commit(n, D.before); return; } } if (D.k === 'range') { S.range = null; S.sel.clear(); } }
+  else if (['move', 'grip', 'range', 'bend'].includes(D.k)) { S.undo.push(D.before); S.redo = []; } draw(); };
+C.oncontextmenu = e => { e.preventDefault(); const [x, y] = xy(e), h = hit(x, y); if (h >= 0 && !(S.sel.size > 1 && S.sel.has(P()[h].id))) return commit(P().filter((_, i) => i !== h)); S.play = snap(B(x)); S.menu = { id: 'ctx', x: Math.min(x, 660), y: clamp(y + 38 - 40, 40, 90) }; draw(); };
+function cancel() { const D = S.drag; if (D?.before) { Object.assign(S, D.before); S.drag = null; draw(); return true; } }
+addEventListener('keydown', e => { const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(); const f = k === 'escape' ? () => { if (cancel()) return; if (S.menu) { S.menu = null; draw(); } else if (S.prev) { S.prev = null; S.smooth = S.tol = 0; draw(); } else DO.none(); } : c && k === 'z' ? () => e.shiftKey ? step(S.redo, S.undo) : step(S.undo, S.redo) : c && k === 'y' ? () => step(S.redo, S.undo) : c ? { a: DO.all, c: DO.copy, x: DO.cut, v: DO.paste, d: DO.dup }[k] : { delete: DO.del, backspace: DO.del }[k]
+    || (k.startsWith('arrow') && S.sel.size ? () => { const d = e.shiftKey ? .25 : 1, dt = k === 'arrowleft' ? -.25 : k === 'arrowright' ? .25 : 0, dv = k === 'arrowup' ? .02 : k === 'arrowdown' ? -.02 : 0; commit(move(P(), dt * d, dv * d).pts); } : null); if (f) { e.preventDefault(); S.note = ''; f(); } });
+document.addEventListener('click', e => { const t = e.target, v = t.closest?.('[data-v]')?.dataset.v, sg = t.closest?.('[data-seg]')?.dataset.seg, d = t.closest?.('[data-do]'), sh = t.closest?.('[data-shape]')?.dataset.shape; if (t.closest?.('.off') && !t.closest('.rail')) return;
+  if (t.closest?.('#theme') && v) { S.theme = v; return draw(); } if (t.closest?.('#state') && v) return go(v); if (t.closest?.('#tools') && v) { S.tool = v; return draw(); } if (t.closest?.('#rail') && v) return pick(v);
+  if (t.closest?.('#target')) { S.menu = { id: 'target', x: $('target').offsetLeft, y: 34 }; return draw(); } if (t.closest?.('#reset')) { S.menu = { id: 'reset', x: $('reset').offsetLeft, y: 34 }; return draw(); }
+  if (d) { S.menu = null; S.note = ''; return DO[d.dataset.do](); } if (sh) { S.shape = sh; return pick('shapes'); } if (sg && v) { if (sg === 'kind') return setSeg(v); S[sg] = v; return sg === 'mode' ? pick('shapes') : draw(); } if (S.menu) { S.menu = null; draw(); } });
+$('side').onpointerdown = e => { const f = e.target.dataset?.f; if (!f || e.target.closest('.off')) return; const y0 = e.clientY, before = snapS(), v0 = { cycles: S.cycles, lo: S.lo, hi: S.hi, smooth: S.smooth, tol: S.tol }[f]; S.drag = { k: 'field', f, before, v: f === 'tilt' ? 0 : 1 };
+  const mv = m => { if (!S.drag) return; const d = (y0 - m.clientY) / 140 * (m.shiftKey || m.ctrlKey ? .25 : 1), src = copy(before.env[S.target]), D = S.drag; if (d) D.moved = 1; let q; const r = S.sel.size ? span(src.filter(p => S.sel.has(p.id))) : null;
+    if (f === 'st') { D.v = Math.max(.05, 1 + d * 2); q = transform(src, { ta: anchorBeat(r), st: D.v }); } if (f === 'sv') { D.v = Math.max(0, 1 + d * 2); q = transform(src, { va: anchorVal(r), sv: D.v }); } if (f === 'tilt') { D.v = d; q = transform(src, { tilt: d, tl: anchorBeat(r) }); }
+    if (f === 't') q = transform(src, { dt: snap(d * 8) }); if (f === 'v') q = transform(src, { dv: d }); if (f === 'c') { segs().forEach(i => src[i].c = clamp((src[i].c || 0) + d * 2, -1, 1)); q = { pts: src }; }
+    if (q) S.env[S.target] = q.pts; if (f === 'cycles') S.cycles = clamp(Math.round(v0 + d * 16), 1, 16); if (f === 'lo') S.lo = clamp(v0 + d, 0, S.hi); if (f === 'hi') S.hi = clamp(v0 + d, S.lo, 1); if (f === 'smooth' || f === 'tol') { S[f] = Math.round(clamp(v0 + d * 100, 0, 100)); S.prev = clean(); }
+    if (['cycles', 'lo', 'hi'].includes(f)) S.prev = place(gen(area()), area()); draw(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); const D = S.drag; S.drag = null; if (D?.moved && v0 === undefined) { S.undo.push(before); S.redo = []; } draw(); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); };
+
+/* ---- states ---- */
+const base = () => [mk(1, .35), mk(3, .82, .3), mk(5, .5), mk(6.5, .7), mk(8, .38, -.4), mk(10, .78), mk(12, .55), mk(14, .3)];
+const dense = () => Array.from({ length: 49 }, (_, i) => mk(i / 3, clamp(.5 + .28 * Math.sin(i / 7) + .07 * Math.sin(i * 2.3) + .05 * Math.sin(i * 5.1), 0, 1)));
+const ids = (...i) => { S.sel = new Set(i.map(j => P()[j].id)); }, sim = (k, o, x) => { const before = snapS(); S.env[S.target] = transform(P(), o).pts; S.drag = { k, before, moved: 1, ...x }; };
+const STATES = {
+  rest: ['At rest', 'Envelope mode with nothing selected. A click still adds a point and dragging a line still bends it. New: dragging empty space selects. Reset sits beside the envelope it clears, and the panel gains Points, Transform, Shapes and Clean up above the sections it has today.', () => { }],
+  marquee: ['Select', 'Drag across empty space to pick points. Ctrl-drag adds to the selection or takes away, Ctrl-click toggles one point, ⇧-click adds one. Ctrl A picks all. The selection stays while you zoom and scroll.', () => { ids(2, 3, 4); S.drag = { k: 'marq', x: X(4.5), y: 92, x2: X(8.6), y2: 285, keep: new Set() }; }],
+  selected: ['Selected', 'Selected points are orange with a light ring and sit in a frame. The panel reads their span of positions and values; drag a field to shift all of them, type a value to set all, or type +2 to add. A typed position moves the group by its first point. Line and Curve set every segment between them.', () => ids(2, 3, 4, 5)],
+  move: ['Move', 'Drag any selected point: all of them move and keep their spacing. The dashed line is where they were. The sound follows during the drag. ⇧ holds one direction, Ctrl is fine, Alt leaves the grid.', () => { ids(2, 3, 4, 5); sim('move', { dt: .75, dv: .12 }, { id: P()[3].id, say: `6.4.2 · ${val(.82)}`, sx: X(7.25) + 12, sy: Y(.82) - 24 }); }],
+  stretch: ['Stretch', 'Drag a side of the frame to stretch time, the top or bottom to scale values. The opposite side stays put and is marked as the anchor while you drag.', () => { ids(2, 3, 4, 5); S.sec = 'transform'; sim('grip', { ta: 5, st: 1.3 }, { grip: 'r', f: 'st', v: 1.3, say: `Time 130${TH}%`, sx: X(11.5) + 18, sy: Y(.5) - 34 }); }],
+  tilt: ['Tilt', 'Drag a top corner to tilt the group: the far side stays, the near side moves most.', () => { ids(2, 3, 4, 5); S.sec = 'transform'; sim('grip', { tilt: -.3, tl: 5 }, { grip: 'tr', f: 'tilt', v: -.3, say: `Tilt ${M}30${TH}%`, sx: X(10) + 20, sy: Y(.62) - 26 }); }],
+  limit: ['At the limit', 'The group stops as a whole when its highest or lowest point reaches the edge, so its shape is never flattened. The read-out says so.', () => { ids(2, 3, 4, 5); sim('move', { dv: 9 }, { id: P()[5].id, lim: 1, say: `7.3.1 · 0.0${TH}dB`, sx: X(10) + 12, sy: Y(1) + 6 }); }],
+  range: ['Time range', '⇧-drag selects a stretch of time, as on an automation lane. Drag inside it to move that part: points are added at its edges, so the line outside stays where it was. Copy, Reset range and Shapes work on it too.', () => { S.range = [4, 9]; S.sel = new Set(P().filter(p => p.b >= 4 && p.b <= 9).map(p => p.id)); }],
+  menu: ['Menu', 'Right-click empty space, or a point in a group, for the commands. Right-click on a single point still deletes it, as today. Paste replaces what lies under it; Paste between points keeps both.', () => { ids(2, 3, 4, 5); S.clip = take(); S.play = 11; S.menu = { id: 'ctx', x: 470, y: 62 }; }],
+  reset: ['Reset', 'Each envelope resets on its own, and the menu says what it goes back to. An envelope with no points is greyed out. No confirmation: one undo brings it back.', () => { S.menu = { id: 'reset', x: 0, y: 34 }; }],
+  empty: ['After reset', 'After Reset volume envelope: no points, and the empty view says what plays. The pan envelope is untouched; switch to Pan to check.', () => { DO.rvol(); }],
+  shape: ['Shapes', 'Pick a shape and see it on the clip before it goes in: solid is the result, dashed is the envelope now. It fills the time range, the selection, or the whole clip. Replace drops the points there; Combine lays the shape over them.', () => { S.range = [4, 12]; S.sec = 'shapes'; S.prev = place(gen(S.range), S.range); }],
+  clean: ['Clean up', 'For envelopes with too many points. Smooth evens out jitter, Simplify drops points the line does not need. The preview shows the result and the count; nothing changes until Apply. The ends and the selected points can be left alone.', () => { S.env.vol = dense(); ids(16, 17); S.sec = 'clean'; S.smooth = 40; S.tol = 14; S.prev = clean(); }],
+  pan: ['Pan', 'The same tools on the pan envelope. Values scale around the centre when Around is set to Centre, and Flip values swaps left and right. It does not touch the audio polarity.', () => { S.target = 'pan'; S.from = 'zero'; ids(1, 2, 3, 4); S.sec = 'transform'; }] };
+function go(k) { Object.assign(S, { state: STATES[k] ? k : 'rest', tool: 'select', target: 'vol', sec: 'points', sel: new Set(), range: null, hot: -1, hotSeg: -1, hotGrip: undefined, drag: null, menu: null, prev: null, undo: [], redo: [], clip: null, note: '', play: 0, anchor: 'centre', from: 'mid', dom: 'db', shape: 'sine', cycles: 2, lo: .2, hi: .9, mode: 'replace', smooth: 0, tol: 0, keep: true });
+  S.env = { vol: base(), pan: [mk(1, 0), mk(3, -.6), mk(6, .5, .3), mk(9, -.3), mk(12, .6), mk(15, 0)] }; STATES[S.state][2](); draw(); if (S.menu?.id === 'reset') { S.menu.x = $('reset').offsetLeft; draw(); } }
+$('keys').innerHTML = [['Add a point', 'Click'], ['Select points', 'Drag empty space'], ['Select time', '⇧-drag'], ['Add one to the selection', '⇧-click'], ['Toggle one, or a drag’s points', 'Ctrl-click, Ctrl-drag'], ['Select all', 'Ctrl A'], ['Move by the grid, or a step', 'Arrow keys'], ['Fine step', '⇧ arrow'], ['Copy, cut, paste, duplicate', 'Ctrl C, X, V, D'], ['Delete the selected points', 'Del'], ['Delete one point', 'Double-click or right-click'], ['Bend a line', 'Drag it'], ['Straighten a line', 'Double-click it'], ['Cancel a drag, then deselect', 'Esc'], ['Undo, redo', 'Ctrl Z, Ctrl ⇧ Z']].map(([a, b]) => `<p>${a}<b>${b}</b></p>`).join('');
+go(S.state);
+</script>
+</body>
+</html>

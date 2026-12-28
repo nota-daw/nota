@@ -1,6 +1,6 @@
 using Nota.Application.Localization;
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette: one keystroke's search. The query is parsed (CP-7 prefixes, CP-14 facets,
 // CP-10 wrong layout), every item is scored lexically (CP-9) and semantically, the scores

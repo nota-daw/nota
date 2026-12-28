@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Hardware controllers in the main window (specs/051): the indicator beside the MIDI button —
 // which controller is active and what its knobs do (Device / Volume / Pan / Send A, B, …), a
 // click to switch the knob mode from Nota (FR-016a) — and the overlay that marks the focused
 // device's page on its card and the controls waiting to pick up (FR-017, FR-020).
 
+using Nota.Presentation.OnScreenController;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,8 +43,14 @@ public partial class MainWindow
         };
     }
 
+    // The on-screen controller, and the notes typed on the computer keyboard (specs/151).
+    private ControllerHost? _onScreen;
+    private ControllerHost OnScreen => _onScreen ??= new(this);
+    private TypedNotePlayer TypedNotes => OnScreen.Typed;
+
     private void InitControllerUi()
     {
+        OnScreen.Init();
         if (_controllers is null) return;
         // Edited device pages (FR-018): the user's global file now, the project's copy on open.
         _devicePages = App.Services.GetRequiredService<DevicePagesStore>();

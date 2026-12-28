@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Formula boxes (specs/127 T129, contracts/dsp-script.md § Formula boxes): a few lines of DSP
 // script over the box's inlets (read only), outlets (assigned) and its state (`let` at the top

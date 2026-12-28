@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Words for what a project version changed ("Added Bass · Tempo 120.00 → 124.00 · Edited
 // Lead"), most telling first, for the History tab's rows and details.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The small dot a control wears when its parameter has automation (specs/138, #253): filled when
 // the lane plays, hollow and grey when a hand move has taken the lane over until re-enabled.
@@ -9,6 +9,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Nota.Engine;
 
 namespace Nota.App;
 
@@ -23,6 +24,18 @@ public static class AutomationMarker
 
     public static AutomationState GetState(Control c) => c.GetValue(StateProperty);
     public static void SetState(Control c, AutomationState v) => c.SetValue(StateProperty, v);
+
+    /// <summary>The master lane a control drives when it has no MIDI Learn binding to say so (the
+    /// transport's BPM, specs/146). It gets the marker and the automation menu all the same.</summary>
+    public static readonly AttachedProperty<AutomationTarget?> MasterTargetProperty =
+        AvaloniaProperty.RegisterAttached<Control, AutomationTarget?>("MasterTarget", typeof(AutomationMarker));
+
+    public static AutomationTarget? GetMasterTarget(Control c) => c.GetValue(MasterTargetProperty);
+    public static void SetMasterTarget(Control c, AutomationTarget v)
+    {
+        c.SetValue(MasterTargetProperty, v);
+        AutomationMarkers.Register(c);
+    }
 
     private const double R = 2.5;
 

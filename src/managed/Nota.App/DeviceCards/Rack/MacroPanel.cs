@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the kit macros of the Drum Rack and Nota Rhythm, from the almanac's
 // "1c Macro" cards. Eight knobs over the whole kit, as a 4 × 2 grid: the value in primary text, the
@@ -271,7 +271,7 @@ internal static class MacroPanel
 
     public static void PromptRename(DeviceCardContext ctx, IMacroSurface s, Control anchor, int m)
     {
-        var box = new TextBox { Text = s.MacroName(m), FontSize = 9, Width = 110, Height = 20, Padding = new Thickness(4, 0) };
+        var box = new TextBox { Classes = { "field" }, Text = s.MacroName(m), FontSize = 9, Width = 110, Height = 20, Padding = new Thickness(4, 0) };
         var fly = new Flyout { Content = box };
         box.KeyDown += (_, e) =>
         {

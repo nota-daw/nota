@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which profile fits a connected controller (specs/051 research R5). The MIDI Identity Reply
 // survives renamed ports (Windows appends indices, ALSA names differ), so it beats the port

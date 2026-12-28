@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Builds the Assistant's manual index from a nota-docs checkout (specs/098,
 // contracts/manual-index.md § Builder rules): every page cut into its intro and its "##"

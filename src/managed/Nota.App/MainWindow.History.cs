@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Project version history in the window: every save records a version (Save As carries
 // the history to the new bundle), "Save Version with Note…" attaches a note, and a version
@@ -192,6 +192,7 @@ public partial class MainWindow : IHistoryHost, Nota.Mcp.IProjectVersionsAccess
     // the file panel, so the prompt closes first. A Save that is cancelled or fails stays put.
     private async Task<bool> ConfirmLeaveChangesAsync(string title, string message)
     {
+        if (!await Generate.LeaveAsync()) return false;
         await StopAssistantEditsAsync();
         if (!HasUnsavedChanges()) return true;
         bool named = _projectPath is not null;

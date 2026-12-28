@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // An articulation map → the flat table the engine schedules from (specs/085, contracts/c-abi.md):
 // articulations sorted by id, each pointing at its ordered actions in one array. Disabled

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Grain editor (instrument kind 10): the granular sampler
 // in the 700 × 260 card the almanac draws for it.
@@ -265,7 +265,6 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
                     cells[i].Background = on ? NotaPalette.AccentSubtle : NotaPalette.BgSunken;
                     cells[i].BorderBrush = on ? Brass : BorderDef;
                     icons[i].Stroke = on ? AccentBright : TextTertiary;
-                    icons[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();

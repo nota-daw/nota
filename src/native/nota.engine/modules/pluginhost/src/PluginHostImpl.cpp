@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "nota/pluginhost/PluginHostImpl.h"
 
@@ -167,6 +167,16 @@ std::shared_ptr<dsp::Device> PluginHostImpl::createEffectById(
     if (!detail::catalogDescriptionById(cat, identifier, false, desc)) return nullptr;
     ensureJuceGui();
     return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat);
+}
+
+std::shared_ptr<dsp::Device> PluginHostImpl::createMissingEffect(
+    const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) {
+    if (identifier.empty()) return nullptr;
+    dsp::PluginDescriptor desc;
+    desc.identifier = identifier;
+    desc.name = name.empty() ? identifier : name;
+    ensureJuceGui();
+    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), catalog());
 }
 
 dsp::PluginLoadsServiced PluginHostImpl::servicePluginLoads() {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Authoring-side routing and addressed identity readback for the Global graph.
 
 #include "core/EngineRuntime.h"
@@ -8,6 +8,8 @@
 #include "render/RenderRoutingPlan.h"
 #include "nota/devices/racks/RackCore.h"
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <mutex>
 #include <cmath>
 #include <unordered_set>
@@ -100,7 +102,7 @@ SidechainSlots EngineRuntime::sidechainSlotsFor(const Graph& g) const {
                 device(*d);
                 if (auto* rack = d->asRack()) children(children, *rack);
             }
-        if (t->type() == TrackType::Audio && t->monitor() && t->recordInputSource() > 0)
+        if (t->type() == TrackType::Audio && t->monitorActs() && t->recordInputSource() > 0)
             claim(t->recordInputSource(), 0);
     }
     if (g.masterTrack) {
@@ -123,7 +125,7 @@ SidechainSlots EngineRuntime::sidechainSlotsFor(const Graph& g) const {
     }
 
     for (const auto& t : g.tracks)
-        if (t->type() == TrackType::Audio && t->armed() && !t->monitor() && t->recordInputSource() > 0)
+        if (t->type() == TrackType::Audio && t->armActs() && !t->monitor() && t->recordInputSource() > 0)
             claim(t->recordInputSource(), 0);
 
     // Resolve configured audio-key feedback once on the authoring thread. A
@@ -643,7 +645,7 @@ void EngineRuntime::prepareMainAudio(Graph& graph) const {
         const auto& t = *tracks[i];
         auto& node = plan->nodes[i];
         node.id = t.id();
-        node.ownLatency = t.instrument ? t.instrument->latencySamples() : 0;
+        node.ownLatency = t.instrument && !t.off ? t.instrument->latencySamples() : 0;
         node.effectLatency = devices().trackLatency(t) - node.ownLatency;
         if (t.frozen() && t.frozenBuf) {
             node.ownLatency += node.effectLatency;
@@ -758,6 +760,22 @@ uint64_t EngineRuntime::routingMidiOutputSerial(int32_t trackId, uint64_t identi
     auto t = findTrackAuthoring(trackId);
     if (!t || t->type() != TrackType::Instrument || t->routingIdentity() != identity) return 0;
     return t->liveHeld->midiOutputSerial.load(std::memory_order_relaxed);
+}
+
+std::array<uint64_t, 2> EngineRuntime::soundingNotes(int32_t trackId) const {
+    auto plays = [](const std::shared_ptr<Track>& t) {
+        return t && t->type() == TrackType::Instrument && !(t->frozen() && t->frozenBuf);
+    };
+    auto t = findTrackAuthoring(trackId);
+    if (!plays(t) || !t->instrument || t->instrument->bypassed()) return {};
+    auto bits = t->liveHeld->soundingBits();
+    // The instrument also plays what the tracks routed to it send out.
+    for (int32_t i = 0; i < t->midiSourceCount(); ++i)
+        if (auto source = findTrackAuthoring(t->midiSourceAt(i)); plays(source)) {
+            const auto routed = source->liveHeld->soundingBits();
+            for (size_t word = 0; word < bits.size(); ++word) bits[word] |= routed[word];
+        }
+    return bits;
 }
 
 uint64_t EngineRuntime::routingObjectId(

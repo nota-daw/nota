@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The lengths a Session slot's loop may take, and the arithmetic of the slot menu's Double /
 // Halve length (specs/144, #315). The inspector's Length well, the clip editor's ruler handle

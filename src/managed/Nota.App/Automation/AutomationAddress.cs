@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What one control automates (specs/138). A control says what it drives through its MIDI Learn
 // binding; this turns that into the automation lane it would have, so the right-click menu, the
@@ -19,6 +19,11 @@ public readonly record struct AutomationAddress(
     internal bool IsMasterVolume(TrackCollection tracks) => TrackId == tracks.Master.Id && Target == AutomationTarget.Volume;
 
     public bool IsNested => Chain >= 0;
+
+    /// <summary>The address <paramref name="c"/> drives, by its MIDI Learn binding or its master target.</summary>
+    public static AutomationAddress? Of(Avalonia.Controls.Control c, TrackCollection tracks)
+        => MidiLearn.GetBinding(c) is { } b ? FromMidiTarget(b.Target, tracks)
+            : AutomationMarker.GetMasterTarget(c) is { } master ? new(tracks.Master.Id, master, -1, -1, "") : null;
 
     /// <summary>The address a mapped control drives, or null when it has no automation lane
     /// (mute, solo, transport, session launch, a user tool…).</summary>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Dynamic EQ-8 audio-thread DSP: cached parameter/filter bank, SIMD static Stereo path,
 // 2x Natural Phase, 3 ms Lookahead PDC, M/S/L/R channel detection + Auto Threshold + Knee, and Solo audition.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in Nota Utility (device kind 4) — routing, stereo field and levels (the "Nota
 // Utility" mockup, 700 × 260). A stereo utility: channel mode (Stereo / Left / Right /

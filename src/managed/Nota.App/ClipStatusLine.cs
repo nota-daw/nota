@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The status line under the clip editor (specs/125, FR-002): what the pointer does here on the
 // left — the edit hint that used to fill the header — and on the right the selection (MIDI) or

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The transport bar's overflow menu (specs/097, #520): for each fit, the shed parts the ⋯
 // menu lists — in bar order, never twice, the purely informative ones left out. Headless.

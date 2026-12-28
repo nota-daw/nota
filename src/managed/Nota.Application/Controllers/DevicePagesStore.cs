@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Edited device pages (specs/051, FR-018 / FR-018a, contracts/device-pages.md). Two files of the
 // same shape: the user's global <DataDir>/controllers/pages.json, applied in every project, and

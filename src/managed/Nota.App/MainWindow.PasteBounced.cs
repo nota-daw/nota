@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Paste Bounced Audio (⌘⇧V / Ctrl+Shift+V), as in Ableton Live. The most recent time
 // selection (Shift+drag) on an audio or instrument track is rendered through that track's
@@ -42,7 +42,7 @@ public partial class MainWindow
         double at = Math.Max(0.0, atBeat ?? Engine.Transport.PositionBeats);   // read now: the render moves the playhead
         string name = Engine.Tracks.FindById(sourceId)?.Name ?? "";
 
-        if (await _vm.TryBeginRenderAsync() is not { } render) return;
+        if (await _ara.BeginRenderAsync(Loc.T("common.paste_bounced_audio")) is not { } render) return;
         _bounceBusy = true;
         float[]? pcm = null;
         using (render)

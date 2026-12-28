@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A colour theme wearing the user's accent (spec 084): the theme's own colours with the
 // accent family replaced by Nota.Application.AccentColours. The result is a theme like any

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime::mixMainAudio — the explicit main-output DAG (specs/115): tracks whose main output
 // goes somewhere other than the default Group/Return/Master route render in dependency order.
@@ -104,7 +104,7 @@ void EngineRuntime::mixMainAudio(
         int numFeeds = 0;
         if (recSrc > 0) feedIds[numFeeds++] = recSrc;
         for (auto& t : g->tracks)
-            if (t->type() == TrackType::Audio && t->monitor() && t->recordInputSource() > 0 && numFeeds < kMaxFeeds)
+            if (t->type() == TrackType::Audio && t->monitorActs() && t->recordInputSource() > 0 && numFeeds < kMaxFeeds)
                 feedIds[numFeeds++] = t->recordInputSource();
         auto feedsMonitor = [&](int32_t id) {
             for (int i = 0; i < numFeeds; ++i)
@@ -114,7 +114,7 @@ void EngineRuntime::mixMainAudio(
         bool anySolo = false;
         int32_t numReturns = 0;
         for (auto& t : g->tracks) {
-            if (t->solo()) anySolo = true;
+            if (t->soloActs()) anySolo = true;
             if (t->type() == TrackType::Return) ++numReturns;
         }
         if (numReturns > kMaxReturns) numReturns = kMaxReturns;
@@ -161,9 +161,9 @@ void EngineRuntime::mixMainAudio(
             for (int32_t a = grpId[i]; a >= 0;) { // walk self + ancestor groups
                 int si = slotOf(a);
                 if (si < 0) break;
-                m |= grpT[si]->mute();
-                fm |= grpT[si]->mute() && !(cueOn && grpT[si]->cue());
-                s |= grpT[si]->solo();
+                m |= grpT[si]->off || grpT[si]->mute();
+                fm |= grpT[si]->off || (grpT[si]->mute() && !(cueOn && grpT[si]->cue()));
+                s |= grpT[si]->soloActs();
                 ++depth;
                 a = grpParent[si];
             }
@@ -256,6 +256,12 @@ void EngineRuntime::mixMainAudio(
             if (t.type() == TrackType::Return) continue; // return buses run in pass 2
             if (t.type() == TrackType::Group) continue;  // group submixes run in pass 1.5
             w.t = &t;
+            if (t.off) { // specs/153: before every reason a silent track still renders
+                restOffTrack(t);
+                t.stereoFold(0, 0, 0, frames, stereoA);
+                continue;
+            }
+            t.liveHeld->offReleased = false;
             // Freeze (M7): a frozen track plays its captured buffer instead of the live
             // instrument + device chain (sounds only while rolling, like an audio clip).
             const bool frozenActive = t.frozen() && t.frozenBuf;
@@ -661,7 +667,7 @@ void EngineRuntime::mixMainAudio(
             }
             RenderGraphExecutor::endParallelSegment(*this, parallel, poolPhaseNs, completedJobs);
         }
-        RenderGraphExecutor::finalizeRoutingSegment(*this, out, frames, recSrc, panLawStep);
+        RenderGraphExecutor::finalizeRoutingSegment(*this, *g, out, frames, recSrc, panLawStep);
     }
 }
 

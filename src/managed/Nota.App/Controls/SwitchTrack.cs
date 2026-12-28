@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The on/off switch (style guide, spec 038): a 20×12 track, corner 3, with an 8px knob,
 // corner 2, inset 2. Off — the dark switch track with a slight inner shadow and an ink-3

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The user's corrections to what a controller drives, made from a control's right-click menu
 // (specs/051 Story 7, FR-031–FR-034). Device parameters are not kept here — they go into edited

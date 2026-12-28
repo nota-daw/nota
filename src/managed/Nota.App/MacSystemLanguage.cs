@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // macOS draws some text itself — the standard items of the application menu (Hide, Show All,
 // Quit, Services) and the open / save panels — in the language it runs the app in, which it

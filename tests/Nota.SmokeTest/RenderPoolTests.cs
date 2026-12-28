@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Parallel render pool: performance regression guards (issue #223, the #212 review). The
 // render threads must cost nothing while nothing renders, must stay parked while playing
@@ -130,6 +130,7 @@ internal static class RenderPoolTests
     {
         foreach (var result in HostedRenderPoolTests.RunIsolated()) yield return result;
         foreach (var result in PluginLoadTests.RunIsolated()) yield return result;
+        yield return AraTests.RunIsolated();
         int par = ParallelThreads();
 
         // 1. Idle: render threads park. A spinning pool costs ~1 s of CPU per thread per second.

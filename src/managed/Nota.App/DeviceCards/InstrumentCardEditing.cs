@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Collections.Generic;
 using Avalonia.Controls;
@@ -29,6 +29,7 @@ internal sealed class InstrumentCardEditing : IEnvParams
     }
     public bool IsAvailable => Instrument?.IsAvailable == true;
     public int TrackId => _context.TrackId;
+    public InstrumentPlace Place => Instrument?.Place ?? default;
     public int Count => Instrument?.Count ?? 0;
     public int ViewIndex
     {

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 #
 # Builds mixer.html — the specs/070 mockup (group bands, folding, compact strips) — with
 # every colour taken from the theme files, so the mockup cannot drift from the app's tokens.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // IoOps — audio backend lifecycle, audio/MIDI device config, output routing,
 // control surfaces, MPE input decoding, gamepad input, and preview/audition.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // HybridBufferController: separates low-latency live tracks (record-armed,
 // monitored, live/routed MIDI, live Session slots, sidechain-coupled, dynamic

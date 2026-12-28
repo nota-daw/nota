@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "api/ApiImpl.h"
 
@@ -55,6 +55,10 @@ int32_t Engine::DeviceChain::addBuiltin(int32_t kind) {
     auto p = impl_.lock();
     return p ? p->runtime.devices().addTrackBuiltinDevice(trackId_, kind) : -1;
 }
+int32_t Engine::DeviceChain::addMissingPlugin(const std::string& identifier, const std::string& name) {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().addMissingTrackEffect(trackId_, identifier, name) : -1;
+}
 int32_t Engine::DeviceChain::addPlugin(int32_t catalogIndex) {
     auto p = impl_.lock();
     return p ? p->runtime.devices().addTrackEffectPlugin(trackId_, catalogIndex) : -1;
@@ -98,6 +102,10 @@ bool Engine::DeviceChain::setInstrument(std::string_view slug) {
 bool Engine::DeviceChain::setPluginInstrument(int32_t catalogIndex) {
     auto p = impl_.lock();
     return p ? p->runtime.devices().setTrackInstrumentPlugin(trackId_, catalogIndex) : false;
+}
+bool Engine::DeviceChain::clearInstrument() {
+    auto p = impl_.lock();
+    return p ? p->runtime.devices().clearTrackInstrument(trackId_) : false;
 }
 bool Engine::DeviceChain::copyInstrument() {
     auto p = impl_.lock();

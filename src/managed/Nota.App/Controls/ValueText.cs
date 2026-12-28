@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Reading a typed value against a control's read-out (specs/035-typed-value-entry). Kept
 // apart from the text box (ValueEntry) and free of Avalonia so the smoke test can link

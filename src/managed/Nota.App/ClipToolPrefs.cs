@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clip editors' tool state and tool options (specs/125, FR-013–FR-015): one ToolState for
 // the whole session, so every piano roll and audio editor — docked or detached — shares the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Aurora custom wavetables (specs/053): how a file becomes a table, the undo and source
 // rules, the state blob and its trailer, copies and duplicates, the sound (an imported copy

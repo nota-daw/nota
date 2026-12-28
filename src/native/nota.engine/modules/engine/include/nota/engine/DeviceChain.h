@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -43,6 +43,7 @@ class NOTA_ENGINE_CORE_API Engine::DeviceChain {
     int32_t add(std::string_view slug);
     int32_t addBuiltin(int32_t kind);
     int32_t addPlugin(int32_t catalogIndex);
+    int32_t addMissingPlugin(const std::string& identifier, const std::string& name);
     float builtinParamDefault(int32_t kind, int32_t paramIndex) const;
     uint32_t builtinParamFlags(int32_t kind, int32_t paramIndex) const;
     bool move(int32_t fromIndex, int32_t toIndex);
@@ -54,6 +55,7 @@ class NOTA_ENGINE_CORE_API Engine::DeviceChain {
     bool setBuiltinInstrument(int32_t kind);
     bool setInstrument(std::string_view slug);
     bool setPluginInstrument(int32_t catalogIndex);
+    bool clearInstrument();
     bool copyInstrument();
     int32_t pasteInstrument();
 

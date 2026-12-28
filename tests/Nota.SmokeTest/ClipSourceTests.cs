@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Where a clip's audio came from (spec 092, #581): the engine wrapper remembers the file a
 // clip or Session take was loaded from, a split keeps it, a project saves it next to its own

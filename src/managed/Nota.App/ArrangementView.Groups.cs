@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement · track groups (submix buses). A Group track owns child tracks and its own
 // device chain; groups may nest. This file holds the view-side glue: the hierarchical row
@@ -14,6 +14,7 @@ using System.Linq;
 using Nota.Application.Editing;
 using Nota.Engine;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 
 namespace Nota.App;
 
@@ -46,28 +47,6 @@ public sealed partial class ArrangementView
     /// in the group forest.</summary>
     internal readonly record struct HierarchyRow(int Index, int Id, int Depth, int ParentGroupId);
 
-    // The group forest, the one rule both orders use: a track whose GroupId names a group track
-    // is that group's child (children keep engine order); anything else — no group, or a parent
-    // that is missing or not a group — is a root.
-    private static void BuildForest<T>(IReadOnlyList<T> items, Func<T, int> id, Func<T, int> groupId, Func<T, bool> isGroup,
-        out Dictionary<int, List<T>> children, out List<T> roots)
-    {
-        var byId = new Dictionary<int, T>(items.Count);
-        foreach (var t in items) byId[id(t)] = t;
-        children = new Dictionary<int, List<T>>();
-        roots = new List<T>();
-        foreach (var t in items)
-        {
-            int g = groupId(t);
-            if (g >= 0 && byId.TryGetValue(g, out var par) && isGroup(par))
-            {
-                if (!children.TryGetValue(g, out var kids)) children[g] = kids = new();
-                kids.Add(t);
-            }
-            else roots.Add(t);
-        }
-    }
-
     /// <summary>Every non-return track in the order the arrangement lists its rows — each group
     /// immediately followed by its children — ignoring collapse. The Mixer lists its strips in
     /// this order (specs/070).</summary>
@@ -77,15 +56,8 @@ public sealed partial class ArrangementView
         int n = tracks.Count;
         for (int i = 0; i < n; i++)
             if (tracks.TryGetSnapshot(i, out var ti) && ti.Kind != TrackKind.Return) infos.Add((i, ti));
-        BuildForest(infos, t => t.Info.Id, t => t.Info.GroupId, t => t.Info.Kind == TrackKind.Group, out var children, out var roots);
-        var rows = new List<HierarchyRow>(infos.Count);
-        void Walk((int Index, TrackSnapshot Info) t, int depth, int parent)
-        {
-            rows.Add(new HierarchyRow(t.Index, t.Info.Id, depth, parent));
-            if (depth < 32 && t.Info.Kind == TrackKind.Group && children.TryGetValue(t.Info.Id, out var kids))   // depth-guarded: a malformed chain must not hang
-                foreach (var k in kids) Walk(k, depth + 1, t.Info.Id);
-        }
-        foreach (var r in roots) Walk(r, 0, -1);
+        var outline = new TrackOutline<(int Index, TrackSnapshot Info)>(infos, t => t.Info.Id, t => t.Info.GroupId, t => t.Info.Kind == TrackKind.Group);
+        var rows = outline.Rows().ConvertAll(r => new HierarchyRow(r.Item.Index, r.Item.Info.Id, r.Depth, r.ParentId));
         return rows;
     }
 
@@ -95,17 +67,13 @@ public sealed partial class ArrangementView
     private void ApplyHierarchy()
     {
         if (_tracks.Count == 0) return;
-        BuildForest(_tracks, t => t.Id, t => t.GroupId, t => t.IsGroup, out var children, out var roots);
-
+        var outline = new TrackOutline<TrackVM>(_tracks, t => t.Id, t => t.GroupId, t => t.IsGroup);
         var ordered = new List<TrackVM>(_tracks.Count);
-        void Walk(TrackVM t, int depth)
+        foreach (var row in outline.Rows(_fold.IsFolded))
         {
-            t.Depth = depth;
-            ordered.Add(t);
-            if (t.IsGroup && !_fold.IsFolded(t.Id) && children.TryGetValue(t.Id, out var kids))
-                foreach (var k in kids) Walk(k, depth + 1);
+            row.Item.Depth = row.Depth;
+            ordered.Add(row.Item);
         }
-        foreach (var r in roots) Walk(r, 0);
 
         // Group lane summaries: project every descendant clip onto its ancestor group so the
         // group row can preview them (stacked mini-clips collapsed, a span strip expanded).
@@ -114,24 +82,11 @@ public sealed partial class ArrangementView
         {
             if (!g.IsGroup) continue;
             g.GroupMini.Clear();
-            int slot = 0;
-            void Collect(int parentId)
-            {
-                if (!children.TryGetValue(parentId, out var kids)) return;
-                foreach (var k in kids)
-                {
-                    if (!k.IsGroup)   // only clip-bearing tracks take a stack sub-lane
-                    {
-                        int s = slot++;
-                        foreach (var c in k.Clips)
-                            g.GroupMini.Add(new GroupMiniClip
-                            { Start = c.StartBeat, Length = c.LengthBeats, ColorIndex = k.ColorIndex, Slot = s });
-                    }
-                    Collect(k.Id);   // recurse into nested groups
-                }
-            }
-            Collect(g.Id);
-            g.GroupSlotCount = slot;
+            var inside = outline.TracksIn(g.Id);
+            for (int slot = 0; slot < inside.Count; slot++)
+                foreach (var c in inside[slot].Clips)
+                    g.GroupMini.Add(new GroupMiniClip { Start = c.StartBeat, Length = c.LengthBeats, ColorIndex = inside[slot].ColorIndex, Slot = slot });
+            g.GroupSlotCount = inside.Count;
         }
 
         _tracks.Clear();

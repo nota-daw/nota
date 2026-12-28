@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The range the piano roll's Bend lane shows (specs/073): ± semitones from one of a few fixed
 // steps. The lane fits itself to the bends already on the notes, so a clip without any bend

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 
 # Nota design guideline
 
@@ -285,13 +285,13 @@ it is Geist in both looks.
    stands on a picture of the plug-in's own window under `NotaPalette.PluginPreviewWash`, a
    vertical wash of the card's own `SurfaceCard` (specs/046). It lives in `Theme/` like
    every token; views still draw no gradients of their own.
-   A second exception: the launch splash's release art (`Theme/SplashArt/`, specs/074),
-   generated from the version number so every release opens with a picture of its own.
-   It may use gradients between theme tokens (including fades to transparent) and strokes
-   heavier than 1px. It still draws only theme tokens: track colours as the work,
-   neutral greys for its structure, and one accent mark that reads as live (a playhead,
-   the current step). It has no glow, blur or shadow, and the text beside it stays on the
-   plain ground behind a 1px seam.
+   A second exception: the launch splash's release art (`Theme/SplashArt/`, specs/150),
+   generated from the version number so every release opens with a picture of its own, and
+   with a holiday one from 15 December to 10 January. It is a bundle of thin lines (0.85 px)
+   stepping between two shapes and two track colours, like the wave in the About window, on
+   a soft gradient: track colours fading into `Panel` at no more than 20 %. No orange, glow,
+   blur or shadow, and no line crosses the text, which keeps 4.5:1 over the gradient in
+   every theme.
 4. **Orange has three jobs.** Solid for what is live, a soft tint with orange text for what
    you picked, orange lines for values inside a device. Nothing else is orange (§ Orange).
 5. **One typeface.** Geist for every word and number, with tabular figures so a value can
@@ -591,7 +591,7 @@ files are JSON and never go through it.
 
 - The unit follows a **thin space**: `4.6 s`, `−3.3 dB`, `72 %` (` ` in source).
 - **Minus is U+2212** on every number shown, scale and tick labels included (the mixer
-  scale reads `+6 · 0 · −12 · −48`). A literal typed with a hyphen-minus (`"-12"`) fails
+  scale reads `+3.5 · 0 · −12 · −48`). A literal typed with a hyphen-minus (`"-12"`) fails
   `RunNumbers`.
 - A plus only where the sign matters: `+0.8 dB`.
 - **Ranges take an en dash** (U+2013): closed between plain numbers or note names
@@ -902,6 +902,11 @@ quantize strength. A flat bar with its value written inside.
   and a vertical drag still works as on a knob (up increases, full range over ~140 px);
   Shift/Ctrl/⌘ for fine, `ew-resize`, a click never jumps, double-click resets
   (track volume to 0 dB) (#1311, as the device sliders do since #115).
+- **Volume scale:** every volume fader, here and in the Mixer, places a level at the cube root
+  of its gain over the maximum (+3.5 dB): −40 dB at 19 %, −20 dB at 41 %, 0 dB at 87 %
+  (`FaderScale`, #452). The Stereo Map's volume axis shares it, and the marks
+  beside a Mixer fader (`FaderMarks`) stand level with its cap. Sends and the rest are linear;
+  a Compact strip's meter fader keeps the meter's dB scale.
 
 ### Wheels
 
@@ -1018,6 +1023,13 @@ field sits in a groove and a preset menu is raised.
   placeholder in ink 3, the result count on the right in ink 3, a filter icon button beside
   it.
 - **Readouts** in the toolbar are plain text, not fields (§ Toolbar).
+- **Never a stock field.** A `TextBox` or `NumericUpDown` without a Nota class draws Fluent's
+  frame, spinner and focus underline. Every one is created with its style in the initializer:
+  `Classes = { "field" }` (a form, a rename popup; set `Height` and `FontSize` for a compact
+  one, `Height = double.NaN` for several lines), `"search"` (flat, inside a wrapper that draws
+  the well) or `"value"` (a value typed in place). `FieldStyleTests` fails the build otherwise.
+- **A number on a control or a graph is typed in place** with `ValueEntry`, not in a popover
+  with a field in it.
 
 ### Menus, popovers, dialogs
 
@@ -1187,6 +1199,11 @@ The controls at the left of each track in the arrangement.
 - **Rows** default to 54; below 50 a row is compact (the name row only), from 100 large.
   The pinned Return / Master rows are one 30 px line each (name, flat slider 122, meter).
 
+A track that is off (specs/153) keeps its header, strip or column as it is and takes the unavailable
+look by colour alone (`TrackPower.DimWhenShown`): text in ink 4, the colour bar in `Rule`, lit keys back
+on the well, clips and slots under the veil of a deactivated clip. The power icon (`GlyphKind.Power`,
+ink 2) stands before the name only while the track is off.
+
 ### Clip
 
 A block of notes or audio on a track lane.
@@ -1194,9 +1211,13 @@ A block of notes or audio on a track lane.
 - **Fill:** 20 % of the track colour over the lane, corner 6.
 - **Edge:** a thin line in the track colour; **selected:** a 1.5 px outline in ink 1,
   never orange.
-- **Content:** notes, waveform and the name (10.5 / 600) in the full track colour, moved toward
-  dark ink (or white) just enough to keep 3 : 1 on the lane. Only a light shade on Studio Light
-  needs it.
+- **Title band:** 15 px in the full track colour with the name (10 / 600) in derived ink
+  (specs/148). A row too short for the name keeps a 3 px band; a clip that shows no label keeps
+  the band without one. A selected clip's band sits inside the outline.
+- **Content:** notes, waveform and the ADSR line, below the band, in the full track colour, moved
+  toward dark ink (or white) just enough to keep 3 : 1 on the lane. Only a light shade on Studio
+  Light needs it.
+- **Waveform level:** an audio clip's wave is drawn as it sounds: sample × gain × ADSR × Volume.
 - **Solid** (Settings → Appearance → Clips; the classic look's default, spec 091): 0.59's
   clip. A full track-colour body with no outline, a 12 px title band in the track colour mixed
   30 % toward `ShadeDown` (the accent when selected) with the name (9.5 / 600) in readable ink,
@@ -1260,13 +1281,13 @@ one row, the canvas, a side panel beside it and a status line under both.
 
 - **Header row** (38, `ClipEditorKit.HeaderH`): the clip cell (track-colour bar, name 13 / 600,
   kind in Label 11 ink 3 right after the name), the mode segments (Notes | Envelopes, or
-  Sample | Envelope | ADSR), the tool palette with the picked tool's options, then on the
+  Sample | Envelope), the tool palette with the picked tool's options, then on the
   right the snap chip, the scale chip (MIDI) or Warp chip (audio), Fit, **Hear**, the lanes
   toggle and the panel toggle. Flat buttons: no well at rest, the well on hover, the soft
   tint when on. **Hear** is a labelled toggle, so its state reads without a tooltip.
 - **Side panel** (`ClipSidePanel`): a 38-wide rail of section icons on the panel's outer edge
   and the sections, 248 wide, beside it — Clip, Notes, Scale, Display and Generate for MIDI;
-  Clip, Playback and Warp for audio (Envelope while ADSR is on). The picked section shows with
+  Clip, Playback and Warp for audio, with Points, Transform, Shapes and Clean up, or ADSR, while they are edited. The picked section shows with
   as many neighbours stacked around it as fit, on thin rules; the rail marks the one in focus
   with the soft tint. The panel never scrolls: rows that don't fit wait behind **More…**.
   Left by default, Preferences › Editing › Side panel puts it right; the rail's foot hides it.
@@ -1275,6 +1296,12 @@ one row, the canvas, a side panel beside it and a status line under both.
   scale off) in ink 4.
 - **Status line** (26, `ClipStatusLine`): the gestures of the current tool on the left in ink
   3, the selection (MIDI) or the file (audio) on the right.
+- **Audio envelopes** (specs/148): Volume, Pan and ADSR are one list, each entry with what is in
+  use at the right. The wave is scaled by Volume and the ADSR, and the sample before them stays as
+  a shape at 22 % of the clip's colour. The shape not being edited is a dashed line in ink 3 with
+  its name. Tools that do nothing for the ADSR are off.
+- **Preview** (specs/146): what Shapes or Clean up would put in is the solid line with its points, and the
+  envelope as it is a dashed line in ink 4. It is not heard until Insert.
 - **Canvas:** sits on the ground; notes in the track colour, quieter by velocity, selected
   notes orange. With the scale on, in-scale rows a lift, the root's rows the brightest, the
   keys name scale notes only, and an out-of-scale note is hatched in its own colour. Envelopes
@@ -1574,6 +1601,8 @@ Places where a screen's needs override a general rule, kept on purpose:
   sets script text in Geist Mono (`NotaFonts.CodeFamily`, which the values overlay leaves
   alone in every look). Syntax is told by weight and ink only — keywords and `nota.` calls
   600, strings ink 2, comments ink 3 — never by hue. Everything around the editor stays Geist.
+- **Three steps in the empty MIDI Map tab (specs/154, #1495):** other empty states are one line.
+  Here the first step is a button elsewhere in the window, so one line cannot say what to do.
 - **Primary actions by weight, not colour**: Nota has no solid-orange action button.
 - **No in-window menubar row.** macOS uses the system menu; Windows / Linux keep the native
   menu bar. The title bar is 32.

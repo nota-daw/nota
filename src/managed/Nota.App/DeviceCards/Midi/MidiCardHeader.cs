@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Shell-header pieces shared by the cards that come in two sizes (Nota Arp, Nota Chord,
 // Nota Synth …): the MIDI Learn button that mirrors the transport's Learn toggle, and the

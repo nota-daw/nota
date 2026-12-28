@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Renders a release's poster: the Nota-styled 16:9 image that goes with the release posts.
 //
@@ -13,6 +13,7 @@
 //          "leds":  { "title": "…", "label": "…",
 //                     "items": [ { "device": "builtin:fx:reverb", "page": 1, "caption": "Reverb" } ] },
 //          "footer": { "left": ["…"], "right": ["…"] },
+//          "holiday": true (optional: the launch splash's festive line art, for a December release),
 //          "background": { "image": "<file in the src folder>", "size": [w, h] (its pixels),
 //                          "crop": [x, y, w, h] (pixels, scaled to the poster's width), "top": px,
 //                          "opacity": 0.6, "title": "…", "label": "…" } }   (optional backdrop)

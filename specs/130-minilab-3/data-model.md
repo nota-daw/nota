@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Profile contract
 
 Both profiles use [format 1](../051-controller-auto-mapping/contracts/controller-profile.md). The generic profile declares eight knobs, four faders and the main wheel with and without Shift. The MCU profile owns a separate whole input. Existing per-port preferences own remaps and protocol overrides. No project data changes.

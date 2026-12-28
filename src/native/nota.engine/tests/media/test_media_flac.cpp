@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "fixtures/test_media_shared.h"
 
@@ -81,6 +81,48 @@ TEST_CASE("Media: FLAC codec round-trip, import and tempo detection") {
         CHECK(finished->source->runtimeStats().pagesServedSync == syncReads);
         seeded.reset();
     }
+
+    fs::remove_all(tmpDir);
+}
+
+TEST_CASE("Media: FLAC import keeps the readable frames when the header overstates them") {
+    namespace fs = std::filesystem;
+    const fs::path tmpDir = fs::temp_directory_path() / "nota_test_media_flac_truncated";
+    fs::create_directories(tmpDir);
+
+    constexpr int32_t kSr = 44100;
+    const auto signal = nota::media::test::makeMusicalTestSignal(kSr, 8.0, 120.0);
+    const int32_t writtenFrames = static_cast<int32_t>(signal.size() / 2);
+
+    auto& reg = nota::media::AudioCodecRegistry::instance();
+    const fs::path flacPath = tmpDir / "overstated_header.flac";
+    {
+        nota::media::AudioEncodeConfig cfg;
+        cfg.channels = 2;
+        cfg.sampleRate = kSr;
+        cfg.bitsPerSample = 16;
+        auto enc = reg.openEncoder("flac", flacPath.string(), cfg);
+        REQUIRE(enc != nullptr);
+        CHECK(enc->writeFrames(signal.data(), writtenFrames));
+        CHECK(enc->close());
+    }
+
+    // A FLAC header can declare more frames than the file really carries (a truncated file); the
+    // import must report the frames it actually decoded, not the header's estimate.
+    auto raw = fs::file_size(flacPath);
+    REQUIRE(raw > 0);
+    fs::resize_file(flacPath, raw - 1);
+    auto truncated = nota::media::decodeAudioFile(flacPath.string());
+    REQUIRE(truncated != nullptr);
+
+    auto job = nota::media::AudioImportJob::open(flacPath.string());
+    REQUIRE(job != nullptr);
+    while (!job->done()) CHECK(job->step(16384) >= 0);
+    REQUIRE(job->buffer() != nullptr);
+    // The header still declares the full length; the job reports what was readable.
+    CHECK(job->sourceFrames() == writtenFrames);
+    CHECK(job->decodedFrames() == static_cast<int64_t>(truncated->frames));
+    CHECK(job->decodedFrames() < writtenFrames);
 
     fs::remove_all(tmpDir);
 }

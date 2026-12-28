@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // use:tap — a tap that works with several fingers at once. iOS Safari synthesises `click` only
 // for a single-finger tap, so a button that acts in onclick loses every touch made while another
 // finger is down (two clips launched together launched one, or none). This follows each pointer

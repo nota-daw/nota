@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Expands a downloaded registry asset (a plugin release or a sample pack). Only ever
 // *unpacks*: installer scripts never run (a .pkg is expanded with `pkgutil --expand-full`,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Strata (mockup 3n) per-layer waveform strip. A peak envelope of one loop
 // layer, drawn as vertical bars in the layer's shade of grey — dimmed when the
@@ -11,11 +11,13 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
 internal sealed class StrataWave : Control
 {
+    private readonly LastInputs _last = new();
     private float[] _env = Array.Empty<float>();
     private Color _color = NotaPalette.VizInk.Color;
     private bool _muted, _recording;
@@ -24,7 +26,7 @@ internal sealed class StrataWave : Control
     public void Set(float[] env, Color color, bool muted, bool recording, float progress)
     {
         _env = env; _color = color; _muted = muted; _recording = recording; _progress = progress;
-        InvalidateVisual();
+        if (_last.Start().Add(env).Add(color.ToUInt32()).Add(muted).Add(recording).Add(progress).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)

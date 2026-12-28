@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Line (specs/125, US4, FR-017): from the press to the release. In the note grid, a note at
 // each grid step along the line, both ends always placed. In a lane, a replacement for the

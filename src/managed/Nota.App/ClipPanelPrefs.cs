@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clip editor side panel's remembered state (specs/125, FR-007/FR-008): which side it is
 // on, and per editor kind whether it shows and which section is picked. One app-wide copy

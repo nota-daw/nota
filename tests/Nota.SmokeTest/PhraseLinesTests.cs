@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Phrase lines in the arrangement (specs/091): the choices, a stored value read back, and
 // which bars carry the heavier line — counted from bar 1, by bars in any meter, and always on

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Turns what the user typed or pasted into the Files tab's path bar (spec 092, #580) into
 // a folder to open and, for a file path, the file to select. Pasted paths come quoted

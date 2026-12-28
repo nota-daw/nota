@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which colour a note shows when the piano roll colours notes by articulation (specs/085, US4,
 // FR-015). Pure, so the smoke test checks it: a note shows the articulation it plays — its own, or

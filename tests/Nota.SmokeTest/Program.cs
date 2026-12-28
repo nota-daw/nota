@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M1 smoke test: transport + audio graph + file playback + mixer, exercised
 // through the offline render path (no audio device needed).
@@ -8,6 +8,9 @@ using Nota.Engine;
 using Nota.Application.Samples;
 using Nota.Infrastructure;
 using Nota.SmokeTest;
+
+// Generate audio's tests start this program again as the model's (specs/152).
+if (Environment.GetEnvironmentVariable(FakeGenerator.Variable) is { } fake && args.Contains("--port")) return FakeGenerator.Run(fake, args);
 
 int failures = 0;
 void Check(bool cond, string label)
@@ -19,6 +22,12 @@ void Check(bool cond, string label)
 if (args is ["--plugin-profile-serum", var profileCatalog])
 {
     PluginProfileTests.RunSerum(profileCatalog, Check);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--generate-audio"))
+{
+    foreach (var (ok, label) in GenerateAudioTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 
@@ -209,6 +218,13 @@ if (args.Contains("--device-profiles"))
     return 0;
 }
 
+// On-screen MIDI controller (specs/151) alone: `--onscreen-controller`. Also part of the full run.
+if (args.Contains("--onscreen-controller"))
+{
+    foreach (var (ok, label) in OnScreenControllerTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 // Skills (specs/143 part B) alone: `--skills`. Also part of the full run.
 if (args.Contains("--skills"))
 {
@@ -253,6 +269,19 @@ if (args.Contains("--issue-1325"))
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--issue-1405"))
+{
+    foreach (var (ok, label) in SessionInputTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--issue-1036"))
+{
+    using var recovered = new Nota.Engine.Engine();
+    recovered.Tracks.AddInstrument();
+    var state = ProjectService.Capture(recovered.Project(new SampleProvenance(recovered.Tracks)), new TransportState(120.0, 1.0, false, false), []);
+    foreach (var (ok, label) in RecoveryOriginTests.Run(state, recovered.Audio)) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-419"))
 {
     foreach (var (ok, label) in MuteSoloTests.Run()) Check(ok, label);
@@ -291,6 +320,19 @@ if (args.Contains("--meter"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--tempo-audio-time"))
+{
+    foreach (var (ok, label) in TempoAudioTimeTests.Run()) Check(ok, label);
+    Console.WriteLine($"  {TempoAudioTimeTests.Cost()}");
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--tempo-swap"))
+{
+    foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--tempo"))
 {
     foreach (var (ok, label) in MeterMapTests.Run()) Check(ok, label);
@@ -309,6 +351,9 @@ if (args.Contains("--tempo"))
     foreach (var (ok, label) in TempoMapCopyTakeTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoBlockAutomationTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TempoHandOverrideTests.Run()) Check(ok, label);
+    foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
+    foreach (var (ok, label) in TempoAudioTimeTests.Run()) Check(ok, label);
     foreach (var (ok, label) in TempoMappingTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
@@ -324,6 +369,11 @@ if (args.Length >= 2 && args[0] == "--profile-hosted")
     HostedPluginProfile.Run(args[1], args.Length > 2 ? int.Parse(args[2]) : 128,
         args.Length > 3 ? int.Parse(args[3]) : 48000);
     return 0;
+}
+if (args.Contains("--ara"))
+{
+    foreach (var (ok, label) in AraTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
 }
 if (args.Contains("--plugin-load-retry"))
 {
@@ -491,11 +541,11 @@ if (args.Length >= 1 && args[0] == "--localization")
     Console.WriteLine(failures == 0 ? "LOCALIZATION PASSED" : $"LOCALIZATION FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
-// Splash art review sheet (specs/074): `--splash-sheet <out.html> [theme-id] [from-version] [count]`.
+// Splash art review sheet (specs/150): `--splash-sheet <out.html> [theme-id] [from-version] [count] [holiday]`.
 if (args.Length >= 2 && args[0] == "--splash-sheet")
 {
     var sheetError = SplashArtTests.WriteSheet(args[1], args.Length > 2 ? args[2] : "studio-dark", args.Length > 3 ? args[3] : null,
-        args.Length > 4 && int.TryParse(args[4], out var sheetCount) ? sheetCount : 40);
+        args.Length > 4 && int.TryParse(args[4], out var sheetCount) ? sheetCount : 40, args.Contains("holiday"));
     Console.WriteLine(sheetError ?? $"wrote {args[1]}");
     return sheetError is null ? 0 : 1;
 }
@@ -1037,6 +1087,14 @@ if (args.Length >= 1 && args[0] == "--sends")
     Console.WriteLine(failures == 0 ? "SENDS PASSED" : $"SENDS FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Lanes by id, and send lanes bound to their return: `--lane-ids` (specs/142). Also part of the full run.
+if (args.Length >= 1 && args[0] == "--lane-ids")
+{
+    Console.WriteLine("-- lane ids --");
+    foreach (var (ok, label) in AutomationLaneIdTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "LANE IDS PASSED" : $"LANE IDS FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Return-track automation alone: `--return-automation`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--return-automation")
 {
@@ -1100,6 +1158,14 @@ if (args.Length >= 1 && args[0] == "--device-undo")
     Console.WriteLine("-- device remove undo --");
     foreach (var (ok, label) in DeviceRemoveUndoTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "DEVICE UNDO PASSED" : $"DEVICE UNDO FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Live clip envelopes and ADSR curves alone: `--envelope-editing`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--envelope-editing")
+{
+    Console.WriteLine("-- envelope editing --");
+    foreach (var (ok, label) in EnvelopeEditingTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "ENVELOPE EDITING PASSED" : $"ENVELOPE EDITING FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Audio split fades alone: `--split-fades`. Also part of the full run.
@@ -1444,6 +1510,11 @@ if (args.Length >= 1 && args[0] == "--shifter")
     foreach (var (ok, label) in ShifterTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Length >= 1 && args[0] == "--transient")
+{
+    foreach (var (ok, label) in TransientTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Length >= 1 && args[0] == "--fusion")
 {
     foreach (var (ok, label) in FusionTests.Run()) Check(ok, label);
@@ -1573,6 +1644,14 @@ if (args.Length >= 1 && args[0] == "--multi-input")
     foreach (var (ok, label) in MultiInputSessionTests.Run()) Check(ok, label);
     foreach (var (ok, label) in MidiInputFilterTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "MULTI INPUT PASSED" : $"MULTI INPUT FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Deactivated tracks alone (fast iteration): `--track-activity`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--track-activity")
+{
+    Console.WriteLine("-- track activity --");
+    foreach (var (ok, label) in TrackActivityTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "TRACK ACTIVITY PASSED" : $"TRACK ACTIVITY FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Group Link alone (fast iteration): `--group-link`. Also part of the full run.
@@ -3319,6 +3398,82 @@ Console.WriteLine("-- Nota Aurora --");
         var lfoFree = RenderWith(("lfo2depth", 1f), ("mtx3_3", 1f), ("lfo2sync", 0f), ("lfo2rate", 0.9f));
         var lfoSync = RenderWith(("lfo2depth", 1f), ("mtx3_3", 1f), ("lfo2sync", 4f / 7f));
         Check(Diff(lfoFree, lfoSync) > 1e-4f, "Aurora LFO 2 tempo sync changes its rate");
+    }
+
+    // Mono voice mode (#1386): mono plays one voice, and a note is legato only while another
+    // key is actually held. The growl report: a Sub Bass line with each note's key-up just
+    // before the next note-on — the voice was still releasing, so the next note inherited its
+    // half-decayed envelope instead of attacking afresh, and every note after the first came
+    // out soft and ragged. Playing the same line from the same position repeats the same
+    // notes; a fresh attack makes every note sound the same.
+    {
+        // Four notes of one pitch a quarter beat apart, each with its key-up before the next
+        // starts: every note's release is still running when the next one strikes.
+        static Nota.Engine.Engine MonoLine()
+        {
+            var e = new Nota.Engine.Engine();
+            e.Transport.SetBpm(120); e.Transport.SetTimeSignature(4, 4);
+            var t = e.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+            void Set(string id, float v) { for (int i = 0; i < t.Devices.GetPluginParameterCount(-1); i++) if (t.Devices.GetPluginParameterId(-1, i) == id) t.Devices.SetPluginParameter(-1, i, v); }
+            Set("mono", 1f);
+            // A Sub Bass-like patch: fast decay into a low sustain, so a note that skips its
+            // attack starts quiet — the difference the fix removes.
+            Set("attack", 0f); Set("decay", 0.3f); Set("sustain", 0.25f); Set("release", 0.7f);
+            Set("cutoff", 0.5f); Set("resonance", 0.2f); Set("unison", 0f);
+            t.Clips.AddMidi(0.0, 4.0);
+            t.Clips.SetNotes(0, new[] { new Nota.Engine.MidiNote(36, 0.0, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.25, 0.18, 0.9f),
+                new Nota.Engine.MidiNote(36, 0.5, 0.18, 0.9f), new Nota.Engine.MidiNote(36, 0.75, 0.18, 0.9f) });
+            return e;
+        }
+        static float SegRms(float[] b, int from, int to) { double s = 0; int last = Math.Min(to, b.Length / 2); for (int i = from * 2; i < last * 2; i++) s += b[i] * (double)b[i]; return (float)Math.Sqrt(s / Math.Max(1, (last - from) * 2)); }
+        const int rate = 48000, step = rate / 8;   // 120 BPM: a quarter beat is 6000 samples
+        static float[] RenderLine(Nota.Engine.Engine e, double from) { var b = new float[rate * 2]; e.Transport.Seek(from); e.Transport.Play(); e.RenderOffline(b, rate); e.Transport.Stop(); return b; }
+        static float Attack(float[] b, int note) => SegRms(b, note * step + 100, note * step + 2300);
+        static float Before(float[] b, int note) => SegRms(b, note * step - 1000, note * step - 100);
+
+        using var me = MonoLine();
+        var line = RenderLine(me, 0.0);
+        float r1 = Attack(line, 0), r2 = Attack(line, 1), r3 = Attack(line, 2), r4 = Attack(line, 3);
+        Check(r1 > 1e-4f && Math.Min(r2, Math.Min(r3, r4)) > r1 * 0.5f,
+            $"Aurora mono: every note of a repeated line attacks afresh (attack rms {r1:F4} / {r2:F4} / {r3:F4} / {r4:F4})");
+        float soft2 = Before(line, 1), soft3 = Before(line, 2), soft4 = Before(line, 3);
+        Check(Math.Min(soft2, Math.Min(soft3, soft4)) > 1e-4f && r2 > soft2 && r3 > soft3 && r4 > soft4,
+            $"Aurora mono: a note struck over a releasing voice attacks afresh, not from the release level ({soft2:F4} → {r2:F4} / {soft3:F4} → {r3:F4} / {soft4:F4} → {r4:F4})");
+        // Aurora starts its oscillators at a random phase on every note, so a second pass on the
+        // same engine differs sample by sample. Two new engines draw the same phases.
+        using var twin = MonoLine();
+        var again = RenderLine(twin, 0.0);
+        float drift = 0; for (int i = 0; i < line.Length; i++) drift += Math.Abs(line[i] - again[i]);
+        Check(drift < 1e-3f, $"Aurora mono: the same line on a new engine renders the same ({drift:E2} total drift)");
+        // Starting at the third note: it and the fourth attack like the first note of the line.
+        var seeked = RenderLine(me, 0.5);
+        float s3 = Attack(seeked, 0), s4 = Attack(seeked, 1);
+        Check(Math.Min(s3, s4) > r1 * 0.5f, $"Aurora mono: the notes keep attacking when playback starts mid-line ({s3:F4} / {s4:F4})");
+
+        // Legato is kept where it belongs: two keys down (the second over the first) slide on
+        // the sounding voice — no new attack — and lifting both lets the voice release.
+        using var le = new Nota.Engine.Engine();
+        le.Transport.SetBpm(120); le.Transport.SetTimeSignature(4, 4);
+        var tl = le.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
+        void SetL(string id, float v) { for (int i = 0; i < tl.Devices.GetPluginParameterCount(-1); i++) if (tl.Devices.GetPluginParameterId(-1, i) == id) tl.Devices.SetPluginParameter(-1, i, v); }
+        SetL("mono", 1f);
+        SetL("attack", 0f); SetL("decay", 0.3f); SetL("sustain", 0.25f); SetL("release", 0.18f);
+        SetL("cutoff", 0.5f); SetL("resonance", 0.2f); SetL("unison", 0f);
+        // Key 1 down and sounding, key 2 struck over it: a key is still down, so key 2 is
+        // legato — the voice keeps its envelope and slides, no new attack.
+        var lb = new float[8192 * 2];
+        le.Midi.NoteOn(tl, 36, 0.9f);
+        le.RenderOffline(lb, 8192, sampleRate: null);   // the first note attacks
+        le.Midi.NoteOn(tl, 43, 0.9f);                    // overlap: a key still down → legato
+        var lb2 = new float[8192 * 2];
+        le.RenderOffline(lb2, 8192, sampleRate: null);
+        Check(SegRms(lb2, 100, 8000) > 1e-4f, "Aurora mono: a note struck over a held key keeps sounding (legato)");
+        // The last key up: the voice releases — mono itself stops.
+        le.Midi.NoteOff(tl, 43);
+        le.Midi.NoteOff(tl, 36);
+        var lb3 = new float[rate * 4];
+        le.RenderOffline(lb3, rate);
+        Check(SegRms(lb3, 0, 1000) > 1e-5f && SegRms(lb3, rate, rate * 2) < 1e-5f, "Aurora mono: lifting the last key releases the voice");
     }
 
     // v3: macros reach twelve destinations, five of which act on the block snapshot. The
@@ -7622,6 +7777,7 @@ Console.WriteLine("-- Nota Prism --");
     // compare exactly; a loud copy drives compression, a quiet one expansion / upward.
     const int Amount = 0, Bands = 2, Lookahead = 6, Solo = 10, Mix = 12, G = 13, PB = 13;
     const int AboveThresh = 0, AboveRatio = 1, BelowOn = 5, BelowThresh = 6, BelowRatio = 7, Floor = 10;
+    const int TimeScale = 53, Upward = 54, Downward = 55, Input = 56;
     string loudWav = Path.Combine(Path.GetTempPath(), "nota_prism_loud_" + Guid.NewGuid().ToString("N") + ".wav");
     string quietWav = Path.Combine(Path.GetTempPath(), "nota_prism_quiet_" + Guid.NewGuid().ToString("N") + ".wav");
     double[] tones = { 80, 800, 6000 };
@@ -7643,9 +7799,15 @@ Console.WriteLine("-- Nota Prism --");
         Check(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectName(pd) == "Nota Prism", $"name is Nota Prism (got '{pe.Tracks.FindById(pt)!.Devices.GetAudioEffectName(pd)}')");
         Check(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectBuiltinKind(pd) == 21, $"builtin kind is 21 (got {pe.Tracks.FindById(pt)!.Devices.GetAudioEffectBuiltinKind(pd)})");
         int ppc = pe.Tracks.FindById(pt)!.Devices.GetAudioEffectParameterCount(pd);
-        Check(ppc == 53, $"Nota Prism exposes 53 params (got {ppc})");
+        Check(ppc == 66, $"Nota Prism exposes 66 params (got {ppc})");
         var pnames = Enumerable.Range(0, ppc).Select(i => pe.Tracks.FindById(pt)!.Devices.GetAudioEffectParameterName(pd, i)).ToList();
         Check(pnames.Distinct().Count() == ppc && pnames.All(n => n.Length > 0), "Prism param names are unique and non-empty");
+        Check(pnames[Amount] == "Amount" && pnames.Skip(52).SequenceEqual(new[] { "View", "Time", "Upward", "Downward", "Input", "Low On", "Mid On", "High On", "Stereo Link", "Mid/Side", "Low Side Suppress", "Feedback", "Delta", "Depth Scale" }),
+            "Prism preserves Amount and View indices and appends the new controls");
+        var prismDevices = pe.Tracks.FindById(pt)!.Devices;
+        var quietDevices = qe.Tracks.FindById(qt)!.Devices;
+        Check(Enumerable.Range(TimeScale, 13).Select(i => prismDevices.GetAudioEffectParameter(pd, i)).SequenceEqual(new[] { 0.5f, 1f, 1f, 0.5f, 1f, 1f, 1f, 1f, 0f, 1f, 0f, 0f, 0f }),
+            "Prism loads with neutral Time, Upward, Downward, Input, bands active, and stereo defaults");
         Check(pe.Tracks.FindById(pt)!.Devices.DoesAudioEffectAcceptSidechain(pd), "Prism accepts a sidechain");
         pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, Amount, 0.42f);
         Check(Math.Abs(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectParameter(pd, Amount) - 0.42f) < 1e-4, "Prism param set/get round-trips");
@@ -7653,7 +7815,7 @@ Console.WriteLine("-- Nota Prism --");
 
         const int N = 8192;
         var pb = new float[N * 2];
-        var psc = new float[32];
+        var psc = new float[40];
         int P(int band, int f) => G + band * PB + f;
         (bool fin, float rms) Render(Nota.Engine.Engine e, int blocks = 4)
         {
@@ -7679,15 +7841,37 @@ Console.WriteLine("-- Nota Prism --");
         Neutral(pe, pt, pd);
         var rNeu = Render(pe);
         Check(rNeu.fin && rByp.rms > 1e-2f && Math.Abs(DbRatio(rNeu.rms, rByp.rms)) < 0.2, $"neutral Prism sums flat ({DbRatio(rNeu.rms, rByp.rms):+0.00;-0.00} dB vs bypass)");
+        prismDevices.SetAudioEffectParameter(pd, Input, 0.625f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rNeu.rms) - 6) < 0.1, "Prism input trim adds 6 dB before neutral dynamics");
+        prismDevices.SetAudioEffectParameter(pd, Input, 0.5f);
 
         // Compression: a low threshold and a high ratio pull every band down; the scope reports GR.
         for (int b = 0; b < 3; b++) { pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, P(b, AboveThresh), 0.4f); pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, P(b, AboveRatio), 0.8f); }
         var rComp = Render(pe);
         int pn = pe.Tracks.FindById(pt)!.Devices.ReadAudioEffectScope(pd, psc, psc.Length);
-        Check(pn == 20, $"Prism scope returns 20 values (got {pn})");
+        Check(pn == 38, $"Prism scope returns 38 values (got {pn})");
+        var oldScope = new float[20];
+        Check(prismDevices.ReadAudioEffectScope(pd, oldScope, oldScope.Length) == oldScope.Length && oldScope.SequenceEqual(psc.Take(20)),
+            "Prism preserves the 20-value scope for existing readers");
+        var peakScope = new float[26];
+        Check(prismDevices.ReadAudioEffectScope(pd, peakScope, peakScope.Length) == peakScope.Length && peakScope.SequenceEqual(psc.Take(26)),
+            "Prism preserves the 26-value peak scope prefix");
+        Check(Enumerable.Range(0, 3).All(b => psc[20 + b] > -30 && psc[23 + b] < psc[20 + b] - 6
+              && psc[26 + b] > -30 && psc[29 + b] > -30 && psc[32 + b] < psc[26 + b] - 6 && psc[35 + b] < psc[29 + b] - 6),
+            "Prism reports actual mono and stereo L/R input and compressed wet peaks in each band");
         Check(rComp.fin && DbRatio(rComp.rms, rNeu.rms) < -6, $"compression lowers the level ({DbRatio(rComp.rms, rNeu.rms):0.0} dB)");
         Check(psc[0] > 6f && psc[1] > 6f && psc[2] > 6f, $"every band reports gain reduction ({psc[0]:F1} / {psc[1]:F1} / {psc[2]:F1} dB)");
         Check(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectGainReduction(pd) > 6f, $"shell GR meter follows ({pe.Tracks.FindById(pt)!.Devices.GetAudioEffectGainReduction(pd):F1} dB)");
+        prismDevices.SetAudioEffectParameter(pd, Downward, 0f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rNeu.rms)) < 0.1 && prismDevices.GetAudioEffectParameter(pd, P(1, AboveRatio)) == 0.8f,
+            "Downward at zero removes compression without changing the saved ratio");
+        prismDevices.SetAudioEffectParameter(pd, Downward, 1f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rComp.rms)) < 0.1, "Downward at 100% restores the original compression");
+        for (int b = 0; b < 3; b++) prismDevices.SetAudioEffectParameter(pd, 57 + b, 0f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rNeu.rms)) < 0.15 && prismDevices.GetAudioEffectParameter(pd, P(1, AboveRatio)) == 0.8f,
+            "per-band bypass passes audio cleanly without altering band ratios");
+        for (int b = 0; b < 3; b++) prismDevices.SetAudioEffectParameter(pd, 57 + b, 1f);
+        Check(Math.Abs(DbRatio(Render(pe).rms, rComp.rms)) < 0.15, "re-enabling bands restores compression");
         pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, Amount, 0f);
         var rAmt0 = Render(pe);
         Check(Math.Abs(DbRatio(rAmt0.rms, rNeu.rms)) < 0.1, $"Amount 0 % leaves the signal unprocessed ({DbRatio(rAmt0.rms, rNeu.rms):+0.00;-0.00} dB)");
@@ -7699,6 +7883,18 @@ Console.WriteLine("-- Nota Prism --");
         var rMix50 = Render(pe);
         Check(rMix50.rms < rNeu.rms && rMix50.rms > rComp.rms, "Mix 50 % sits between dry and compressed");
         pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, Mix, 1f);
+
+        // Delta auditions wet − dry; Mid/Side and Feedback render cleanly.
+        prismDevices.SetAudioEffectParameter(pd, 64, 1f); // Delta ON while compressing
+        var rDelta = Render(pe);
+        Check(rDelta.fin && rDelta.rms > 1e-3f, $"Delta auditions dynamics change ({rDelta.rms:F3})");
+        prismDevices.SetAudioEffectParameter(pd, 64, 0f);
+        prismDevices.SetAudioEffectParameter(pd, 61, 1f); // Mid/Side ON
+        Check(Render(pe).fin, "Mid/Side mode renders finite");
+        prismDevices.SetAudioEffectParameter(pd, 61, 0f);
+        prismDevices.SetAudioEffectParameter(pd, 63, 1f); // Feedback ON
+        Check(Render(pe).fin, "Feedback mode renders finite");
+        prismDevices.SetAudioEffectParameter(pd, 63, 0f);
 
         // Upward compression lifts a quiet signal (below −20 dB, ratio 1 : 4 upward, floor 24 dB);
         // expansion (4 : 1) pushes it down.
@@ -7713,9 +7909,13 @@ Console.WriteLine("-- Nota Prism --");
         qe.Tracks.FindById(qt)!.Devices.ReadAudioEffectScope(qd, psc, psc.Length);
         Check(rUp.fin && DbRatio(rUp.rms, rQuiet.rms) > 12 && psc[3] > 12 && psc[4] > 12 && psc[5] > 12,
               $"upward compression lifts a quiet signal ({DbRatio(rUp.rms, rQuiet.rms):+0.0} dB, boost {psc[3]:F1} / {psc[4]:F1} / {psc[5]:F1})");
+        quietDevices.SetAudioEffectParameter(qd, Upward, 0f);
+        Check(Math.Abs(DbRatio(Render(qe).rms, rQuiet.rms)) < 0.1 && quietDevices.GetAudioEffectParameter(qd, P(2, BelowRatio)) == 0f,
+            "Upward at zero removes lift without changing the saved ratio");
         for (int b = 0; b < 3; b++) qe.Tracks.FindById(qt)!.Devices.SetAudioEffectParameter(qd, P(b, BelowRatio), 1f);
         var rExp = Render(qe);
-        Check(rExp.fin && DbRatio(rExp.rms, rQuiet.rms) < -12, $"downward expansion pushes a quiet signal down ({DbRatio(rExp.rms, rQuiet.rms):0.0} dB)");
+        Check(rExp.fin && DbRatio(rExp.rms, rQuiet.rms) < -12, $"expansion still works with Upward off ({DbRatio(rExp.rms, rQuiet.rms):0.0} dB)");
+        quietDevices.SetAudioEffectParameter(qd, Upward, 1f);
         for (int b = 0; b < 3; b++) qe.Tracks.FindById(qt)!.Devices.SetAudioEffectParameter(qd, P(b, Floor), 0.125f);
         var rFloor = Render(qe);
         Check(Math.Abs(DbRatio(rFloor.rms, rQuiet.rms) + 6) < 1, $"Floor limits the expansion (6 dB: {DbRatio(rFloor.rms, rQuiet.rms):0.0} dB)");
@@ -7763,6 +7963,8 @@ Console.WriteLine("-- Nota Prism --");
 
         // Project round-trip keeps the params.
         pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, P(2, BelowRatio), 0.21f); pe.Tracks.FindById(pt)!.Devices.SetAudioEffectParameter(pd, Bands, 0.5f);
+        float[] prismMacros = { 0.7f, 0.8f, 0.3f, 0.4f };
+        for (int i = 0; i < prismMacros.Length; ++i) prismDevices.SetAudioEffectParameter(pd, TimeScale + i, prismMacros[i]);
         string pproj = Path.Combine(Path.GetTempPath(), "nota-prism-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -7773,7 +7975,9 @@ Console.WriteLine("-- Nota Prism --");
             int rt = -1;
             for (int i = 0; i < pe2.Tracks.Count; i++) if (pe2.Tracks.TryGetSnapshot(i, out var ti) && pe2.Tracks.FindById(ti.Id)!.Devices.AudioEffectCount > 0) { rt = ti.Id; break; }
             Check(rt > 0 && pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectBuiltinKind(0) == 21 && Math.Abs(pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectParameter(0, P(2, BelowRatio)) - 0.21f) < 1e-3
-                  && Math.Abs(pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectParameter(0, Bands) - 0.5f) < 1e-3, "project round-trip restores Prism params");
+                  && Math.Abs(pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectParameter(0, Bands) - 0.5f) < 1e-3
+                  && prismMacros.Select((v, i) => Math.Abs(pe2.Tracks.FindById(rt)!.Devices.GetAudioEffectParameter(0, TimeScale + i) - v)).All(d => d < 1e-3),
+                  "project round-trip restores Prism band parameters, macros and input trim");
         }
         finally { try { Directory.Delete(pproj, true); } catch { } }
         Defaults();
@@ -7807,6 +8011,18 @@ Console.WriteLine("-- Nota Prism --");
                 if (!rp.fin || rp.rms < 1e-3f || rp.rms > 1.5f) { pf++; Console.WriteLine($"    preset {p.DisplayName}: rms {rp.rms}"); }
             }
             Check(pf == 0, $"every Prism preset applies and renders ({pf} failed)");
+            Check(cat.ApplyInPlace(pe.Tracks.FindById(pt)!, pe.History, new SampleProvenance(pe.Tracks), "prism/OTT", pd).Length == 0
+                && cat.ApplyInPlace(qe.Tracks.FindById(qt)!, qe.History, new SampleProvenance(qe.Tracks), "prism/OTT", qd).Length == 0,
+                "Prism OTT applies to both test levels");
+            var ottLoud = Render(pe);
+            var ottQuiet = Render(qe);
+            var quietScope = new float[26];
+            prismDevices.ReadAudioEffectScope(pd, psc, psc.Length);
+            quietDevices.ReadAudioEffectScope(qd, quietScope, quietScope.Length);
+            Check(ottLoud.fin && ottQuiet.fin && DbRatio(ottLoud.rms, rNeu.rms) < -6 && DbRatio(ottQuiet.rms, rQuiet.rms) > 6,
+                $"OTT loud / quiet change {DbRatio(ottLoud.rms, rNeu.rms):F1} / {DbRatio(ottQuiet.rms, rQuiet.rms):F1} dB");
+            Check(Enumerable.Range(0, 3).All(b => psc[b] > 6 && quietScope[3 + b] > 3),
+                $"OTT reduction {psc[0]:F1} / {psc[1]:F1} / {psc[2]:F1} and lift {quietScope[3]:F1} / {quietScope[4]:F1} / {quietScope[5]:F1} dB");
             cat.ApplyInPlace(pe.Tracks.FindById(pt)!, pe.History, new SampleProvenance(pe.Tracks), "prism/Two-Band Bass", pd);
             Check(Math.Abs(pe.Tracks.FindById(pt)!.Devices.GetAudioEffectParameter(pd, Bands) - 0.5f) < 1e-3, "Two-Band Bass preset selects the 2-band mode");
             cat.ApplyInPlace(pe.Tracks.FindById(pt)!, pe.History, new SampleProvenance(pe.Tracks), "prism/Bus Glue", pd);
@@ -11402,6 +11618,8 @@ Console.WriteLine("-- M7-7: crash recovery --");
     var doc = ProjectService.Capture(engine.Project(engineSamples), new TransportState(120.0, 1.0, false, false), warn);
     Check(recSvc.Autosave(doc, engine.Audio, null), "autosave writes when changed");
     Check(!recSvc.Autosave(doc, engine.Audio, null), "autosave skips when unchanged (manifest diff)");
+
+    foreach (var (ok, label) in RecoveryOriginTests.Run(doc, engine.Audio)) Check(ok, label);
 
     var info = new RecoveryService(rdir).PendingRecovery();
     Check(info != null, "pending recovery snapshot found after crash");
@@ -16113,7 +16331,7 @@ Console.WriteLine("-- MCP tools --");
     Check(mcpDevices.GetDeviceParams(mcpT, mcpDev).Result.Length > 0, "MCP get_device_params");
 
     int mcpLane = mcpAutom.AddAutomationLane(mcpT, "volume").Result;
-    mcpAutom.SetAutomationPoints(mcpT, mcpLane, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 1.0f, 0), new Nota.Mcp.Tools.AutomationTools.Point(4, 0.0f, 0) }).Wait();
+    mcpAutom.SetAutomationPoints(mcpT, new[] { new Nota.Mcp.Tools.AutomationTools.Point(0, 1.0f, 0), new Nota.Mcp.Tools.AutomationTools.Point(4, 0.0f, 0) }, mcpLane).Wait();
     Check(mcpAutom.GetAutomationPoints(mcpT, mcpLane).Result.Length == 2, "MCP automation set/get round-trip");
 
     // #627: a target the tool doesn't know is refused, naming the valid ones — never a volume lane.
@@ -17251,6 +17469,9 @@ foreach (var (ok, label) in GlobalRoutingTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiSourceSwitchTests.Run()) Check(ok, label);
 Console.WriteLine("-- MIDI routing --");
 foreach (var (ok, label) in MidiRoutingTests.Run()) Check(ok, label);
+
+Console.WriteLine("-- on-screen controller --");
+foreach (var (ok, label) in OnScreenControllerTests.Run()) Check(ok, label);
 foreach (var (ok, label) in CancelLaunchTests.Run()) Check(ok, label);
 Console.WriteLine("-- clip launch keys --");
 foreach (var (ok, label) in ClipLaunchKeyTests.Run()) Check(ok, label);
@@ -17262,10 +17483,15 @@ Console.WriteLine("-- rc envelopes: live sustain --");
 foreach (var (ok, label) in RcEnvSustainTests.Run()) Check(ok, label);
 Console.WriteLine("-- group link --");
 foreach (var (ok, label) in GroupLinkTests.Run()) Check(ok, label);
+Console.WriteLine("-- track activity --");
+foreach (var (ok, label) in TrackActivityTests.Run()) Check(ok, label);
 Console.WriteLine("-- group membership --");
 foreach (var (ok, label) in GroupMembershipTests.Run()) Check(ok, label);
 Console.WriteLine("-- tempo follow --");
 foreach (var (ok, label) in TempoFollowTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TempoHandOverrideTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TempoHandOverrideTests.RunSwapTogether()) Check(ok, label);
+foreach (var (ok, label) in TempoAudioTimeTests.Run()) Check(ok, label);
 foreach (var (ok, label) in TempoMappingTests.Run()) Check(ok, label);
 Console.WriteLine("-- play past the loop (#981) --");
 foreach (var (ok, label) in PlayPastLoopTests.Run()) Check(ok, label);
@@ -17301,6 +17527,7 @@ Console.WriteLine("-- nota vocoder --");
 foreach (var (ok, label) in VocoderTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ColorTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ShifterTests.Run()) Check(ok, label);
+foreach (var (ok, label) in TransientTests.Run()) Check(ok, label);
 foreach (var (ok, label) in FusionTests.Run()) Check(ok, label);
 Console.WriteLine("-- instrument on/off --");
 foreach (var (ok, label) in InstrumentBypassTests.Run()) Check(ok, label);
@@ -17387,6 +17614,7 @@ foreach (var (ok, label) in ReturnAutomationTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- sends --");
 foreach (var (ok, label) in SendAutomationTests.Run()) Check(ok, label);
+foreach (var (ok, label) in AutomationLaneIdTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- arrangement moves --");
 foreach (var (ok, label) in ArrangementMovesTests.Run()) Check(ok, label);
@@ -17497,6 +17725,8 @@ Console.WriteLine("-- stereo map --");
 foreach (var (ok, label) in StereoMeasureTests.Run()) Check(ok, label);
 Console.WriteLine("-- split fades --");
 foreach (var (ok, label) in SplitFadeTests.Run()) Check(ok, label);
+Console.WriteLine("-- envelope editing --");
+foreach (var (ok, label) in EnvelopeEditingTests.Run()) Check(ok, label);
 Console.WriteLine("-- warp split --");
 foreach (var (ok, label) in WarpSplitTests.Run()) Check(ok, label);
 
@@ -17543,6 +17773,10 @@ foreach (var (ok, label) in SmartSampleTests.Run()) Check(ok, label);
 // --- ai models: model + runtime install/uninstall from local assets ---
 Console.WriteLine("-- ai models: store --");
 foreach (var (ok, label) in ModelStoreTests.Run()) Check(ok, label);
+
+// --- generate audio: fit, files, failures, placement, the assistant tool ---
+Console.WriteLine("-- generate audio --");
+foreach (var (ok, label) in GenerateAudioTests.Run()) Check(ok, label);
 
 // --- self-update: release parsing, download + verify, install helpers ---
 Console.WriteLine("-- self-update --");

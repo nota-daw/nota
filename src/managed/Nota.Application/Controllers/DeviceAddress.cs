@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which device a controller's knobs follow (specs/051, FR-016): a track, the section of its chain
 // and the index there — and, for a device inside a rack, the chain and slot. Plus the device's

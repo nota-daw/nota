@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "session/SessionPlayer.h"
 
@@ -11,11 +11,33 @@
 
 namespace nota::detail {
 
-void SessionPlayer::requestLaunch(int32_t slot, double quant, bool legato, float g, int32_t gen) {
+void SessionPlayer::requestLaunch(
+    int32_t slot, double quant, bool legato, float g, int32_t gen, double startBeat, double loopBeats) {
     pendingQuant.store(quant, std::memory_order_relaxed);
     pendingLegato.store(legato, std::memory_order_relaxed);
     pendingGain.store(g, std::memory_order_relaxed);
-    request.store(fresh(slot, gen));
+    const uint64_t r = fresh(slot, gen);
+    startRequest.store(kIdle); // nobody's while they change
+    if (!std::isnan(startBeat)) {
+        pendingStartBeat.store(startBeat);
+        pendingLoopBeats.store(loopBeats);
+        startRequest.store(r & kId);
+    }
+    request.store(r);
+}
+
+double SessionPlayer::takeStartOffset(uint64_t r, double beat) {
+    uint64_t owner = r & kId;
+    if (startRequest.load() != owner) return 0.0;
+    const double start = pendingStartBeat.load(), loop = pendingLoopBeats.load();
+    // Used up — unless a newer launch took the fields over while they were read: then they are its.
+    if (!startRequest.compare_exchange_strong(owner, kIdle)) return 0.0;
+    double late = beat - start;
+    if (late < 0.0 && loop > 0.0) late += loop; // the transport loop wrapped since the start
+    // Only a poll's worth of catching up is expected. Anything else is a seek in between: start over.
+    constexpr double kMaxLateBeats = 4.0;
+    const double most = loop > 0.0 ? std::min(kMaxLateBeats, loop * 0.5) : kMaxLateBeats;
+    return late > 0.0 && late < most ? late : 0.0;
 }
 
 SessionPlayer::GenView SessionPlayer::viewGen(int32_t gen) const {
@@ -72,13 +94,14 @@ bool SessionPlayer::maybeApply(double blockStartBeats, double blockBeats, double
                       ? blockStartBeats
                       : std::min(std::ceil(blockStartBeats / quant - 1e-9) * quant, blockStartBeats + blockBeats);
     ++applyCount;
+    const double startOffset = takeStartOffset(r, appliedBeat);
     if (p == kStop || p == kStopNow) {
         playing.store(-1, std::memory_order_relaxed);
     } else {
         const bool legato =
             pendingLegato.load(std::memory_order_relaxed) && playing.load(std::memory_order_relaxed) >= 0;
         playing.store(p, std::memory_order_relaxed);
-        if (!legato) localBeats = 0.0;
+        if (!legato) localBeats = startOffset;
         appliedPos = localBeats;
         gain = pendingGain.load(std::memory_order_relaxed);
         resetFollowCount();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A tiny glyph of a grain amplitude window (Hann / Gaussian / Tukey / Triangle) for the
 // Nota Grain shape selector — mirrors GrainSynth::grainWindow.
@@ -11,10 +11,9 @@ using Avalonia.Media;
 
 namespace Nota.App;
 
-internal sealed class GrainShapeIcon : Control
+internal sealed class GrainShapeIcon : StrokeIcon
 {
     private readonly int _shape;
-    public IBrush Stroke { get; set; } = NotaPalette.TextTertiary;
     public GrainShapeIcon(int shape) { _shape = shape; Width = 19; Height = 13; }
 
     private static double Win(int shape, double x) => shape switch

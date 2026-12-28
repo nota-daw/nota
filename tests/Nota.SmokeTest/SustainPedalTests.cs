@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The sustain pedal on every built-in instrument (#99): with CC64 down a released key keeps
 // sounding exactly as if it were still held, the pedal coming up releases it exactly as a

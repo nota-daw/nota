@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Listeners (specs/127 step 2, T061–T063, research R5, R6). A script that calls on(...) gets a
 // session: one Jint engine kept for as long as it listens, set up by running the script's top

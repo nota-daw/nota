@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
@@ -214,6 +214,8 @@ std::shared_ptr<Track> EngineRuntime::cloneTrack(const Track& t) const {
     nt->colorIndex = t.colorIndex;
     nt->pianoFold = t.pianoFold;
     nt->editLink = t.editLink;
+    nt->active = t.active;
+    nt->off = t.off;
     return nt;
 }
 
@@ -459,6 +461,47 @@ bool graphNeedsRoutingPlan(const Graph& g) noexcept {
 
 } // namespace
 
+// Deactivated tracks (specs/153): a track is off when it, or any group above it, isn't active.
+// Worked out here so group moves, undo, paste and project load need no code of their own.
+template <class Own> bool EngineRuntime::settleTrackActivity(std::shared_ptr<Graph>& g, bool restored, Own&& own) {
+    if (!trackActivityUsed_) return false; // every edit comes here (perf gate edit-warp-split)
+    const auto offIn = [](const Graph& graph, const Track& track) {
+        const Track* t = &track;
+        for (size_t hops = 0; t && hops <= graph.tracks.size(); ++hops) {
+            if (!t->active) return true;
+            const int32_t parent = t->groupId();
+            t = nullptr;
+            if (parent >= 0)
+                for (const auto& other : graph.tracks)
+                    if (other && other->id() == parent) t = other.get();
+        }
+        return false;
+    };
+    bool changed = false;
+    for (size_t i = 0; i < g->tracks.size(); ++i) {
+        if (!g->tracks[i]) continue;
+        const bool off = offIn(*g, *g->tracks[i]);
+        const auto& playing = authoring_ ? authoring_->tracks : g->tracks;
+        const auto old = !authoring_ ? nullptr
+                         : i < playing.size() && playing[i] && playing[i]->id() == g->tracks[i]->id()
+                             ? playing[i]
+                             : findTrackAuthoring(g->tracks[i]->id());
+        if (g->tracks[i]->off != off) {
+            if (restored || old == g->tracks[i]) { // a render may be reading it
+                auto fresh = cloneTrack(*g->tracks[i]);
+                own();
+                g->tracks[i] = std::move(fresh);
+                g->routingPlan.reset();
+            }
+            g->tracks[i]->off = off;
+        }
+        if (off == (old && old->off)) continue;
+        changed = true;
+        if (off && g->tracks[i]->sessionPlayer) g->tracks[i]->sessionPlayer->requestStopNow();
+    }
+    return changed;
+}
+
 void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     // A restored snapshot (undo, redo, take retry) was published before and a render may still
     // be walking it: derived state never changes it in place. It is copied the first time
@@ -471,6 +514,12 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         g = std::make_shared<Graph>(*snapshot);
         if (authoring_ == snapshot) authoring_ = g;
     };
+    const bool activityChanged = g && settleTrackActivity(g, restored, own);
+    if (g && restored && !g->tempoMap && !g->tempoHeld && g->flatBpm != authoringBpm_) {
+        own(); // specs/147: its positions are laid out for the BPM of their time
+        placeAudioForBpm(*g, authoringBpm_);
+        g->flatBpm = authoringBpm_;
+    }
     if (g && (g->normalClick != normalClick_ || g->strongClick != strongClick_)) {
         own();
         g->normalClick = normalClick_;
@@ -493,6 +542,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     if (g && !restored &&
         (!authoring_ || g->masterTrack != authoring_->masterTrack || g->tempoMap != authoring_->tempoMap))
         deriveTempoMap(*g); // specs/099: the master Tempo lane is the tempo
+    if (g && !restored) g->flatBpm = authoringBpm_;
     // Fade flags are derived, not stored. A track this graph shares with the one still
     // playing is the audio thread's — leave it. Any other one an edit just cloned is
     // settled in place. A restored track (undo, redo, take retry) was published before and
@@ -526,6 +576,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             g->masterTrack = std::move(fresh);
         }
     }
+    if (ara_.used()) ara_.settleLinks(g, restored, own); // specs/155
     // A pipeline edit invalidates its old post-FX note ownership. Stamp a fresh
     // immutable revision, including undo/redo, without writing to a retained Track.
     // Compare lineage rather than pointers: rack parameter forks share runtime and
@@ -627,7 +678,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                 const auto* cache = c.tempoWarpCache();
                 if (cache && c.tempoWarp->map == map && cache->devSR == transport_.sampleRate() &&
                     c.tempoWarp->startBeat == c.warpTimingStart() && c.tempoWarp->reversed == c.reversed &&
-                    cache->inputs.sample == c.sample.get() && cache->inputs.markers == c.warpMarkers &&
+                    cache->inputs.sample == c.sample.get() && cache->inputs.markers == c.warpMarkers.read() &&
                     cache->inputs.playStart == c.warpPlayStart && cache->inputs.playEnd == c.warpPlayEndEff() &&
                     cache->inputs.pitch == c.pitchSemitones && cache->inputs.mode == c.warpMode)
                     continue;
@@ -678,7 +729,8 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     }
     auto prevGraph = authoring_;
     authoring_ = g;
-    if (returningToFlat) devices().recomputePdc();
+    // With a main plan the latency of a track gone off (specs/153) is already in it.
+    if (returningToFlat || (activityChanged && g && !g->mainAudio)) devices().recomputePdc();
     if (g) {
         ensureRenderScratch(g->tracks.size(), preparedBlockCap_);
         if (preparedBlockCap_ > dsp::StereoScratchArena<1>::kDefaultLiveFrames) ensureBlockCapacity(preparedBlockCap_);
@@ -748,7 +800,8 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         }
     }
     if (g) g->routingRevision.store(++nextGraphRevision_);
-    graphHist_.publish(g); // frees the graphs no render can still be walking
+    if (g && ara_.used()) ara_.arrange(*g); // the plug-ins know the clips before they are to play them (specs/155)
+    graphHist_.publish(g);                  // frees the graphs no render can still be walking
     if (hybrid_ && hybrid_->mode() != HybridBufferMode::Off) hybrid_->onGraphChanged(g);
     busState_.requestInvalidate();
     recorder().updateMonitorInput(); // a monitoring track may have come or gone (undo, delete, load)
@@ -852,6 +905,10 @@ void EngineRuntime::reset() {
     publishRaw(std::move(empty));
     panLawSnap_.store(true, std::memory_order_release); // a new project takes its law at once
     nextTrackId_ = 1;
+    nextLaneId_ = 1;
+    // Return ids start over, so a copied send envelope would name a return of the old project.
+    clips().dropClipboardSendLanes();
+    tracks().dropClipboardSendLanes();
     clearUndoHistory();
 }
 

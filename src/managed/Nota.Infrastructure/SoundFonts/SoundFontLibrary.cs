@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The SoundFont files in the browser's sample folders (specs/134, 138). A scan walks the sample
 // folders the Files tab shows (subfolders too) for .sf2 and .sfz files and lists each .sf2's

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What trust is keyed by (specs/127 research R11, FR-014): SHA-256 of the item's content, so the
 // same text is trusted wherever it comes from and any outside change is noticed. Line ends are

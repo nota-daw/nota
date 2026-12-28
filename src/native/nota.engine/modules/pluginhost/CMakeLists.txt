@@ -17,6 +17,7 @@ set(NOTA_HOST_JUCE_DEFS
     JUCE_WEB_BROWSER=0
     JUCE_MODAL_LOOPS_PERMITTED=0
     JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_ARA=1
 )
 if(APPLE)
     list(APPEND NOTA_HOST_JUCE_DEFS JUCE_PLUGINHOST_AU=1)
@@ -27,6 +28,7 @@ endif()
 add_library(nota_pluginhost_juce STATIC
     src/backends/juce/JuceHostBackend.cpp
     src/hosting/NotaPlayHead.cpp
+    src/ara/AraDocument.cpp
 )
 nota_apply_common_target_settings(nota_pluginhost_juce)
 set_target_properties(nota_pluginhost_juce PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -56,7 +58,8 @@ if(NOTA_ENABLE_SANITIZERS)
     endif()
 endif()
 if(NOT MSVC)
-    set_source_files_properties(src/backends/juce/JuceHostBackend.cpp src/hosting/NotaPlayHead.cpp PROPERTIES
+    set_source_files_properties(src/backends/juce/JuceHostBackend.cpp src/hosting/NotaPlayHead.cpp
+        src/ara/AraDocument.cpp PROPERTIES
         COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow;-Wnon-virtual-dtor;-Woverloaded-virtual;-Wnull-dereference;-Wformat=2;$<$<BOOL:${NOTA_STRICT_WARNINGS_AS_ERRORS}>:-Werror>")
 endif()
 
@@ -89,10 +92,13 @@ set(NOTA_PLUGINHOST_SOURCES
     src/PluginHostModule.cpp
     src/hosting/PluginCommon.cpp
     src/hosting/EditorSnapshot.cpp
+    src/hosting/EmbeddedEditor.cpp
     src/hosting/PluginEditorWindow.cpp
     src/hosting/PluginLoader.cpp
     src/hosting/PluginInstrument.cpp
     src/hosting/PluginEffect.cpp
+    src/ara/AraArchive.cpp
+    src/ara/AraClipPlayer.cpp
 )
 if(APPLE)
     list(APPEND NOTA_PLUGINHOST_SOURCES
@@ -188,6 +194,33 @@ if(NOTA_BUILD_RENDER_PROBE)
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${CMAKE_CURRENT_BINARY_DIR}/nota-render-probe_artefacts/$<CONFIG>/AU"
                 "${CMAKE_BINARY_DIR}/nota-render-probe_artefacts/$<CONFIG>/AU"
+        )
+    endif()
+
+    # ARA 2 test probe (specs/155).
+    juce_add_plugin(nota-ara-probe
+        COMPANY_NAME Nota
+        PLUGIN_MANUFACTURER_CODE Nota
+        PLUGIN_CODE Narp
+        PRODUCT_NAME "Nota ARA Probe"
+        FORMATS VST3
+        IS_SYNTH FALSE
+        IS_ARA_EFFECT TRUE
+        ARA_ANALYSIS_TYPES kARAContentTypeNotes
+        ARA_TRANSFORMATION_FLAGS kARAPlaybackTransformationTimestretch
+        COPY_PLUGIN_AFTER_BUILD FALSE
+        VST3_AUTO_MANIFEST FALSE)
+    target_sources(nota-ara-probe PRIVATE tests/AraProbe.cpp)
+    target_link_libraries(nota-ara-probe PRIVATE
+        juce::juce_audio_formats juce::juce_audio_processors juce::juce_recommended_config_flags)
+    target_compile_definitions(nota-ara-probe PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    if(TARGET nota-ara-probe_VST3)
+        add_custom_command(TARGET nota-ara-probe_VST3 POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/nota-ara-probe_artefacts/$<CONFIG>"
+            COMMAND ${CMAKE_COMMAND} -E remove_directory "${CMAKE_BINARY_DIR}/nota-ara-probe_artefacts/$<CONFIG>/VST3"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_CURRENT_BINARY_DIR}/nota-ara-probe_artefacts/$<CONFIG>/VST3"
+                "${CMAKE_BINARY_DIR}/nota-ara-probe_artefacts/$<CONFIG>/VST3"
         )
     endif()
 

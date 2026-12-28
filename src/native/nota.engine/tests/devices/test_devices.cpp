@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Tests for nota::devices module: registration, slugs, capabilities, racks & DSP self-tests.
 
@@ -115,10 +115,13 @@ TEST_CASE("Devices: Registration and slugs") {
     const auto midiKinds = DeviceRegistry::midiEffectKinds();
 
     SECTION("Registration") {
-        CHECK(fxKinds.size() == 31u);
-        CHECK(chainFxKinds.size() == 30u);
+        CHECK(fxKinds.size() == 32u);
+        CHECK(chainFxKinds.size() == 31u);
         CHECK(devices::audioEffectKindFromSlug("shifter") == static_cast<int32_t>(devices::AudioEffectKind::Shifter));
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Shifter)) != nullptr);
+        CHECK(
+            devices::audioEffectKindFromSlug("transient") == static_cast<int32_t>(devices::AudioEffectKind::Transient));
+        CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Transient)) != nullptr);
         CHECK(DeviceRegistry::createChainEffect(static_cast<int32_t>(devices::AudioEffectKind::Custom)) != nullptr);
         CHECK(instKinds.size() == 22u);
         CHECK(midiKinds.size() == 8u);

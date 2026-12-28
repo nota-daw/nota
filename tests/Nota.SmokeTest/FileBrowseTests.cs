@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Files tab's browse view (spec 092, #580): Back / Forward / Up like a web browser, the
 // Computer level above the drives, what a typed or pasted path opens, and which entries a

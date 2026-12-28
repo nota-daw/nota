@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Mixer's group bands (specs/070): drawn behind the flat strip row so the strips stay one
 // row (height fitting, meters and sync untouched). Per group, one bar row per nesting level

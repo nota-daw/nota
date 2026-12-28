@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // readSf2Samples: the headers come from readSf2 (headers only, which validates every count),
 // then each wanted sample's frame range is read with one seek. Little-endian hosts only.

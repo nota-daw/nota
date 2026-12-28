@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Process CPU over a recent window (issue #54). Uses Environment.CpuUsage: GetProcessTimes on
 // Windows, getrusage(RUSAGE_SELF) on Linux and macOS — no Process object, no allocation per

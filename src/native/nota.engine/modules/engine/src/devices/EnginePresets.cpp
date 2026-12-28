@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Preset tags (specs/048): which preset a device was loaded from, and whether it still holds
 // that preset's values. A device stores an index into the engine's append-only tag table, so

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Undo and rack macros (#1378). A value set by hand on something a macro drives (a pad's volume
 // or decay, its instrument's envelope, a chain effect) stays when a step that didn't touch the

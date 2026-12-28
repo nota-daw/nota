@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // OS user folders for the library defaults (#522): Linux reads freedesktop user-dirs
 // (translated/relocated Documents/Music), Windows/macOS use their Known Folders, so a

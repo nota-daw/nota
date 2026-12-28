@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One entry point for every articulation map file (specs/085, FR-006): the importer is chosen by
 // what the file contains, never by its extension, so a renamed file still imports and a file that

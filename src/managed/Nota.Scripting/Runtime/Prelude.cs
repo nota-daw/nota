@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The script globals written in JavaScript (contracts/script-api.md): tool() and the parameter
 // helpers. Run before the user's script, in its own evaluation, so line numbers stay the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The "Locate ▸ In browser / In Finder" submenu of an audio clip (spec 092, #581), shared by
 // the arrangement's clip menu and Session's slot menu. The views know the clip's sample id;

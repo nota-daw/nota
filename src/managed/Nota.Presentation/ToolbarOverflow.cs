@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The transport bar's overflow (specs/097, #520). On a narrow window the bar sheds its
 // least-needed parts in a fixed order (#303); the ⋯ key at its end lists what was shed, so
@@ -19,7 +19,7 @@ public enum ToolbarPart
     Remote,         // the Remote chip (Connect Phone)
     Follow,
     Automation,
-    Mixer,          // the Mixer show / hide key (#516)
+    Mixer,          // the Mixer (#516) and Controller (specs/151) show / hide keys
     Assistant,      // the Assistant panel key (specs/098)
     MeterTrack,
     TimeSignature,

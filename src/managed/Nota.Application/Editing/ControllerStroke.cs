@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A drawn controller stroke replaces only the stretch it covers (specs/063). The curve on
 // either side keeps the value it had: a piece of a shaped segment is the same shape with its
@@ -112,6 +112,15 @@ public static class ControllerStroke
         public bool IsEmpty => _cursor is null;
         public (double Beat, float Value) Current => _cursor!.Value;
         public List<(double Beat, float Value)> Samples() => new(_samples);
+
+        /// <summary>Moves the whole stroke in time: the clip it is drawn on begins somewhere else now.
+        /// Returns the end of a straight line moved with it.</summary>
+        public (double Beat, float Value)? Shift(double beats, (double Beat, float Value)? end)
+        {
+            for (var node = _samples.First; node is not null; node = node.Next)
+                node.Value = (node.Value.Beat + beats, node.Value.Value);
+            return end is { } e ? (e.Beat + beats, e.Value) : null;
+        }
 
         public void Clear()
         {

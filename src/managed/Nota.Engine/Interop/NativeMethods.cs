@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Runtime.InteropServices;
 
@@ -84,6 +84,9 @@ internal static partial class NativeMethods
 
     [LibraryImport(Library, EntryPoint = "nota_track_controller")]
     internal static partial EngineResult TrackController(EngineHandle engine, int trackId, int ctl, float value);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_cc")]
+    internal static partial EngineResult TrackCc(EngineHandle engine, int trackId, int cc, int value, int channel);
 
     [LibraryImport(Library, EntryPoint = "nota_track_delivered_controller")]
     internal static partial float TrackDeliveredController(EngineHandle engine, int trackId, int ctl);

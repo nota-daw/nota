@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/143 part C: skills from the registry, against a local index (the NOTA_SKILL_REGISTRY
 // shape). The store's list, install with its checks, update, remove restoring the built-in
@@ -248,8 +248,12 @@ internal static class SkillStoreTests
         // Unreachable registry with a cached index from two days ago: the cache answers, marked stale.
         string root = Directory.CreateDirectory(Path.Combine(dir, "offline")).FullName;
         string reg = Directory.CreateDirectory(Path.Combine(dir, "offline-registry")).FullName;
-        File.Copy(Index(reg, Genre("1.0.0")), Path.Combine(root, "registry-index.json"));
-        File.SetLastWriteTimeUtc(Path.Combine(root, "registry-index.json"), DateTime.UtcNow.AddDays(-2));
+        string cached = Index(reg, Genre("1.0.0"));
+        foreach (var source in new[] { "http://127.0.0.1:9/index.json", "http://registry.invalid/index.json" })
+        {
+            File.Copy(cached, RegistryClient.CachePath(root, source));
+            File.SetLastWriteTimeUtc(RegistryClient.CachePath(root, source), DateTime.UtcNow.AddDays(-2));
+        }
         var store = new SkillStore(root, "http://127.0.0.1:9/index.json");
         var listing = Expect(() => store.FetchAsync().GetAwaiter().GetResult(), out var error);
         yield return (error is null && listing is { Stale: true } && listing.Skills.Count == 1,
@@ -283,7 +287,8 @@ internal static class SkillStoreTests
     private static IEnumerable<(bool, string)> Overlap(string dir)
     {
         string index = File.ReadAllText(Index(Directory.CreateDirectory(Path.Combine(dir, "overlap-registry")).FullName, Genre("1.0.0")));
-        var store = new SkillStore(Directory.CreateDirectory(Path.Combine(dir, "overlap")).FullName, "http://registry.invalid/index.json", new Answers(index));
+        string root = Directory.CreateDirectory(Path.Combine(dir, "overlap")).FullName;
+        var store = new SkillStore(root, "http://registry.invalid/index.json", new Answers(index));
         var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
         Parallel.For(0, 400, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
         {
@@ -295,6 +300,17 @@ internal static class SkillStoreTests
             catch (Exception e) { failed.Add(e.GetType().Name + ": " + e.Message); }
         });
         yield return (failed.IsEmpty, $"skill store: overlapping refreshes and reads all get the list ({failed.Count} failed{(failed.TryPeek(out var f) ? ", " + f : "")})");
+
+        // Another program has the cached copy open, so Windows refuses to replace it. The registry has
+        // a newer version than that copy, so an old list can't pass for the downloaded one.
+        string newer = File.ReadAllText(Index(Directory.CreateDirectory(Path.Combine(dir, "overlap-newer")).FullName, Genre("2.0.0")));
+        var updated = new SkillStore(root, "http://registry.invalid/index.json", new Answers(newer));
+        Exception? held;
+        SkillRegistryListing? listing;
+        using (new FileStream(Directory.GetFiles(root, "registry-index-*.json").Single(), FileMode.Open, FileAccess.Read, FileShare.Read))
+            listing = Expect(() => updated.FetchAsync(refresh: true).GetAwaiter().GetResult(), out held);
+        yield return (held is null && listing is { Stale: false, Skills: [{ Version: "2.0.0" }] },
+            $"skill store: a refresh lists what it downloaded while another program holds the cache ({held?.Message ?? "no error"})");
     }
 
     private sealed class Answers(string json) : HttpMessageHandler

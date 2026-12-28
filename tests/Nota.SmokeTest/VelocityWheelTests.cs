@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Shift + wheel velocity steps in the piano roll (specs/063): direction, the 0–2× multiplier,
 // trackpad fractions carried over, the per-event cap, and the 1–127 clamp the steps land in.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Core audio engine runtime: transport, immutable graph snapshots, mixer,
 // recording/monitoring/session coordination, and subsystem facades.
@@ -28,6 +28,7 @@
 #include "clips/ClipOps.h"
 #include "devices/DeviceOps.h"
 #include "recording/RecordingOps.h"
+#include "ara/AraOps.h"
 #include "session/SessionOps.h"
 #include "io/IoOps.h"
 #include "io/MidiOutService.h"
@@ -71,6 +72,7 @@ class EngineRuntime {
     friend class DeviceOps;
     friend class ClipOps;
     friend class RecordingOps;
+    friend class AraOps;
     friend class SessionOps;
     friend class TrackOps;
     friend class IoOps;
@@ -91,6 +93,8 @@ class EngineRuntime {
     const SessionOps& session() const noexcept { return session_; }
     RecordingOps& recorder() noexcept { return recorder_; }
     const RecordingOps& recorder() const noexcept { return recorder_; }
+    AraOps& ara() noexcept { return ara_; }
+    const AraOps& ara() const noexcept { return ara_; }
     TrackOps& tracks() noexcept { return tracks_; }
     const TrackOps& tracks() const noexcept { return tracks_; }
     IoOps& io() noexcept { return io_; }
@@ -225,7 +229,8 @@ class EngineRuntime {
     bool canRedo() const { return !redoStack_.empty(); }
     void beginUndoGroup();
     void endUndoGroup();
-    bool cancelUndoGroup(); // specs/127: revert the outermost group, leave no step
+    bool cancelUndoGroup();                               // specs/127: revert the outermost group, leave no step
+    uint64_t editCount() const { return undoPushCount_; } // specs/145: edits so far, grouped ones too
     // specs/127 R5: while suspended (nesting), edits push no undo step and keep the redo branch.
     void suspendHistory() { ++historySuspend_; }
     void resumeHistory() {
@@ -243,6 +248,12 @@ class EngineRuntime {
     bool setPanLaw(PanLaw law, bool checkpoint);                   // specs/006
     void setSections(std::vector<Section> sections, bool checkpoint);
     void deriveTempoMap(Graph& g) const; // specs/099: rebuilds g.tempoMap on change
+    // specs/147: moves the audio of `g` that keeps its time from g.flatBpm to `bpm`.
+    void placeAudioForBpm(Graph& g, double bpm) const;
+    // The same for one clip, by the ratio of the new BPM to the old. False: the clip keeps its beats.
+    static bool scaleClipBeats(AudioClip& c, double ratio);
+    // The same for one track kept outside a graph. A bpm of 0 (see flatLayoutBpm) leaves it as it is.
+    std::shared_ptr<Track> trackAtBpm(const std::shared_ptr<Track>& t, double from, double to) const;
     // The master Tempo lane, or nullptr.
     static const TrackLane* masterTempoLane(const Graph& g);
     bool tempoAutomated() const;
@@ -266,6 +277,7 @@ class EngineRuntime {
     int32_t trackMainOutput(int32_t trackId) const;
     bool setTrackSendConnections(int32_t trackId, const std::vector<std::pair<int32_t, float>>& sends);
     uint64_t routingMidiOutputSerial(int32_t trackId, uint64_t identity) const;
+    std::array<uint64_t, 2> soundingNotes(int32_t trackId) const;
     uint64_t routingObjectId(int32_t trackId, int32_t rackAddress, int32_t chain, int32_t kind, int32_t slot) const;
     SidechainSettings sidechainSettings(const Graph& g, const Device& d) const;
     SidechainSettings sidechainSettings(const Graph& g, const Instrument& i) const;
@@ -349,7 +361,9 @@ class EngineRuntime {
     void prepareSessionMidi(Graph* g, int32_t frames, double blockStart, double spb, bool playing);
     int computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, double spb, ExprEv* xev, int& xn);
     bool sessionMidiMonitoring(const Track& t) const;
+    bool sessionTakesLiveEvent(const Track& t, const MidiEvent& e) const;
     // Pre-pass: fill rs_->blockMidi/blockMidiN for Arrangement and Session instruments.
+    void restOffTrack(Track& t); // specs/153: a track that is off, once per block
     void computeBlockMidi(
         Graph* g, int32_t frames, double blockStart, double spb, bool playing, bool arrangementActive);
     void gatherMergedMidi(Graph* g, Track& t, MidiEv* evs, int& n, ExprEv* xev, int& xn, double blockStart, double spb,
@@ -429,6 +443,10 @@ class EngineRuntime {
     static void settleArticulations(Track& t);
     void publish(std::shared_ptr<Graph> g); // checkpoints (undo), then publishRaw
     void publishRaw(std::shared_ptr<Graph> g, bool restored = false);
+    // specs/153: works out Track::off for a graph about to be published. Returns whether a track
+    // went off or came back since the graph now playing. `own` copies a restored graph first.
+    template <class Own> bool settleTrackActivity(std::shared_ptr<Graph>& g, bool restored, Own&& own);
+    bool trackActivityUsed_ = false; // set by setTracksActive, the only way off: until then nothing is walked
     static void applyTelemetryMode(const Graph& g, dsp::TelemetryMode mode);
     void releaseVanishedClipNotes(const Graph& before, const Graph& after); // #649
     void propagateSampleRate(double sr);
@@ -437,6 +455,8 @@ class EngineRuntime {
     void republishWithTrackRaw(int32_t trackId, std::shared_ptr<Track> nt);
     void pushUndo();
     void restoreRackMacros();
+    void closeDroppedEditors(const Graph& before); // of devices an undo or redo took away
+    bool editorsUsed_ = false;                     // a plug-in's editor was opened, so there may be some to close
     void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;
@@ -447,6 +467,7 @@ class EngineRuntime {
     DeviceOps devices_{*this};
     AutomationOps automation_{*this};
     TrackOps tracks_{*this};
+    AraOps ara_{*this};
     std::shared_ptr<Device> clipDevice_;
     std::shared_ptr<MidiDevice> clipMidi_;
     std::shared_ptr<Instrument> clipInstrument_;
@@ -470,9 +491,15 @@ class EngineRuntime {
     uint64_t nextMidiPipelineRevision_ = 0;
     SnapshotHistory<Graph> graphHist_; // retired once 2 renders pass after replacement
     int32_t nextTrackId_ = 1;
+    int32_t nextLaneId_ = 1; // TrackLane::id (specs/142); never reused, saved with the project
     int32_t nextTakeId_ = 0; // AudioTake::id (specs/067); never reused
     bool joinedEdgesRestored_ = false;
     int32_t nextTakeGroup_ = 0;
+    // The BPM a hand-held tempo plays at (specs/146). Stored before the graph or command that
+    // needs it, so the first block of a hand-over already has it.
+    std::atomic<double> heldBpm_{120.0};
+    void holdTempo(); // before a Tempo lane is suppressed
+    int32_t authoringTsNum_ = 4, authoringTsDenom_ = 4;
     double authoringBpm_ = 120.0;         // UI/authoring BPM prior to audio-thread apply
     bool hasRetainedAudioTiming_ = false; // stays set while retained clips may exist in undo history
     double beatsPerSourceFrame(double sampleRate) const;
@@ -544,6 +571,11 @@ class EngineRuntime {
     template <bool Mapped = false, bool Retained = false>
     void mixAudioClip(const AudioClip& clip, float* dst, int32_t frames, double blockStart, double spb, float extraGain,
         const Transport& clock, bool forceSyncFill = false);
+    // specs/155, clips an ARA plug-in plays.
+    dsp::IAraPlayer* araPlayerFor(const Track& t) const noexcept;
+    static bool araPlays(const AudioClip& clip, const dsp::IAraPlayer& player) noexcept;
+    static void mixAraClipGain(const AudioClip& clip, float* gain, int32_t frames, double blockStart, double spb,
+        const Transport& clock) noexcept;
     std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneTrack_{};   // specs/086
     std::array<AtomicMidiInputFilter, kMaxMidiTakeLanes> midiLaneFilter_{}; // specs/115
     std::atomic<int32_t> midiLaneCount_{0};

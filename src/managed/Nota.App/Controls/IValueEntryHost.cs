@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What a control hands to ValueEntry so its value can be typed (specs/035-typed-value-entry):
 // a ValueField per typeable value, and — for controls with several handles (graphs,
@@ -47,6 +47,10 @@ internal sealed record ValueField(string Name, Func<double> Get, Func<double, st
     public double? CurrentDefault => DefaultNow is { } now ? now() : Default;
 
     public Action<string>? CommitPlainText { get; init; }
+
+    /// <summary>Reads the typed text itself, for a value no position can say (several at once, a
+    /// "+2" that shifts them). Not called for text left as it was.</summary>
+    public Action<string>? CommitTyped { get; init; }
 
     public bool CanReset => Reset is not null || CurrentDefault is not null;
 

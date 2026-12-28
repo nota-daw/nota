@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Research: VST2 Support (`Xaymar/vst2sdk`), Universal Plugin Host API, and Per-Format Scan Paths
 
 ## 1. Clean-Room VST2 SDK (`Xaymar/vst2sdk` `v0.4.0`) vs JUCE `VSTPluginFormat`

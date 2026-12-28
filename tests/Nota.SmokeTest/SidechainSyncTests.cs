@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A sidechain key arrives in the same block (#676). A keyed device used to hear its source's
 // previous block: a few ms live, but a whole 8192-frame chunk in an export, so a kick-keyed

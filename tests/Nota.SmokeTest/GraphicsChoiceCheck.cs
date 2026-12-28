@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Graphics rendering preferences (spec 121, #1172), checked as data: what settings.json's graphics
 // values mean on each OS (bad or other-OS values read as Automatic, never throw), the safe switch,

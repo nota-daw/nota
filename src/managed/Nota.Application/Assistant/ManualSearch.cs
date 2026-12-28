@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Finds the manual's sections for a question (specs/098, research R3/R4). Words-only search
 // always works: BM25 over the page title (×3), the heading (×2) and the text, with the

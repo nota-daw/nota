@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One run = one undo step (FR-004, research R4). The group opens on the UI thread before the
 // run's first change; success closes it, an error, a limit or Stop reverts everything: the

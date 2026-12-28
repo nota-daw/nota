@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Piano-roll note editing (specs/007-midi-note-editing): the overwrite rule, length and
 // velocity steps. Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --notes`.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The arm buttons' side of exclusive record-arm (#332, rule in Nota.Presentation.TrackArm):
 // every arm button (Arrangement header, Session mixer, Mixer window) goes through here, and

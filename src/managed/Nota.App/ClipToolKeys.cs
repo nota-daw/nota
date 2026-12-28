@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The clip editors' tool keys (specs/125, FR-012/FR-014a), shared by the piano roll and the
 // audio editor: a number picks the primary tool, Shift + the number the secondary, and the
@@ -29,7 +29,7 @@ internal static class ClipToolKeys
     public static bool KeyDown(KeyEventArgs e, ToolEditor kind)
     {
         // Typing in a field inside the editor (a BPM, a velocity) keeps its digits and Tab.
-        if (e.Source is TextBox or NumericUpDown) return false;
+        if (Keys.TakesText(e.Source)) return false;
         var state = ClipToolPrefs.State;
         if (Keys.Owns(e, HoldId))
         {

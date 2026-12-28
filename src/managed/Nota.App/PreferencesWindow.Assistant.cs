@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Settings → Assistant model (specs/124 US1, contracts/ui.md § Preferences ▸ Assistant): where
 // the Assistant's answers come from — search only, the user's Ollama, or any OpenAI-compatible
@@ -93,7 +93,7 @@ public sealed partial class PreferencesWindow
             Row("", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { connect, statusDot, status } }));
 
         // ---- models --------------------------------------------------------------------------
-        var filter = new TextBox { Classes = { "bare" }, PlaceholderText = Loc.T("preferences.assistant.filter"), FontSize = 11 };
+        var filter = new TextBox { Classes = { "search" }, PlaceholderText = Loc.T("preferences.assistant.filter"), FontSize = 11 };
         Avalonia.Automation.AutomationProperties.SetName(filter, Loc.T("preferences.assistant.filter"));
         var filterField = SearchField(filter, 320);
         var listHost = new StackPanel { Spacing = 8 };

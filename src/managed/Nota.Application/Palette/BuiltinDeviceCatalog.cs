@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota's built-in devices as the browser and the command palette list them: name, kind,
 // the short description the browser prints, and the semantic descriptor (CP-12/13.1) the
@@ -141,6 +141,9 @@ public static class BuiltinDeviceCatalog
         new("Nota Level", A, 18, Loc.T("palette.devices.gain"), D("utility", "gain trim volume",
             "clean", "", "bus master", "loudness", "",
             Loc.T("palette.devices.a_single_gain_stage_with"))),
+        new("Nota Transient", A, 31, Loc.T("palette.devices.transient"), D("compressor", "transientshaper transientdesigner shaper envelope punch snap",
+            "punchy", "", "drums bus guitar", "transient", "",
+            Loc.T("palette.devices.transient_description"))),
         new("Nota Shutter", A, 19, Loc.T("palette.devices.gate"), D("gate", "noisegate trancegate",
             "punchy", "", "drums vocals", "repair transient", "trance",
             Loc.T("palette.devices.noise_gate_and_rhythmic_trance"))),

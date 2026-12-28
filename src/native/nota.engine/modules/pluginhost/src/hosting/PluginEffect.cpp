@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #include "hosting/PluginEffect.h"
 
+#include "ara/AraArchive.h"
+#include "ara/AraClipPlayer.h"
+#include "ara/AraDocument.h"
 #include "hosting/PluginCommon.h"
 #include "hosting/PluginLoader.h"
 #include "nota/dsp/Device.h"
@@ -25,10 +28,17 @@
 #include <vector>
 
 namespace nota::pluginhost::detail {
+namespace {
+uint64_t nextAraId() {
+    static std::atomic<uint64_t> next{0};
+    return ++next;
+}
+} // namespace
 
 PluginEffect::PluginEffect(std::unique_ptr<IHostedPluginInstance> p, double sr, int32_t maxBlock,
     std::weak_ptr<dsp::IPluginCatalog> catalog, PluginHostBackendRegistry* registry)
-    : catalog_(std::move(catalog)), registry_(registry != nullptr ? registry : &PluginHostBackendRegistry::instance()) {
+    : catalog_(std::move(catalog)), registry_(registry != nullptr ? registry : &PluginHostBackendRegistry::instance()),
+      araId_(nextAraId()) {
     editor_.onPreview = [this](
                             std::vector<uint8_t> jpeg) { setEditorPreview(dsp::EditorPreview::make(std::move(jpeg))); };
     editor_.onOpenChanged = [this](bool open) { gate_.setHoldAwake(open); };
@@ -40,7 +50,7 @@ PluginEffect::PluginEffect(std::unique_ptr<IHostedPluginInstance> p, double sr, 
 
 PluginEffect::PluginEffect(const dsp::PluginDescriptor& desc, double sr, int32_t maxBlock,
     PluginHostBackendRegistry& registry, std::weak_ptr<dsp::IPluginCatalog> catalog)
-    : desc_(desc), catalog_(std::move(catalog)), registry_(&registry) {
+    : desc_(desc), catalog_(std::move(catalog)), registry_(&registry), araId_(nextAraId()) {
     editor_.onPreview = [this](
                             std::vector<uint8_t> jpeg) { setEditorPreview(dsp::EditorPreview::make(std::move(jpeg))); };
     editor_.onOpenChanged = [this](bool open) { gate_.setHoldAwake(open); };
@@ -49,6 +59,12 @@ PluginEffect::PluginEffect(const dsp::PluginDescriptor& desc, double sr, int32_t
     requestedBlock_ = maxBlock;
     maxBlock_ = std::min(maxBlock, kPluginMaxBlock);
     load_ = PluginLoader::instance().request(desc_, *registry_, [this](std::string& error) {
+        if (isMissing(desc_)) { // installed and scanned since?
+            const auto catalog = catalog_.lock();
+            dsp::PluginDescriptor found;
+            if (!catalog || !catalogDescriptionById(catalog, desc_.identifier, false, found)) return false;
+            desc_ = std::move(found);
+        }
         auto inst = createHostedPluginInstance(*registry_, desc_, sr_, HostedProcessBuffer::framesPerCall, &error);
         return inst != nullptr && attach(std::move(inst));
     });
@@ -56,18 +72,42 @@ PluginEffect::PluginEffect(const dsp::PluginDescriptor& desc, double sr, int32_t
 
 PluginEffect::~PluginEffect() {
     if (load_) PluginLoader::instance().cancel(load_);
-    if (plugin_) plugin_->setListener(nullptr);
+    if (plugin_) dropInstance();
+}
+
+void PluginEffect::dropInstance() {
+    editor_.close();
+    editor_.window.reset(); // a hidden one still holds the instance's editor
+    plugin_->setListener(nullptr);
+    if (ara_) {
+        ara_->prepareAgain = nullptr;
+        ara_->unbind();
+    }
+    plugin_.reset();
+    ara_.reset();
 }
 
 bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
     if (!p || plugin_) return false;
     plugin_ = std::move(p);
     name_ = plugin_->name();
+    // The document comes before anything else the instance is asked (specs/155).
+    araTried_ = araWanted_;
+    if (araWanted_) ara_ = AraClipPlayer::bind(*plugin_, araId_);
     plugin_->setNonRealtime(nonRealtime_.load(std::memory_order_acquire), /*reprepare=*/false);
     setSampleRate(sr_, requestedBlock_);
+    if (ara_) {
+        ara_->probe();
+        setSampleRate(sr_, requestedBlock_); // forgets the sound of the probe
+        ara_->prepareAgain = [this] {
+            plugin_->prepare(sr_, HostedProcessBuffer::framesPerCall);
+            processBuffer_.prepare(plugin_->paramCount());
+            ara_->latencyChanged();
+        };
+    }
     if (!pendingState_.empty()) {
-        plugin_->setState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()));
-        std::vector<uint8_t>().swap(pendingState_);
+        const auto state = std::exchange(pendingState_, {});
+        restoreState(state.data(), static_cast<int32_t>(state.size()));
         refreshGateConfig(sr_);
     }
     plugin_->setListener(this);
@@ -77,7 +117,38 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
 }
 
 int32_t PluginEffect::pluginLoadState() const {
-    return load_ ? static_cast<int32_t>(load_->state()) : 0;
+    if (!load_) return 0;
+    if (!resident_ && load_->state() != LoadState::Failed) return static_cast<int32_t>(LoadState::Unloaded);
+    return static_cast<int32_t>(load_->state());
+}
+
+// Only one loaded from the catalog can come back, so one handed a ready instance keeps it.
+dsp::PluginResidency PluginEffect::setPluginResident(bool resident) {
+    if (!load_) return dsp::PluginResidency::Settled;
+    if (resident != resident_) {
+        resident_ = resident;
+        if (!resident) {
+            live_.store(false, std::memory_order_release);
+            editor_.close();
+            if (!plugin_) PluginLoader::instance().hold(load_);
+        } else if (plugin_) {
+            live_.store(true, std::memory_order_release);
+            gate_.wake();
+            return dsp::PluginResidency::Restored;
+        } else {
+            PluginLoader::instance().resume(load_);
+        }
+    }
+    return !resident_ && plugin_ ? dsp::PluginResidency::ReleaseDue : dsp::PluginResidency::Settled;
+}
+
+bool PluginEffect::releasePlugin() {
+    if (resident_ || !plugin_) return false;
+    pendingState_ = getState();
+    araKept_.clear();
+    dropInstance();
+    PluginLoader::instance().hold(load_);
+    return true;
 }
 
 int32_t PluginEffect::pluginLoadReasonCode() const {
@@ -117,6 +188,7 @@ void PluginEffect::setSampleRate(double sr, int32_t maxBlock) {
     stereoOut_ = plugin_->mainOutputChannelCount() > 1;
     spare_.assign(static_cast<size_t>(maxBlock_), 0.0f);
     chanFloor_ = plugin_->minProcessChannels(kNoAllocChans);
+    if (ara_) ara_->prepared(maxBlock_);
     refreshGateConfig(sr);
 }
 
@@ -128,6 +200,7 @@ void PluginEffect::setNonRealtime(bool nonRealtime, bool reprepare) {
         dryDelay_.fill({});
         dryPosition_ = 0;
         processBuffer_.prepare(plugin_->paramCount());
+        if (ara_) ara_->latencyChanged();
         refreshGateConfig(sr_);
         gate_.wake();
     }
@@ -173,6 +246,12 @@ void PluginEffect::process(float* buf, int32_t frames) {
     scBuf_ = nullptr;
     scFrames_ = 0;
     if (frames <= 0 || !live_.load(std::memory_order_acquire)) return;
+    const AraTurn turn(ara_.get());
+    if (araPlaysClips()) {
+        ara_->process(buf, frames, transport_, processBuffer_, turn.open());
+        return;
+    }
+    if (!turn.open()) return;
 
     const bool mainInSilent =
         dsp::SilenceGate::isBufferSilent(buf, frames * 2, dsp::SilenceGate::kDefaultReleaseThreshold);
@@ -187,6 +266,8 @@ void PluginEffect::processPlanar(dsp::PlanarAudioSpan io, int32_t frames) {
     scBuf_ = nullptr;
     scFrames_ = 0;
     if (frames <= 0 || !live_.load(std::memory_order_acquire) || !io.left() || !io.right()) return;
+    const AraTurn turn(ara_.get());
+    if (!turn.open()) return;
 
     const bool mainInSilent =
         dsp::SilenceGate::isBufferSilent(io.left(), frames, dsp::SilenceGate::kDefaultReleaseThreshold) &&
@@ -277,12 +358,27 @@ void PluginEffect::closeEditor() {
 }
 
 std::vector<uint8_t> PluginEffect::getState() const {
-    return plugin_ ? plugin_->getState() : pendingState_;
+    if (!plugin_) return pendingState_;
+    auto state = plugin_->getState();
+    auto archives = ara_ ? ara_->document().store() : araKept_;
+    return archives.empty() ? state : packAraState({std::move(state), std::move(archives)});
+}
+
+void PluginEffect::restoreState(const uint8_t* data, int32_t size) {
+    AraState state;
+    if (!unpackAraState(data, size, state)) {
+        plugin_->setState(data, size);
+        return;
+    }
+    if (!state.plugin.empty()) plugin_->setState(state.plugin.data(), static_cast<int32_t>(state.plugin.size()));
+    if (ara_) ara_->document().load(std::move(state.archives));
+    else
+        araKept_ = std::move(state.archives);
 }
 
 void PluginEffect::setState(const uint8_t* data, int32_t size) {
     if (plugin_) {
-        plugin_->setState(data, size);
+        restoreState(data, size);
         const double sr = plugin_->sampleRate() > 0.0 ? plugin_->sampleRate() : sr_;
         refreshGateConfig(sr);
     } else if (data != nullptr && size > 0) {
@@ -361,6 +457,7 @@ std::shared_ptr<dsp::Device> PluginEffect::clone() const {
     const auto st = getState();
     if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
     c->setSleepMode(sleepMode());
+    if (!resident_) c->setPluginResident(false); // a copy of one that is off doesn't load either
     c->setSidechainGainDb(sidechainGainDb());
     c->setSidechainMix(sidechainMix());
     c->setSidechainSourceTrackId(sidechainSourceTrackId());

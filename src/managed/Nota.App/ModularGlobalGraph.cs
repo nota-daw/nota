@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // A projection of real engine paths, independent of canvas positions. Addresses retain the
 // owning track and rack context; a Global node must never borrow the selected track's slot.
 

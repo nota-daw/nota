@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Runs scripts (specs/127 research R1, R2). One worker thread, one run at a time in arrival
 // order; a user tool called from a running script runs inline on the worker (up to 8 deep). A

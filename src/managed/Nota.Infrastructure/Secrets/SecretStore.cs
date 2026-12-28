@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A secret Nota keeps between sessions (the GitHub connection for theme submissions) goes to
 // the operating system's own store, never to a settings file: Windows Credential Manager, the

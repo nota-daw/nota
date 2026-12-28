@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Remembers that a start with custom graphics settings has not yet drawn its first frame
 // (spec 121, FR-015, research R8). Main writes the marker before the UI framework starts; the

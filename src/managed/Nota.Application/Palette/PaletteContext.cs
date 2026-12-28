@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-2): the snapshot taken the moment the palette opens — where it was
 // called from, which track and chain position a device would go to, what is selected. It
@@ -50,6 +50,10 @@ public sealed record PaletteContext
     /// <summary>The window the palette opened over — focus returns there on close. Opaque
     /// to this layer.</summary>
     public object? Window { get; init; }
+
+    /// <summary>The clip envelope that had the keyboard: the Edit commands act on it although the
+    /// palette has the keyboard now. Opaque to this layer.</summary>
+    public object? Envelope { get; init; }
 
     public bool HasTrack => TrackId > 0;
     public bool IsRack => InstrumentKind is 3 or 4;

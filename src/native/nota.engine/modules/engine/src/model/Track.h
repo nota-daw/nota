@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio track + clip model (M1). A Track is a stable object referenced by id;
 // its mix parameters are atomics written by the UI thread and read by the audio
@@ -21,6 +21,7 @@
 #include "model/MidiInputFilter.h"
 #include "model/MidiFanIn.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -29,6 +30,10 @@
 #include <utility>
 #include <string>
 #include <vector>
+
+namespace nota::dsp {
+struct AraVersion;
+}
 
 namespace nota::detail {
 
@@ -49,7 +54,12 @@ struct ClipAdsr {
     double decay = 0.0;   // beats
     float sustain = 1.0f; // 0..1 linear gain
     double release = 0.0; // beats
+    // How far each stage bends, -1..1: the shape of an automation segment's curve (positive
+    // reaches the stage's end level sooner). 0 is a straight line.
+    float attackCurve = 0.0f, decayCurve = 0.0f, releaseCurve = 0.0f;
 
+    // Values in range, and no curve left on a stage without length.
+    ClipAdsr sanitized() const;
     bool isIdentity() const { return attack <= 0.0 && decay <= 0.0 && sustain >= 1.0f && release <= 0.0; }
 
     // Gain at clip-local beat `t` of a clip `len` beats long.
@@ -79,8 +89,10 @@ struct AudioClip {
     // Off => varispeed via pitchSemitones (above).
     bool warpEnabled = false;
     WarpMode warpMode = WarpMode::Complex;
-    double warpBeats = 0.0;              // full warped material length (beats) = last marker's beat
-    std::vector<WarpMarker> warpMarkers; // source↔beat anchors (≥2 when warped)
+    double warpBeats = 0.0; // full warped material length (beats) = last marker's beat
+    // source↔beat anchors (≥2 when warped). The clip's copies share them until one is written, so
+    // that an edit doesn't allocate them again for every clip of the track.
+    CowSlice<WarpMarker> warpMarkers;
     // Warp off keeps the markers (#310) so turning it back on restores them. They stay valid
     // only for the unwarped region they were made for: a split or trim with warp off moves
     // the region, and re-enabling then seeds fresh markers instead. -1 = no off-state stamp.
@@ -105,6 +117,9 @@ struct AudioClip {
         bool reversed = false;                     // direction was baked before mapped stretching
     };
     std::shared_ptr<const TempoWarp> tempoWarp;
+    // The tempo was just taken over by hand (specs/146) and the flat stretch is still being
+    // built: the mapped one plays on until it lands, off the new tempo but not silent.
+    bool playsMappedStretch() const { return !warpCache && tempoWarp; }
     const WarpCache* tempoWarpCache() const { return tempoWarp ? tempoWarp->cache.get() : nullptr; }
     // Time mapping keeps the clip's prior playback timebase while changing its
     // position on the musical ruler. A null map represents the original flat tempo.
@@ -128,7 +143,7 @@ struct AudioClip {
         double originalStartBeat, double flatBpm, double startSeconds, double endSeconds) const {
         return std::make_shared<const RetainedTiming>(RetainedTiming{std::move(map), originalStartBeat, flatBpm,
             startSeconds, endSeconds, sample.get(), sourceOffsetFrames, lengthFrames, pitchSemitones, warpEnabled,
-            warpPlayStart, warpPlayEnd, warpBeats, warpMarkers});
+            warpPlayStart, warpPlayEnd, warpBeats, warpMarkers.read()});
     }
     bool retainedGeometryChanged() const {
         const auto* t = retainedTiming.get();
@@ -136,7 +151,7 @@ struct AudioClip {
                         t->sourceOffsetFrames != sourceOffsetFrames || t->lengthFrames != lengthFrames ||
                         t->pitchSemitones != pitchSemitones || t->warpEnabled != warpEnabled ||
                         t->warpPlayStart != warpPlayStart || t->warpPlayEnd != warpPlayEnd ||
-                        t->warpBeats != warpBeats || t->markers != warpMarkers);
+                        t->warpBeats != warpBeats || t->markers != warpMarkers.read());
     }
     const std::shared_ptr<const class TempoMap>& warpTimingMap(
         const std::shared_ptr<const class TempoMap>& projectMap) const {
@@ -157,6 +172,9 @@ struct AudioClip {
     // The take this clip plays a section of (specs/067), 0 = none. Drives the take lanes'
     // highlight and flatten only; playback never looks at it.
     int32_t takeId = 0;
+    // The edited version an ARA plug-in on the track has of it (specs/155); shared with the parts
+    // split off the clip. Null: no such plug-in ever had it. Settled on publish (AraOps).
+    std::shared_ptr<dsp::AraVersion> ara;
     // The ends that join the clip meeting them (bit 1 head, bit 2 tail): take sections of one
     // recording, or a join that outlived its takes (flatten, delete). Kept while the clips
     // meet, silent or not, so deactivating a side does not lose it; the project saves it
@@ -225,6 +243,7 @@ struct AudioTake {
     // tempo's mapping when they were placed. A tempo change re-places both (placeTakesForTempo).
     double beatsPerFrame = 0.0;
     std::shared_ptr<const class TempoMap> tempoMap;
+    std::shared_ptr<dsp::AraVersion> ara; // the edits its sections have (specs/155)
     double beatAtFrame(double frame) const;
     double frameAtBeat(double beat) const;
 };
@@ -333,6 +352,14 @@ class Track {
     bool armed() const { return armed_.load(std::memory_order_relaxed); }
     bool cue() const { return cue_.load(std::memory_order_relaxed); }
 
+    // specs/153: what a mix, a take or live input sees. A track that is off keeps its solo, arm
+    // and monitor settings, and none of them acts until it is on again.
+    bool soloActs() const { return !off && solo(); }
+    bool armActs() const { return !off && armed(); }
+    bool monitorActs() const { return !off && monitor(); }
+    // Whether the track's own notes go out as MIDI: not while it is off or plays a frozen print.
+    bool sendsMidi() const { return !off && !(frozen() && frozenBuf); }
+
     // MIDI → CV (modular editor): the track's latest MIDI-derived control values,
     // updated from the post-FX note stream each block (see computeInstrumentMidi) and
     // read by MIDI→CV modulators. Transient (audio-thread state, not snapshot-copied).
@@ -365,6 +392,9 @@ class Track {
         std::array<bool, kCtlCount> outputControlSeen{}, outputControlStartSeen{};
         bool outputHasControls = false;
         bool outputStartHasControls = false;
+        // Audio thread: the track is off and what it held was released (specs/153). Shared by the track's
+        // versions and cleared while it is on, so a redo that brings an off version back releases again.
+        bool offReleased = false;
         // Audio thread: the instrument the track's controller lanes were last played to (specs/020);
         // another one (swapped in while playing) is sent every lane's held value once. Identity only.
         const void* laneCtlInstrument = nullptr;
@@ -479,6 +509,18 @@ class Track {
             if (!midiKey.mask) return;
             midiKey = {};
             touchMidiKey();
+            publishSounding({});
+        }
+        // The pitches midiKey holds, for the UI to draw (specs/151): bit = pitch % 64. Written by the
+        // audio thread only when the set changes; a reader may see one word a block older than the other.
+        std::array<std::atomic<uint64_t>, 2> sounding{};
+        std::array<uint64_t, 2> soundingBits() const {
+            return {sounding[0].load(std::memory_order_relaxed), sounding[1].load(std::memory_order_relaxed)};
+        }
+        void publishSounding(const std::array<uint64_t, 2>& now) {
+            for (size_t word = 0; word < sounding.size(); ++word)
+                if (sounding[word].load(std::memory_order_relaxed) != now[word])
+                    sounding[word].store(now[word], std::memory_order_relaxed);
         }
         bool midiKeyArrangement = false;
         void resetMidiOutput() {
@@ -726,6 +768,12 @@ class Track {
     bool pianoFold = false; // piano roll Fold (specs/045): the editor shows the folded rows
     bool editLink = false;  // group Link (specs/076): the app links the group's tracks for arming
                             // and clip edits; group tracks only, never read by the audio thread
+
+    // Deactivated tracks (specs/153). `active` is the track's own saved state; `off` is what the
+    // audio thread reads: this track or a group above it isn't active. Derived in publishRaw and
+    // never changed on a published track.
+    bool active = true;
+    bool off = false;
 
     // Stable across snapshots (voice/DSP state must survive structural edits).
     std::shared_ptr<Instrument> instrument; // instrument tracks

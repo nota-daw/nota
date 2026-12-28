@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The community theme registry's index.json (github.com/nota-daw/nota-themes-registry — its
 // README documents the format). The registry's CI validates every theme and publishes the
@@ -28,8 +28,8 @@ public sealed class ThemeRegistry : IThemeRegistry
     {
         Directory.CreateDirectory(root);
         var env = Environment.GetEnvironmentVariable("NOTA_THEME_REGISTRY");
-        _registry = new RegistryClient(indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env),
-                                       Path.Combine(root, "registry-index.json"), "theme registry", "Nota-ThemeStore", handler);
+        var source = indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env);
+        _registry = new RegistryClient(source, RegistryClient.CachePath(root, source), "theme registry", "Nota-ThemeStore", handler);
     }
 
     public async Task<IReadOnlyList<RegistryTheme>> FetchAsync(bool refresh = false, CancellationToken ct = default)

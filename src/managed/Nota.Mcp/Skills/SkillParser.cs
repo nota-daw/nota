@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Reads and checks a skill (specs/143 contracts/skill-format.md). The front matter is a small
 // YAML subset, read here without a YAML library (research R5): `key: scalar`, `key: [a, b]`,

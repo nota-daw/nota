@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // CustomMidiEffect, audio-thread side: adopt a new program (releasing the old one's notes),
 // run onTick and the note entries, place each send() now or in the queue, and keep track of

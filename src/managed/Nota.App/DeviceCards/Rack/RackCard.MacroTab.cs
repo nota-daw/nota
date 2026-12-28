@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the rack card's Macros tab (specs/040): the chosen macro's name
 // (double-click renames), value and response curve, and each of its targets with a range
@@ -140,13 +140,13 @@ internal sealed partial class RackCardView
         string RangeText(float lo, float hi) => $"{text(lo)} → {text(hi)}";
         var range = RcMono(RangeText(m.RangeMin, m.RangeMax), NotaPalette.TextSecondary, 7.5);
         range.HorizontalAlignment = HorizontalAlignment.Right;
-        bool grouped = false;
-        bar.Began += () => { if (!grouped) { BeginUndoGroup(); grouped = true; } };
-        bar.Committed += () => { if (grouped) { EndUndoGroup(); grouped = false; } };
+        var step = new RackDragStep(a, _ctx.History, checkpoint: false);   // each range set is a step of its own
+        bar.Began += step.Begin;
+        bar.Committed += () => RcCloseStep(step);
         bar.Changed += (lo, hi) =>
         {
             float l = (float)(min + lo * span), h = (float)(min + hi * span);
-            a.SetMappingRange(index, l, h);
+            step.Do(() => a.SetMappingRange(index, l, h));
             range.Text = RangeText(l, h);
             _ctx.InvokeRackParamRefreshers();
         };

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Track ◀ / ▶ on a controller select the previous / next track (specs/107 FR-006): the order
 // they walk is the track list as the user sees it — groups followed by their members, members

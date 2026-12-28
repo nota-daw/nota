@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Assistant with a model (specs/124 US2, US3). A turn: search the manual (098), put the best
 // sections in the system message (GroundedPrompt), send the chat as far as it fits

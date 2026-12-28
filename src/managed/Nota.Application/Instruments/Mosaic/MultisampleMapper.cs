@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Auto-multisample: a folder of "trombone_gb4.wav", "trombone_f_c3_rr2.wav",
 // "trombone_a2_rel.wav" … becomes Nota Mosaic programs, one per instrument.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the plugin and sample stores share: one static index.json per registry (on GitHub
 // Pages), cached on disk for a day and used as the offline fallback, and downloads that must
@@ -33,6 +33,13 @@ internal sealed class RegistryClient
         Http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
     }
 
+    /// <summary>Where a store keeps its cached index: a file per source (#1015). A store switched to
+    /// another registry never reads the previous one's entries, whichever Nota wrote them, and one
+    /// switched back still has its own copy. The single registry-index.json of an earlier Nota
+    /// doesn't say where it came from, so it is not read.</summary>
+    public static string CachePath(string root, string indexSource)
+        => Path.Combine(root, $"registry-index-{Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(indexSource)))[..16]}.json");
+
     public HttpClient Http { get; }
 
     /// <summary>The index JSON: the cache while it's fresh (unless <paramref name="refresh"/>),
@@ -47,8 +54,7 @@ internal sealed class RegistryClient
     {
         if (IsLocal(_indexSource, out var localPath))
             return new(await File.ReadAllTextAsync(localPath, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(localPath));
-        if (!refresh && File.Exists(_cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(_cachePath) < CacheFreshFor)
-            return new(ReadCache(), false, File.GetLastWriteTimeUtc(_cachePath));
+        if (!refresh && ReadCache(freshOnly: true) is { } fresh) return fresh;
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -61,37 +67,50 @@ internal sealed class RegistryClient
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested
                                   || e is JsonException)
         {
-            if (!File.Exists(_cachePath))
-                throw new StoreException(Loc.F("registry.client.couldnt_reach_the_check_your", _what), e);
-            return new(ReadCache(), true, File.GetLastWriteTimeUtc(_cachePath));
+            return ReadCache() is { } saved
+                ? saved with { Stale = true }
+                : throw new StoreException(Loc.F("registry.client.couldnt_reach_the_check_your", _what), e);
         }
     }
 
-    // A background renewal can overlap a fetch, and a file being read can't be replaced on Windows:
-    // the cached copy is read and written one at a time.
+    // A background renewal can overlap a fetch, and Windows refuses to replace a file anyone has open.
+    // Asking whether it exists or how old it is opens it too, so every touch of the cached copy is
+    // made under the gate, one at a time.
     private readonly object _cacheGate = new();
 
-    private string ReadCache()
+    /// <summary>The cached copy, <see cref="IndexFetch.Stale"/> when older than a day; null when there
+    /// is none, or with <paramref name="freshOnly"/> when it is that old.</summary>
+    private IndexFetch? ReadCache(bool freshOnly = false)
     {
-        lock (_cacheGate) return File.ReadAllText(_cachePath);
+        lock (_cacheGate)
+        {
+            if (!File.Exists(_cachePath)) return null;
+            var fetched = File.GetLastWriteTimeUtc(_cachePath);
+            bool stale = DateTime.UtcNow - fetched >= CacheFreshFor;
+            return stale && freshOnly ? null : new(File.ReadAllText(_cachePath), stale, fetched);
+        }
     }
 
+    // Another program (a virus scanner, the search indexer) can still hold the file for a moment. The
+    // list has been downloaded by then, so it is served, and the previous copy stays until the next fetch.
     private void SaveCache(string json)
     {
-        lock (_cacheGate) WriteAtomic(_cachePath, json);
+        lock (_cacheGate)
+        {
+            try { WriteAtomic(_cachePath, json); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>The index without the network: a local source, or the cached copy whatever its age
     /// (<see cref="IndexFetch.Stale"/> when older than a day). Null when there is none to read.</summary>
     public async Task<IndexFetch?> SavedIndexAsync(CancellationToken ct)
     {
-        bool local = IsLocal(_indexSource, out var path);
-        if (!local) path = _cachePath;
         try
         {
+            if (!IsLocal(_indexSource, out var path)) return ReadCache();
             if (!File.Exists(path)) return null;
-            var fetched = File.GetLastWriteTimeUtc(path);
-            return new(local ? await File.ReadAllTextAsync(path, ct).ConfigureAwait(false) : ReadCache(), !local && DateTime.UtcNow - fetched >= CacheFreshFor, fetched);
+            return new(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), false, File.GetLastWriteTimeUtc(path));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RecordPreview — what a MIDI take looks like while it records (#56, specs/017): the notes
 // held into it (read from the engine once per recording tick, so the arrangement, the Session

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // The controller's focus line and Nota's Session selection on the phone (src/lib/focus.ts,
 // specs/107 contracts/remote-focus.md). Run with `npm test`.
 import { test } from 'node:test';

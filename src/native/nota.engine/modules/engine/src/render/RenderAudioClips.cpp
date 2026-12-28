@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
@@ -15,6 +15,7 @@
 #include "render/RenderRoutingPlan.h"
 #include "core/TempoMap.h"
 #include "model/TimelineIndex.h"
+#include "nota/dsp/AraContracts.h"
 #include "core/EnginePrelude.h"
 
 #include <algorithm>
@@ -38,6 +39,23 @@ void EngineRuntime::renderAudioClipsRaw(
 
 void EngineRuntime::renderTrackAudioClipsRaw(
     const Track& t, float* dst, int32_t frames, double blockStart, double spb) {
+    // Clips an ARA plug-in plays give it their gain; it adds the sound in the device chain.
+    auto* player = araPlayerFor(t);
+    float* gain = player != nullptr ? player->beginClipGain(frames) : nullptr;
+    if (gain != nullptr) {
+        std::fill_n(dst, static_cast<size_t>(frames) * 2, 0.0f);
+        std::fill_n(gain, static_cast<size_t>(frames) * 2, 0.0f);
+        const bool onMap = transport_.hasTempoMap();
+        const double from = onMap ? transport_.playheadSamples() : blockStart;
+        for (const AudioClip& clip : t.clips.read()) {
+            if (araPlays(clip, *player)) mixAraClipGain(clip, gain, frames, from, spb, transport_);
+            else if (onMap)
+                mixAudioClip<true>(clip, dst, frames, from, spb, 1.0f, transport_);
+            else
+                mixAudioClip(clip, dst, frames, from, spb, 1.0f, transport_);
+        }
+        return;
+    }
     if (!t.timelineIndex || spb <= 0.0) {
         renderAudioClipsRaw(t.clips.read(), dst, frames, blockStart, spb);
         return;
@@ -260,7 +278,8 @@ void mixLoopedAudio(const AudioClip& clip, float* dst, int32_t frames, double bl
     const double sr = clock.sampleRate();
     const auto& loop = clip.loop->region;
     const double duration = clip.loop->duration;
-    const auto* cache = clock.hasTempoMap() ? clip.tempoWarpCache() : clip.warpCache.get();
+    const bool mappedStretch = clock.hasTempoMap() || clip.playsMappedStretch();
+    const auto* cache = mappedStretch ? clip.tempoWarpCache() : clip.warpCache.get();
     if (clip.warpEnabled && (!cache || cache->frames <= 0)) return;
     const auto* retained = clip.retainedTiming.get();
     const auto atBeat = [&](double beat) { return clock.hasTempoMap() ? clock.samplesAtBeat(beat) : beat * spb; };
@@ -274,7 +293,7 @@ void mixLoopedAudio(const AudioClip& clip, float* dst, int32_t frames, double bl
     const auto sourceFrame = [&](double beat) {
         const double progress = sourceSamples(beat);
         if (clip.warpEnabled) {
-            const bool reversed = clip.reversed != (clock.hasTempoMap() && clip.tempoWarp && clip.tempoWarp->reversed);
+            const bool reversed = clip.reversed != (mappedStretch && clip.tempoWarp && clip.tempoWarp->reversed);
             return reversed ? static_cast<double>(cache->frames - 1) - progress : progress;
         }
         const double ratio = source.sourceSampleRate / sr * clip.pitchRatio();
@@ -409,7 +428,7 @@ void EngineRuntime::mixAudioClip(const AudioClip& clip, float* dst, int32_t fram
     // at the device rate, so there is no realtime stretch here — just a memcpy-cheap
     // read (no per-clip-start priming spike). The clip's on-timeline length is the
     // cache's frame count (both are warpPlayLen×spb once rebuilt for the tempo).
-    const bool mappedCache = retained ? static_cast<bool>(timing->map) : mapped;
+    const bool mappedCache = retained ? static_cast<bool>(timing->map) : mapped || clip.playsMappedStretch();
     const WarpCache* readyCache;
     if (mappedCache) readyCache = clip.tempoWarpCache();
     else

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -46,6 +46,7 @@ class NOTA_ENGINE_CORE_API Engine {
     class GamepadIo;
     class History;
     class Diagnostics;
+    class Ara;
 
     struct Impl;
 
@@ -98,6 +99,9 @@ class NOTA_ENGINE_CORE_API Engine {
 
     Diagnostics diagnostics();
     const Diagnostics diagnostics() const;
+
+    Ara ara();
+    const Ara ara() const;
 
   private:
     friend struct engine::internal::EngineDirect;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // External file drags onto the Browser (specs/020, 138): read the local paths from Avalonia's
 // file list or, when a source has none (some Linux drag sources, #300), from its text or

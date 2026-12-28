@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Split (specs/125, US4, FR-018): cut the note under the pointer at a time — or, with "Every
 // note under the cut" (or ⇧), every note the cut crosses. A time on a note's edge or outside

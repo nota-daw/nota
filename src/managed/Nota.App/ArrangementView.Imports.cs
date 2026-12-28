@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio files being imported in the background (MainWindow.AudioImport). Until the decode
 // lands, the arrangement shows a placeholder clip whose waveform fills in block by block;
@@ -24,6 +24,21 @@ public sealed partial class ArrangementView
         public float[]? Peaks;
         public int PeakCount;
         public string Label = "";
+        /// <summary>How far a generation is (specs/152), drawn as a bar; null for an import, whose
+        /// waveform shows it.</summary>
+        public double? Progress;
+
+        /// <summary>The placeholders of a track, each with its progress bar along the bottom edge.</summary>
+        internal static void Draw(ArrangementView view, Avalonia.Media.DrawingContext ctx, int trackId, double bottom, System.Action<ClipVM> body)
+        {
+            foreach (var c in view.PendingClipsFor(trackId))
+            {
+                using (ctx.PushOpacity(0.5)) body(c);
+                if (c.Progress is not { } done) continue;
+                double x = view.BeatToX(c.StartBeat), w = view.BeatToX(c.StartBeat + c.LengthBeats) - x;
+                ctx.FillRectangle(NotaPalette.Accent, new Avalonia.Rect(x + 1, bottom - 6, System.Math.Max(0, (w - 2) * done), 3));
+            }
+        }
         /// <summary>The real clip is on the track (now warping): stop drawing the placeholder.</summary>
         public bool ClipPlaced;
     }
@@ -36,9 +51,9 @@ public sealed partial class ArrangementView
         Refresh();
     }
 
-    /// <summary>Repaint after the importer changed a pending entry (new peaks / label). Lanes
-    /// only — no engine read — so it's cheap enough for every decoded block.</summary>
-    internal void UpdatePendingImport() => _lanes.InvalidateVisual();
+    /// <summary>Repaint after a pending import (new peaks / label) or a clip's shape changed. Lanes
+    /// only — no engine read — so it's cheap enough for every decoded block and drag step.</summary>
+    internal void RepaintLanes() => _lanes.InvalidateVisual();
 
     internal void RemovePendingImport(PendingImport p)
     {
@@ -64,7 +79,7 @@ public sealed partial class ArrangementView
                 yield return new ClipVM
                 {
                     ClipIndex = -1, StartBeat = p.StartBeat, LengthBeats = p.LengthBeats,
-                    Peaks = p.Peaks, PeakCount = p.PeakCount, Name = p.Label,
+                    Peaks = p.Peaks, PeakCount = p.PeakCount, Name = p.Label, Progress = p.Progress,
                 };
     }
 }

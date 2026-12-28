@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota ships only ONNX Runtime's managed half (Microsoft.ML.OnnxRuntime.Managed); the native
 // library is downloaded with the first AI model (ModelStore) to keep the installer small. The

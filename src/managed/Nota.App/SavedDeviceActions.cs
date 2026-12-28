@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Saved custom devices from the main window (specs/127 T135, T137): the browser's Patch rows
 // get Export… / Import device… / Delete, the palette gets Import custom device…, and the

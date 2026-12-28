@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the Nota Arp editor (MIDI effect kind 0), almanac mockups 1a / 1b.
 // Two sizes share every value; the S / L toggle in the shell header flips the card (the
@@ -54,8 +54,7 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
 
     // Per-card editor state that survives rebuilds (tab + Groove lane) — UI only, not persisted.
     private sealed class Ui { public bool Groove; public int Lane; }
-    private static readonly Dictionary<(int, int), Ui> UiState = new();
-    private static Ui UiFor(int track, int mi) { if (!UiState.TryGetValue((track, mi), out var u)) UiState[(track, mi)] = u = new Ui(); return u; }
+    private static readonly CardState<Ui> UiState = new();
 
     public double Width => 700;
     public bool FullBleed => true;
@@ -116,12 +115,12 @@ internal sealed class ArpMidiBody : IMidiDeviceBody
         void End(int p) => automation.EndWrite(Nota.Engine.AutomationTarget.MidiEffectParameter, mi, p, "");
         void Learn(Control c, int p, string name) => MidiLearn.Bind(c, MidiTarget.MidiDeviceParam(track, mi, p), name);
 
-        var ui = UiFor(track, mi);
+        var ui = UiState.At(ctx.PlaceOf(mi));
         bool mini = ctx.MidiIsMini(mi, PView);
         var readouts = new List<Action>();
         void Refresh() { foreach (var r in readouts) r(); }
 
-        var grid = new ArpGrid(targetTrack, mi, ctx.Mixer) { Mini = mini, Groove = ui.Groove, LaneIndex = ui.Lane };
+        var grid = new ArpGrid(targetTrack, mi, ctx.Mixer, ctx.History) { Mini = mini, Groove = ui.Groove, LaneIndex = ui.Lane };
         grid.Edited += Refresh;
 
         // Segmented control bound to a param (value = index + off).

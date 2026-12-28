@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The device editor's Patch view (specs/127 T130, mockups/device-editor.html § Patch): a custom
 // device drawn as boxes and wires, in three columns. Left, the boxes this kind of device can

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // "What's new" — shown once after the first launch on a newer app version (see
 // MainWindow.OnOpenedWhatsNew). Lists the versions the user hasn't seen yet, newest

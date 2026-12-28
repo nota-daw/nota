@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Splitting a warped clip (#299, #259). The halves of a split, and what a range cut leaves,
 // play the very stretch the clip played before — a slice of it, not a fresh stretch — so the
@@ -48,6 +48,18 @@ internal static class WarpSplitTests
         yield return (cut && before < 1e-6 && after < 1e-6, $"warp range cut: what's left plays as before ({before:E1}, {after:E1})");
         yield return TimingBudget.Check(cut, ms < 100, $"warp range cut doesn't re-stretch ({ms} ms)");
 
+        // The halves share their markers until one is written: a change stays in the clip it is made in.
+        var kept = track.Clips.GetWarpMarkers(c);
+        var other = track.Clips.GetWarpMarkers(right);
+        track.Clips.SetWarpLength(right, 80);
+        bool alone = Same(track.Clips.GetWarpMarkers(c), kept) && !Same(track.Clips.GetWarpMarkers(right), other);
+        track.Clips.SetWarpMarkers(c, [0, Sr, Sr * 30.0], [0, 3, 64]);
+        alone &= track.Clips.GetWarpMarkers(c).Beats.Length == 3 && track.Clips.GetWarpMarkers(right).Beats[^1] == 80;
+        e.History.Undo();
+        e.History.Undo();
+        yield return (alone && Same(track.Clips.GetWarpMarkers(c), kept) && Same(track.Clips.GetWarpMarkers(right), other),
+            "after a split each half's warp markers are its own, and undo brings them back");
+
         // A beat that isn't a whole number of frames (123 BPM): split after split, each slice
         // still lines up with the original stretch instead of drifting a frame per split.
         using var f = new Nota.Engine.Engine();
@@ -66,6 +78,9 @@ internal static class WarpSplitTests
         for (int i = 0; i < fr.Length; i += 2) if (Math.Abs(fr[i] - fWhole[i]) > 1e-6) Console.WriteLine($"DBGD frame {i/2} beat {(i/2)/(Sr*60.0/123):F4} whole {fWhole[i]:F4} split {fr[i]:F4}");
         yield return (last >= 0 && drift < 1e-6, $"six warp splits at 123 BPM still play the clip's own audio (max diff {drift:E1})");
     }
+
+    private static bool Same((double[] Frames, double[] Beats) a, (double[] Frames, double[] Beats) b) =>
+        a.Frames.SequenceEqual(b.Frames) && a.Beats.SequenceEqual(b.Beats);
 
     // The first `beats` beats from the top, interleaved stereo.
     private static float[] Render(Nota.Engine.Engine e, double beats, double bpm = 120)

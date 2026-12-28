@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sample folders (spec 092, #346 / #268): the list's rules (no duplicate, no folder inside
 // another, one default, migration from the single Samples folder), the settings file

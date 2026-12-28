@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Presentation.Shell;
 using Xunit;
@@ -29,6 +29,33 @@ public class RenderTests
         await closing;
         Assert.False(gate.Suspended);
         Assert.Null(await gate.TryAcquireAsync(Ready));
+    }
+
+    // A plug-in starts on its clips only once it has loaded, so the analysis comes after the loads.
+    [Fact]
+    public async Task R1_WaitsForWorkThatStartsWhileSettling()
+    {
+        var gate = new RenderGate();
+        bool unfinished = false;
+        int settled = 0, finished = 0;
+        Task Settle() { if (settled++ == 0) unfinished = true; return Task.CompletedTask; }
+        async Task<bool> Finish()
+        {
+            Assert.False(gate.Suspended);
+            using (var free = await gate.TryAcquireAsync(Ready)) Assert.NotNull(free);
+            finished++;
+            unfinished = false;
+            return true;
+        }
+        using (var owner = await gate.TryAcquireAsync(Settle, () => unfinished, Finish))
+        {
+            Assert.NotNull(owner);
+            Assert.True(gate.Suspended);
+            Assert.Equal((2, 1), (settled, finished));
+        }
+        (settled, unfinished) = (0, false);
+        Assert.Null(await gate.TryAcquireAsync(Settle, () => unfinished, () => Task.FromResult(false)));
+        Assert.False(gate.Suspended);
     }
 
     [Theory]

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using Avalonia;
@@ -89,7 +89,7 @@ public partial class MainWindow
         {
             bool center = _placement == DetailPlacement.Center && !window._detailMaximized;
             int column = center ? MainColumn : 0, span = center ? 1 : 3;
-            foreach (var c in new Control[] { window.MixerSplitter, window.MixerPanel, window.DetailSplitter, window.DetailEdge, window.DetailPanel })
+            foreach (var c in new Control[] { window.MixerSplitter, window.MixerPanel, window.DetailSplitter, window.DetailEdge, window.DetailPanel, window.ControllerPanel, window.ControllerEdge })
             {
                 Grid.SetColumn(c, column);
                 Grid.SetColumnSpan(c, span);

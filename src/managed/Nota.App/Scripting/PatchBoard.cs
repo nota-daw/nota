@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Patch editor's board (specs/127 T073, mockup § 3): a dotted ground, the boxes, and the
 // wires between them — event wires dashed, value wires solid. Drag a box by its header to move

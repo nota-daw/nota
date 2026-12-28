@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // DeviceOps — instrument/effect chain CRUD, Aurora/Mosaic/Grain/Sampler, cloning.
 
@@ -89,6 +89,15 @@ static int32_t addBuiltinTrackOfKind(std::shared_ptr<Graph>& authoring, int32_t&
     track->instrument = std::move(inst);
     g->tracks.push_back(track);
     publishFn(g);
+    return id;
+}
+
+int32_t DeviceOps::addEmptyInstrumentTrack() {
+    auto g = std::make_shared<Graph>(*rt_.authoring_);
+    const int32_t id = rt_.nextTrackId_++;
+    auto track = std::make_shared<Track>(id, TrackType::Instrument);
+    g->tracks.push_back(track);
+    rt_.publish(std::move(g));
     return id;
 }
 
@@ -591,11 +600,21 @@ bool DeviceOps::setTrackInstrumentPlugin(int32_t trackId, int32_t catalogIndex) 
 }
 
 int32_t DeviceOps::addTrackEffectPlugin(int32_t trackId, int32_t catalogIndex) {
-    auto old = rt_.findTrackAuthoring(trackId);
-    if (!old) return -1;
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    auto dev = pluginhost::sharedPluginHost().createEffect(catalogIndex, sr, kMaxBlock);
-    if (!dev) return -1;
+    if (!rt_.findTrackAuthoring(trackId)) return -1;
+    return appendTrackEffect(trackId, pluginhost::sharedPluginHost().createEffect(catalogIndex, sr, kMaxBlock));
+}
+
+int32_t DeviceOps::addMissingTrackEffect(int32_t trackId, const std::string& identifier, const std::string& name) {
+    const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
+    if (!rt_.findTrackAuthoring(trackId)) return -1;
+    return appendTrackEffect(
+        trackId, pluginhost::sharedPluginHost().createMissingEffect(identifier, name, sr, kMaxBlock));
+}
+
+int32_t DeviceOps::appendTrackEffect(int32_t trackId, std::shared_ptr<dsp::Device> dev) {
+    auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || !dev) return -1;
     auto nt = rt_.cloneTrack(*old);
     nt->devices.push_back(dev);
     const int32_t idx = static_cast<int32_t>(nt->devices.size()) - 1;
@@ -768,6 +787,20 @@ bool DeviceOps::setTrackBuiltinInstrument(int32_t trackId, int32_t kind) {
 int64_t DeviceOps::trackInstrumentId(int32_t trackId) const {
     auto t = rt_.findTrackAuthoring(trackId);
     return t && t->instrument ? static_cast<int64_t>(t->instrument->uid()) : 0;
+}
+
+bool DeviceOps::clearTrackInstrument(int32_t trackId) {
+    auto old = rt_.findTrackAuthoring(trackId);
+    if (!old || old->type() != TrackType::Instrument || !old->instrument) return false;
+    // The old instrument survives in undo history, so only its window goes.
+    old->instrument->closeEditor();
+    auto nt = rt_.cloneTrack(*old);
+    nt->instrument.reset();
+    rt_.automation().dropInstrumentLanes(*nt); // its parameter lanes go with it
+    rt_.republishWithTrack(trackId, nt);
+    rt_.automation().dropInstrumentCvLinks(trackId); // so do the CV links aimed at its params
+    recomputePdc();
+    return true;
 }
 
 bool DeviceOps::replaceTrackInstrument(int32_t trackId, std::shared_ptr<Instrument> inst) {

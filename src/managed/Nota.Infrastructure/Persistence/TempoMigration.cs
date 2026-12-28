@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // specs/099: the #568 tempo track stored its own points (step / linear / cubic-Bezier
 // segments). Tempo is now the master track's Tempo automation lane, whose segments follow
 // the ordinary automation curve. This converts the old points into lane points that keep

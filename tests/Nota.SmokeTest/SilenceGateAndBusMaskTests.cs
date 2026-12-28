@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Thread-safe SilenceGate across built-in synths, idle-clock continuity
 // (Twin/Keys/Mosaic/Rhythm), RackInstrument/DrumRack/RackDevice recursive idle propagation,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The articulation map manager (specs/085, US5: T061–T063, T065). Three columns: the maps (the
 // library's, plus any a project track holds that the library doesn't), the open map's

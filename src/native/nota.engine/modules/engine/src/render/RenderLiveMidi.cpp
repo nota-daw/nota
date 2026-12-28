@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
@@ -562,7 +562,8 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
             int k = 0;
             while (k < liveExprCount_ &&
                    (liveExpr_[k].pitch != e.pitch || liveExpr_[k].expr != e.expr || liveExpr_[k].trackId != e.trackId ||
-                       liveExpr_[k].source != e.source || liveExpr_[k].channel != e.channel)) // per input (specs/086)
+                       liveExpr_[k].source != e.source || liveExpr_[k].channel != e.channel ||
+                       liveExpr_[k].outputChannel != e.outputChannel)) // per input (specs/086)
                 ++k;
             if (k < liveExprCount_) liveExpr_[k].velocity = e.velocity;
             else if (liveExprCount_ < kMaxLiveExpr)

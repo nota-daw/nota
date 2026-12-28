@@ -1,6 +1,6 @@
 using Nota.Application.Localization;
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-23): the index every keystroke searches. It is filled per source —
 // actions, tracks, devices, presets, Modular nodes (one provider each, CP-24) — so a plug-in

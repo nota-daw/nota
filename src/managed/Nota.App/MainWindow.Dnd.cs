@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Collections.Generic;
@@ -38,6 +38,7 @@ public partial class MainWindow
                 case BrowserItemKind.Sample:
                     // Decodes in the background; the track shows a filling placeholder meanwhile
                     // (and is selected there as soon as it exists).
+                    if (Generate.Drop(item.Path, trackId, beat)) break;
                     _ = ImportAudioInBackgroundAsync(item.Path, Insertion.TrackIsAudio(trackId) ? trackId : -1, beat);
                     break;
                 case BrowserItemKind.MidiFile:
@@ -74,6 +75,7 @@ public partial class MainWindow
                     if (instrumentTrack) { _vm.StatusText = Loc.T("main.dnd.drop_samples_onto_audio_slots"); break; }
                     if (Engine.Tracks.FindById(trackId) is { } dstTrack && Engine.Session.AddAudioFile(dstTrack, scene, item.Path) != 0)
                     {
+                        Generate.FitSlot(dstTrack, scene, item.Path);
                         _vm.StatusText = Loc.F("main.added_to_slot", item.Name);
                         landed = true;
                     }
@@ -160,7 +162,7 @@ public partial class MainWindow
         var s = new DeviceInsertService(Engine.Tracks, Engine.Mixer, Engine.History, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>(),
             App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), CustomDevices.CustomDeviceUi.Saved);
         s.InstrumentAdded += OnInstrumentAdded;   // "Add track ▸ Recent" (MainWindow.Recent.cs)
-        s.InstrumentPresetApplied += RecordTrackInstrument; s.SoundFonts.Imported += MosaicInstrumentCard.SetImportReport;
+        s.InstrumentPresetApplied += RecordTrackInstrument; s.SoundFonts.Imported += (track, report) => MosaicInstrumentCard.SetImportReport(Engine.ProjectGeneration, track, report);
         return s;
     }
 
@@ -195,18 +197,8 @@ public partial class MainWindow
         if (_modular?.IsVisible == true) _modular.Refresh();
         if (revealDevices && r.ShowDevices && t > 0) ShowDevices(t);
         else _deviceChain?.Refresh();
-        if (r.PluginAdded is { } pa && _vm.Settings.Current.OpenPluginWindowOnInsert) OpenAddedPluginWindow(pa.TrackId, pa.DeviceIndex);
+        if (r.PluginAdded is { } pa) _ara.ShowAdded(pa.TrackId, pa.DeviceIndex);
     }
-
-    // A plug-in the user just added opens its window (#250). One without an editor, or whose
-    // window fails, just stays closed: the card's Open editor reports the failure if asked.
-    private void OpenAddedPluginWindow(int trackId, int deviceIndex)
-    {
-        try { Engine.Tracks.FindById(trackId)?.Devices.OpenPluginEditor(deviceIndex); }
-        catch { /* no editor: nothing to open */ }
-    }
-
-    private bool TrackIsAudio(int trackId) => Insertion.TrackIsAudio(trackId);
 
     // Refresh the device panel after an in-place instrument swap, but only when it's already
     // open on that track (never force it open). The old instrument's preset label is dropped

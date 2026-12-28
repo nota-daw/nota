@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Lens body (device kind 22, analyzer), a build of the
 // "Nota Lens" mockup (700 × 260) on the #531 card layout: one large graph behind Spectrum / Scope /
@@ -195,8 +195,11 @@ internal sealed class LensDeviceBody : IDeviceBody
         var scopeView = new LensScopeView(data);
         var waterfall = new LensWaterfallView(data);
 
-        scopeView.TrigLevelChanged += v => { SetP(TrigLevelP, (float)(v * 0.5 + 0.5)); foreach (var a in readouts) a(); };
-        scopeView.CursorChanged += (which, v) => { SetP(which == 0 ? CursorAP : CursorBP, (float)v); foreach (var a in readouts) a(); };
+        int[] handles = [TrigLevelP, CursorAP, CursorBP];
+        scopeView.GestureBegin += h => Begin(handles[h]);
+        scopeView.GestureEnd += h => End(handles[h]);
+        scopeView.TrigLevelChanged += v => { Raw(TrigLevelP, (float)(v * 0.5 + 0.5)); foreach (var a in readouts) a(); };
+        scopeView.CursorChanged += (which, v) => { Raw(which == 0 ? CursorAP : CursorBP, (float)v); foreach (var a in readouts) a(); };
 
         // ---- centre tabs --------------------------------------------------------------
         var curve = new float[LensData.Curve];
@@ -487,7 +490,7 @@ internal sealed class LensDeviceBody : IDeviceBody
                     double every = PersistS() / Math.Max(1, TraceCount());
                     if (ghostAcc >= every) { ghostAcc = 0; data.PushGhost(PersistS(), TraceCount()); }
                 }
-                else data.Ghosts.Clear();
+                else data.ClearGhosts();
                 scopeView.GhostLife = PersistS();
                 scopeView.Tick();
             }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which Arrangement rows draw their automation lane over the clips (specs/138, #456). The
 // toolbar's Automation toggle is "all"; a track's header key flips that one track against it,

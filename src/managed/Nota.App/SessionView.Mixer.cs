@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session view — the mixer under each column, in three sections the toolbar shows or hides:
 // I/O (input, monitor, output), Sends (one row per return bus) and Mixer (pan, volume,
@@ -113,6 +113,7 @@ public sealed partial class SessionView
         int n = _engine.Tracks.Count;
         for (int i = 0; i < n; i++)
             if (_engine.Tracks.TryGetSnapshot(i, out var t)) _mixInfo[t.Id] = t;
+        _mixInfo[0] = default(TrackSnapshot) with { Volume = GetMasterVolume?.Invoke() ?? 1f };   // the Master column's id
         // Arming elsewhere (the docked Mixer, a track header) must also make an empty slot
         // record: the cells read _armed, and they tick after this.
         foreach (var c in _cols)
@@ -187,21 +188,18 @@ public sealed partial class SessionView
 
             double vol0 = hasTrack ? ti.Volume : GetMasterVolume?.Invoke() ?? 1f;
             static string DbText(double v) => v <= 1e-4 ? "−∞" : NotaNum.Db(AudioMath.LinToDb(v), signed: true);
-            var vol = new MiniFader(vol0, 1.5) { Default = 1.0, Text = DbText };
+            var vol = new MiniFader(vol0) { Volume = true, Default = 1.0, Text = DbText };
             var volUndo = new MixGesture(_engine.Mixer, hasTrack ? MixGestureTarget.Volume(c.TrackId) : MixGestureTarget.Master);
             vol.GestureBegin += volUndo.Begin;
             vol.GestureEnd += volUndo.End;
             Action<double> setVol = v =>
             {
-                if (hasTrack)
-                {
-                    if (track is { IsAvailable: true }) track.SetVolume((float)v);
-                }
-                else SetMasterVolume?.Invoke((float)v);
+                if (!hasTrack) SetMasterVolume?.Invoke((float)v);
+                else if (track is { IsAvailable: true }) track.SetVolume((float)v);
             };
             vol.ValueChanged += v => volUndo.Change(v, setVol);
             ValueEntry.Attach(vol, vol.EntryField(Loc.T("common.volume"), DbText));
-            if (hasTrack) follow.Add(t => { if (!vol.Dragging && Math.Abs(vol.Value - t.Volume) > 1e-3) vol.Value = t.Volume; });
+            follow.Add(t => { if (!vol.Dragging && FaderScale.Moved(vol.Value, t.Volume)) vol.Value = t.Volume; });
 
             var mL = new MeterLine(); var mR = new MeterLine();
             var meters = new StackPanel { Height = MeterRowH, Spacing = 1, Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center, Children = { mL, mR } };

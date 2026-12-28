@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 namespace Nota.Mcp;
 
@@ -111,6 +111,9 @@ public interface IProjectVersionsAccess
 public interface IProjectKeyAccess
 {
     int KeyCode { get; set; }
+
+    /// <summary>The time signature the project starts with, for a project without signature changes.</summary>
+    (int Numerator, int Denominator) TimeSignature => (4, 4);
 }
 
 /// <summary>Facade over the app's colour themes for the theme tools (spec 087): list, read,

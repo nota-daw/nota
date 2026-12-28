@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What this run actually draws with (spec 121, FR-012, research R9), for the Preferences "In use"
 // line. The saved choice is only a wish: a method that can't start falls through to the next, so

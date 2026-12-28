@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — realtime render core: poll, block render, offline bounce, command/live-MIDI drain, per-track raw renderers, mixer processBlock, metronome & test tone. RT-hot; do not add allocations.
 
@@ -44,6 +44,12 @@ bool EngineRuntime::sessionMidiMonitoring(const Track& t) const {
         if (const SessionLaneSlots* ls = laneSlotsHist_.live())
             for (SessionPlayer* lp : ls->player) monitoring = monitoring || lp == &sp;
     return monitoring;
+}
+
+// A track plays live over its Session clip as it does over the Arrangement (#1405); a slot
+// being recorded hears its input even when the track isn't armed.
+bool EngineRuntime::sessionTakesLiveEvent(const Track& t, const MidiEvent& e) const {
+    return takesLiveEvent(t, e) || (e.trackId < 0 && passesMidiInput(t, e) && sessionMidiMonitoring(t));
 }
 
 // The playing Session slot's own post-FX MIDI for this block (looped, on its own loop clock):
@@ -118,10 +124,10 @@ int EngineRuntime::computeSessionMidi(Track& t, MidiEv* evs, int32_t frames, dou
             clipCtlEvents(s.midi, cs, ce, 0.0, frames, spb, false, xev, xn, kMaxBlockExpr, nullptr, 0, 0, &ctlSkip);
         }
 
-    // Live monitoring while overdub-recording into this slot (M5-4).
-    const bool monitoring = sessionMidiMonitoring(t);
+    // Live notes over the clip, as in the arrangement, or while recording into this slot (M5-4).
     // A phone plays only its own track.
-    n = liveNotesFor(t, monitoring, monitoring, monitoring && t.armed(), evs, n);
+    const bool takes = t.armed() || t.id() == auditionTrackId_.load(std::memory_order_relaxed);
+    n = liveNotesFor(t, takes || sessionMidiMonitoring(t), true, takes, evs, n);
 
     std::sort(evs, evs + n, midiEvLess);
 
@@ -148,20 +154,23 @@ void EngineRuntime::renderSessionSlotRaw(
     Instrument* inst = t.instrument.get();
     auto& sp = *t.sessionPlayer;
     const int32_t slot = sp.playing.load(std::memory_order_relaxed);
-    if (!inst || slot < 0 || slot >= static_cast<int32_t>(t.sessionSlots.size())) return;
+    if (slot < 0 || slot >= static_cast<int32_t>(t.sessionSlots.size())) return;
     const SessionSlot& s = t.sessionSlots[static_cast<size_t>(slot)];
     if (!s.hasClip) return;
 
     const double L = s.lengthBeats > 0 ? s.lengthBeats : 4.0;
     const double p = sp.localBeats;
-    const double db = frames / spb;
+    const double db = spb > 0.0 ? frames / spb : 0.0;
+    if (!inst) {
+        sp.localBeats = p + db;
+        return;
+    }
 
     MidiEv evs[1024];
     int n = 0;
     ExprEv xev[kMaxBlockExpr];
     int xn = 0;
     const ArticulationTable* artTable = t.articulationTable.get();
-    const bool monitoring = sessionMidiMonitoring(t);
     if (g) gatherMergedMidi(g, t, evs, n, xev, xn, blockStart, spb, true);
     else {
         n = computeSessionMidi(t, evs, frames, spb, xev, xn);
@@ -191,15 +200,15 @@ void EngineRuntime::renderSessionSlotRaw(
         an = scheduleArticulationReleases(sp.articulationReleases, frames, aev, kMaxBlockArt);
     }
     playEvents(*inst, dst, frames, evs, n, xev, xn, aev, an, p, spb, true, [&] { // the slot's own loop clock
-        if (g || !monitoring) return;
+        if (g) return;
         if (t.liveHeld) t.liveHeld->takePedalReleases([&](int cc) { deliverExpr(*inst, -1, kCtlDimBase + cc, 0.0f); });
         for (int i = 0; i < liveExprCount_; ++i) {
             const MidiEvent& e = liveExpr_[i];
-            if (!((e.trackId < 0 && passesMidiInput(t, e)) || e.trackId == t.id())) continue;
+            if (!sessionTakesLiveEvent(t, e)) continue;
             if (t.liveHeld && e.trackId < 0 &&
                 !t.liveHeld->notePedal(e.expr - kCtlDimBase, e.source, e.channel, e.velocity >= 0.5f))
                 continue; // another input still holds this pedal down
-            deliverExpr(*inst, e.pitch, e.expr, e.velocity);
+            deliverExpr(*inst, e.pitch, e.expr, e.velocity, e.outputChannel);
         }
     });
     sp.localBeats = p + db;

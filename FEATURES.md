@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.63.1** (plus changes in development on `main`). This document describes what is
+**0.64.1** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -77,8 +77,12 @@ plug-ins, groups and returns sleep until they have something to play.
   curved segments for smooth ramps, two points on one beat for an instant change, marquee,
   copy/paste, undo. BPM scale with an editable range; 20–300 BPM. Playback, grid, metronome,
   MIDI, warped audio, freeze, bounce and export follow it; unwarped audio keeps its time.
-  While automated, the transport BPM field shows the tempo under the playhead (read-only).
+  While automated, the transport BPM field shows the tempo under the playhead. Changing it by
+  hand takes the tempo over until **Re-enable automation**, or, with automation record on
+  during playback, writes the move into the lane.
   Projects from the earlier tempo track open with the same timing.
+  Without a Tempo lane a BPM change follows the same rule: MIDI and warped clips keep their
+  beats, audio with Warp off keeps its place in time.
   Ctrl-drag a beat or bar in the master Tempo lane to align the grid to audio without
   moving or stretching it. MIDI follows the mapped grid, and the edit undoes in one step.
 
@@ -124,7 +128,7 @@ plug-ins, groups and returns sleep until they have something to play.
   - **Show playhead** (P, View menu, or the arrow the ruler shows when it is off screen) —
     scrolls the arrangement to the playhead without moving it.
   - **Launch quantize** (Q): None … 1/16 … 4 Bars — applied when launching slots and
-    scenes in Session.
+    scenes in Session, and when a Session audio take starts recording.
   - **Position**: clicking the readout toggles bars ↔ time (mm:ss.ms).
   - **DSP meter**: the share of each audio buffer the engine needs; its tooltip adds the
     CPU used by the whole Nota process, in the system monitor's scale.
@@ -191,7 +195,10 @@ own window — see
   after it move right, clips crossing it are cut (Edit menu and the range's right-click menu).
   An **Overview** strip above the ruler shows the whole project in miniature with the
   visible span as a window over it — drag it to scroll, drag its edges (or drag vertically)
-  to zoom, double-click to fit the project.
+  to zoom, double-click to fit the project. Ctrl+wheel (⌘+wheel on macOS) zooms toward the
+  pointer over the lanes and over every row above them: Overview, Sections, time signature and
+  ruler. A drag from empty lane space, or from the empty area below the last track, selects the
+  clips it crosses; with ⇧ it selects a time range.
   Command+Option (Ctrl+Alt on Windows and Linux) plus the mouse wheel resizes a track
   when the pointer is over its header, or scales all tracks elsewhere in Arrangement.
   - **Sections** — a lane between the Overview and the ruler names spans of the song
@@ -367,6 +374,13 @@ own window — see
   selected tracks, and right-clicking the selection groups, colours or freezes them all —
   each as one undo step. Copying, duplicating or deleting a group takes its tracks along;
   pasted tracks land after the selected track, in its group.
+- **Deactivate tracks**: a track that is off isn't processed, adds no latency, and its hosted
+  plug-ins (inside racks too) are unloaded from memory; they load again in the background, with
+  their settings, when it is on. Audio, instrument and group tracks, a group with everything in
+  it, one track or a selection as one undo step: **Deactivate track** in the header menu (also in
+  Session), or `0` after clicking a header. Off tracks are greyed out in the Arrangement, Mixer,
+  Session and device panel, with a power icon beside the name that brings them back. Mute, solo,
+  arm and all settings are kept; saved with the project.
 - **Per track**: volume, pan (bipolar bar), mute, solo, arm (ready to record). Mute and Solo
   are mutually exclusive: Solo temporarily overrides Mute and restores it when switched off,
   and switching Mute on cancels Solo. A click on arm
@@ -383,10 +397,18 @@ own window — see
   or pops out into its own window for a second screen — the panel's pop-out button, the
   window's dock button or **View → Mixer in its own window** switch it; the window is as wide
   as its strips and closes with Escape. Whether it is shown, where and how tall come back on
-  the next launch. Strips fit the height they get: I/O rows hide first, then sends, then the
-  fader shortens; the footer's **Sends** / **I/O** toggles show a hidden section anyway (the
-  strips then scroll). Faders, pan and M / S / Arm follow changes made anywhere else. The
+  the next launch. Strips fit the height they get: the devices hide first, then I/O rows, then
+  sends, then the fader shortens; the footer's **Sends** / **I/O** / **Devices** toggles show a hidden section anyway (the
+  strips then scroll). Faders, pan and M / S / Arm follow changes made anywhere else. Volume
+  faders share one scale in every view, with room for the levels below −20 dB. The
   selected track's strip is outlined and scrolled into view.
+  - **Devices**: between the pan control and the fader, each track and return strip lists
+    its MIDI effects, instrument and audio effects in signal-flow order, with a switch per
+    bypassable device — bypassing dims the row and follows the Devices panel and MCP.
+    Double-click a row to open the device (a plug-in editor, or the Devices panel with the
+    built-in selected); the dashed **Add device** slot opens the Devices panel to add one.
+    The section scrolls inside the strip, the fader never moves; Compact strips
+    show the first audio effect (or a dashed slot when there are none).
   - **Groups**: a bar with the group's name in its colour spans the group's strips, one bar
     row per nesting level. The triangle on a group strip folds it — in the Mixer and the
     Arrangement at once; the bar shows how many strips are hidden (**Drums +3**) and dots on
@@ -755,9 +777,19 @@ own window — see
     Hosted instruments can receive MPE, single-channel pitch bend or a mapped MIDI CC;
     manual vibrato with no stored route plays as standard MIDI pitch bend (channel 1,
     ±2 semitones).
+- **On-screen controller**: a MIDI controller in the main window or in its own window (toolbar,
+  View → Controller, View → Controller in its own window). Keys, the project's scale or chords, played with the mouse, several
+  fingers or the computer keyboard, with velocity, octave and key letters; held and sounding notes
+  light up. Sixteen pads with a drum rack's names, pitch and mod wheels and sustain, recorded into
+  the take. A 128 × 48 LED display of the shown device and eight knobs with its pages, the same as
+  Nota Remote and hardware controllers show; the knobs take MIDI Learn, typed values and undo as on
+  the device's card. Track, device and page steppers, **Follow** (select together with Nota), and
+  the transport with position, tempo, tap, undo and redo. Parts that do not fit move into tabs, down to
+  340 × 190; the size, place and tab are remembered. While it is shown, typed notes play its track.
 - **Nota Remote — a phone as a controller**: **Remote** in the top bar (View → Connect
   Phone…) shows a QR code; the phone opens a PWA with pads, keys in the project's scale with
-  chords, an XY pad with tilt, the mixer, macros and the Session grid — over Wi-Fi or a USB
+  chords, an XY pad with tilt, named MIDI CC sliders (channels 1-16),
+  a loaded-map picker to assign articulations to selected piano-roll notes, the mixer, macros and the Session grid — over Wi-Fi or a USB
   cable, nothing to install. Pairing by a rotating four-digit code, trusted phones and
   permissions (play only / play and control) in **Settings → Remote**. Phone notes record like
   the computer keyboard's; knobs and XY axes map through MIDI Learn (XY and tilt per track);
@@ -900,9 +932,12 @@ own window — see
 - **ADSR per audio clip**: attack, decay, sustain and release shape the clip's level in
   played time. Every audio clip in the arrangement carries three handles, shown on hover or
   selection — attack and release squares at the top corners, a decay/sustain dot — and the
-  clip editor has an ADSR tab with the same handles over the waveform plus ATTACK / DECAY /
-  SUSTAIN / RELEASE sliders. The waveform is drawn shaped the way it sounds. By default the
+  clip editor has the same handles over the waveform, with **ADSR** picked in the envelope list,
+  plus Attack / Decay / Sustain / Release sliders. The waveform is drawn the way it sounds, ADSR
+  and Volume envelope included, live while you drag, with the untouched sample pale behind it. By default the
   sample plays its full length at full level; double-click a handle to reset its stage.
+  ⌥-drag a stage's line to bend it into a curve, or set **Curve** beside its slider in the
+  side panel; double-click the curve to straighten it.
   Editing in either place updates the other, each edit is one undo step, split keeps the
   attack on the left piece and the release on the right, and — unless Settings → Editing →
   **Fade audio clips when splitting** is off — also writes a 4 ms fade at the cut (release on
@@ -924,6 +959,17 @@ own window — see
   sample; the original clip is switched off. One undo step; runs locally (about a third of the
   clip's length on Apple Silicon) behind a progress dialog with Cancel; clips up to 10 minutes.
   The first use offers to download the model.
+- **Generate audio** (#1527, specs/152; toolbar key, View → Generate audio, palette) — a panel on the
+  right that makes a **Loop**, a **Melody** or a **Vocal** from a description with an AI model on this
+  computer. Length in bars (1–8, vocals 8–32) or the selection; tempo and key from the project or
+  its own; 1, 2 or 4 variations; lyrics with section marks and a language for vocals.
+  **Suggestions** add words by group, with 107 genres to search. Each result is cut to whole bars
+  from a downbeat, checked for its real tempo (half and double time too) and warped with ordinary markers
+  on the bar lines; the notes of melodies and vocals are checked against the key and transposed
+  only when they clearly do not fit. **Voice only** separates the voice with htdemucs. A
+  placeholder shows progress, Cancel leaves the project as it was, and the first variation lands as one
+  undo step. The others play in time with the project, replace it, or drag to a track or Session slot.
+  Files go to the Generated folder of the samples folder, each with how it was made beside it.
 - **Warp / time-stretch**: **Complex** and **Complex Pro** modes (the latter with formant
   preservation, correct even when the sample rate and the device rate differ), plus
   transient detection. Trim brackets, warp markers and envelope points snap to the clip
@@ -944,7 +990,22 @@ own window — see
   (a warp marker in Sample, an envelope point in Envelope), **Line** (a Line / Curve / Steps
   ramp on the envelope; from a clip edge on Volume it is a fade), **Erase** (envelope points
   and warp markers) and **Split** (splits an arrangement clip at the click). Envelope
-  segments bend by dragging the line between two points.
+  segments bend by dragging the line between two points. A point, bend or Line is heard
+  while you drag it, in MIDI clip envelopes too, and the held point shows its value.
+  In both editors several points are selected with a frame, ⇧-click or ⌘-click and move
+  together, by dragging or with the arrow keys; the group stops as a whole at the clip's edges
+  and the value range. The frame's handles stretch time, scale values (a volume in dB or
+  linearly) and tilt, and the side panel's **Transform** section does the same by typed or dragged
+  amounts around a chosen anchor, with Reverse time and Flip values. ⇧-drag selects a stretch of
+  time: it moves up or down, transforms or resets (**Reset range**) while the line outside stays.
+  Points and stretches of time are cut, copied, pasted (replacing, or between the points that
+  are there) and duplicated, also between clips and kinds of envelope.
+  A **Shapes** section puts in a ramp, sine, triangle, square or ADSR, repeated and between chosen
+  values, with a preview, in place of the points there or combined with them.
+  **Clean up** smooths and thins an envelope with too many points, with a preview and a count.
+  All of it is in the command palette too, and can be given keys.
+  A **Points** section reads and sets their position, value, line (straight, curve, step) and bend.
+  **Reset** clears one envelope, or all of the clip's, an audio clip's ADSR included.
 - **Changing the sample rate** does not break third-party plugins or warped clips — the
   caches are rebuilt once when the rate changes.
 
@@ -957,6 +1018,9 @@ own window — see
   device parameter. A return's lane (Volume, Pan or a
   device on its chain) is edited in its footer row. The Master row's lane drives the master's
   Volume, Tempo, Pan or a parameter of a device on the master chain.
+- **Move a selected automation range**: drag inside a ⇧-dragged range to raise or lower all
+  its values together, heard as you drag (⇧ fine, Escape cancels, stepped parameters by
+  whole levels).
 - **MIDI controller automation** (#69) — on an instrument track the target picker's **MIDI
   controllers** submenu offers Sustain, Mod wheel, Pitch wheel, Channel pressure, Expression,
   Breath and every other CC; the lane sends that controller to the instrument (built-in or
@@ -1002,8 +1066,12 @@ own window — see
   light up, and a click plus a move on the controller creates the binding. Mappable
   targets cover every built-in instrument, effect and MIDI FX parameter (switches, ADSR
   and filter included), track volume/pan/mute/solo, the master, the transport, rack
-  macros, and chain and Drum Rack pad mute/solo. The **Map** tab in the browser exposes
-  range, inversion and deletion. Saved with the project.
+  macros, and chain and Drum Rack pad mute/solo. Saved with the project.
+  - **The Map tab** in the browser (specs/154) lists the mappings under the transport and master,
+    each track in its colour, the Session, user tools and any missing track. A row shows the source
+    with an icon for its type, the parameter and its device; names and colours follow the project.
+    The output range is a two-ended bar whose slope shows the direction, with percentages to drag
+    or type, **Invert** and delete. It adapts to the browser's width down to the smallest.
   - **Session launch buttons** (#601, specs/108) — each slot's launch button (an empty slot's
     stop / record button) and each scene's launch button are learnable, so a pad or a button
     launches that clip or scene with the Session view showing or not. A pad does what a click
@@ -1450,13 +1518,22 @@ audio effects after it keep running and keep their settings; saved with the proj
   Damping line) / EQ · Mod (the tail EQ on the shared filter graph) / Mix (a clickable
   signal-flow diagram) views with their knobs beside them and a right panel that follows them
   over Dry, Dry/Wet and Output.
-- **Nota Prism** (21) — in two sizes (L 700 / S 260, S·L toggle; S is the spectrum over Amount, Dry/wet, Output) — three-band dynamics (multiband compressor / expander): Linkwitz-Riley
-  crossovers dragged on a live input/output spectrum, 3 / 2 / 1-band modes; per band a
-  compressor above one threshold (ratio to ∞:1, knee) and an expander or upward compressor
-  below another (limited by Floor), each with its own attack/release (auto release above), plus
-  band gain and solo. Amount scales every ratio; Peak/RMS detection, lookahead (PDC), a
-  band-split external sidechain with Listen, auto makeup, Mix, output gain and a −0.3 dBFS soft
-  clip. Transfer curve with drag handles, detector-envelope trace, per-band GR meters.
+- **Nota Prism** (21) — multiband dynamics in two sizes (L 700 / S 260). The Dynamics
+  page pairs draggable Linkwitz-Riley crossovers and crossover knobs above High, Mid and
+  Low rows with per-band bypass switches, solo, inline rotary ratio and gain knobs,
+  non-overlapping threshold handles (plus middle-window dual-threshold drag), paired
+  stereo L/R (or M/S) output bars with input markers, gain-change meters and Delta
+  audition. One, two or three bands. Each compresses above a threshold (up to ∞:1) and
+  expands or lifts quiet sounds below another, with a knee, a gain limit and separate
+  attack and release times. Band detail, Time and Spectrum show the transfer curve,
+  detector envelope and full spectrum with live band-activity tints. Depth, Time, Upward
+  and Downward macros, input trim, Dry/wet, output gain with optional Depth scaling,
+  horizontal stereo output meter, auto makeup and 2× oversampled −0.3 dBFS soft
+  clipping. Smooth decoupled Peak/OTT/RMS detection, auto release, sliding-window
+  lookahead (PDC), Stereo Link (0–100%), Mid/Side with Low-Side upward suppression,
+  Feedback mode, and band-split external sidechain with Listen. 29 factory presets
+  including **OTT**, **Upward Squash**, and mixing/mastering presets for buses, vocals,
+  drums, bass, guitars, synths and keys.
 - **Nota Lens** (22) — in three sizes (L 700 / S 260 / XL, S·L·XL toggle; S is the spectrum over Smooth, Decay, Tilt, Floor) — analyzer: spectrum, triggered oscilloscope and waterfall in one card,
   passing the audio through untouched. *Spectrum*: FFT 512–16384, Hann / Blackman-Harris /
   flat-top window, frame averaging, fractional-octave smoothing, fall time, pink tilt, peak
@@ -1514,6 +1591,15 @@ audio effects after it keep running and keep their settings; saved with the proj
   and Filters tabs) in the centre, and three-channel Levels, meters, Limiter and Output on
   the right. Includes 18 factory presets, hardware controller pages and generic MCP device
   controls.
+- **Nota Transient** (31) — in two sizes (L 700 / S 260, S·L toggle; S is the Shape graph over
+  Attack, Sustain, Gain, Dry/wet) — a transient shaper with no threshold, the same at any level:
+  Attack and Sustain −100…+100 %, detector Speed, Rise and Release, and Lookahead (20 ms,
+  reported as latency for PDC) so the attack change is in on a hit's first sample. Focus Full /
+  Low / High around Split; a sidechain key (this track, another track or one pad / chain /
+  voice of it) through a 12 / 24 dB high-pass, with Listen; Clip, Gain, Dry/wet. Tabs: Shape
+  (the input with the gain change drawn over it, Attack and Sustain beside it, most boost / most
+  cut) / Key (the key's spectrum under a draggable high-pass). 16 factory presets; MCP
+  `get_device_state`, `set_device_params`, `set_device_sidechain`.
 - **Nota Vocoder** (26) — in two sizes (L 700 / S 260, S·L toggle; S is the band graph over Bands, Formant, Dry/wet, Gain) — a channel vocoder: the track it sits on is the voice (modulator, Mod gain,
   key meter); the carrier is an internal Saw (at a Pitch, C0–C7 — a robot voice by default), Noise,
   or another track picked on the card with its colour (Pre / Post tap; keeps feeding while muted),
@@ -1643,6 +1729,15 @@ audio effects after it keep running and keep their settings; saved with the proj
   one that couldn't load keeps its saved settings and offers **Try again**. A plugin Nota stopped
   while loading is named at the next start and comes up as "couldn't load" in projects until
   tried again.
+- **ARA2** (VST3, #668): a plug-in that supports it works on a track's audio clips directly. **Edit in** in
+  an audio clip's menu, or adding it to the track, gives it all of the track's clips. Its card has the
+  size **ARA2** with the plug-in's own editor inside; one too tall for the card opens in a panel above the
+  chain, and either can move to its own window. Edits follow clips that are moved, trimmed, split, looped,
+  copied or warped, and are saved with the project. Clips show the analysis and play as recorded until it
+  is done; export, freeze and bounce wait for it. **Convert** puts the plug-in's notes on a new MIDI track.
+  One such plug-in per track has the clips; another works as an ordinary effect.
+- **Effect plug-ins that aren't installed** keep their place and settings in the project, and load with
+  **Try again** once they are installed and scanned.
 - **Scanning** and a catalogue of installed plugins (a separate `nota-scanworker`), per-format
   scan paths in Settings — the system's standard VST3 and VST2 folders (including `VST_PATH`
   for VST2) plus Nota's `<data>/plugins/VST3` and `<data>/plugins/VST2` folders listed as
@@ -1668,6 +1763,9 @@ audio effects after it keep running and keep their settings; saved with the proj
   **basic-pitch** (Convert to MIDI, Apache-2.0), plus the **ONNX Runtime** 1.23.2 library they
   run on, which comes with the first model and goes with the last. Every asset is pinned to a
   URL, size and sha256 in the app; models install into Nota's data folder and run offline.
+  For Generate audio there are **ACE Music V1 Flash** (its own terms, shown and accepted before the
+  download and readable after it) and **ACE-Step 1.5** (MIT); either works alone, and **Use this
+  model** picks between them. Each comes with its own program and needs no ONNX Runtime.
 - **Skills** (Settings → Downloads, fifth side): the
   [Nota skill registry](https://github.com/nota-daw/nota-skill-registry) — reference notes
   for agents on devices, plug-ins, genres and workflows — filtered by kind or installed,
@@ -1882,7 +1980,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   default. Switching is live, in every window, and remembered. A skin keeps its own
   colours, and its typeface and corners when it sets them. **Clips: Solid | Tinted** draws
   Arrangement clips as solid blocks of the track colour with a darker title band (0.59) or
-  as a tint; with no pick it follows the look (Classic → Solid).
+  as a tint with a title band in the track colour; with no pick it follows the look (Classic → Solid).
 - **Skins (user themes)** — theme files in the **Themes** folder of the data folder appear
   next to the built-ins and are worn the same way. A file sets every colour token. Format 2
   can also name an installed system typeface, which replaces Geist for all of Nota's text,
@@ -1893,12 +1991,13 @@ audio effects after it keep running and keep their settings; saved with the proj
   still loads, and shows its warnings. Over MCP an AI can validate a theme, get one picture
   per part of the app in it without the window changing, and save, wear or try it on (see
   [MCP](#mcp--ai-control)).
-- **Release splash art** — the launch splash shows an abstract picture generated from the
-  version number: piano-roll notes, rhythm rings, waveform strata, panels, a Lissajous
-  figure or fader rails, in a few of the theme's track colours, with one orange mark that
-  reads as live. The same version always shows the same picture, consecutive releases
-  always differ, and the picture follows the colour theme. The logo, version and progress
-  bar sit beside it on the plain ground.
+- **Release splash art** — the launch splash shows a picture generated from the version
+  number: a bundle of thin lines on a soft gradient, both in two of the theme's track
+  colours. There are eight kinds: a twisting ribbon, a plucked string, an orbit, a filter
+  sweep, a weave, ripples, an envelope or a drifting phase figure. A version always shows
+  the same picture, consecutive patches always differ in kind, and the picture follows the
+  colour theme. From 15 December to 10 January it is a holiday picture instead: a fir,
+  baubles, a snowflake or a garland. The logo, version and progress bar sit beside it.
 - **Right-click menus, one system** — every context menu opens with the object it acts on
   (name, colour, type and position: "Vocals · Audio · 3", "3 tracks", "MIDI clip") and lists
   its commands in one order: properties → settings → actions → create / group → Copy · Cut ·
@@ -2074,7 +2173,11 @@ audio effects after it keep running and keep their settings; saved with the proj
   interface (every window, menu, tooltip and dialog; text stays sharp), applied live and
   remembered (also from the transport bar's ⋯ menu); timeline, piano roll and audio editor zoom work on top of it. **Text size** —
   Smaller / Default / Larger / Largest steps every text by −1 to +2 pt without changing the
-  layout (device cards keep theirs), live and remembered. **Waveform** —
+  layout (device cards keep theirs), live and remembered. **Interface font** — any font family
+  installed on this computer sets the interface's words: a picker beside **Text size**, the
+  app's Geist first. It wears over every skin's own typeface, live and remembered; under the
+  New look the values and readouts follow the choice, under Classic they stay monospaced, and
+  the Scripts editor keeps its monospace. **Waveform** —
   **Smooth** (default), **Solid** or **Bars** for audio clips on the lanes. **Phrase
   lines** — Off / 4 / 8 / 16 / 32 bars (see Snap grid). **Menu bar** (Windows / Linux) — Hidden (default;
   the ☰ key gives the menu) or Shown.
@@ -2183,7 +2286,9 @@ Coverage:
   and split; read and write a clip's controller curves (sustain, wheels, any CC).
 - **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter, a
   MIDI controller with `target: "midi_cc"`), read and write points — on the master too (tempo, pan, master device parameters;
-  `set_master_pan` sets its pan). A send is not a lane target. `list_automation` marks
+  `set_master_pan` sets its pan). A lane is named by its id, which stays the same for the life of
+  the project, or by its target with the device and parameter. A send is not a lane target.
+  `list_automation` marks
   lanes a hand move has overridden; `reenable_automation` gives one lane or all back.
 - **MIDI effects** and engine status.
 - **Themes and skins**: `list_themes`, `get_theme` (the file, as a template),
@@ -2230,7 +2335,8 @@ Coverage:
   where the render starts.
 - **AI models**: `list_ai_models` (installed or not), `separate_stems` (a clip → a group of
   Drums / Bass / Other / Vocals tracks), `convert_audio_to_midi` (melody or harmony with
-  basic-pitch → a new MIDI track). Installing models stays with the user.
+  basic-pitch → a new MIDI track), `generate_audio` (a loop, melody or vocal from a description,
+  fitted and placed). Installing models and accepting their terms stays with the user.
 - **Nota Mosaic**: read and shape it, edit zones and groups, import SFZ or an SF2 preset, map a folder of
   samples by name, list and load its factory and pack presets (see Nota Mosaic above).
 - **Sample library**: `search_samples` (kind, BPM range, key, words in the path),

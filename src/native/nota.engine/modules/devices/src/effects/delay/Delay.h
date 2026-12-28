@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Built-in stereo delay ("Nota Delay"). The main lines run on the shared dsp::DelayLine (power-of-two bitmask wrap,
 // Hermite-4p reads); the WOW LFO uses fast_math::sin, tape saturation uses

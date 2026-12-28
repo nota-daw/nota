@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // TrackOps — freeze capture, unfreeze, and serialized frozen-audio state (M7).
 
@@ -48,6 +48,7 @@ int64_t TrackOps::beginFreeze(int32_t trackId, double lengthBeats, double tailSe
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return 0;
     if (t->type() != TrackType::Instrument && t->type() != TrackType::Audio) return 0;
+    if (t->off) return 0; // specs/153: it would print silence
     // External MIDI makes no sound to print (specs/115): freezing it would only silence the synth.
     if (t->instrument && t->instrument->kind() == nota::devices::ExternalMidi::kKind) return 0;
     const double sr = rt_.transport_.sampleRate() > 0.0 ? rt_.transport_.sampleRate() : 44100.0;

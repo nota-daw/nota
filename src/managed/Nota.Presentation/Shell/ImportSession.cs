@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 namespace Nota.Presentation.Shell;
 
@@ -29,6 +29,13 @@ public sealed class ImportSession
         try { await work; }
         finally { _active.Remove(work); }
     }
+
+    /// <summary>Decode on a worker, always finishing through the caller's UI queue. A decode
+    /// that ends before it is awaited would otherwise place its clip inside the call that
+    /// started it, before that caller could cancel the import or see it pending.</summary>
+    public static async Task<T> DecodeAsync<T>(Func<T> decode)
+        => await Task.Run(decode).ConfigureAwait(
+            ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.ContinueOnCapturedContext);
 
     public async Task StopAsync()
     {

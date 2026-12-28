@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A freehand expression-lane stroke (Bend, Pressure, Slide), kept in beat order with a cursor
 // at the last sample so one beat can only ever hold one value (#1329). Going back over beats
@@ -69,6 +69,14 @@ public sealed class ExpressionStroke
         _samples.Clear();
         _cursor = _samples.AddFirst(_pressed);
         Add(end);
+    }
+
+    /// <summary>Moves the whole stroke in time: the clip it is drawn on begins somewhere else now.</summary>
+    public void Shift(double beats)
+    {
+        for (var node = _samples.First; node is not null; node = node.Next)
+            node.Value = (node.Value.Beat + beats, node.Value.Value);
+        _pressed.Beat += beats;
     }
 
     /// <summary>The stroke in beat order.</summary>

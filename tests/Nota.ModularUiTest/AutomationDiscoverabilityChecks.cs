@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/138 (#144, #253, #264, #456) against the real Arrangement and a real engine, headless:
 // a control's automation menu (Show / Re-enable / Delete), the markers on a bound control,

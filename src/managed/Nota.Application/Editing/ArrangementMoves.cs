@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Keyboard moves in the Arrangement (specs/039-arrangement-keyboard-moves): how far ←/→ nudge
 // a clip selection (#302), which rows ⌥↑/⌥↓ move it to, and the track range a Shift-click on
@@ -134,6 +134,22 @@ public static class ArrangementMoves
         foreach (var (from, to) in map)
             if (to is { } t) back[t] = from;
         return back;
+    }
+
+    /// <summary>Two moves, one after the other, as one. A clip neither lists stays where it is; one that
+    /// only the first left on its tracks (a carve's right piece) has no place before them.</summary>
+    public static ClipBlockMove Join(ClipBlockMove first, ClipBlockMove then)
+    {
+        var map = new Dictionary<(int, int), (int, int)?>();
+        foreach (var (from, to) in first.Map)
+            map[from] = to is { } t && then.Map.TryGetValue(t, out var on) ? on : to;
+        foreach (var (from, to) in then.Map)
+            if (!first.StartsBefore.ContainsKey(from.Track) && !first.StartsAfter.ContainsKey(from.Track)) map[from] = to;
+        var before = new Dictionary<int, IReadOnlyList<double>>(first.StartsBefore);
+        foreach (var (track, starts) in then.StartsBefore) before.TryAdd(track, starts);
+        var after = new Dictionary<int, IReadOnlyList<double>>(then.StartsAfter);
+        foreach (var (track, starts) in first.StartsAfter) after.TryAdd(track, starts);
+        return new ClipBlockMove(map, before, after);
     }
 
     /// <summary>Whether two snapshots of track clip starts are the same.</summary>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The browser's Files tab beyond the plain sample tree (spec 092): several sample folders
 // with their own menu (#268 / #346), folders dropped in from the OS, and the browse view

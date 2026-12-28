@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The colour themes (spec 011), checked as data: every Theme/Themes/*.json file against
 // the theme-file contract (F1–F6: shape, the exact token catalogue, valid colours) and

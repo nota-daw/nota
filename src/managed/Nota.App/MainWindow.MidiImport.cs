@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MIDI file import (.mid from the browser's Files tab or dragged in from Finder / Explorer).
 // In the arrangement each note-bearing part of the file becomes a clip: the first lands on

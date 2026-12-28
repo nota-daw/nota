@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // On-disk cache of an imported file's analysis — its waveform overview (min/max per
 // 512-frame block) and detected tempo — so re-importing the same audio shows the whole

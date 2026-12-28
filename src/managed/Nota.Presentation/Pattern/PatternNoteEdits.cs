@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Pattern grid's edits as plain list operations (specs/123). The grid IS the clip: a lit
 // step is one or more notes of the row's pitch starting inside it, so every edit here rewrites

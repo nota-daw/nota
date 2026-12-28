@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Small UI glyphs drawn as geometry. The almanac bans emoji and icon fonts: a shape is
 // built from geometry or a thin stroke, never typed as a character — a character takes
@@ -36,10 +36,13 @@ internal enum GlyphKind
     Palette, Note, Input, Arrow, Grid, Select, Save, List, Compare, Flatten,
     // Path kinds (24-unit grid, see Paths)
     Arrangement, Session, Modular, Keyboard, Sliders, Downloads, Star, StarFilled, Bookmark, Doc, Midi, Map, History, Sidebar, Options, Search, CaretRight, CaretDown, Levels, Gamepad, Phone, Plug, Library, Appearance, Shortcuts, MidiPort, Action, Track, Device, Preset, Patch, PatchCable, Loop, Overdub, Replace, Speaker, SpeakerMute, SpeakerLow, SpeakerHigh, Metronome, Follow, Snap, Automation, Mixer, Apple, Windows, Linux, ChainLink, Update,
+    Power,                         // a track that is switched off (specs/153)
+    Ara,                           // a clip an ARA plug-in plays: three pitches and the steps between them (specs/155)
     Output, Globe,                 // Settings → Outputs and Language
     Lock, LockOpen,                // a reference (read-only) clip in the multi-clip editor, and the unlocked toggle
     Flask,                         // Settings › Experimental: features that are still being tried out
     DockIn,                        // PopOut's opposite: bring a floating window back into the main one
+    Undo, Redo,                    // an arrow turning back, and forward again (the on-screen controller's transport)
     Expand, Shrink,                // a panel filling the window, and back to its split
     TurnGrid,                      // the Session toolbar's key that turns the grid: scenes down ↔ across (specs/108)
     Home, Drive, AudioFile,        // the Files browse view: home folder, a drive, an audio file (spec 092)
@@ -61,6 +64,11 @@ internal enum GlyphKind
     SectionGenerate,               // clip side panel › Generate: a four-point spark
     SectionPlayback,               // clip side panel › Playback: play in a ring
     SectionWarp,                   // clip side panel › Warp: a wave between two markers
+    SectionPoints,                 // clip side panel › Points: two points and the line through them (specs/146)
+    SectionTransform,              // clip side panel › Transform: a frame with its four handles (specs/146)
+    SectionShapes,                 // clip side panel › Shapes: one round wave (specs/146)
+    SectionCleanUp,                // clip side panel › Clean up: a jagged line over a smooth one (specs/146)
+    ShapeRamp, ShapeSine, ShapeTriangle, ShapeSquare, ShapeAdsr,   // Shapes › what to insert (specs/146)
     Pointer,                       // clip editor palette › Select: the arrow pointer (specs/125)
     Pencil,                        // clip editor palette › Draw: a pencil
     Eraser,                        // clip editor palette › Erase: an eraser over its line
@@ -169,10 +177,8 @@ internal sealed class Glyph : Control
                 break;
             }
             case GlyphKind.Stop:
-            {
                 ctx.DrawRectangle(ink, null, new RoundedRect(new Rect(cx - s / 2, cy - s / 2, s, s), 1));
                 break;
-            }
             case GlyphKind.Record:
                 ctx.DrawEllipse(ink, null, new Point(cx, cy), s / 2, s / 2);
                 break;
@@ -526,6 +532,13 @@ internal sealed class Glyph : Control
         [GlyphKind.SectionGenerate] = ("M12 3.5 L13.7 10.3 L20.5 12 L13.7 13.7 L12 20.5 L10.3 13.7 L3.5 12 L10.3 10.3 Z", null),
         // Play inside a ring.
         [GlyphKind.SectionPlayback] = ("M12 3.5 A8.5 8.5 0 1 0 12 20.5 A8.5 8.5 0 1 0 12 3.5 Z", "M10 8.5 L15.5 12 L10 15.5 Z"),
+        [GlyphKind.SectionPoints] = ("M3 17.5 H9 L14.5 7.5 H21", "M7.1 17.5 a1.9 1.9 0 1 0 3.8 0 a1.9 1.9 0 1 0 -3.8 0 M12.6 7.5 a1.9 1.9 0 1 0 3.8 0 a1.9 1.9 0 1 0 -3.8 0"),
+        [GlyphKind.SectionTransform] = ("M5 7 V17 H19 V7 Z M3 5 h4 v4 h-4 z M17 5 h4 v4 h-4 z M3 15 h4 v4 h-4 z M17 15 h4 v4 h-4 z", null),
+        [GlyphKind.SectionShapes] = ("M3 12 C5.5 3 8.5 3 12 12 S18.5 21 21 12", null),
+        [GlyphKind.ShapeRamp] = ("M3 17 L21 7", null), [GlyphKind.ShapeTriangle] = ("M3 17 L12 7 L21 17", null),
+        [GlyphKind.SectionCleanUp] = ("M3 9 L6 5 L9 10 L12 5 L15 10 L18 5 L21 9 M3 18 C9 13 15 13 21 18", null),
+        [GlyphKind.ShapeSine] = ("M3 17 C8 17 7 7 12 7 S16 17 21 17", null), [GlyphKind.ShapeSquare] = ("M3 17 V7 H12 V17 H21 V7", null),
+        [GlyphKind.ShapeAdsr] = ("M3 17 L7 7 L11 12 H16 L21 17", null),
         // A wave held between two warp markers.
         [GlyphKind.SectionWarp] = ("M3 12 C5 7 7 17 9.5 12 S14 7 16 12 S19 17 21 12 M7 4 V20 M17 4 V20", null),
         // The arrow pointer (the Select tool).
@@ -590,6 +603,8 @@ internal sealed class Glyph : Control
         [GlyphKind.PatchCable] = ("M2.5 7 A2.5 2.5 0 1 0 7.5 7 A2.5 2.5 0 1 0 2.5 7 Z M16.5 7 A2.5 2.5 0 1 0 21.5 7 A2.5 2.5 0 1 0 16.5 7 Z M5 9.5 C5 21 19 21 19 9.5", null),
         [GlyphKind.Patch] = ("M4 7 A2.501 2.501 0 1 0 9 7 A2.501 2.501 0 1 0 4 7 M15 17 A2.501 2.501 0 1 0 20 17 A2.501 2.501 0 1 0 15 17 M8.5 8.5 L15.5 15.5", null),
         // Two arrows chasing each other (loop).
+        [GlyphKind.Undo] = ("M8 5 L4 9 L8 13 M4 9 H14 A5 5 0 0 1 14 19 H9", null),
+        [GlyphKind.Redo] = ("M16 5 L20 9 L16 13 M20 9 H10 A5 5 0 0 0 10 19 H15", null),
         [GlyphKind.Loop] = ("M17 3 l3 3 l-3 3 M20 6 H8 a4 4 0 0 0 -4 4 v1.001 M7 21 l-3 -3 l3 -3 M4 18 h12 a4 4 0 0 0 4 -4 v-1.001", null),
         // Two stacked layers (loop recording that adds every pass).
         [GlyphKind.Overdub] = ("M4 10 H14 V20 H4 Z M9 10 V5 H20 V15 H14", null),
@@ -599,6 +614,8 @@ internal sealed class Glyph : Control
         [GlyphKind.Speaker] = ("M4 9 h4 l5 -4 v14 l-5 -4 h-4 z", null),
         // A speaker with one wave (Settings → Outputs).
         [GlyphKind.Output] = ("M4 9 h4 l5 -4 v14 l-5 -4 h-4 z M16 9.5 a3.5 3.5 0 0 1 0 5 M18.5 7 a7 7 0 0 1 0 10", null),
+        // The power mark: a stem in an open ring (a deactivated track).
+        [GlyphKind.Power] = ("M12 3 v8 M6.8 6.8 a8 8 0 1 0 10.4 0", null),
         // A globe: its outline, the equator and one meridian (Settings → Language).
         [GlyphKind.Globe] = ("M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 Z M3 12 H21 M12 3 A13.5 13.5 0 0 1 12 21 A13.5 13.5 0 0 1 12 3", null),
         // A cross beside the speaker (muted).
@@ -636,6 +653,7 @@ internal sealed class Glyph : Control
         [GlyphKind.Shrink] = ("M20 4 L14 10 M14 5 V10 H19 M4 20 L10 14 M5 14 H10 V19", null),
         // A row turning into a column (specs/108): a bar across the top, a bar down the left, an arc between.
         [GlyphKind.TurnGrid] = ("M3.5 3.5 h17 v4 h-17 z M3.5 11 v9.5 h4 v-9.5 z M12 12 A6 6 0 0 1 18 18 M15.5 16.5 L18 19 L20.5 16.5", null),
+        [GlyphKind.Ara] = ("M4 15 h4 M10 9 h5 M17 5 h3 M8 15 L10 9 M15 9 L17 5", null),
         [GlyphKind.ChainLink] = ("M4.066 8.428 L9.399 13.763 A3.085 3.085 0 0 0 13.763 9.399 L8.428 4.066 A3.085 3.085 0 0 0 4.066 8.428 ZM10.238 14.601 L15.572 19.933 A3.085 3.085 0 0 0 19.933 15.572 L14.601 10.238 A3.085 3.085 0 0 0 10.238 14.601 Z", null),
     }.With(CardGlyphs.Paths);
 
@@ -659,28 +677,18 @@ internal sealed class Glyph : Control
         }
     }
 
-    private static void Fill(DrawingContext ctx, IBrush ink, params Point[] pts)
-    {
-        var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(pts[0], true);
-            for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
-            c.EndFigure(true);
-        }
-        ctx.DrawGeometry(ink, null, g);
-    }
+    private static void Fill(DrawingContext ctx, IBrush ink, params Point[] pts) => ctx.DrawGeometry(ink, null, Figure(pts, closed: true));
 
-    private static void Stroke(DrawingContext ctx, IPen pen, params Point[] pts)
+    private static void Stroke(DrawingContext ctx, IPen pen, params Point[] pts) => ctx.DrawGeometry(null, pen, Figure(pts, closed: false));
+
+    private static StreamGeometry Figure(Point[] pts, bool closed)
     {
         var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(pts[0], false);
-            for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
-            c.EndFigure(false);
-        }
-        ctx.DrawGeometry(null, pen, g);
+        using var c = g.Open();
+        c.BeginFigure(pts[0], closed);
+        for (int i = 1; i < pts.Length; i++) c.LineTo(pts[i]);
+        c.EndFigure(closed);
+        return g;
     }
 
     /// <summary>An existing caption followed by a drawn chevron whose ink follows the text's

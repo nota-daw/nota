@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the seam a device-card builder is handed instead of reaching
 // into DeviceChainView's private state. It carries the engine + current track and
@@ -81,6 +81,9 @@ internal sealed class DeviceCardContext(
     public void NotifyChainInstrumentReplaced(Nota.Engine.ChainInstrument instrument) => onChainInstrumentReplaced?.Invoke(instrument);
     public MidiTarget? RackInstrumentLearnTarget(int parameter) => rackInstrumentLearnTarget?.Invoke(parameter);
     public EffectCardEditing EditEffect(int index) => new(this, index, rackEffect, rackEffectLearnTarget);
+    /// <summary>Whose card this is, for what it remembers across rebuilds: a device of the track, by its place.</summary>
+    public Nota.Engine.InstrumentPlace PlaceOf(int device) => new(tracks?.ProjectGeneration ?? 0, trackId, Device: device);
+
     public double EditBeat => editBeat?.Invoke() ?? transport?.PositionBeats ?? 0.0;
 
     public CardSize EffectSize(int index)

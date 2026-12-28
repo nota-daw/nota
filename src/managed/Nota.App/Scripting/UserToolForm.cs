@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A user tool's parameters in the command palette (specs/127 T037, mockup.html § 2): picking a
 // tool with parameters opens this under the list; Enter or Run runs it with these values as one
@@ -146,7 +146,7 @@ internal sealed class UserToolForm : Border
             {
                 bool isInt = p.Type != ParamType.Number;
                 double? def = Num(p.Default);
-                var box = new TextBox { Width = 96, Text = def is { } d ? Format(d, isInt) : "", HorizontalContentAlignment = HorizontalAlignment.Right };
+                var box = new TextBox { Classes = { "field" }, Width = 96, Text = def is { } d ? Format(d, isInt) : "", HorizontalContentAlignment = HorizontalAlignment.Right };
                 _values.Add(() =>
                 {
                     string t = (box.Text ?? "").Trim().Replace('−', '-');
@@ -159,7 +159,7 @@ internal sealed class UserToolForm : Border
             }
             default:
             {
-                var box = new TextBox { MinWidth = 200, Text = p.Default is JsonValue v && v.TryGetValue<string>(out var s) ? s : "" };
+                var box = new TextBox { Classes = { "field" }, MinWidth = 200, Text = p.Default is JsonValue v && v.TryGetValue<string>(out var s) ? s : "" };
                 _values.Add(() => JsonValue.Create(box.Text ?? ""));
                 return Labelled(label, box);
             }

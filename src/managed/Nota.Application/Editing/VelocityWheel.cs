@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Shift + wheel over a note in the piano roll steps its velocity (specs/063): one MIDI step
 // per wheel notch at 1×, scaled by the user's multiplier (0–2×) and flipped by the direction

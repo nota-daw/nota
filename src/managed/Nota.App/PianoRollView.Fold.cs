@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Fold (specs/045, #344 #345): one switch that folds the keyboard to the rows that matter —
 // the scale's pitches on a melodic track, the pads on a Drum Rack — keeping every pitch a

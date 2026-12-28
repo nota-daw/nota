@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RackOps — group/ungroup/wrap/unwrap racks, reference rewriting, and Arp CC routing.
 
@@ -278,7 +278,9 @@ int32_t RackOps::groupDevices(
     if (midiCount + fxCount == 0 && !withInstrument) return -2;
     if (midiCount && (midiFirst < 0 || midiFirst + midiCount > nMidi)) return -2;
     if (fxCount && (fxFirst < 0 || fxFirst + fxCount > nFx)) return -2;
-    if ((midiCount || withInstrument) && (old->type() != TrackType::Instrument || !old->instrument)) return -7;
+    // MIDI effects group without an instrument: an empty instrument track still takes a MIDI rack.
+    if ((midiCount || withInstrument) && old->type() != TrackType::Instrument) return -7;
+    if (withInstrument && !old->instrument) return -2; // the run includes an instrument there isn't
     if (withInstrument) {
         if (midiCount && midiFirst + midiCount != nMidi) return -3; // the MIDI run must reach the instrument
         if (fxCount && fxFirst != 0) return -3;                     // the audio run must start at it
@@ -302,6 +304,9 @@ int32_t RackOps::groupDevices(
         // (duplicate, preset, reload) could not rebuild it.
         if (old->instrument->kind() == 20) return -6;
     }
+
+    for (int32_t i = 0; i < fxCount; ++i) // the card an editor is in goes (specs/155)
+        old->devices[static_cast<size_t>(fxFirst + i)]->detachEditor();
 
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
     auto nt = rt_.cloneTrack(*old);

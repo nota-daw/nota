@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — maps a track's instrument kind to its editor card: the built-in
 // synths (Synth/Physical/Aurora/Volt) and the Sampler. The racks (Instrument Rack 3 /

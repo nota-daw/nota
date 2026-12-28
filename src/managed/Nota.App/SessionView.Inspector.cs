@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Session view — the inspector: properties of the selected clip (length, loop, launch mode,
 // quantize, legato, velocity, follow actions, colour), scene (tempo, signature, follow,
@@ -690,7 +690,7 @@ public sealed partial class SessionView
                     ctx.DrawRectangle(_brush, null, new Rect(x, y, w, 5), NotaSkin.MapRadius(1), NotaSkin.MapRadius(1));
                 }
             }
-            else if (!_isInstrument) DrawPeaks(ctx, area, _peaks, _peakCount, _brush);
+            else if (!_isInstrument) SessionSlotPreview.DrawPeaks(ctx, area, _peaks, _peakCount, _brush);
 
             if (_track.IsAvailable && _session.GetSlotState(_track, _scene) == SlotState.Playing)
             {

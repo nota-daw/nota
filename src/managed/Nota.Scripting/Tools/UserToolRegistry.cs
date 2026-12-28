@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The user tools as MCP, the Assistant, the palette, keys and MIDI see them (specs/127 research
 // R7, FR-007, FR-008): allowed and enabled items with a valid declaration, nothing else — a
@@ -8,13 +8,14 @@
 // Also the AI's authoring seam (FR-011a): drafts only.
 
 using System.Text.Json;
+using Nota.Application.Palette;
 using Nota.Mcp;
 using Nota.Scripting.Model;
 using Nota.Scripting.Runtime;
 
 namespace Nota.Scripting.Tools;
 
-public sealed class UserToolRegistry : IUserToolSource, IScriptDrafts
+public sealed class UserToolRegistry : IUserToolSource, IUserToolCommandSource, IScriptDrafts
 {
     private readonly ScriptingService _service;
     private IReadOnlyList<(ScriptItem Item, UserToolInfo Info)> _published = [];
@@ -28,6 +29,9 @@ public sealed class UserToolRegistry : IUserToolSource, IScriptDrafts
     }
 
     public IReadOnlyList<UserToolInfo> Tools => _published.Select(p => p.Info).ToList();
+
+    public IReadOnlyList<UserToolCommand> Commands => _published
+        .Select(p => new UserToolCommand(p.Item.Id, p.Item.Name, p.Info.Name, p.Info.Description)).ToList();
 
     /// <summary>The item behind a published tool (palette, key and MIDI run by item id).</summary>
     public ScriptItem? ItemOf(string name) => _published.FirstOrDefault(p => p.Info.Name == name).Item;

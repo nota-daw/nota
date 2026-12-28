@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // Rehosts the main Modular instance. Detach and flush layout before handing it back.
 
 using System;
@@ -29,7 +29,7 @@ internal sealed class ModularWindow : NotaWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetBody(Host);
         MainWindow.ReleaseTextFocusOnOutsidePress(this);
-        AddHandler(KeyDownEvent, (_, e) => _owner?.HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+        _owner?.TakeKeysFrom(this);
     }
     protected override void OnKeyDown(KeyEventArgs e)
     {

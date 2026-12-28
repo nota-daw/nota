@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The theme file (spec 011, format 1; spec 087, format 2; spec 091, format 3) as data: one validator for the
 // built-in loader, the user themes folder, the MCP tools and the smoke test. It never throws

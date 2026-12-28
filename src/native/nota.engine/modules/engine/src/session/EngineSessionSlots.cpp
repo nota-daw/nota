@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // SessionOps — session record finalization, clip<->slot transfers, slot length/gain/notes/props, and landing rules.
 
@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -31,6 +32,8 @@
 namespace nota::detail {
 
 using namespace nota::detail::session_helpers;
+
+static constexpr double kNoBeat = std::numeric_limits<double>::quiet_NaN();
 
 void SessionOps::finalizeSessionRecord(bool relaunch) {
     if (rt_.recordSessionScene_ < 0 && !rt_.recordSessionAudio_) return; // not a session record
@@ -68,14 +71,18 @@ void SessionOps::finalizeSessionRecord(bool relaunch) {
     }
     // Audio take: materialise into the slot (reads recordSession* + clears the audio flags).
     if (rt_.recordSessionAudio_) {
-        std::vector<std::pair<int32_t, int32_t>> slots; // every slot the take records (specs/086)
+        struct LandedSlot {
+            int32_t trackId, scene;
+            double endBeat;
+        };
+        std::vector<LandedSlot> slots; // every slot the take records (specs/086)
         for (const auto& l : rt_.captureLanes_)
-            if (l.scene >= 0) slots.emplace_back(l.trackId, l.scene);
+            if (l.scene >= 0) slots.push_back({l.trackId, l.scene, rt_.recorder().laneEndBeat(l)});
         if (slots.empty() && rt_.recordSessionTrackId_ > 0 && rt_.recordSessionScene_ >= 0)
-            slots.emplace_back(rt_.recordSessionTrackId_, rt_.recordSessionScene_);
+            slots.push_back({rt_.recordSessionTrackId_, rt_.recordSessionScene_, kNoBeat});
         rt_.recorder().stopAudioRecording();
         if (relaunch)
-            for (auto [tid, sc] : slots) launchSlot(tid, sc);
+            for (const auto& s : slots) relaunchTake(s.trackId, s.scene, s.endBeat);
     }
     // Notes still queued go into the take first (a note-off since the last poll()), so a take with
     // notes is never taken for an empty one when it lands (#481). Then the take's last controller
@@ -316,17 +323,17 @@ int32_t SessionOps::sessionSlotState(int32_t trackId, int32_t scene) const {
     if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 0;
     if (sessionSlotRecording(trackId, scene) &&
         !(rt_.recordSessionTrackId_ == trackId && rt_.recordSessionScene_ == scene)) {
-        // Another slot of the Session take (specs/086); a MIDI one waits for its launch first.
-        if (!rt_.recordSessionAudio_ && t->sessionPlayer &&
-            t->sessionPlayer->playing.load(std::memory_order_relaxed) != scene)
-            return 5;
+        // Another slot of the Session take (specs/086): an audio one waits for the take's boundary,
+        // a MIDI one for its launch.
+        if (rt_.recordSessionAudio_) return rt_.recorder().takeWaitsForBoundary() ? 5 : 4;
+        if (t->sessionPlayer && t->sessionPlayer->playing.load(std::memory_order_relaxed) != scene) return 5;
         return 4;
     }
     if (rt_.recording_.load(std::memory_order_relaxed) && rt_.recordSessionTrackId_ == trackId &&
         rt_.recordSessionScene_ == scene) {
         // Not capturing yet (specs/078): a retried take before the boundary it records from, or a
         // MIDI take whose slot waits for a launch quantum (unquantized, it starts next block).
-        if (!std::isnan(rt_.retryStartBeat_) && rt_.transport_.uiPositionBeats() < rt_.retryStartBeat_) return 5;
+        if (rt_.recorder().takeWaitsForBoundary()) return 5;
         if (auto* sp = rt_.recordSlotPlayer_.load(std::memory_order_acquire);
             !rt_.recordSessionAudio_ && launchQuant() > 0.0 && sp &&
             sp->playing.load(std::memory_order_relaxed) != scene && sp->pendingSlot() == scene) {

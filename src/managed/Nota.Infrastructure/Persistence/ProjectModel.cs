@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M7-6a: the on-disk document model for the `.nota` project bundle. These DTOs
 // are the JSON shape of `project.json`; ProjectService captures them from the
@@ -36,6 +36,9 @@ public sealed class ProjectDocument
     /// files from before Session P0 = defaults.</summary>
     public SessionDto? Session { get; set; }
     public List<TrackDto> Tracks { get; set; } = new();
+    /// <summary>The id the next automation lane takes (format v40, specs/142), so a removed lane's id
+    /// isn't given out again after a reopen. Null in older files.</summary>
+    public int? NextLaneId { get; set; }
     /// <summary>Named project MIDI output roles (format v36, specs/115): External MIDI tracks that
     /// follow a role are rebound together. Null = none.</summary>
     public List<MidiOutputRoleDto>? MidiOutputRoles { get; set; }
@@ -173,6 +176,7 @@ public sealed class TrackDto
     public int ColorIndex { get; set; } = -1;  // palette slot; -1 = auto by position
     public bool? PianoFold { get; set; }       // piano roll Fold (specs/045); written only when on
     public bool? EditLink { get; set; }        // group Link (specs/076); written only when on
+    public bool? Active { get; set; }          // false = deactivated (specs/153); written only then
     // Record input: 0 hardware, -1 master, or (2 + track-list index) for another track's
     // output (encoded so it survives id reassignment across save/load).
     public int RecordInput { get; set; }
@@ -328,6 +332,11 @@ public sealed class NestedCcRouteDto
 
 public sealed class AutomationLaneDto
 {
+    /// <summary>The lane's id in the project (format v40, specs/142). Null in older files.</summary>
+    public int? Id { get; set; }
+    /// <summary>A send lane's return, by index in <see cref="ProjectDocument.Tracks"/> (format v40);
+    /// null for any other lane.</summary>
+    public int? ReturnTrack { get; set; }
     public int Target { get; set; }
     public int DeviceIndex { get; set; } = -1;
     public int ParamIndex { get; set; } = -1;
@@ -550,6 +559,9 @@ public sealed class AudioClipDto
     // Ends that play at full level where take sections meet: 1 head, 2 tail (v29, optional;
     // absent = both fade). A flatten keeps such a join after its takes are gone.
     public int? JoinedEdges { get; set; }
+    /// <summary>Which edited version of the recording an ARA plug-in on the track has for the clip
+    /// (v42, specs/155). The edits are in the plug-in's state. Parts of one clip share a version.</summary>
+    public int? AraVersion { get; set; }
     /// <summary>The file the clip's audio came from (spec 092, #581) — Locate opens it.
     /// Optional; absent for recordings, renders and projects saved before it existed.</summary>
     public string? Source { get; set; }
@@ -579,22 +591,32 @@ public sealed class AudioTakeDto
     public double OriginBeat { get; set; }     // beat of the sample's frame 0
     public double SourceOffsetFrames { get; set; }
     public long LengthFrames { get; set; }
+    /// <summary>As <see cref="AudioClipDto.AraVersion"/>, for a take (v42).</summary>
+    public int? AraVersion { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>An audio clip's ADSR amplitude shape (v20): stage times in clip-local beats,
-/// sustain as linear gain 0..1.</summary>
+/// sustain as linear gain 0..1. The curves (v39) are absent for a straight stage.</summary>
 public sealed class ClipAdsrDto
 {
     public double Attack { get; set; }
     public double Decay { get; set; }
     public float Sustain { get; set; } = 1f;
     public double Release { get; set; }
+    public float? AttackCurve { get; set; }
+    public float? DecayCurve { get; set; }
+    public float? ReleaseCurve { get; set; }
 
     public ClipAdsrDto() { }
-    public static ClipAdsrDto FromEngine(Nota.Engine.ClipAdsrSettings a) => new() { Attack = a.AttackBeats, Decay = a.DecayBeats, Sustain = a.Sustain, Release = a.ReleaseBeats };
-    public Nota.Engine.ClipAdsrSettings ToEngineAdsr() => new(Attack, Decay, Release, Sustain);
+    public static ClipAdsrDto FromEngine(Nota.Engine.ClipAdsrSettings a) => new()
+    {
+        Attack = a.AttackBeats, Decay = a.DecayBeats, Sustain = a.Sustain, Release = a.ReleaseBeats,
+        AttackCurve = Bent(a.AttackCurve), DecayCurve = Bent(a.DecayCurve), ReleaseCurve = Bent(a.ReleaseCurve),
+    };
+    public Nota.Engine.ClipAdsrSettings ToEngineAdsr() => new(Attack, Decay, Release, Sustain, AttackCurve ?? 0, DecayCurve ?? 0, ReleaseCurve ?? 0);
+    private static float? Bent(float curve) => curve == 0 ? null : curve;
 }
 
 /// <summary>A warp marker: source-frame position tied to a musical beat (v6).</summary>

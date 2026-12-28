@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Piano Roll note stretch across clips (--piano-roll-stretch, #1247 010): the real NoteGrid
 // stretches notes that two clips own with Alt and pointer presses, and the host writes one

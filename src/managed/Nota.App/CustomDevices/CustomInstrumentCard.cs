@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the Custom instrument's card (specs/127 step 6, T122): the knobs its script
 // declares, in slot order; a row per sample() the script declares, with its length and Load…
@@ -25,10 +25,8 @@ internal sealed class CustomInstrumentCard : IInstrumentCard
     public double WidthFor(DeviceCardContext ctx) => CustomDeviceCard.WidthFor(ctx.TrackId, Dev, 0, CardWidth);
     public string Subtitle => Loc.T("custom.card.instrument_tag");
 
-    private int _track;
-
     public string? VoiceLabel(InstrumentCardEditing edit, int active) =>
-        CustomDeviceUi.Editing?.VoicesOf(_track, Dev, 0) is > 0 and var voices ? $"{active}/{voices}" : null;
+        CustomDeviceUi.Editing?.VoicesOf(edit.TrackId, Dev, 0) is > 0 and var voices ? $"{active}/{voices}" : null;
 
     public Control? HeaderAccessory(DeviceCardContext ctx)
     {
@@ -44,7 +42,7 @@ internal sealed class CustomInstrumentCard : IInstrumentCard
 
     public Control Build(DeviceCardContext ctx)
     {
-        int track = _track = ctx.TrackId;
+        int track = ctx.TrackId;
         var edit = ctx.EditInstrument();
         var access = new CustomParamAccess(
             slot => edit.Get(slot), slot => edit.Default(slot), edit.Set,

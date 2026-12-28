@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Arrangement · track commands on the header selection: select all, copy / cut / paste,
 // duplicate, delete (keys while the track headers have focus, and the header menus), the
@@ -208,6 +208,7 @@ public sealed partial class ArrangementView
         MenuKit.AddGroups(flyout.Items,
             new Control[] { MenuKit.Header(Loc.F("arrangement.tracks.tracks", ids.Count), null, "") },
             new Control[] { TrackColourRow(ids), TrackHeightRow(ids) },
+            new[] { Activity.MenuItem(ids) },
             FreezeTracksMenuItems?.Invoke(ids),
             new Control[] { MenuKit.Item(Loc.T("arrangement.group_tracks"), GlyphKind.Folder, () => GroupTracks(-1), MenuKit.GroupKey) },
             MenuKit.ClipboardGroup(() => CopyTracksToClipboard(ids), () => CutTracks(ids),

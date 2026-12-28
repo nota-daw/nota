@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # MiniLab 3 hardware check
 
 1. In Arturia MIDI Control Center select Mackie for transport. Select DAW on the keyboard with Shift + Pad 3 and use channel 1.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — built-in Nota Operator editor (instrument kind 9): a 4-operator FM
 // synth in the 700 × 260 card the almanac draws for it.
@@ -227,10 +227,8 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
                 {
                     bool on = i == cur;
                     cells[i].Background = on ? NotaPalette.AccentSoft : Brushes.Transparent;
-                    if (on) cells[i].BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
-                    else cells[i].BoxShadow = default;
+                    PickedCell.Lift(cells[i], on);
                     icons[i].Stroke = on ? AccentBright : TextTertiary;
-                    icons[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();
@@ -628,7 +626,7 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
         var tabPanel = SectionBox(tabGrid);
 
         // ---- rail · Global ----------------------------------------------------
-        var bendChips = Segments(BendNames, () => NearestExact(G("bendrange"), BendStops),
+        var bendChips = Segments(BendNames, () => PickedCell.NearestExact(G("bendrange"), BendStops),
             iv => { SetP("bendrange", BendStops[iv]); Refresh(); }, out var bendSync);
         readouts.Add(bendSync);
         if (I("bendrange") is var bri and >= 0) edit.BindLearn(bendChips, bri, "Bend Range");

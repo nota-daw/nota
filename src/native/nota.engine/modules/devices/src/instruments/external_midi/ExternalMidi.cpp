@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // External MIDI (specs/115): the engine's instrument calls back into MIDI bytes. Every call
 // below runs on the audio thread except allNotesOff (any thread: it only raises a flag) and the
@@ -224,6 +224,11 @@ uint8_t ExternalMidi::master() const {
     if (eventChannel >= 1 && eventChannel <= 16)
         return static_cast<uint8_t>(eventChannel - 1); // an articulation's channel
     return channel_ == kKeepChannels ? 0 : static_cast<uint8_t>(channel_ - 1);
+}
+
+int32_t ExternalMidi::controllerChannel(int32_t channel) const {
+    if (channel >= 1 && channel <= 16) return channel; // an addressed or articulation channel
+    return channel_ == kKeepChannels ? 1 : channel_;   // master(): MPE's master is channel 1
 }
 
 uint8_t ExternalMidi::chanFor(int32_t pitch) const {

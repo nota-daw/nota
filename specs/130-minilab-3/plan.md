@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Implementation plan
 
 Use two format 1 JSON files in Nota.App/Controllers/Profiles, embedded by the existing wildcard. ProfileMatcher breaks name ties by filename, so the Arturia MCU entry precedes generic Mackie while user profiles retain priority. Leave the native engine, audio thread, ABI, settings schema and dependencies unchanged.

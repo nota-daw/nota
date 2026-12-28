@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Bending a curved segment by dragging it (specs/125, US9, FR-028b): one hit test and one law
 // for the audio envelope, the clip envelopes, arrangement automation and the piano roll's

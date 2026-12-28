@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
 using System.Linq;
@@ -62,6 +62,7 @@ public sealed partial class ArrangementView
             e.Handled = true;
             EditMeterAtBeat(_meterLane, XToBeat(e.GetPosition(_meterLane).X), showAtPointer: true);
         };
+        _meterLane.PointerWheelChanged += (_, e) => HandleLaneWheel(e, e.GetPosition(_meterLane).X, strip: true);
         _meterLane.ContextRequested += (_, e) =>
         {
             if (!e.TryGetPosition(_meterLane, out var pointer)) return;

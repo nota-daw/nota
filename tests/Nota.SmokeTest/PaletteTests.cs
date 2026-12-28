@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-27): descriptor coverage, golden queries (EN + RU) → expected items in
 // the top three, prefixes and layout, the context table (CP-3) checked against the drag &
@@ -151,6 +151,8 @@ internal static class PaletteTests
         yield return (quant.Items.Count > 0 && quant.Items.All(h => h.Item.Kind == PaletteKind.Action), "'>quant' finds only actions (CP-7)");
         var warm = search.Run("#warm", Devices);
         yield return (warm.Items.Count > 0 && warm.Items.All(h => h.Item.Kind == PaletteKind.Preset), "'#warm' finds only presets");
+        yield return (search.Run("ott", Devices, flat: true).Items.Take(3).Any(h => h.Item.Id == "p:factory:prism/OTT"),
+            "'ott' finds the Prism preset even with a plug-in named OTT installed");
         yield return (search.Run("~lfo", Devices with { Origin = PaletteOrigin.Arrangement }).Items.Count == 0
                       && search.Run("~lfo", Devices with { Origin = PaletteOrigin.Modular }).Items.Count > 0,
             "Modular nodes are offered only from Modular");
@@ -344,7 +346,7 @@ internal static class PaletteTests
             unknownMenu.Count == 0 && strayClicks == 0 ? $"the menu runs {menuIds.Count} registered commands, none by its own handler"
                 : $"menu items outside the registry: {string.Join(", ", unknownMenu)} · Click handlers: {strayClicks}");
 
-        var bindings = File.ReadAllText(Path.Combine(app, "MainWindow.Commands.cs"));
+        var bindings = File.ReadAllText(Path.Combine(app, "MainWindow.Commands.cs")) + File.ReadAllText(Path.Combine(app, "EnvelopeCommands.cs"));
         var unbound = ids.Where(i => !bindings.Contains($"\"{i}\"") && i != CommandCatalog.Palette).ToList();
         yield return (unbound.Count == 0, unbound.Count == 0 ? $"every catalog command ({ids.Count}) is bound"
             : $"commands without a handler: {string.Join(", ", unbound)}");

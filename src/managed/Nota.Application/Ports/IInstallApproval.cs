@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Downloads an agent asks for (specs/143 part C): the musician's approval and the rescan that
 // follows a plug-in install. Nota.Mcp's tools call these ports, Nota.App implements them.

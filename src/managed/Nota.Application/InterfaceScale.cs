@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The app-wide interface scale (spec 027, #38): which percentages Preferences offers and
 // what a stored value means. Pure — no UI, no I/O — so the smoke test can walk it; the app

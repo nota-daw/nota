@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // SF2 → a Nota Mosaic program (specs/138), backed by the single native SF2 parser
 // (Sf2Reader.cpp / Sf2Inspect.cpp). This class only maps the native flattened preset records

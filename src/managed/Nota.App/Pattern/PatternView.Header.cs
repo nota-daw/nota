@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Pattern tab's header and ruler (specs/123): title and summary, the notes no row plays,
 // the whole-grid resolution, the row height, bar pages and Clear; and the bar / beat ruler
@@ -102,7 +102,7 @@ public sealed partial class PatternView
                     Loc.Plural("pattern.notes", onRows), Loc.Plural("pattern.bars", TotalBars))
             : Loc.F("pattern.summary", Loc.Plural("pattern.rows", _rows.Count), Loc.Plural("pattern.notes", onRows),
                     Loc.Plural("pattern.bars", TotalBars));
-        var (count, _) = PatternNoteEdits.Unmapped(_notes, AllRowPitches());
+        var (count, _) = PatternNoteEdits.Unmapped(_clip.Notes, AllRowPitches());
         _unmapped.Children.Clear();
         if (count == 0) return;
         _unmapped.Children.Add(Text(Loc.Plural("pattern.other_pitches", count), NotaType.Caption, NotaPalette.TextSecondary));

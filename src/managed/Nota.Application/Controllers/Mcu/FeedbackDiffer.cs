@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Surface feedback by difference (specs/051, FR-023, research R11): what the surface should show
 // is compared with what it was last sent, and only the changes become MIDI — so a quiet session

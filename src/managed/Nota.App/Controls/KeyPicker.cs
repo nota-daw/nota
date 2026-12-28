@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The key picker: the chosen key named in full over a Major / Minor switch, a one-octave
 // keyboard for the tonic, and a way out ("No key" for the project, "Any key" for the browser

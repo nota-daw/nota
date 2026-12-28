@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 // use:tap's pointer bookkeeping (src/lib/press.ts): a tap, a press that wandered off, and a hold —
 // a hold its handler takes (issue 480: cancel a queued launch) is not also a tap on release, one it
 // declines still is. Run with `npm test`.

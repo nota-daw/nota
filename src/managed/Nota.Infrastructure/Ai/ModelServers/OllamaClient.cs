@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Ollama's own API (specs/124, contracts/model-servers.md § Ollama). Nota uses it rather than
 // Ollama's OpenAI-compatible endpoint because only the native one tells a model's size,

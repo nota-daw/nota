@@ -1,0 +1,231 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/148 · The wave as it sounds — mockup</title>
+<style>
+  @font-face { font-family:Geist; font-weight:400; src:url(../../assets/fonts/Geist-Regular.ttf); }
+  @font-face { font-family:Geist; font-weight:500; src:url(../../assets/fonts/Geist-Medium.ttf); }
+  @font-face { font-family:Geist; font-weight:600; src:url(../../assets/fonts/Geist-SemiBold.ttf); }
+  /* Theme/Themes/studio-dark.json and studio-light.json */
+  :root { --BgSunken:#17181A; --Gutter:#141517; --Panel:#26282C; --SurfaceCard:#2B2D31; --SurfaceRaised:#303237;
+    --GridBeat:#2A2C30; --GridBar:#3A3C41; --TextPrimary:#E8E9EB; --TextStrong:#D4D6DA; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#757981;
+    --VizInk:#D6D8DC; --Seam:#141517; --Rule:#45484E; --Accent:#FF9F1C; --AccentInk:#FFB547; --AccentSoft:#4A3B28; --AccentSubtle:#4D3F2E;
+    --BorderBrass:#BF7D22; --TextOnAccent:#17181A; --Well:rgba(255,255,255,.055); --WellTrack:rgba(255,255,255,.09); --Track2:#5FB3A8; --Teal:#5FB3A8; }
+  :root.light { --BgSunken:#D6D8DB; --Gutter:#9DA0A6; --Panel:#E4E5E7; --SurfaceCard:#E4E5E7; --SurfaceRaised:#EEEFF1;
+    --GridBeat:#BDC0C4; --GridBar:#ADB0B5; --TextPrimary:#16171A; --TextStrong:#282A2E; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TextDisabled:#797C81;
+    --VizInk:#252629; --Seam:#9DA0A6; --Rule:#B3B6BB; --Accent:#EF8A0C; --AccentInk:#8A4A00; --AccentSoft:#FBE3C4; --AccentSubtle:#E6D6C4;
+    --BorderBrass:#ECA54E; --TextOnAccent:#17181A; --Well:rgba(0,0,0,.06); --WellTrack:rgba(0,0,0,.11); --Track2:#3A8A7F; --Teal:#3A8A7F; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:18px 22px 40px; background:var(--Gutter); color:var(--TextPrimary); font:11px Geist,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  :root.light body { background:#C9CBCF; }
+  .page { width:1180px; }
+  .bar { display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .seg { display:inline-flex; gap:2px; height:26px; padding:2px; border-radius:7px; background:var(--Well); }
+  .bar .seg { background:var(--SurfaceCard); }
+  .seg button { border:0; background:none; color:var(--TextSecondary); font:inherit; padding:0 9px; border-radius:5px; cursor:pointer; white-space:nowrap; }
+  .seg button:hover { background:var(--WellTrack); }
+  .seg button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  .seg.fill { display:flex; } .seg.fill button { flex:1; padding:0; }
+  .cap { color:var(--TextSecondary); line-height:1.5; margin:0 0 10px; min-height:34px; max-width:1120px; }
+  .win { position:relative; border:1px solid var(--Seam); background:var(--Panel); }
+  .hd { height:38px; display:flex; align-items:center; gap:12px; padding-right:12px; border-bottom:1px solid var(--Seam); }
+  .cell { height:100%; display:flex; align-items:center; gap:9px; padding:0 16px 0 11px; border-left:3px solid var(--Track2); border-right:1px solid var(--Seam); }
+  .cell b { font-size:12px; font-weight:600; } .cell span { font-size:10px; color:var(--TextTertiary); }
+  .hd .seg .ic { width:30px; padding:0; display:grid; place-items:center; }
+  .drop { height:26px; padding:0 9px; display:inline-flex; gap:12px; align-items:center; background:var(--Well); border:0; border-radius:6px; color:var(--TextPrimary); font:inherit; cursor:pointer; }
+  .drop:hover,.btn:hover { background:var(--WellTrack); }
+  .sp { flex:1; }
+  .vr { width:1px; height:18px; background:var(--Seam); }
+  .sw { width:18px; height:10px; border-radius:3px; background:var(--WellTrack); display:inline-block; position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; left:1px; top:1px; width:8px; height:8px; border-radius:2px; background:var(--TextSecondary); }
+  .sw.on { background:var(--Accent); } .sw.on::after { left:9px; background:var(--TextOnAccent); }
+  .body { display:flex; height:340px; }
+  .canvas { width:892px; height:340px; background:var(--BgSunken); }
+  svg { display:block; user-select:none; touch-action:none; } text { font-family:Geist,system-ui; }
+  .side { width:248px; border-right:1px solid var(--Seam); padding:11px 14px 0; overflow:hidden; }
+  .rail { width:38px; border-right:1px solid var(--Seam); padding:6px 5px; display:flex; flex-direction:column; gap:3px; align-items:center; }
+  .rail button { width:28px; height:28px; border:0; border-radius:7px; background:none; color:var(--TextSecondary); display:grid; place-items:center; cursor:pointer; padding:0; }
+  .rail button:hover { background:var(--Well); } .rail button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  .g { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; } .g .f { fill:currentColor; stroke:none; }
+  .sec { padding-bottom:12px; margin-bottom:11px; border-bottom:1px solid var(--Rule); display:grid; gap:7px; }
+  .sec:last-child { border:0; }
+  .sec h3 { margin:0; font-size:12px; font-weight:600; display:flex; justify-content:space-between; align-items:baseline; }
+  .sec h3.on { color:var(--AccentInk); } .sec h3 span { font-size:10px; font-weight:400; color:var(--TextTertiary); }
+  .row { display:grid; grid-template-columns:62px 1fr; gap:8px; align-items:center; min-height:22px; color:var(--TextTertiary); font-size:10px; }
+  .row .seg { height:24px; font-size:10px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .num { height:22px; border-radius:6px; background:var(--Well); display:grid; place-items:center; color:var(--TextPrimary); font-size:10.5px; cursor:ns-resize; white-space:nowrap; }
+  .num:hover { background:var(--WellTrack); } .num.hot { color:var(--AccentInk); }
+  .btn { height:26px; border:0; border-radius:6px; background:var(--Well); color:var(--TextPrimary); font:inherit; cursor:pointer; padding:0 8px; }
+  .btn.pri { font-weight:600; background:var(--WellTrack); }
+  .off, .off * { color:var(--TextDisabled) !important; cursor:default !important; } .off .seg button.on { background:var(--WellTrack); }
+  .swr { display:flex; gap:8px; align-items:center; height:22px; color:var(--TextStrong); cursor:pointer; }
+  .st { height:24px; display:flex; align-items:center; justify-content:space-between; padding:0 12px; border-top:1px solid var(--Seam); color:var(--TextTertiary); font-size:10px; }
+  .menu { position:absolute; z-index:5; min-width:212px; padding:4px; border-radius:7px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam); }
+  .menu div { height:22px; display:flex; justify-content:space-between; gap:22px; align-items:center; padding:0 9px; border-radius:6px; cursor:pointer; white-space:nowrap; }
+  .menu div:hover { background:var(--Accent); color:var(--TextOnAccent); } .menu div:hover i { color:inherit; }
+  .menu i { font-style:normal; color:var(--TextTertiary); font-size:10px; } .menu hr { border:0; border-top:1px solid var(--Rule); margin:4px 6px; }
+  .menu .dis { color:var(--TextDisabled); pointer-events:none; } .menu .dis i { color:inherit; }
+  .lab { margin:16px 0 7px; font-size:12px; font-weight:600; color:var(--TextPrimary); } .lab span { font-weight:400; font-size:11px; color:var(--TextSecondary); margin-left:8px; }
+  .ar { display:grid; grid-template-columns:172px 1006px; } .heads { border-right:1px solid var(--Seam); padding-top:22px; }
+  .th { height:74px; border-bottom:1px solid var(--Rule); border-left:3px solid var(--Track2); padding:9px 10px; font-size:12px; font-weight:500; } .th i { display:block; font-style:normal; font-weight:400; font-size:10px; color:var(--TextTertiary); margin-top:3px; }
+  .th.b { border-color:var(--Track3); } .th.c { border-color:var(--Track4); }
+  .sl { position:relative; height:9px; border-radius:4px; background:var(--WellTrack); } .sl b { position:absolute; left:0; top:0; bottom:0; border-radius:4px 0 0 4px; background:var(--GridBar); border-right:2px solid var(--TextSecondary); }
+  .ad { display:grid; grid-template-columns:44px 1fr 48px 42px; gap:7px; align-items:center; height:22px; color:var(--TextTertiary); font-size:10px; } .ad em { font-style:normal; color:var(--TextPrimary); text-align:right; }
+  .seg button:disabled { color:var(--TextDisabled); cursor:default; background:none; }
+  .menu div.on { color:var(--AccentInk); } .menu div.on:hover { color:var(--TextOnAccent); }
+  :root { --Track3:#8C9BD9; --Track4:#C98AA6; } :root.light { --Track3:#5264B0; --Track4:#A04E72; }
+</style>
+</head>
+<body><div class="page">
+<div class="bar"><span class="seg" id="theme"></span><span class="seg" id="state"></span></div>
+<div class="bar"><span class="seg" id="wave"></span><span class="seg" id="place"></span></div>
+<p class="cap" id="cap"></p>
+<div class="win" id="win">
+  <div class="hd">
+    <div class="cell"><b>Guitar take 3</b><span>Audio</span></div>
+    <span class="seg" id="tabs"></span><span class="seg" id="tools"></span>
+    <button class="drop" id="target"></button><button class="drop" id="reset"></button>
+    <span class="sp"></span>
+    <button class="drop">Snap 1/16</button>
+    <span class="drop"><i class="sw on"></i>Warp <span style="color:var(--TextTertiary);margin-left:-6px">120.00</span></span>
+    <span class="vr"></span><span class="seg"><button class="on ic" id="pr"></button></span>
+  </div>
+  <div class="body"><div class="rail" id="rail"></div><div class="side" id="side"></div><div class="canvas"><svg id="C" width="892" height="340"></svg></div></div>
+  <div class="st"><span id="hint"></span><span id="info"></span></div>
+</div>
+<div class="lab">Arrangement<span>the same clip, live while you drag above · each clip now has a filled title band in its track colour; the selected clip keeps its light outline</span></div>
+<div class="win ar"><div class="heads"><div class="th">Guitar<i>the clip above</i></div><div class="th b">Loop<i>its own volume, repeated</i></div><div class="th c">Bass<i>no envelope, no ADSR</i></div></div><svg id="A" width="1006" height="245"></svg></div>
+</div>
+<script>
+const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id), M = '\u2212', TH = '\u2009';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), W = 892, H = 340, TOP = 46, L = 16;
+const shape = (t, c) => { const k = -(c || 0) * 8; return Math.abs(k) < 1e-6 ? t : Math.expm1(k * t) / Math.expm1(k); };   // AutomationCurve.Shape
+const at = (p, b, none) => { if (!p.length) return none; if (b <= p[0].b) return p[0].v; for (let i = 1; i < p.length; i++) if (b < p[i].b) { const a = p[i - 1]; return a.v + (p[i].v - a.v) * shape((b - a.b) / (p[i].b - a.b), a.c); } return p.at(-1).v; };
+const IDENT = { a: 0, d: 0, s: 1, r: 0, ac: 0, dc: 0, rc: 0 }, isIdent = e => !e.a && !e.d && !e.r && e.s === 1;
+const gain = (e, b, len) => { if (b < 0 || b > len) return 0; let g = b < e.a ? shape(b / e.a, e.ac) : b < e.a + e.d ? 1 + (e.s - 1) * shape((b - e.a) / e.d, e.dc) : e.s; const left = len - b; return left < e.r ? g * (1 - shape(1 - left / e.r, e.rc)) : g; };
+const S = { theme: Q.get('theme') || 'dark', wave: Q.get('wave') || 'heard', place: Q.get('place') || 'list', state: '', mode: 'env', target: 'vol', vol: [], pan: [], adsr: { ...IDENT }, drag: null, menu: null };
+const VOL = () => [{ b: 0, v: .55 }, { b: 3, v: .95, c: -.3 }, { b: 7, v: .22 }, { b: 9, v: .22, c: .4 }, { b: 12, v: 1 }, { b: 16, v: .7 }], ADSR = () => ({ a: 1.2, d: 0, s: 1, r: 3, ac: .3, dc: 0, rc: .25 });
+
+/* ---- a made-up take: strums with a decay, the same every time ---- */
+const hash = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const peak = (b, seed = 0) => { let v = 0; for (const [step, off, lev, fall] of [[1, 0, .95, 2.2], [1, .5, .6, 3.4], [4, 2.75, .8, 3]]) { const k = Math.floor((b - off) / step), t = b - off - k * step; v = Math.max(v, lev * (.75 + .25 * hash(k + off * 7 + seed)) * Math.exp(-t * fall) * Math.min(1, t * 60)); } return v * (.72 + .28 * hash(Math.floor(b * 55) + seed)) + .02; };
+// What plays: the clip's volume envelope times its ADSR. Pan is not loudness, so it never counts.
+const heard = b => (S.wave === 'today' ? 1 : at(S.vol, b, 1)) * gain(S.adsr, b, L);
+const wavePath = (x0, x1, step, mid, amp, f) => { let u = '', d = ''; for (let x = x0; x <= x1; x += step) { const v = Math.max(.4, f(x) * amp); u += `${u ? 'L' : 'M'}${x.toFixed(1)} ${(mid - v).toFixed(1)}`; d = `L${x.toFixed(1)} ${(mid + v).toFixed(1)}` + d; } return u + d + 'Z'; };
+const edge = (x0, x1, step, mid, amp, f, s) => { let u = ''; for (let x = x0; x <= x1; x += step) u += `${u ? 'L' : 'M'}${x.toFixed(1)} ${(mid - s * f(x) * amp).toFixed(1)}`; return u; };
+const X = b => b / L * W, B = x => clamp(x / W * L, 0, L), Y = v => TOP + 8 + (1 - v) * (H - TOP - 16), V = y => clamp(1 - (y - TOP - 8) / (H - TOP - 16), 0, 1), YP = v => Y((v + 1) / 2);
+const ln = (x1, y1, x2, y2, c, w = 1, x = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--${c})" stroke-width="${w}" ${x}/>`;
+const tx = (x, y, t, c = 'TextTertiary', x2 = '') => `<text x="${x}" y="${y}" font-size="9" fill="var(--${c})" ${x2}>${t}</text>`;
+const num = v => (v < -.05 ? M : '') + Math.abs(v).toFixed(1), db = v => v < .0011 ? M + '∞' + TH + 'dB' : num(20 * Math.log10(v)) + TH + 'dB', sec = b => b * .5 < .9995 ? Math.round(b * 500) + TH + 'ms' : (b * .5).toFixed(2) + TH + 's', pos = b => `${5 + Math.floor(b / 4)}.${1 + Math.floor(b % 4)}.${1 + Math.floor(b * 4 % 4 + 1e-6)}`;
+const line = (f, y, n = 446) => { let p = ''; for (let i = 0; i <= n; i++) p += `${i ? 'L' : 'M'}${(i / n * W).toFixed(1)} ${y(f(i / n * L)).toFixed(1)}`; return p; };
+const onAdsr = () => S.mode === 'adsr' || (S.mode === 'env' && S.target === 'adsr'), PTS = () => S.target === 'pan' ? S.pan : S.vol, py = () => S.target === 'pan' ? YP : Y;
+const chip = (x, y, t) => { const w = t.length * 5 + 14; x = clamp(x, 2, W - w - 2); return `<rect x="${x}" y="${y}" width="${w}" height="17" rx="4" fill="var(--AccentSubtle)" stroke="var(--BorderBrass)"/><text x="${x + 7}" y="${y + 12}" font-size="9.5" fill="var(--AccentInk)">${t}</text>`; };
+const knots = () => { const e = S.adsr; return { a: [X(e.a), Y(1)], d: [X(e.a + e.d), Y(e.s)], r: [X(L - e.r), Y(e.s)] }; };
+
+function canvas() {
+  let o = `<rect width="${W}" height="${H}" fill="var(--BgSunken)"/><rect width="${W}" height="24" fill="var(--Panel)"/>`;
+  for (let b = 0; b < L; b++) o += ln(X(b) + .5, TOP, X(b) + .5, H, b % 4 ? 'GridBeat' : 'GridBar') + tx(X(b) + 4, 16, b % 4 ? `${5 + b / 4 | 0}.${b % 4 + 1}` : 5 + b / 4, b % 4 ? 'TextTertiary' : 'TextPrimary');
+  o += ln(0, 24, W, 24, 'Seam') + ln(0, TOP, W, TOP, 'Seam');
+  for (const b of [0, 6, 16]) o += `<path d="M${clamp(X(b), 5, W - 5) - 5} 30 h10 l-5 8 Z" fill="var(--TextTertiary)"/>`;
+  const mid = (TOP + H) / 2, amp = (H - TOP) / 2 - 10, raw = x => peak(B(x)), now = x => peak(B(x)) * heard(B(x)), edit = S.mode !== 'sample', alpha = edit ? .42 : .8;
+  const differs = S.wave === 'heard' && (S.vol.length || !isIdent(S.adsr));
+  if (differs) o += `<path d="${wavePath(0, W, 2, mid, amp, raw)}" fill="var(--Track2)" fill-opacity=".07"/>` + [1, -1].map(s => `<path d="${edge(0, W, 2, mid, amp, raw, s)}" fill="none" stroke="var(--TextDisabled)" stroke-width=".7" stroke-opacity=".6"/>`).join('');
+  o += `<path d="${wavePath(0, W, 1, mid, amp, now)}" fill="var(--Track2)" fill-opacity="${alpha}"/><path d="${wavePath(0, W, 2, mid, amp * .5, now)}" fill="var(--Track2)" fill-opacity="${alpha}"/>`;
+  if (S.mode === 'env' && S.target === 'pan') o += ln(0, YP(0), W, YP(0), 'GridBar');
+  const faint = 'fill="none" stroke="var(--TextTertiary)" stroke-width="1.2"', hot = 'fill="none" stroke="var(--VizInk)" stroke-width="1.6"';
+  const adsrLine = c => `<path d="${line(b => gain(S.adsr, b, L), Y)}" ${c}/>`, volLine = c => `<path d="${line(b => at(S.vol, b, 1), Y)}" ${c}/>`;
+  if (onAdsr()) {
+    if (S.vol.length) { const y = Y(at(S.vol, 10.7, 1)); o += volLine(faint + ' stroke-dasharray="4 3"') + tx(X(10.7) + 8, y + 12, 'Volume', 'TextSecondary'); }
+    o += adsrLine(hot); const k = knots(), h = S.drag?.k;
+    o += [['r', k.r], ['d', k.d], ['a', k.a]].map(([n, [x, y]]) => n === 'd' ? `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--${h === n ? 'Accent' : 'TextSecondary'})" stroke="var(--BgSunken)" stroke-width="2"/>` : `<rect x="${clamp(x, 4, W - 4) - 4.5}" y="${y - 4.5}" width="9" height="9" fill="var(--${h === n ? 'Accent' : 'TextSecondary'})" stroke="var(--BgSunken)" stroke-width="2"/>`).join('');
+    if (h) o += chip(k[h][0] + 12, clamp(k[h][1] - 8, TOP + 4, H - 22), h === 'a' ? `Attack ${sec(S.adsr.a)}` : h === 'r' ? `Release ${sec(S.adsr.r)}` : `Decay ${sec(S.adsr.d)} · Sustain ${db(S.adsr.s)}`);
+  } else if (edit) {
+    if (S.target === 'vol' && !isIdent(S.adsr)) { const b = L - S.adsr.r * .55; o += adsrLine(faint + ' stroke-dasharray="4 3"') + tx(X(b) - 34, Y(gain(S.adsr, b, L)) + 14, 'ADSR', 'TextSecondary'); }
+    const p = PTS(), y = py(), none = S.target === 'pan' ? 0 : 1;
+    o += p.length ? `<path d="${line(b => at(p, b, none), y)}" ${hot}/>` : `<path d="${line(() => none, y)}" ${faint}/><text x="${W / 2}" y="${S.target === 'pan' ? y(0) - 10 : TOP + 30}" text-anchor="middle" font-size="11" fill="var(--TextTertiary)">${S.target === 'pan' ? 'No points: the clip plays in the centre' : 'No points: the clip plays at 0' + TH + 'dB'}</text>`;
+    p.forEach((q, i) => o += `<circle cx="${X(q.b)}" cy="${y(q.v)}" r="4.5" fill="var(--${S.drag?.i === i ? 'Accent' : 'TextSecondary'})" stroke="var(--BgSunken)" stroke-width="2"/>`);
+    const d = S.drag && p[S.drag.i]; if (d) o += chip(X(d.b) + 12, clamp(y(d.v) - 26, TOP + 4, H - 22), `${pos(d.b)} · ${S.target === 'pan' ? (Math.abs(d.v) < .005 ? 'C' : Math.round(Math.abs(d.v) * 100) + (d.v < 0 ? 'L' : 'R')) : db(d.v)}`);
+  } else { if (S.vol.length) o += volLine(faint); if (!isIdent(S.adsr)) o += adsrLine(faint); }
+  $('C').innerHTML = o;
+}
+
+function arrangement() {
+  const AW = 1006, bw = 27, x = b => b * bw + 14, lane = i => 22 + i * 74; let o = `<rect width="${AW}" height="245" fill="var(--BgSunken)"/><rect width="${AW}" height="22" fill="var(--Panel)"/>`;
+  for (let b = 0; b <= 36; b += 4) o += ln(x(b) + .5, 22, x(b) + .5, 245, 'GridBar') + tx(x(b) + 4, 15, b / 4 + 1, 'TextSecondary');
+  for (let i = 1; i < 4; i++) o += ln(0, lane(i) - .5, AW, lane(i) - .5, 'Rule');
+  const clip = (i, from, len, col, name, f, on) => { const X0 = x(from), w = len * bw, y = lane(i) + 3; return `<rect x="${X0}" y="${y}" width="${w}" height="67" rx="6" fill="var(--${col})" fill-opacity=".2"/><path d="M${X0} ${y + 14} v-8 a6 6 0 0 1 6 -6 h${w - 12} a6 6 0 0 1 6 6 v8 Z" fill="var(--${col})"/><text x="${X0 + 7}" y="${y + 10.5}" font-size="9" font-weight="500" fill="var(--TextOnAccent)">${name}</text>
+    <path d="${wavePath(X0 + 1, X0 + w - 1, 1, y + 40, 24, q => f((q - X0) / bw))}" fill="var(--${col})" fill-opacity=".9"/>${on ? `<rect x="${X0 + .5}" y="${y + .5}" width="${w - 1}" height="66" rx="6" fill="none" stroke="var(--TextPrimary)"/>` : ''}`; };
+  o += clip(0, 16, 16, 'Track2', 'Guitar take 3', b => peak(b) * heard(b), true) + clip(0, 0, 15, 'Track2', 'Guitar take 2', b => peak(b, 40));
+  { const e = S.adsr, X0 = x(16), y = lane(0) + 20, h = 46, p = b => X0 + b * bw; let d = ''; for (let i = 0; i <= 120; i++) d += `${i ? 'L' : 'M'}${p(i / 120 * L).toFixed(1)} ${(y + (1 - gain(e, i / 120 * L, L)) * h).toFixed(1)}`;
+    o += `<path d="${d}" fill="none" stroke="var(--TextPrimary)" stroke-width="1" stroke-opacity=".75"/>` + [p(e.a), p(L - e.r)].map((q, i) => `<rect x="${clamp(q, X0 + 3, p(L) - 3) - 3}" y="${y + (i ? (1 - e.s) * h : 0) - 3}" width="6" height="6" fill="var(--TextPrimary)"/>`).join(''); }
+  // The envelope belongs to the content, so it repeats with it; the ADSR spans the whole clip.
+  const loopE = { ...IDENT, r: 6, a: .5 }, own = b => 1 - .85 * shape(b / 4, .2);
+  o += clip(1, 4, 20, 'Track3', 'Shaker loop', b => peak(b % 4, 9) * (S.wave === 'today' ? 1 : own(b % 4)) * gain(loopE, b, 20)); for (let k = 1; k < 5; k++) o += ln(x(4 + k * 4), lane(1) + 17, x(4 + k * 4), lane(1) + 70, 'TextTertiary', 1, 'stroke-dasharray="2 3"');
+  o += clip(2, 8, 24, 'Track4', 'Bass', b => peak(b * .5, 70) * .85);
+  $('A').innerHTML = o;
+}
+
+const seg = (id, items, on) => $(id).innerHTML = items.map(([v, t]) => `<button data-v="${v}" class="${v === on ? 'on' : ''}">${t}</button>`).join('');
+const G = { select: 'M6 3.5 L18.5 12 L12.6 13.2 L15.6 19.4 L13 20.6 L10 14.4 L6 18 Z', draw: 'M4.5 19.5 L5.6 15 L16 4.6 L19.4 8 L9 18.4 Z', line: 'M6.5 17.5 L17.5 6.5 M5 19 h.01 M19 5 h.01', erase: 'M9 19 L4 14 L13.5 4.5 L20 11 L12 19 Z M9 19 H20', split: 'M12 3 V21 M4 8 H8 V16 H4 M20 8 H16 V16 H20',
+  points: 'M3 17.5 H9 L14.5 7.5 H21', transform: 'M5 7 V17 H19 V7 Z', clip: 'M3.5 6.5 H20.5 V17.5 H3.5 Z M3.5 10 H20.5', play: 'M12 3.5 a8.5 8.5 0 1 0 .01 0 M10 8.5 L15.5 12 L10 15.5 Z', warp: 'M3 12 L6 8 L9 16 L12 6 L15 18 L18 9 L21 12', adsr: 'M3 19 L7 5 L11 11 H16 L21 19', panel: 'M3.5 5.5 H20.5 V18.5 H3.5 Z M9.5 5.5 V18.5', caret: 'M4 8 L12 16 L20 8' };
+const g = (n, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" class="g" ${s < 10 ? 'style="stroke-width:3"' : ''}><path d="${G[n]}"/></svg>`, NAMES = { vol: 'Volume', pan: 'Pan', adsr: 'ADSR' };
+const nums = n => n ? n + (n === 1 ? ' point' : ' points') : 'no points';
+function chrome() {
+  document.documentElement.classList.toggle('light', S.theme === 'light');
+  seg('theme', [['dark', 'Dark'], ['light', 'Light']], S.theme); seg('state', Object.entries(STATES).map(([k, v]) => [k, v[0]]), S.state);
+  seg('wave', [['heard', 'Wave as it sounds'], ['today', 'Wave today']], S.wave); seg('place', [['list', 'ADSR in the list'], ['tab', 'ADSR as a tab, as now']], S.place);
+  seg('tabs', [['sample', 'Sample'], ['env', 'Envelope'], ...(S.place === 'tab' ? [['adsr', 'ADSR']] : [])], S.mode);
+  const a = onAdsr(), env = S.mode === 'env';
+  $('tools').innerHTML = ['select', 'draw', 'line', 'erase', 'split'].map(t => `<button class="ic ${t === 'select' ? 'on' : ''}" ${a && t !== 'select' ? 'disabled' : ''}>${g(t)}</button>`).join('');
+  $('target').style.display = $('reset').style.display = env ? '' : 'none'; $('target').innerHTML = NAMES[S.target] + g('caret', 8); $('reset').innerHTML = 'Reset' + g('caret', 8); $('pr').innerHTML = g('panel');
+  const row = (t, v) => `<div class="row"><span>${t}</span><div class="num">${v}</div></div>`, e = S.adsr, ad = (t, f, v, c) => `<div class="ad"><span>${t}</span><span class="sl"><b style="width:${clamp(f, 0, 1) * 100}%"></b></span><em>${v}</em>${c == null ? '<span></span>' : `<div class="num" style="height:20px">${c > 0 ? '+' : c < 0 ? M : ''}${Math.abs(Math.round(c * 100))}${TH}%</div>`}</div>`;
+  const clip = `<div class="sec"><h3>Clip</h3>${row('Start', '5.1.1')}${row('Length', '4.0.0')}${row('Gain', '0.0' + TH + 'dB')}</div>`, p = PTS(), d = S.drag && p[S.drag.i];
+  $('side').innerHTML = a ? `<div class="sec"><h3 class="on">ADSR</h3><div class="ad" style="height:12px"><span></span><span></span><span></span><span style="text-align:center">Curve</span></div>${ad('Attack', e.a / 8, sec(e.a), e.ac)}${ad('Decay', e.d / 8, sec(e.d), e.dc)}${ad('Sustain', e.s, db(e.s))}${ad('Release', e.r / 8, sec(e.r), e.rc)}<button class="btn" data-do="adsr">Reset</button></div>${S.place === 'list' ? clip : ''}`
+    : env ? `<div class="sec"><h3 class="on">Points<span>${d ? '1 of ' + p.length + ' selected' : nums(p.length)}</span></h3><div class="${d ? '' : 'off'}" style="display:grid;gap:7px">${row('Position', d ? pos(d.b) : '–')}${row('Value', d ? (S.target === 'pan' ? Math.round(Math.abs(d.v) * 100) + (d.v < 0 ? 'L' : 'R') : db(d.v)) : '–')}</div></div>${clip}` : clip;
+  $('rail').innerHTML = (a ? (S.place === 'list' ? ['adsr', 'clip', 'play', 'warp'] : ['adsr']) : env ? ['points', 'transform', 'clip', 'play', 'warp'] : ['clip', 'play', 'warp']).map((n, i) => `<button class="${i ? '' : 'on'}">${g(n)}</button>`).join('');
+  $('hint').textContent = a ? 'Drag the squares for attack and release, the dot for decay and sustain · Alt-drag a line to bend it' : env ? 'Click to add a point · drag it to move · double-click to remove' : 'The grey outline is the sample before Volume and ADSR';
+  $('info').textContent = a ? '' : env ? nums(p.length) : 'Guitar take 3.wav · 48 kHz';
+  $('cap').textContent = STATES[S.state]?.[1] ?? '';
+  document.querySelectorAll('.menu').forEach(m => m.remove());
+  if (S.menu) { const at = $(S.menu), m = document.createElement('div'); m.className = 'menu'; m.style.left = at.offsetLeft + 'px'; m.style.top = '34px';
+    m.innerHTML = S.menu === 'target' ? [['vol', nums(S.vol.length)], ['pan', nums(S.pan.length)], ...(S.place === 'list' ? [['adsr', isIdent(e) ? 'off' : 'on']] : [])].map(([k, t]) => `<div data-t="${k}" class="${k === S.target ? 'on' : ''}">${NAMES[k]}<i>${t}</i></div>`).join('')
+      : `<div data-do="vol" class="${S.vol.length ? '' : 'dis'}">Reset volume envelope<i>to 0${TH}dB</i></div><div data-do="pan" class="${S.pan.length ? '' : 'dis'}">Reset pan envelope<i>to centre</i></div>${S.place === 'list' ? `<div data-do="adsr" class="${isIdent(e) ? 'dis' : ''}">Reset ADSR<i>to full level</i></div>` : ''}<hr><div data-do="all">Reset all envelopes</div>`;
+    $('win').appendChild(m); }
+}
+const draw = () => { canvas(); arrangement(); chrome(); };
+const STATES = {
+  volume: ['Volume', 'The solid wave is what you hear: the sample times Volume. The grey outline is the sample itself, so a quiet part still shows what is under the line. Compare with "Wave today". Drag any point: both windows follow.', () => { S.vol = VOL(); }],
+  both: ['Volume and ADSR', 'The clip has both, and they multiply. While Volume is edited, the ADSR is a dashed line with its name, and the wave shows the two together. The same shape is on the arrangement clip.', () => { S.vol = VOL(); S.adsr = ADSR(); }],
+  drag: ['Dragging', 'The wave follows during the drag, here and on the arrangement, together with the sound.', () => { S.vol = VOL(); S.vol[4].v = .5; S.drag = { i: 4 }; }],
+  silent: ['Silence', 'Volume at the bottom: no wave, only the outline. The clip is not empty there, it is silent.', () => { S.vol = [{ b: 0, v: 1 }, { b: 5, v: 1, c: .3 }, { b: 6, v: 0 }, { b: 11, v: 0, c: -.3 }, { b: 12, v: 1 }]; }],
+  list: ['The list', 'ADSR moves from its own tab into the list of envelopes, which also says what is in use. Reset gets it too. Nothing else about ADSR changes: the same handles, sliders and curves, and the handles on the arrangement clip.', () => { S.vol = VOL(); S.adsr = ADSR(); S.menu = 'target'; }],
+  adsr: ['ADSR', 'ADSR picked: its handles are live and Volume becomes the dashed line. The panel section is now called ADSR, not Envelope. Draw, Line and Erase do not apply and are off.', () => { S.vol = VOL(); S.adsr = ADSR(); if (S.place === 'list') S.target = 'adsr'; else S.mode = 'adsr'; }],
+  pan: ['Pan', 'Pan never changes the wave: a smaller channel would read as a quieter sound. Volume and ADSR still shape it.', () => { S.target = 'pan'; S.vol = VOL(); S.pan = [{ b: 0, v: -.6 }, { b: 6, v: .5, c: .3 }, { b: 12, v: -.2 }]; }],
+  empty: ['No points', 'Without points and with a plain ADSR nothing changes: the wave is the sample and there is no outline.', () => { }],
+  sample: ['Sample tab', 'Trimming and warping: the wave as it sounds, with both lines quiet. The outline keeps the hits visible where the volume is low, so warp markers can still be placed.', () => { S.mode = 'sample'; S.vol = VOL(); S.adsr = ADSR(); }],
+};
+function go(k) { k = STATES[k] ? k : 'volume'; Object.assign(S, { state: k, mode: 'env', target: 'vol', vol: [], pan: [], adsr: { ...IDENT }, drag: null, menu: null }); STATES[k][2](); draw(); }
+
+const at0 = e => { const r = $('C').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+$('C').onpointerdown = e => { S.menu = null; const [x, y] = at0(e); if (S.mode === 'sample' || y < TOP) return draw();
+  if (onAdsr()) { const k = Object.entries(knots()).map(([n, [a, b]]) => [n, Math.hypot(clamp(a, 4, W - 4) - x, b - y)]).sort((a, b) => a[1] - b[1])[0]; if (k[1] < 14) S.drag = { k: k[0], live: 1 }; }
+  else { const p = PTS(), i = p.findIndex(q => Math.hypot(X(q.b) - x, py()(q.v) - y) < 11); if (i >= 0 && e.detail === 2) { p.splice(i, 1); S.drag = null; return draw(); }
+    if (i >= 0) S.drag = { i, live: 1 }; else { const n = { b: B(x), v: S.target === 'pan' ? V(y) * 2 - 1 : V(y) }; p.push(n); p.sort((a, b) => a.b - b.b); S.drag = { i: p.indexOf(n), live: 1 }; } }
+  if (S.drag?.live) $('C').setPointerCapture(e.pointerId); draw(); };
+$('C').onpointermove = e => { if (!S.drag?.live) return; const [x, y] = at0(e), a = S.adsr;
+  if (S.drag.k === 'a') a.a = clamp(B(x), 0, L - a.d - a.r); else if (S.drag.k === 'r') a.r = clamp(L - B(x), 0, L - a.a - a.d); else if (S.drag.k === 'd') { a.d = clamp(B(x) - a.a, 0, L - a.a - a.r); a.s = V(y); }
+  else { const p = PTS(), q = p[S.drag.i]; q.b = clamp(e.altKey ? B(x) : Math.round(B(x) * 4) / 4, p[S.drag.i - 1]?.b ?? 0, p[S.drag.i + 1]?.b ?? L); q.v = S.target === 'pan' ? V(y) * 2 - 1 : V(y); } draw(); };
+$('C').onpointerup = () => { if (S.drag?.live) { S.drag = null; draw(); } };
+document.addEventListener('click', e => { const v = e.target.closest?.('[data-v]')?.dataset.v, id = e.target.closest?.('.seg')?.id, t = e.target.closest?.('[data-t]')?.dataset.t, d = e.target.closest?.('[data-do]')?.dataset.do;
+  if (v) { S.menu = null; if (id === 'state') return go(v); if (id === 'tabs') { S.mode = v; S.drag = null; } if (id === 'theme') S.theme = v; if (id === 'wave') S.wave = v; if (id === 'place') { const was = onAdsr(); S.place = v; if (was) [S.mode, S.target] = v === 'list' ? ['env', 'adsr'] : ['adsr', 'vol']; } return draw(); }
+  if (t) { S.target = t; S.menu = null; S.drag = null; return draw(); }
+  if (d) { if (d === 'vol' || d === 'all') S.vol = []; if (d === 'pan' || d === 'all') S.pan = []; if (d === 'adsr' || (d === 'all' && S.place === 'list')) S.adsr = { ...IDENT }; S.menu = null; S.drag = null; return draw(); }
+  const b = e.target.closest?.('#target,#reset'); if (b) { S.menu = S.menu === b.id ? null : b.id; return draw(); } if (S.menu && !e.target.closest('#C')) { S.menu = null; draw(); } });
+go(Q.get('state'));
+</script>
+</body>
+</html>

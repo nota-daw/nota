@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-# Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 """Copies Nota's device skills into a checkout of nota-daw/nota-skill-registry (specs/143 R6).
 
     python3 scripts/publish-device-skills.py --registry <checkout> [--nota-version X.Y.Z] [--check]

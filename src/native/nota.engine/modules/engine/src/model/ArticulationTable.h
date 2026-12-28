@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Articulation maps in the engine (specs/085). A track's map arrives compiled from the UI as a
 // flat table — articulations sorted by id, each pointing at its ordered MIDI actions — and a

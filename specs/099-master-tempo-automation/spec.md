@@ -240,7 +240,7 @@ gesture.
   20–300 BPM (timing after the first clamped point may differ).
 - **FR-009**: Projects without tempo automation MUST behave exactly as with a single
   project tempo, including the transport tempo field.
-- **FR-009a**: When master Tempo automation exists, the transport tempo field MUST show
+- **FR-009a** (superseded by [specs/146](../146-tempo-hand-override/spec.md)): When master Tempo automation exists, the transport tempo field MUST show
   the tempo under the playhead (updating during playback and seek) and MUST NOT accept
   input; its tooltip says tempo is automated on the master track. Deleting every tempo
   point makes the field editable again.

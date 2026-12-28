@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Device copy / duplicate audit (#238) and undo of rack edits (#236).
 // - Copy/paste of every built-in audio effect, the Audio Effect Rack and every MIDI effect

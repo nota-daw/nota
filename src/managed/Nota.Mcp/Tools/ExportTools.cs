@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MCP tools — offline export of the project to WAV / FLAC / MP3: the whole master
 // bus, or one stem per track. The bounce is rendered offline at the project
@@ -69,6 +69,7 @@ public sealed class ExportTools(AudioIo audio, Transport transport, TrackCollect
     {
         // The render holds the UI thread, where plug-ins attach: let those still loading land first.
         int loading = await WaitForPluginLoadsAsync(() => tracks.WaitForPluginLoads());
+        int analysing = await WaitForAraClipsAsync(() => tracks.PendingAraClips);
         return await Mutate(() =>
         {
             transport.Stop();
@@ -79,6 +80,8 @@ public sealed class ExportTools(AudioIo audio, Transport transport, TrackCollect
                 note += " [rate capped at 48 kHz]";
             if (loading > 0)
                 note += $" [{loading} plug-in(s) were still loading: rendered unprocessed, instruments silent]";
+            if (analysing > 0)
+                note += $" [{analysing} clip(s) were still being analysed by their ARA2 plug-in: rendered as recorded]";
             return path + note;
         });
     }
@@ -92,6 +95,7 @@ public sealed class ExportTools(AudioIo audio, Transport transport, TrackCollect
                                        string format = "wav", int bitrateKbps = 320, double startBeat = 0)
     {
         await WaitForPluginLoadsAsync(() => tracks.WaitForPluginLoads());   // as export_master: plug-ins can't attach during the render
+        await WaitForAraClipsAsync(() => tracks.PendingAraClips);
         return await Mutate(() =>
         {
             transport.Stop();

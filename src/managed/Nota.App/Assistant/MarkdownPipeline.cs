@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The Markdig pipeline the Assistant panel parses replies with (specs/098, FR-012): pipe tables,
 // GitHub alerts (the manual's note / tip / caution / danger asides), strikethrough and bare

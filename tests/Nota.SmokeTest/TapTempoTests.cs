@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Tap tempo: steady taps land on the tempo, jitter averages out, a pause or a tempo change
 // starts a new series, a switch bounce is ignored, and the result stays in 20–300 BPM.

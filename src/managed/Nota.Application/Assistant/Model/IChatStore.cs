@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Where the Assistant's chats are kept (specs/124 FR-025, R8, data-model.md § ChatSession): per
 // project, outside the project file, keyed by the project's uid — an unsaved project uses a

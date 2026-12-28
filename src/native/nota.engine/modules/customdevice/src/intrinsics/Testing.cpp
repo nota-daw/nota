@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Test-only intrinsics: listed and accepted only with NOTA_CUSTOM_TEST_INTRINSICS=1, so the
 // smoke test can make a device miss a block on purpose (T082). Never part of a user program.

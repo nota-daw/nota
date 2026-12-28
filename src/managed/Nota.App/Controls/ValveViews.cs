@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Valve card windows: VlResponseView — a magnitude response on a log-frequency grid,
 // read from the engine (so the picture is the filters the amp runs): the curve now in neutral ink,
@@ -11,11 +11,13 @@
 using System;
 using Avalonia;
 using Avalonia.Media;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
 internal sealed class VlResponseView : VtWindowBase
 {
+    private readonly LastInputs _last = new();
     private float[] _now = Array.Empty<float>(), _ref = Array.Empty<float>();
     private int _n;
     private double _gridLo = 30, _gridHi = 16000, _nodeHz = double.NaN;
@@ -36,7 +38,7 @@ internal sealed class VlResponseView : VtWindowBase
         if (n > 0 && nowAt + n <= src.Length && refAt + n <= src.Length) { Array.Copy(src, nowAt, _now, 0, n); Array.Copy(src, refAt, _ref, 0, n); }
         _n = n; _gridLo = gridLo > 0 ? gridLo : 30; _gridHi = gridHi > _gridLo ? gridHi : 16000;
         _nodeHz = nodeHz; _title = title; _legend = legend;
-        InvalidateVisual();
+        if (_last.Start().Add(_now).Add(_ref).Add(_gridLo).Add(_gridHi).Add(nodeHz).Add(title).Add(legend).Changed) InvalidateVisual();
     }
 
     private double At(float[] a, double hz)

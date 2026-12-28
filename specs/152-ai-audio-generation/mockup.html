@@ -1,0 +1,292 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>specs/152 · Generate audio — mockup</title>
+<style>
+@font-face{font-family:Geist;font-weight:400;src:url(../../assets/fonts/Geist-Regular.ttf)}
+@font-face{font-family:Geist;font-weight:500;src:url(../../assets/fonts/Geist-Medium.ttf)}
+@font-face{font-family:Geist;font-weight:600;src:url(../../assets/fonts/Geist-SemiBold.ttf)}
+[data-theme="dark"]{--Accent:#FF9F1C;--AccentBright:#FFB547;--AccentSoft:#4A3B28;--BgApp:#1E1F22;--BorderStrong:#45484E;--CanvasBg:#1E1F22;--DangerBright:#F58F92;--GridBar:#3A3C41;--GridBeat:#2A2C30;--Gutter:#141517;--LaneSelected:#24262A;--Marker:#7FC4E0;--Master:#A4A9B0;--Panel:#26282C;--Rule:#45484E;--Seam:#141517;--SurfaceDeep:#1B1C1F;--SurfaceHover:#393C41;--SurfaceRaised:#303237;--TextDisabled:#757981;--TextMuted:#A4A9B0;--TextOnAccent:#17181A;--TextPrimary:#E8E9EB;--TextSecondary:#C0C4C9;--TextTertiary:#92969D;--Track1:#7FB87A;--Track2:#5FB3A8;--Track3:#5AA6C4;--Track4:#6A9FD8;--Track5:#E0A84A;--Track6:#9D90C9;--Track7:#D77A8F;--Track8:#B3B45E;--Track9:#8E9DB0;--TrackHeaderSelected:#2E3034;--VizInk:#D6D8DC;--Well:rgba(255,255,255,0.055);--WellTrack:rgba(255,255,255,0.090);--Pick:var(--AccentBright)}
+[data-theme="light"]{--Accent:#EF8A0C;--AccentPale:#8A4A00;--AccentSoft:#FBE3C4;--BgApp:#C9CBCF;--BorderStrong:#B3B6BB;--CanvasBg:#C9CBCF;--DangerBright:#9C1F24;--GridBar:#ADB0B5;--GridBeat:#BDC0C4;--Gutter:#9DA0A6;--LaneSelected:#D2D4D7;--Marker:#1B6E8C;--Master:#4F535A;--Panel:#E4E5E7;--Rule:#B3B6BB;--Seam:#9DA0A6;--SurfaceDeep:#CFD1D4;--SurfaceHover:#F7F8F9;--SurfaceRaised:#EEEFF1;--TextDisabled:#797C81;--TextMuted:#4F535A;--TextOnAccent:#17181A;--TextPrimary:#16171A;--TextSecondary:#3A3D42;--TextTertiary:#65696F;--Track1:#4A7F46;--Track2:#3A8A7F;--Track3:#357C99;--Track4:#3F78B8;--Track5:#B8862F;--Track6:#7363A8;--Track7:#B4566B;--Track8:#7E7F2F;--Track9:#5D6C80;--TrackHeaderSelected:#F2F3F4;--VizInk:#252629;--Well:rgba(0,0,0,0.059);--WellTrack:rgba(0,0,0,0.110);--Pick:var(--AccentPale)}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--Gutter);color:var(--TextPrimary);font:400 11px/1.4 Geist,sans-serif;font-feature-settings:"tnum";padding:12px}
+button,input,textarea,select{font:inherit;color:inherit;border:0;background:none;padding:0}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible{outline:1px solid var(--TextPrimary);outline-offset:1px}
+[hidden]{display:none!important}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+svg.f{fill:currentColor;stroke:none}
+.strip{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 auto 12px;width:1440px;color:var(--TextMuted);align-items:center}
+.strip>div{display:flex;gap:6px;align-items:center}
+.seg{display:flex;background:var(--Well);border-radius:7px;padding:2px;gap:2px}
+.seg button{height:22px;padding:0 9px;border-radius:5px;color:var(--TextSecondary);white-space:nowrap}
+.seg button:hover{color:var(--TextPrimary)}
+.seg button.on{background:var(--AccentSoft);color:var(--Pick)}
+.seg.fill button{flex:1;padding:0}.seg.fill button[data-v="sel"]{flex:2}
+.win{width:1440px;height:880px;margin:0 auto;background:var(--BgApp);display:grid;grid-template-rows:32px 44px 1fr;border-radius:9px;overflow:hidden}
+.title{background:var(--BgApp);display:flex;align-items:center;justify-content:center;font-weight:600;border-bottom:1px solid var(--Seam)}
+.bar{background:var(--Panel);border-bottom:1px solid var(--Seam);display:flex;align-items:center;gap:10px;padding:0 12px}
+.bar .v{font-size:16px;font-weight:500}.bar .u{font-size:10px;color:var(--TextTertiary);margin-left:5px}
+.ic{width:28px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--TextSecondary)}
+.ic:hover{background:var(--Well)}.ic.on{background:var(--AccentSoft);color:var(--Pick)}
+.sep{width:1px;height:18px;background:var(--Rule)}
+.work{display:grid;grid-template-columns:208px 1fr 344px;min-height:0}
+.browser{background:var(--Panel);border-right:1px solid var(--Seam);padding:10px;overflow:hidden}
+.search{height:26px;border-radius:6px;background:var(--Well);display:flex;align-items:center;padding:0 9px;color:var(--TextTertiary);margin-bottom:10px}
+.li{height:24px;display:flex;align-items:center;gap:8px;padding:0 6px;border-radius:5px;color:var(--TextSecondary)}
+.li.sub{padding-left:22px}.li.new{color:var(--TextPrimary)}
+.li small{margin-left:auto;font-size:10px;color:var(--TextTertiary)}
+.main{display:grid;grid-template-rows:1fr 224px;min-width:0;min-height:0}
+.arr{position:relative;overflow:hidden;background:var(--CanvasBg)}
+.arr svg.canvas,.ed svg.canvas{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:Geist;font-feature-settings:"tnum"}
+.ed{border-top:1px solid var(--Seam);background:var(--Panel);display:grid;grid-template-columns:190px 1fr;min-height:0}
+.ed .side{border-right:1px solid var(--Seam);padding:10px 12px;display:grid;gap:7px;align-content:start}
+.kv{display:flex;justify-content:space-between;align-items:center;min-height:20px;color:var(--TextMuted)}
+.kv b{font-weight:500;color:var(--TextPrimary)}
+.sw{width:24px;height:13px;border-radius:3px;background:var(--WellTrack);position:relative;flex:none}
+.sw::after{content:"";position:absolute;width:11px;height:9px;top:2px;left:2px;border-radius:2px;background:var(--TextTertiary)}
+.sw.on{background:var(--AccentSoft)}.sw.on::after{left:11px;background:var(--Pick)}
+.edw{position:relative;background:var(--SurfaceDeep)}
+/* the panel */
+.gen{background:var(--Panel);border-left:1px solid var(--Seam);display:flex;flex-direction:column;min-height:0}
+.gh{height:34px;display:flex;align-items:center;padding:0 6px 0 12px;border-bottom:1px solid var(--Seam);font-size:12px;font-weight:600;flex:none}
+.gh .ic{margin-left:auto}
+.gb{overflow:hidden auto;grid-template-columns:minmax(0,1fr);padding:12px;display:grid;gap:12px;align-content:start;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:var(--Rule) transparent}
+.lab{color:var(--TextMuted);font-size:10px;margin-bottom:5px;display:flex;justify-content:space-between}
+.field{width:100%;background:var(--Well);border-radius:6px;padding:8px 9px;resize:none;display:block;line-height:1.45;outline:0;border:1px solid transparent}
+.field:focus{border-color:var(--Accent)}
+.lab .link{margin:-4px 0;height:20px;padding:0 7px}
+.sug,#chips{display:grid;gap:8px}
+.sug{margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{height:24px;padding:0 10px;border-radius:7px;background:var(--Well);color:var(--TextSecondary);white-space:nowrap}
+.chip:hover{color:var(--TextPrimary);background:var(--SurfaceHover)}
+.chip.on{background:var(--AccentSoft);color:var(--Pick)}
+.glist{height:176px;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--Rule) transparent}
+.fam{color:var(--TextMuted);font-size:10px;margin:9px 0 5px}.fam:first-child{margin-top:0}
+.glist.low{height:106px}
+.find{height:26px;padding:0 9px}.none{color:var(--TextTertiary);text-align:center;padding-top:60px}
+#hint:empty{display:none}
+.field::placeholder{color:var(--TextTertiary);opacity:1}
+.rows{display:grid;gap:4px}
+.row{display:grid;grid-template-columns:62px 1fr;align-items:center;min-height:26px}
+.row>span:first-child{color:var(--TextMuted)}
+.val{display:flex;gap:8px;align-items:center}
+.val b{font-weight:500;font-size:12px}.val i{font-style:normal;color:var(--TextTertiary)}
+.link{margin-left:auto;color:var(--TextSecondary);height:22px;padding:0 8px;border-radius:7px;background:var(--Well)}
+.link:hover{color:var(--TextPrimary)}.link.on{background:var(--AccentSoft);color:var(--Pick)}
+.drop{height:24px;border-radius:6px;background:var(--Well);display:flex;align-items:center;justify-content:space-between;padding:0 8px;width:100%}
+.go{height:32px;border-radius:7px;background:var(--SurfaceHover);font-weight:600;font-size:12px;width:100%}
+.go:hover{background:var(--BorderStrong)}.go:disabled{background:var(--Well);color:var(--TextDisabled);cursor:default}
+.hr{height:1px;background:var(--Rule)}
+.res{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.card{background:var(--SurfaceDeep);border-radius:6px;padding:7px 8px 6px;outline:1px solid transparent;cursor:grab}
+.card.sel{outline-color:var(--TextPrimary)}
+.card .top{display:flex;gap:8px;align-items:center}
+.play{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:var(--Well);color:var(--TextSecondary);flex:none}
+.play.on{background:var(--Accent);color:var(--TextOnAccent)}
+.card svg.w{flex:1;height:34px;min-width:0}
+.meta{display:flex;gap:6px;color:var(--TextTertiary);font-size:10px;margin-top:4px;padding-left:32px;align-items:center}
+.meta .ok{color:var(--TextSecondary)}
+.meta button{margin-left:auto;color:var(--TextSecondary);height:20px;padding:0 7px;border-radius:5px;background:var(--Well)}
+.meta button:hover{color:var(--TextPrimary)}
+.prog{height:4px;border-radius:4px;background:var(--WellTrack);overflow:hidden}.prog div{height:100%;background:var(--Accent)}
+.steps{display:grid;gap:5px;color:var(--TextTertiary)}
+.steps div{display:flex;justify-content:space-between}.steps .now{color:var(--TextPrimary)}.steps .done{color:var(--TextSecondary)}
+.note{color:var(--TextMuted)}.err{color:var(--DangerBright)}
+.foot{border-top:1px solid var(--Seam);padding:8px 12px;display:flex;align-items:center;gap:8px;color:var(--TextTertiary);font-size:10px;flex:none}
+.made{color:var(--TextSecondary);font-size:11px}.made a{color:var(--TextPrimary);text-decoration:underline;text-underline-offset:2px}.foot .link:disabled{color:var(--TextDisabled)}
+.terms{display:grid;gap:6px;color:var(--TextMuted)}.terms b{color:var(--TextPrimary);font-weight:500}.terms ul{margin:0;padding-left:14px;display:grid;gap:4px}.terms .link{margin:0;justify-self:start}
+.legal{height:auto;min-height:300px;overflow:auto}.legal p{margin:8px 0 0}.legal b{font-weight:500}
+.opt{border-radius:7px;background:var(--SurfaceDeep);padding:9px 10px;display:grid;gap:3px;outline:1px solid transparent;text-align:left;width:100%}
+.opt.on{outline-color:var(--TextPrimary)}.opt b{font-weight:600}.opt span{color:var(--TextMuted)}
+</style>
+</head>
+<body>
+<div class="strip" id="strip"></div>
+<div class="win">
+  <div class="title">Night drive</div>
+  <div class="bar">
+    <div class="seg"><button class="on" aria-label="Arrangement"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h10M8 12h13M5 18h9"/></svg></button><button aria-label="Session"><svg class="i" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button></div>
+    <div class="seg"><button aria-label="Stop"><svg class="i f" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button><button aria-label="Play"><svg class="i f" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button><button aria-label="Record"><svg class="i f" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg></button></div>
+    <span><span class="v">5.1.1</span><span class="u">bars</span></span><div class="sep"></div>
+    <span><span class="v">174.00</span><span class="u">BPM</span></span>
+    <span class="v">4/4</span>
+    <span><span class="v">Am</span><span class="u">Key</span></span><div class="sep"></div>
+    <span><span class="v">1/4</span><span class="u">Grid</span></span><div class="sep"></div>
+    <button class="ic" aria-label="Mixer"><svg class="i" viewBox="0 0 24 24"><path d="M6 3v18M12 3v18M18 3v18M4 15h4M10 8h4M16 12h4"/></svg></button>
+    <button class="ic" aria-label="Assistant"><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v11H11l-4 4v-4H4z"/></svg></button>
+    <button class="ic on" aria-label="Generate audio" title="Generate audio"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 10v4M19 3v6M16 6h6"/></svg></button>
+  </div>
+  <div class="work">
+    <div class="browser">
+      <div class="search">Search</div>
+      <div class="li">Instruments</div><div class="li">Audio effects</div><div class="li">MIDI effects</div><div class="li">Presets</div>
+      <div class="li">Files</div><div class="li sub">Samples</div><div class="li sub new">Generated<small id="gcount"></small></div>
+      <div id="gfiles"></div>
+    </div>
+    <div class="main">
+      <div class="arr"><svg class="canvas" id="arr" viewBox="0 0 888 579" preserveAspectRatio="none"></svg></div>
+      <div class="ed">
+        <div class="side" id="edside"></div>
+        <div class="edw"><svg class="canvas" id="edw" viewBox="0 0 697 223" preserveAspectRatio="none"></svg></div>
+      </div>
+    </div>
+    <aside class="gen">
+      <div class="gh">Generate audio<button class="ic" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="gb" id="body"></div>
+      <div class="foot" id="foot"></div>
+    </aside>
+  </div>
+</div>
+<script>
+const q=new URLSearchParams(location.search);
+const S={theme:q.get('theme')||'dark',kind:q.get('kind')||'loop',state:q.get('state')||'results',bars:+(q.get('bars')||4),sel:0,play:-1,only:true,group:+(q.get('group')||0),desc:q.get('desc')||'typical',sug:q.has('sug')?q.get('sug')==='1':null,find:q.get('find')||'',text:{},model:q.get('model')==='step'?'step':'flash'};
+S.pick=q.get('pick')||S.model;S.made=S.model;S.have=q.has('have')?q.get('have').split(',').filter(Boolean):['setup','terms'].includes(S.state)?[]:[S.model];
+const KINDS={
+ loop:{n:'Loop',p:'Jungle, chopped amen, dusty, fast, ghost snares',file:'Jungle break',track:'Break',col:5,mode:'Beats'},
+ melody:{n:'Melody',p:'Synth arpeggio, warm, hopeful, soft attack',file:'Analog arp',track:'Arp',col:6,mode:'Complex'},
+ vocal:{n:'Vocal',p:'Female voice, breathy, intimate, liquid drum and bass',file:'Night drive vocal',track:'Vocal',col:7,mode:'Complex Pro'}};
+/* The genre list: Nota's 100 built-in genre skills with their tags, plus seven styles from the model trial that have no skill of their own. */
+const GENRES={"Electronic":[["Ambient","ambient electronic drone generative atmospheric"],["Breakbeat","breakbeat big-beat breaks electronic dance"],["Deep house","house deep-house electronic dance four-on-the-floor"],["Downtempo","downtempo chillout trip-hop electronic chill"],["Drum and bass","drum-and-bass dnb jungle electronic breakbeat bass"],["Dubstep","dubstep bass-music electronic half-time wobble"],["EDM","edm electronic big-room festival dance"],["Electro","electro electro-funk electronic drum-machine breakbeat"],["Electro swing","electro-swing swing jazz house electronic"],["Footwork","juke chicago"],["Hard techno","industrial"],["Hardstyle","hardstyle hard-dance electronic dance euphoric"],["House","house electronic dance four-on-the-floor club"],["IDM","idm electronic glitch experimental braindance"],["Jersey club","jersey-club club dance hip-hop vocal-chops"],["Jungle","dnb amen breaks"],["Liquid drum and bass","dnb"],["Progressive house","house progressive-house electronic dance melodic"],["Synthwave","synthwave retrowave outrun 80s electronic"],["Tech house","house tech-house techno electronic dance club"],["Techno","techno electronic dance club industrial minimal"],["Trance","trance electronic dance uplifting melodic"],["Trip hop","trip-hop bristol"],["Two-step drum and bass","dnb"],["UK garage","uk-garage 2-step speed-garage electronic dance"]],"Hip-hop":[["Boom bap","boom-bap hip-hop rap sampling 90s"],["Cloud rap","cloud-rap hip-hop trap ethereal internet-rap"],["Conscious hip-hop","conscious-hip-hop hip-hop rap lyrical soul"],["Drill","drill uk-drill hip-hop trap 808"],["Experimental hip-hop","experimental-hip-hop hip-hop abstract noise avant-garde"],["Grime","grime uk rap electronic 140"],["Hip-hop","hip-hop rap boom-bap beats sampling"],["Jazz rap","jazz-rap hip-hop jazz rap sampling"],["Lo-fi hip-hop","hip-hop lo-fi chill beats jazz"],["Phonk","phonk drift-phonk memphis hip-hop cowbell"],["Trap","trap hip-hop rap 808 southern"]],"Pop":[["C-pop","c-pop mandopop chinese ballad pop"],["Chanson","chanson french-pop french accordion singer-songwriter"],["City pop","city-pop japanese 80s funk aor"],["Country pop","country-pop country pop nashville radio"],["Dance pop","dance-pop pop dance electronic club"],["Easy listening","easy-listening lounge orchestral-pop exotica background"],["Hyperpop","hyperpop pop electronic glitch maximalist"],["Indie pop","indie-pop indie pop guitar bedroom-pop"],["J-pop","j-pop japanese pop anime idol"],["K-pop","k-pop pop dance idol korean-pop"],["Latin pop","latin-pop pop latin spanish tropical"],["Pop","pop mainstream songwriting vocal"],["Schlager","schlager europop discofox german party"],["Synth-pop","synth-pop 80s new-wave pop electronic"]],"R&B, soul and funk":[["Alternative R&B","alt-r-and-b r-and-b alternative moody electronic"],["Disco","disco nu-disco funk dance 70s"],["Doo wop","doo-wop 50s vocal-group rhythm-and-blues harmony"],["Funk","funk groove bass 70s soul"],["Gospel","gospel choir soul worship church"],["Motown","motown soul 60s pop detroit"],["Neo soul","neo-soul soul r-and-b jazz groove"],["Quiet storm","quiet-storm r-and-b soul ballad smooth"],["R&B","r-and-b rnb soul vocal neo-soul"],["Soul","soul motown gospel r-and-b vintage"]],"Rock":[["Alternative rock","alternative-rock alt-rock rock guitar 90s"],["Classic rock","classic-rock rock 70s guitar band"],["Emo","emo midwest-emo punk rock emotional"],["Folk rock","folk-rock folk rock acoustic americana"],["Garage rock","garage-rock rock lo-fi 60s raw"],["Grunge","grunge rock alternative 90s seattle"],["Hard rock","hard-rock rock heavy guitar arena"],["Indie rock","indie-rock indie rock guitar band"],["Pop punk","pop-punk punk rock emo guitar"],["Post-punk","post-punk punk new-wave goth dark"],["Progressive rock","progressive-rock prog rock 70s odd-meter"],["Psychedelic rock","psychedelic-rock psych rock 60s neo-psychedelia"],["Rock","rock guitar band live"],["Shoegaze","shoegaze dream-pop alternative noise guitar"],["Soft rock","soft-rock yacht-rock rock 70s mellow"]],"Metal":[["Black metal","black-metal metal extreme atmospheric raw"],["Death metal","death-metal metal extreme blast-beat growl"],["Doom metal","doom-metal metal stoner sludge slow"],["Heavy metal","heavy-metal metal nwobhm guitar classic-metal"],["Melodic death metal","melodic-death-metal melodeath metal gothenburg extreme"],["Metalcore","metalcore metal hardcore breakdown modern-metal"],["Nu metal","nu-metal metal rap-metal 2000s alternative-metal"],["Thrash metal","thrash-metal metal speed guitar 80s"]],"Latin, Caribbean and African":[["Afrobeat","fela nigerian"],["Afrobeats","afrobeats afropop african dance amapiano"],["Amapiano","amapiano south-african house log-drum african"],["Bachata","bachata latin dominican guitar romantic"],["Bossa nova","bossa-nova brazilian jazz nylon-guitar lounge"],["Dancehall","dancehall jamaican reggae riddim caribbean"],["Latin","latin salsa cumbia bachata tropical latin-pop"],["Reggae","reggae roots dub jamaican one-drop"],["Reggaeton","reggaeton latin dembow urbano perreo"],["Regional Mexican","regional-mexican corridos norteno banda mariachi"],["Salsa","salsa latin clave afro-cuban dance"],["Samba","samba brazilian carnival percussion pagode"],["Ska","ska 2-tone ska-punk jamaican horns"]],"Jazz, blues and country":[["Americana","americana roots country folk alt-country"],["Bluegrass","bluegrass acoustic banjo mandolin string-band"],["Blues","blues 12-bar shuffle guitar delta"],["Country","country americana nashville acoustic guitar"],["Folk","folk acoustic traditional singer fingerpicking"],["Jazz","jazz swing bebop acoustic improvisation"],["Singer-songwriter","singer-songwriter acoustic folk-pop intimate lyrics"]],"Orchestral and screen":[["Classical","classical orchestral orchestra piano chamber"],["Film score","film-score soundtrack orchestral cinematic hybrid"],["Opera","opera aria classical vocal art-song"],["Video game music","video-game-music game-audio chiptune loop adaptive"]]};
+const ALLG=Object.values(GENRES).flat().map(g=>g[0]);
+/* Suggestions. `one`: only one word of the group at a time; `lead`: it goes first in the text; `by`: words that follow the leading one. */
+const IDEAS={
+ loop:[{n:'Genre',one:1,lead:1,all:ALLG},
+  {n:'Sound',all:['Dusty','Clean','Dry','Distorted','Live kit','Vinyl']},
+  {n:'Details',all:['Ghost snares','Open hats','Claps','Shakers','Congas'],by:{'Jungle':['Chopped amen','Ghost snares','Ride cymbal'],'Two-step drum and bass':['Tight snare','Crisp hats','Ghost snares'],'Liquid drum and bass':['Brushed snare','Shakers','Ghost snares'],'Hard techno':['Distorted kick','Metallic hats'],'Trap':['Rolling hats','Deep 808 kick','Sharp clap'],'Dubstep':['Half-time','Huge snare','Sparse kick'],'UK garage':['Shuffled hats','Rim shots'],'House':['Four on the floor','Claps','Tambourine'],'Disco':['Open hats','Congas'],'Afrobeat':['Congas','Shekere','Talking drum'],'Funk':['Ghost notes','Open hats'],'Reggaeton':['Punchy snare','Light percussion'],'Boom bap':['Swung hats','Deep kick'],'Footwork':['Fast toms','Sparse claps','808 kick'],'Techno':['Round kick','Off-beat open hat'],'Trip hop':['Slow heavy kick','Crackling break'],'Drum and bass':['Tight snare','Crisp hats','Ghost snares']}}],
+ melody:[{n:'Genre',one:1,all:ALLG},
+  {n:'Instrument',one:1,lead:1,all:['Synth arpeggio','Plucked synth','Pad','Piano','Acoustic guitar','Funk guitar','String quartet','Music box']},
+  {n:'Character',all:['Warm','Dark','Dreamy','Melancholic','Uplifting','Gentle','Wide']},
+  {n:'Playing',all:['Chords','Riff','Simple','Slow'],by:{'Synth arpeggio':['Soft attack','Fast','Slow'],'Plucked synth':['Short delay','Simple','Syncopated'],'Pad':['Chords','Slow movement'],'Piano':['Chords','Riff','Simple'],'Acoustic guitar':['Fingerpicking','Strummed chords'],'Funk guitar':['Riff','Muted strums'],'String quartet':['Slow phrase','Short notes'],'Music box':['Simple','Slow']}}],
+ vocal:[{n:'Genre',one:1,all:ALLG},
+  {n:'Voice',one:1,lead:1,all:['Female voice','Male voice']},
+  {n:'Delivery',all:['Breathy','Soft','Airy','Intimate','Close','Melancholic']}]};
+const HEARD={loop:['Heard 174 BPM','Heard 174 BPM','Heard 87 BPM, doubled','Heard 172 BPM, set to 174'],melody:['Fits A minor','Fits A minor','May not fit A minor','Moved +2\u2009st to fit A minor'],vocal:['Fits A minor','Fits A minor','Moved \u22122\u2009st to fit A minor','Fits A minor']};
+const LONG={loop:', live kit, ride cymbal, vinyl, rolling, gritty sampler sound',melody:', wide, dreamy, slow, long reverb, vintage tape sound',vocal:', soft, airy, close, dry studio recording, long phrases'};
+const setText=()=>{for(const k in KINDS)S.text[k]=S.desc==='empty'?'':KINDS[k].p+(S.desc==='long'?LONG[k]:'')};setText();
+const PROPER=['Latin','Latin pop','Motown','Jersey club'];
+const low=w=>/^[A-Z][a-z]/.test(w)&&!PROPER.includes(w)?w[0].toLowerCase()+w.slice(1):w;
+const words=()=>S.text[S.kind].split(',').map(w=>w.trim()).filter(Boolean);
+const same=(a,b)=>a.toLowerCase()===b.toLowerCase(),has=(l,w)=>l.some(x=>same(x,w));
+const G=()=>IDEAS[S.kind][S.group]||IDEAS[S.kind][0];
+const lead=l=>{const g=IDEAS[S.kind].find(g=>g.lead);return g.all.find(o=>has(l,o))};
+const list=(g,l)=>g.by&&g.by[lead(l)]||g.all;
+const open=()=>S.sug===null?!['results','generating'].includes(S.state):S.sug;
+function pick(w){let l=words();const g=G(),d=IDEAS[S.kind].find(x=>x.by),was=d?list(d,l):[];
+ if(has(l,w))l=l.filter(x=>!same(x,w));
+ else{const old=g.one&&g.all.find(o=>has(l,o));l=l.map(low);
+  if(old)l[l.findIndex(x=>same(x,old))]=w;else if(g.lead)l.unshift(w);else l.push(w);
+  if(old&&g.lead&&d){const now=list(d,l);l=l.filter(x=>!has(was,x)||has(now,x))}}
+ l=l.map(low);if(l[0])l[0]=l[0][0].toUpperCase()+l[0].slice(1);S.text[S.kind]=l.join(', ')}
+const esc=w=>w.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const chip=w=>`<button class="chip ${has(words(),w)?'on':''}" aria-pressed="${has(words(),w)}" data-c="${esc(w)}">${esc(w)}</button>`;
+const norm=t=>t.toLowerCase().replace(/-/g,' ').trim();
+function genres(){const f=norm(S.find),out=Object.entries(GENRES).map(([n,l])=>[n,l.filter(g=>!f||norm(g[0]+' '+g[1]).includes(f))]).filter(x=>x[1].length);
+ return out.length?out.map(([n,l])=>`<div class="fam">${esc(n)}</div><div class="chips">${l.map(g=>chip(g[0])).join('')}</div>`).join(''):'<div class="none">No genre found. You can type it in the description.</div>'}
+const hint=()=>words().length>6?'<div class="note">Short descriptions work best. Try up to six words or phrases.</div>':'';
+const chips=()=>(G().all===ALLG?`<input class="field find" id="find" value="${esc(S.find)}" placeholder="Search ${ALLG.length} genres" aria-label="Search genres"><div class="glist ${S.kind==='vocal'?'low':''}" id="glist" tabindex="-1">${genres()}</div>`:`<div class="chips">${list(G(),words()).map(chip).join('')}</div>`)+`<div id="hint">${hint()}</div>`;
+const $=id=>document.getElementById(id),C=n=>`var(--${n})`;
+const bars=()=>S.kind==='vocal'?Math.max(8,S.bars):S.bars;
+const secs=()=>(bars()*4*60/174).toFixed(2);
+function rnd(s){return()=>(s=(s*16807)%2147483647)/2147483647}
+function wave(x,y,w,h,seed,kind,color,n){
+ const r=rnd(seed*977+13);n=n||Math.floor(w/2);let up='',dn='';const steps=bars()*16;
+ const hits=Array.from({length:steps},(_,i)=>i%8===0?1:i%8===4?.95:r()>.45?.25+r()*.45:.05);
+ for(let i=0;i<=n;i++){const t=i/n;let a;
+  if(kind==='loop'){const p=t*steps,k=Math.min(steps-1,Math.floor(p));a=hits[k]*Math.exp(-(p-k)*2.6)}
+  else if(kind==='melody'){const p=t*steps/2,k=p%1;a=(.35+.35*Math.sin(Math.floor(p)*1.7)**2)*(1-k*.6)}
+  else{const p=(t*bars()/2)%1;a=p>.82?.02:(.3+.5*Math.abs(Math.sin(t*61+seed)))*Math.sin(Math.min(1,p/.82)*Math.PI)**.5}
+  a=Math.max(.02,a*(.8+.2*r()));const X=(x+t*w).toFixed(1);up+=`${i?'L':'M'}${X} ${(y+h/2-a*h/2).toFixed(1)}`;dn=`L${X} ${(y+h/2+a*h/2).toFixed(1)}`+dn}
+ return `<path d="${up}${dn}Z" fill="${color}"/>`}
+const HX=178,BW=(888-178)/16,RY=24,LH=76;
+function drawArr(){
+ const k=KINDS[S.kind],st=S.state;let s='';
+ const tr=[['Drums',5,'midi'],['Reese',4,'midi'],['Pad',2,'audio'],[k.track,k.col,'gen'],['Master',0,'m']];
+ s+=`<rect width="888" height="${RY}" fill="${C('Panel')}"/>`;
+ for(let b=0;b<16;b++){const X=HX+b*BW;s+=`<path d="M${X} 0V579" stroke="${C(b%4?'GridBeat':'GridBar')}"/>`;if(b%2===0)s+=`<text x="${X+4}" y="16" font-size="10" fill="${C('TextTertiary')}">${b+1}</text>`}
+ tr.forEach((t,i)=>{const y=RY+i*LH,g=t[2]==='gen';
+  if(g)s+=`<rect x="${HX}" y="${y}" width="${888-HX}" height="${LH}" fill="${C('LaneSelected')}" opacity=".6"/>`;
+  s+=`<rect y="${y}" width="${HX}" height="${LH}" fill="${C(g?'TrackHeaderSelected':'Panel')}"/><rect y="${y}" width="4" height="${LH}" fill="${C(t[1]?'Track'+t[1]:'Master')}"/><text x="14" y="${y+20}" font-size="12" font-weight="600" fill="${C('TextPrimary')}">${t[0]}</text><text x="14" y="${y+38}" font-size="10" fill="${C('TextTertiary')}">${t[2]==='midi'?'Instrument':t[2]==='m'?'Main out':'Audio'}</text>`;
+  s+=`<path d="M0 ${y+LH}H888" stroke="${C('Seam')}"/>`;
+  if(t[2]==='midi')for(let c=0;c<4;c++){const X=HX+c*4*BW;s+=`<rect x="${X+1}" y="${y+3}" width="${4*BW-2}" height="${LH-6}" rx="6" fill="${C('Track'+t[1])}" opacity=".32"/>`;const r=rnd(i*31+c+5);for(let n=0;n<14;n++)s+=`<rect x="${X+6+n*12}" y="${y+18+Math.floor(r()*8)*6}" width="8" height="3" rx="1" fill="${C('Track'+t[1])}"/>`}
+  if(t[2]==='audio')s+=`<rect x="${HX+1}" y="${y+3}" width="${16*BW-2}" height="${LH-6}" rx="6" fill="${C('Track2')}" opacity=".25"/>`+wave(HX+3,y+20,16*BW-6,LH-28,4,'melody',C('Track2'));
+ });
+ const y=RY+3*LH,X=HX+4*BW,len=bars(),W=len*BW;
+ if(st==='results'){s+=`<rect x="${X+1}" y="${y+3}" width="${W-2}" height="${LH-6}" rx="6" fill="${C('Track'+k.col)}" opacity=".3"/><rect x="${X+1}" y="${y+3}" width="${W-2}" height="${LH-6}" rx="6" fill="none" stroke="${C('TextPrimary')}"/><text x="${X+8}" y="${y+16}" font-size="10" fill="${C('TextPrimary')}">${W>90?k.file+' '+(S.sel+1):S.sel+1}</text>`+wave(X+4,y+20,W-8,LH-28,S.sel+2,S.kind,C('Track'+k.col))}
+ else if(st==='generating'){s+=`<rect x="${X+1}" y="${y+3}" width="${W-2}" height="${LH-6}" rx="6" fill="${C('SurfaceRaised')}"/><rect x="${X+1}" y="${y+LH-7}" width="${(W-2)*.42}" height="3" fill="${C('Accent')}"/><text x="${X+8}" y="${y+18}" font-size="10" fill="${C('TextSecondary')}">${W>90?'Generating, 42 %':'42 %'}</text>`}
+ else s+=`<rect x="${X}" y="${y}" width="${W}" height="${LH}" fill="${C('TextPrimary')}" opacity=".13"/><path d="M${X} ${y}v${LH}M${X+W} ${y}v${LH}" stroke="${C('TextPrimary')}"/>`;
+ s+=`<path d="M${X} 0V579" stroke="${C('Accent')}" stroke-width="1.5"/><path d="M${X-5} 0h10l-5 8z" fill="${C('Accent')}"/>`;
+ $('arr').innerHTML=s}
+function drawEd(){
+ const k=KINDS[S.kind];
+ if(S.state!=='results'){$('edside').innerHTML='';$('edw').innerHTML=`<text x="348" y="112" text-anchor="middle" font-size="11" fill="${C('TextTertiary')}">Select a clip to edit it</text>`;return}
+ $('edside').innerHTML=`<div class="kv"><b>${k.file} ${S.sel+1}</b></div><div class="kv">Warp<span class="sw on"></span></div>`+(`<div class="kv">Mode<b>${k.mode}</b></div><div class="kv">Tempo<b>174.00 BPM</b></div><div class="kv">Length<b>${bars()} bars</b></div>`)+`<div class="kv">Pitch<b>${S.kind==='melody'&&S.sel===3?'+2':S.kind==='vocal'&&S.sel===2?'\u22122':'0'}\u2009st</b></div>`;
+ let s=`<rect width="697" height="22" fill="${C('Panel')}"/>`;const n=bars(),bw=697/n;
+ for(let b=0;b<n;b++)for(let j=0;j<4;j++){const X=b*bw+j*bw/4;s+=`<path d="M${X} 22V223" stroke="${C(j?'GridBeat':'GridBar')}"/>`;if(!j)s+=`<text x="${X+5}" y="15" font-size="10" fill="${C('TextTertiary')}">${b+5}</text>`}
+ s+=wave(0,44,697,164,S.sel+2,S.kind,C('Track'+k.col),690);
+ for(let b=0;b<=n;b++){const X=Math.min(691,Math.max(5,b*bw));s+=`<path d="M${X} 30V223" stroke="${C('Marker')}"/><path d="M${X-5} 23h10v5l-5 5-5-5z" fill="${C('Marker')}"/>`}
+ $('edw').innerHTML=s}
+const seg=(o,v,k,fill)=>`<div class="seg ${fill?'fill':''}" data-k="${k}">${o.map(([a,b])=>`<button data-v="${a}" class="${String(a)===String(v)?'on':''}">${b}</button>`).join('')}</div>`;
+const caret='<svg class="i" style="width:10px;height:10px" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg>';
+const VIEWS=['setup','models','terms'];
+/* The two models. `terms`: has to be accepted before the download. */
+const MODELS={
+ flash:{n:'ACE Music V1 Flash',size:'6.0 GB',need:'8 GB of graphics memory',about:'Best for loops and melodies.',lic:'Its own terms',terms:1},
+ step:{n:'ACE-Step 1.5',size:'5.6 GB',need:'12 GB of graphics memory',about:'Open license. Weaker at melodies.',lic:'MIT license'}};
+const foot=m=>m==='flash'?'<span class="made"><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> V1 Flash</span>':`<span class="made">${MODELS[m].n}</span>`;
+function models(){
+ const first=S.state==='setup',m=MODELS[S.pick],have=S.have.includes(S.pick);
+ let h=first?'<div>Audio is made by an AI model on this computer. Your prompts, lyrics and audio stay here.</div>':'<div class="lab" style="margin:0">Model<button class="link" data-go="ready">Back</button></div>';
+ h+=`<div class="res" role="radiogroup" aria-label="Model">${Object.entries(MODELS).map(([k,x])=>`<button class="opt ${k===S.pick?'on':''}" role="radio" aria-checked="${k===S.pick}" data-m="${k}"><b>${x.n}</b><span>${x.about}</span><span>Needs ${x.need}</span><span>${S.have.includes(k)?(k===S.model&&!first?'In use':'Installed'):x.size+' to download'}, ${x.lic[0]==='I'?'its own terms':x.lic}</span></button>`).join('')}</div><div class="kv">This computer<b>GeForce RTX 3060, 12 GB</b></div>`;
+ if(have)return h+(S.pick===S.model?'':`<button class="go" data-use>Use this model</button>`)+'<div class="note">Your description and settings stay when you change the model.</div>';
+ if(m.terms)h+=`<div class="terms"><b>Before you download</b><ul><li>You can use the results commercially.</li><li>A company earning over $500,000 a year needs its own agreement with the authors.</li><li>Do not train other AI models on the results.</li><li>Do not imitate a real singer without their consent.</li></ul><button class="link" data-go="terms">Read the full terms</button></div>`;
+ return h+`<button class="go" data-use>${m.terms?'Accept and download':'Download'}</button><div class="note">${first?'You can change or remove the model later in Settings, Downloads, AI models.':MODELS[S.model].n+' stays in use until the download is complete.'}</div>`}
+const terms=()=>`<div class="lab" style="margin:0">ACE Music V1 Flash terms<button class="link" data-go="${S.have.length?'models':'setup'}">Back</button></div><div class="field legal" tabindex="0"><b>ACE Music v1 Flash Community License Agreement</b><p>The full text is shown here, as the authors publish it.</p>${['Definitions','Grant of rights','Distribution and attribution','Commercial use','Restrictions','Intellectual property and outputs','Disclaimer and limitation of liability','Term and termination','Governing law','Third-party components','Versions'].map((x,i)=>`<p>${i+1}. ${x}</p>`).join('')}<p>Exhibit A: Acceptable Use Policy</p><p>Exhibit B: Third-party notices</p></div>${S.have.includes('flash')?'<div class="note">You accepted these terms on 27 Dec 2026.</div>':'<button class="go" data-use>Accept and download</button>'}`;
+function body(){
+ const k=KINDS[S.kind],v=S.kind==='vocal';let h='';
+ if(VIEWS.includes(S.state)){$('body').innerHTML=S.state==='terms'?terms():models();$('foot').innerHTML=foot(S.state==='models'?S.model:S.pick);return}
+ h+=seg(Object.entries(KINDS).map(([a,b])=>[a,b.n]),S.kind,'kind',1);
+ h+=`<div><div class="lab">Description<button class="link ${open()?'on':''}" data-sug aria-pressed="${open()}">Suggestions</button></div><textarea class="field" id="desc" rows="3" aria-label="Description" placeholder="Describe the sound, or pick from the suggestions">${S.text[S.kind].replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>${open()?`<div class="sug">${seg(IDEAS[S.kind].map((g,i)=>[i,g.n]),S.group,'group',1)}<div id="chips">${chips()}</div></div>`:''}</div>`;
+ if(v)h+=`<div><div class="lab">Lyrics</div><textarea class="field" rows="5" aria-label="Lyrics">[Verse]\nCity lights are falling slow\nHold me where the rivers go\n[Chorus]\nStay until the morning</textarea></div><div class="rows"><div class="row"><span>Language</span><button class="drop">English ${caret}</button></div><div class="row"><span>Voice only</span><div class="val"><button class="sw ${S.only?'on':''}" data-t="only" aria-label="Voice only"></button><i>${S.only?'A cappella, no backing':'Keeps the backing music'}</i></div></div></div>`;
+ h+='<div class="rows">';
+ h+=`<div class="row"><span>Length</span>${seg((v?[8,16,32]:[1,2,4,8]).map(b=>[b,b]).concat([['sel','Selection']]),bars(),'bars',1)}</div><div class="row"><span></span><i class="note" style="font-style:normal">${bars()} ${bars()===1?'bar':'bars'}, ${secs()} s at bar 5</i></div><div class="row"><span>Tempo</span><div class="val"><b>174.00</b><i>BPM</i><button class="link on">Project</button></div></div>`+(S.kind==='loop'?`<div class="row"><span>Key</span><div class="val"><i>None for drums</i><button class="link">Project</button></div></div>`:`<div class="row"><span>Key</span><div class="val"><b>A minor</b><button class="link on">Project</button></div></div>`);
+ h+=`<div class="row"><span>Variations</span>${seg([[1,1],[2,2],[4,4]],4,'n',1)}</div></div>`;
+ if(S.state==='generating')h+=`<button class="go">Cancel</button><div class="prog"><div style="width:42%"></div></div><div class="steps"><div class="done"><span>Composing</span><span>Done</span></div><div class="now"><span>Making audio</span><span>2 of 4</span></div>${v&&S.only?'<div><span>Separating the voice</span></div>':''}<div><span>Fitting to the grid</span></div></div>`;
+ else h+=`<button class="go" ${words().length?'':'disabled'}>${S.state==='results'?'Generate again':'Generate'}</button>`;
+ if(S.state==='error')h+=`<div class="err">The graphics card ran out of memory. ${S.model==='flash'?'Close other apps that use it, or choose a shorter length.</div>':'Close other apps that use it, choose a shorter length, or switch to ACE Music V1 Flash, which needs less.</div><button class="link" style="margin:0;justify-self:start" data-go="models">Change model</button>'}`;
+ if(S.state==='results'){h+='<div class="hr"></div><div class="res">';for(let i=0;i<4;i++)h+=`<div class="card ${i===S.sel?'sel':''}" data-i="${i}"><div class="top"><button class="play ${i===S.play?'on':''}" data-p="${i}" aria-label="Play variation ${i+1}"><svg class="i f" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="${i===S.play?'M6 6h12v12H6z':'M7 4l13 8-13 8z'}"/></svg></button><svg class="w" viewBox="0 0 270 34" preserveAspectRatio="none">${Array.from({length:bars()+1},(_,b)=>`<path d="M${b*270/bars()} 0V34" stroke="${C('GridBar')}"/>`).join('')}${wave(0,2,270,30,i+2,S.kind,C(i===S.play?'Accent':'VizInk'),135)}</svg></div><div class="meta"><span class="ok">${bars()} bars</span><span>${HEARD[S.kind][i]}</span><button>${i===S.sel?'Placed':'Replace'}</button></div></div>`;h+=`</div><div class="note">Made with ${MODELS[S.made||S.model].n}. `+'Drag a variation to any track or Session slot.</div>'}
+ $('body').innerHTML=h;$('foot').innerHTML=foot(S.model)+`<button class="link" data-go="models" ${S.state==='generating'?'disabled':''}>Model</button>`}
+function strip(){const g=(l,k,o)=>`<div>${l}${seg(o,S[k],k)}</div>`;$('strip').innerHTML=g('Theme','theme',[['dark','Dark'],['light','Light']])+g('State','state',[['setup','First use'],['terms','Terms'],['models','Change model'],['ready','Ready'],['generating','Generating'],['results','Results'],['error','Error']])+g('Model','model',[['flash','Flash'],['step','ACE-Step']])+g('Kind','kind',Object.entries(KINDS).map(([a,b])=>[a,b.n]))+g('Description','desc',[['empty','Empty'],['typical','Typical'],['long','Long']])}
+function draw(){document.documentElement.dataset.theme=S.theme;strip();const t=$('body').scrollTop,gl=$('glist')?$('glist').scrollTop:0;body();$('body').scrollTop=t;if($('glist'))$('glist').scrollTop=gl;drawArr();drawEd();
+ const r=S.state==='results';$('gcount').textContent=r?4:0;$('gfiles').innerHTML=r?[1,2,3,4].map(i=>`<div class="li sub" style="padding-left:34px">${KINDS[S.kind].file} ${i}</div>`).join(''):''}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-v]'),p=e.target.closest('[data-p]'),c=e.target.closest('[data-i]'),t=e.target.closest('[data-t]'),go=e.target.closest('.go');
+ if(b){const k=b.parentNode.dataset.k,v=b.dataset.v;if(k==='bars')S.bars=v==='sel'?4:+v;else if(k==='group')S.group=+v;else if(k in S)S[k]=v;if(k==='kind'){S.group=0;S.find=''}if(k==='desc')setText();
+  if(k==='state'||k==='model'){S.from=null;S.made=S.model;S.have=['setup','terms'].includes(S.state)?[]:[S.model];S.pick=S.state==='terms'?'flash':S.model}}
+ else if(e.target.closest('[data-m]'))S.pick=e.target.closest('[data-m]').dataset.m;
+ else if(e.target.closest('[data-go]')){const to=e.target.closest('[data-go]').dataset.go;if(!VIEWS.includes(S.state))S.from=S.state==='results'?'results':'ready';S.state=to==='ready'?S.from||'ready':to;if(S.state==='models'&&!S.have.includes(S.model))S.have.push(S.model)}
+ else if(e.target.closest('[data-use]')){if(!S.have.includes(S.pick))S.have.push(S.pick);S.model=S.pick;S.state=S.from||'ready'}
+ else if(e.target.closest('[data-c]'))pick(e.target.closest('[data-c]').dataset.c);
+ else if(e.target.closest('[data-sug]'))S.sug=!open();
+ else if(p)S.play=S.play===+p.dataset.p?-1:+p.dataset.p;
+ else if(c)S.sel=+c.dataset.i;
+ else if(t)S.only=!S.only;
+ else if(go){S.state=S.state==='generating'?'ready':'generating';S.made=S.model}
+ else return;draw();if(b&&['group','kind','state','desc'].includes(b.parentNode.dataset.k))show()});
+document.addEventListener('input',e=>{
+ if(e.target.id==='find'){S.find=e.target.value;$('glist').innerHTML=genres();$('glist').scrollTop=0;return}
+ if(e.target.id!=='desc')return;S.text[S.kind]=e.target.value;
+ if($('glist')){$('glist').innerHTML=genres();$('hint').innerHTML=hint()}else if($('chips'))$('chips').innerHTML=chips();
+ if(S.state!=='generating')document.querySelector('.gen .go').disabled=!words().length});
+const show=()=>{const l=$('glist'),c=l&&l.querySelector('.chip.on');if(c)l.scrollTop=c.offsetTop-l.offsetTop-60};
+draw();show();
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI — MIDI routing (specs/115): main outputs and sends, MIDI sources and input lists,
 // routing objects and their activity, sidechain keys, CV routes, External MIDI, project MIDI

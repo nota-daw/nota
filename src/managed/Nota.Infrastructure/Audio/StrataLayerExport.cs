@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // One Nota Strata layer as its own WAV (#482, specs/102). Reads the device state blob
 // (Strata::getState, v1): version, sample rate, loop length, bars, layer count, per layer

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 // Stereo-linked WSOLA pitch shifter with 6th-order TPT Butterworth anti-aliasing,
 // 6-point Lagrange interpolation, correlation-adaptive crossfading, and onset-aware splicing.

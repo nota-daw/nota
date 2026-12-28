@@ -49,9 +49,30 @@
     <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
   </ItemGroup>
 
+  <!-- Recheck HEAD and AUTHORS on incremental builds. Only write changed names.
+       Source archives and builds without Python still get an empty resource. -->
+  <Target Name="BuildAboutCredits" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_AboutCredits>$(IntermediateOutputPath)contributors.txt</_AboutCredits>
+      <NotaPython Condition="'$(NotaPython)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">python</NotaPython>
+      <NotaPython Condition="'$(NotaPython)' == ''">python3</NotaPython>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="&quot;$(NotaPython)&quot; &quot;../../../scripts/about_contributors.py&quot; &quot;$(_AboutCredits)&quot;"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_CreditsExit" />
+    </Exec>
+    <WriteLinesToFile Condition="'$(_CreditsExit)' != '0'" File="$(_AboutCredits)" Lines="" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_AboutCredits)" LogicalName="Nota.Contributors.txt" WithCulture="false" />
+      <FileWrites Include="$(_AboutCredits)" />
+    </ItemGroup>
+  </Target>
+
   <!-- App icon for the window / taskbar. The macOS .app dock & Finder icon comes
        from the .icns produced by scripts/bundle-mac.sh out of the same source PNG. -->
   <ItemGroup>
+    <EmbeddedResource Include="../../../LICENSES/third-party.md" LogicalName="Nota.ThirdParty.md" WithCulture="false" />
     <AvaloniaResource Include="..\..\..\assets\icons\logo.png" Link="Assets/logo.png" />
     <!-- Windows/Linux window icon (.ico with multiple resolutions). macOS uses the
          .icns produced by scripts/bundle-mac.sh for the dock/Finder icon. -->

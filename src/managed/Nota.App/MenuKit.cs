@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Context-menu items with a drawn icon on the left and the matching shortcut on the right,
 // plus the shared parts every menu is built from (spec 034): the value / switch column,

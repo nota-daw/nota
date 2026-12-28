@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Bars follow the time signature (#405): the transport's bar.beat readout counts a bar as the
 // numerator in beats — what the metronome clicks and the arrangement grid now draws — instead

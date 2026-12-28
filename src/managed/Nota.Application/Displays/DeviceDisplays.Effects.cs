@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The built-in audio effects' LED pictures (specs/114), one per controller page
 // (DevicePages.json): EQ curves, dynamics transfer curves with the live level and gain
@@ -645,6 +645,32 @@ public static partial class DeviceDisplays
                 f.Line(0, LedFrame.Bottom, peak, LedFrame.Top + 2, Widgets.Mark);
                 f.Line(peak, LedFrame.Top + 2, peak + 12 + 60 * c.P.N("Release"), LedFrame.Bottom, Widgets.Mark);
             }, c => PctShort(c.P.N("Env amount"))),
+        };
+
+        // Four hits: the input's envelope (dim) and the shaped one over it, lifted or cut at each
+        // onset by Attack and in each tail by Sustain; Speed sets how fast the attack part hands
+        // over to the sustain part, Release how long the tail rings.
+        d["builtin:fx:transient"] = new[]
+        {
+            Page("Main", (c, f) =>
+            {
+                double atk = c.P.Bi("Attack"), sus = c.P.Bi("Sustain");
+                double fade = 1.5 + 8 * c.P.N("Speed"), ring = 6 + 22 * c.P.N("Release");
+                double h = LedFrame.Bottom - LedFrame.Top - 2;
+                double YIn(int x) => LedFrame.Bottom - Math.Exp(-(x % 32) / ring) * 0.5 * h;
+                double YOut(int x)
+                {
+                    double t = x % 32, onset = Math.Exp(-t / fade);
+                    double gain = Math.Pow(2, 1.5 * (atk * onset + sus * (1 - onset)));
+                    return LedFrame.Bottom - Math.Min(1, Math.Exp(-t / ring) * gain * 0.5) * h;
+                }
+                for (int x = 1; x < LedFrame.W; x++)
+                {
+                    bool onsetStep = x % 32 == 0;   // each hit rises straight up
+                    f.Line(onsetStep ? x : x - 1, onsetStep ? LedFrame.Bottom : YIn(x - 1), x, YIn(x), Widgets.Dim);
+                    f.Line(onsetStep ? x : x - 1, onsetStep ? LedFrame.Bottom : YOut(x - 1), x, YOut(x), Widgets.Hot);
+                }
+            }, c => "A " + SignedPct(c.P.Bi("Attack")) + " S " + SignedPct(c.P.Bi("Sustain"))),
         };
 
         d["builtin:fx:fusion"] = new[]

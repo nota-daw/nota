@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RecordingOps — track arming, capture channels/layout, live input monitoring, and sinc resampler.
 
@@ -185,7 +185,7 @@ bool RecordingOps::syncCaptureLayout() {
     bool wantMonitorOrArmed = false;
     if (rt_.authoring_)
         for (const auto& t : rt_.authoring_->tracks)
-            if (t->type() == TrackType::Audio && (t->monitor() || t->armed()) && t->recordInputSource() == 0) {
+            if (t->type() == TrackType::Audio && (t->monitorActs() || t->armActs()) && t->recordInputSource() == 0) {
                 wantMonitorOrArmed = true;
                 break;
             }
@@ -201,7 +201,7 @@ bool RecordingOps::syncCaptureLayout() {
     };
     if (wantMonitorOrArmed)
         for (const auto& t : rt_.authoring_->tracks)
-            if (t->type() == TrackType::Audio && (t->monitor() || t->armed()) && t->recordInputSource() == 0)
+            if (t->type() == TrackType::Audio && (t->monitorActs() || t->armActs()) && t->recordInputSource() == 0)
                 addPick(t->inputFirst(), t->inputWidth());
     if (hasLanes)
         for (const auto& l : rt_.captureLanes_) addPick(l.first, l.width); // every lane of the take

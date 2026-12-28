@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Command palette (CP-13.4): descriptors for scanned VST3 / AU plug-ins. In order of trust:
 // a map of well-known plug-ins by vendor and name ("FabFilter Pro-Q" → eq), the VST3

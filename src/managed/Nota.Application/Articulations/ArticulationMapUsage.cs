@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which tracks use a map, and putting an edited map on all of them (specs/085, FR-010, T062). A map
 // is shared by id: editing it changes every track that holds that id, as one undo step; a duplicate

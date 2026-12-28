@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The transport loop's seam (#29, .specify/bugs/loop-seam-note-cut): when the playhead wraps, a
 // key held live keeps sounding, a release tail rings on, a clip note crossing the loop end

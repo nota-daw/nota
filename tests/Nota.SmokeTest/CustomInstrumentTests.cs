@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Custom instruments (specs/127, delivery step 6, T116): the compiler's voice entries, the
 // voice's note record and sample slots, then scripts playing on a track — an 8-note chord on 8

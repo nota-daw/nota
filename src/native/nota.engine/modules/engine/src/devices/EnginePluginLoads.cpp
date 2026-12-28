@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Hosted plug-ins that load after they are inserted (#979, specs/113). The plug-in host hands
 // the engine its adapters unloaded; the app's UI timer calls servicePluginLoads(), which attaches
@@ -7,6 +7,7 @@
 // here: the plug-in's latency (PDC) and plug-in-param automation lanes that were made while it
 // loaded, when the parameter ids couldn't be resolved yet.
 
+#include "ara/AraOps.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "devices/DeviceOps.h"
@@ -84,13 +85,74 @@ template <class Fn> void forEachTrackDevice(const Track& t, Fn fn) {
 
 } // namespace
 
+// Walked on every service call, not on publish: a rack edit doesn't publish, and a track switched
+// off and on between two calls costs nothing. The loader starts nothing before the call after a
+// plug-in was made, so one made on a track that is off is never loaded. Undo snapshots share the
+// device objects, which is why the instance is let go inside them.
+int32_t DeviceOps::settlePluginResidency() {
+    if ((!rt_.trackActivityUsed_ && !rt_.ara().used()) || !rt_.authoring_) return 0;
+    bool restored = false;
+    const auto settle = [&](const std::shared_ptr<Track>& t) {
+        if (!t) return;
+        bool release = false;
+        const Device* clips = AraOps::chosenDevice(*t);
+        const auto note = [&](dsp::PluginResidency r) {
+            release |= r == dsp::PluginResidency::ReleaseDue;
+            restored |= r == dsp::PluginResidency::Restored;
+        };
+        forEachTrackDevice(*t, [&](Instrument* i, Device* d) {
+            if (i) note(i->setPluginResident(!t->off));
+            // One that gets or loses the track's clips is made anew (specs/155): also one that came
+            // from another track, or went into a rack.
+            if (d && d != clips) d->setAraWanted(false);
+            if (d) note(d->setPluginResident(!t->off && !d->araNeedsReload()));
+        });
+        const auto queued = [&](const PluginRelease& r) { return r.track == t; };
+        if (release && std::none_of(pluginReleases_.begin(), pluginReleases_.end(), queued))
+            pluginReleases_.push_back({rt_.graphHist_.epoch(), t});
+    };
+    for (const auto& t : rt_.authoring_->tracks) settle(t);
+    settle(rt_.authoring_->masterTrack);
+    if (restored) recomputePdc(); // the latency of an instance that was never let go
+
+    int32_t released = 0;
+    // A device can report stopped with its last callback still inside a plug-in (a timed-out ASIO stop).
+    const bool rendering =
+        rt_.io_.isRunning() || rt_.offlineRenderActive_ || rt_.rendersInFlight_.load(std::memory_order_seq_cst) > 0;
+    std::erase_if(pluginReleases_, [&](const PluginRelease& r) {
+        if (rendering && !rt_.graphHist_.passed(r.epoch)) return false;
+        forEachTrackDevice(*r.track, [&](Instrument* i, Device* d) {
+            if (i && i->releasePlugin()) ++released; // no-op when it is wanted again
+            if (d && d->releasePlugin()) ++released;
+        });
+        return true;
+    });
+    return released;
+}
+
 int32_t DeviceOps::servicePluginLoads() {
+    rt_.ara().chooseDevices();
+    const int32_t released = settlePluginResidency();
     const dsp::PluginLoadsServiced s = pluginhost::sharedPluginHost().servicePluginLoads();
     if (s.attached > 0) recomputePdc(); // the plug-in's latency arrived with it
     // Every tick, not only on an attach: an undo can bring back a track whose lanes were made
     // before its plug-in loaded. Only a lane that now resolves is republished.
     resolveLoadedPluginLanes();
-    return s.changed;
+    rt_.ara().service();
+    return s.changed + released;
+}
+
+int32_t DeviceOps::loadingPlugins(int32_t trackId) const {
+    const auto t = rt_.findTrackAuthoring(trackId);
+    if (!t) return 0;
+    int32_t n = 0;
+    const auto loading = [](int32_t state) {
+        return state == static_cast<int32_t>(dsp::PluginLoadState::WaitingForSlot) ||
+               state == static_cast<int32_t>(dsp::PluginLoadState::Loading);
+    };
+    forEachTrackDevice(
+        *t, [&](Instrument* i, Device* d) { n += loading(i ? i->pluginLoadState() : d->pluginLoadState()) ? 1 : 0; });
+    return n;
 }
 
 int32_t DeviceOps::waitPluginLoads(int32_t timeoutMs) {

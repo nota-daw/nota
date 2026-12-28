@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Turns a Nota Synth (kind 0) or Nota Bass (kind 7) patch into the Nota Volt (kind 6) patch
 // that sounds like it (specs/026). Both are one-oscillator subsets of Volt's engine, so most

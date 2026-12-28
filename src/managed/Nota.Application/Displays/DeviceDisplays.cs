@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which picture each page of each device shows on the LED display (specs/114, FR-012–FR-014,
 // FR-025). The pages are the controller's (DevicePages.json, specs/051); every built-in type key
@@ -83,4 +83,6 @@ public static partial class DeviceDisplays
     internal static string DbShort(double db) => (db > 0 ? "+" : "") + db.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "DB";
 
     internal static string PctShort(double v01) => Math.Round(v01 * 100).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+
+    internal static string SignedPct(double bi) => (bi > 0 ? "+" : "") + Math.Round(bi * 100).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
 }

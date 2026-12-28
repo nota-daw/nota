@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What an articulation map file holds, before it lands on a track (specs/085, US1): every
 // articulation with its colour and MIDI, and everything the import couldn't carry over, grouped

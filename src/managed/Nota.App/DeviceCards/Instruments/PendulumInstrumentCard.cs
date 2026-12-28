@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — the Nota Pendulum editor (instrument kind 8): arpeggios out of
 // bounces, in the 700 × 260 card the almanac draws for it. Held notes form a chord; balls
@@ -148,7 +148,7 @@ internal sealed class PendulumInstrumentCard : IInstrumentCard
             int hn = edit.ReadHeldNotes(heldBuf);
             if (hn != held.Length) held = new int[hn];
             Array.Copy(heldBuf, held, hn);
-            if (!snap.Live) Simulate();
+            if (!snap.Live) { Simulate(); snap.Touch(); }
         }
 
         void Refresh()

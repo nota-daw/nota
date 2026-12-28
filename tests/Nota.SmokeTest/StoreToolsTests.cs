@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/143 part C, US4: the plug-in and sample-pack store tools over fake stores and a scripted
 // approval — the same entries Downloads lists, one prompt per request, only ticked items

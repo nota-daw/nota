@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Monolith — the built-in monophonic subtractive synth (kind 13), a musically
 // faithful emulation of the Minimoog Model D architecture (three oscillators → mixer

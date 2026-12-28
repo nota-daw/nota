@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Strata (mockup 3n) — a multi-layer overdub looper (device kind 15). Every
 // pass is its own named layer with waveform, level and mute, instead of one summed

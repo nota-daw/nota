@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Mute (specs/125, US4, FR-019): the notes a gesture touches all go muted if any of them was
 // playing, else all play again — the rule the note menu's Mute uses.

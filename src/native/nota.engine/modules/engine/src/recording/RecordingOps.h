@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // RecordingOps — track arming, capture layout/inputs, live input monitoring + sinc resampler,
 // live MIDI / take lanes, audio/loop-punch capture, take lanes & comping, and discard/retry.
@@ -98,7 +98,7 @@ class RecordingOps {
     int32_t openMidiLaneCount() const;
     int32_t trackMidiInputSource(int32_t trackId) const;
     int32_t trackMidiInputChannel(int32_t trackId) const;
-    void trackController(int32_t trackId, int32_t ctl, float value);
+    void trackController(int32_t trackId, int32_t ctl, float value, int32_t channel = 0);
     void trackNoteOn(int32_t trackId, int32_t pitch, float velocity);
     void trackNoteOff(int32_t trackId, int32_t pitch, float releaseVelocity = 0.0f);
     int32_t liveHeldNotes(int32_t* out, int32_t maxN) const;
@@ -122,6 +122,12 @@ class RecordingOps {
     void finishLoopPass(size_t to);
     const CaptureLane* captureLaneOf(int32_t trackId) const;
     double audioRecordLengthBeats(int32_t trackId = 0) const;
+    // The beat a lane's first kept frame sits on, and the one its fixed length ends on (inside the
+    // loop the transport runs in; NaN without a length).
+    double laneStartBeat(const CaptureLane& lane) const;
+    double laneEndBeat(const CaptureLane& lane) const;
+    // A Session audio take that captures but keeps nothing yet: its launch boundary is still ahead.
+    bool takeWaitsForBoundary() const;
     void drainInputQueue();
     bool startAudioRecording(int32_t trackId);
     bool startAudioRecordingLanes(const std::vector<int32_t>& trackIds);
@@ -155,6 +161,9 @@ class RecordingOps {
     bool takeJoinsSettled(const Track& t) const;
     static bool mayHaveTakeJoins(const Track& t);
     void placeTakesForTempo();
+    // specs/147: a linear take being recorded lands where it was played in time, not on the beat
+    // it began at. A loop take belongs to the loop, a Session take to its slot.
+    void keepAudioTakeStart(double bpmRatio);
     int32_t takeCount(int32_t trackId) const;
     bool takeInfo(int32_t trackId, int32_t index, TakeInfo* out) const;
     int32_t takePeaks(int32_t trackId, int32_t index, float* outMinMax, int32_t maxPoints) const;
@@ -225,6 +234,8 @@ class RecordingOps {
     uint32_t hwCaptureEpoch_ = 0;
     bool awaitCaptureMarker_ = false;
     int64_t retryKeepFrom_ = -1;
+    double boundaryLookBeat_ = 0.0;  // the playhead when the drain last looked for that boundary
+    uint32_t boundaryLookWraps_ = 0; // and the loop wraps up to then
     double takeStartOverride_ = std::numeric_limits<double>::quiet_NaN();
     int takePlayingOverride_ = -1;
     double takeBeatOverride_ = std::numeric_limits<double>::quiet_NaN();

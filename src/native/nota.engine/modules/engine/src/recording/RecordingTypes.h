@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Audio/MIDI recording, loop pass capture, fold state, and test MIDI port types.
 
@@ -100,7 +100,12 @@ struct TakeAttempt {
     bool active = false;
     bool session = false;
     bool countedIn = false;
-    std::vector<std::pair<int32_t, std::shared_ptr<Track>>> baseTracks;
+    struct BaseTrack {
+        int32_t id;
+        std::shared_ptr<Track> track;
+        double flatBpm; // what its positions are laid out for (Graph::flatLayoutBpm)
+    };
+    std::vector<BaseTrack> baseTracks;
     size_t undoBase = 0;
     std::vector<UndoEntry> redoSaved;
     int32_t sessionTrackId = 0;
@@ -128,6 +133,13 @@ struct CaptureLane {
     bool ownLen = false;
     bool fresh = false;
     double startBeat = std::numeric_limits<double>::quiet_NaN();
+    // The count a seek anchored, and the count the last call returned (#1441 review): a seek past
+    // the loop end during a looped take re-anchors the playhead without playing, and the elapsed
+    // clock would re-map the frames captured before it through the straight map — so the count
+    // keeps the beats already counted and adds only what plays on since. NaN until a seek anchors
+    // it; beginCaptureLayout clears it with the take.
+    mutable double lenFloor = std::numeric_limits<double>::quiet_NaN();
+    mutable double lenLast = std::numeric_limits<double>::quiet_NaN();
     std::vector<float> buf;
     std::vector<float> peaks[kPeakLevels];  // interleaved [min, max] pyramid per kPeakBlockFrames[lv] (mix)
     std::vector<float> peaksL[kPeakLevels]; // left channel pyramid (allocated when channels >= 2)

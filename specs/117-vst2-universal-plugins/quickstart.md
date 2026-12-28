@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
 # Quickstart: Building & Verifying VST2 Support and Universal Plugin Host
 
 ## 1. Strict C++20 Build & Native Tests (`dev-cpp`)

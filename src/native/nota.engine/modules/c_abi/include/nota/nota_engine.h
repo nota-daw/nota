@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-only
- * Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+ * Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
  *
  * nota.engine — public C ABI.
  *
@@ -157,13 +157,17 @@ typedef struct NotaTakeInfo {
  * falls 1->sustain, sustain holds, release fades to 0 over the last release_beats
  * before the clip end (multiplying the ADS stage, so overlapping stages on a short
  * clip stay smooth). The default {0,0,0,1} is the identity: the sample plays its
- * full length at full level. */
+ * full length at full level. Each stage bends like an automation segment: a curve of
+ * -1..1, 0 = straight, positive reaching the stage's end level sooner. A stage of zero
+ * length keeps no curve. */
 typedef struct NotaClipAdsr {
     double attack_beats;
     double decay_beats;
     double release_beats;
-    float sustain;    /* 0..1 linear gain */
-    int32_t reserved; /* 0 */
+    float sustain;      /* 0..1 linear gain */
+    float attack_curve; /* -1..1, 0 = straight */
+    float decay_curve;
+    float release_curve;
 } NotaClipAdsr;
 
 /* Decoded-sample metadata (M7-6b). */
@@ -459,6 +463,21 @@ NOTA_API double nota_tempo_mapping_convert(const NotaEngine* engine, uint64_t ha
 NOTA_API int32_t nota_tempo_mapping_points(
     const NotaEngine* engine, uint64_t handle, NotaAutomationPoint* points, int32_t cap);
 NOTA_API NotaResult nota_track_remove_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
+/* Lane ids (specs/142): an id names one lane for the life of the project and is never reused, while
+ * lane_index is its position now. lane_id returns 0 and lane_index_of -1 when there is no such lane. */
+NOTA_API int32_t nota_track_automation_lane_id(const NotaEngine* engine, int32_t track_id, int32_t lane_index);
+NOTA_API int32_t nota_track_automation_lane_index_of(const NotaEngine* engine, int32_t track_id, int32_t lane_id);
+/* Project load, no undo step: give a lane its saved id (refused when another lane has it), and set
+ * the id the next lane takes (never below one in use). */
+NOTA_API NotaResult nota_track_set_automation_lane_id(
+    NotaEngine* engine, int32_t track_id, int32_t lane_index, int32_t lane_id);
+NOTA_API int32_t nota_engine_next_automation_lane_id(const NotaEngine* engine);
+NOTA_API void nota_engine_set_next_automation_lane_id(NotaEngine* engine, int32_t next_id);
+/* A Send lane (target 5) is bound to its return's track id; lane_info's device_index is that
+ * return's position now. Project load: add (or reuse) one; -1 when the id isn't a return. The
+ * lane doesn't move the send level. lane_return is -1 for any other lane. */
+NOTA_API int32_t nota_track_add_send_automation_lane(NotaEngine* engine, int32_t track_id, int32_t return_track_id);
+NOTA_API int32_t nota_track_automation_lane_return(const NotaEngine* engine, int32_t track_id, int32_t lane_index);
 /* A lane on a device grouped into a rack (specs/044): its device_index (lane_info) is the rack's
  * address on the track (>= 0 effect, -1 instrument, -1000 - i MIDI effect) and the path names
  * the chain child: chain index and slot (>= 0 a device, -1 the chain instrument, -1000 - i the
@@ -828,7 +847,9 @@ NOTA_API int32_t nota_transport_loop_record_mode(const NotaEngine* engine);
 NOTA_API NotaResult nota_transport_set_bpm(NotaEngine* engine, double bpm);
 /* Tempo (specs/099) comes from the master track's Tempo automation lane (target 6, BPM
  * 20..300). While that lane has points the conversions below follow it and
- * nota_transport_set_bpm is refused (NOTA_ERR_INVALID_ARG, tempo unchanged). */
+ * nota_transport_set_bpm is refused (NOTA_ERR_INVALID_ARG, tempo unchanged). A hand move
+ * brackets it with nota_track_begin_automation_write / _end_ on that lane (specs/146): the lane is
+ * then overridden or recorded, tempo_automated reads 0 and set_bpm works. */
 NOTA_API int32_t nota_engine_tempo_automated(const NotaEngine* engine);
 /* Device-free self-test of lane -> tempo map derivation (curve, jumps, first point after 0,
  * clamping, live edits, undo/redo, unwarped clip reprojection, lane removal).
@@ -1068,6 +1089,8 @@ NOTA_API NotaResult nota_audio_import_analyze(const NotaAudioImport* job, NotaSa
 NOTA_API NotaResult nota_sample_analyze_file(const char* path_utf8, double max_seconds, NotaSampleAnalysis* out);
 
 /* ---- Instrument tracks, MIDI clips & notes (M2) -------------------------- */
+/* Adds an instrument track with no instrument loaded yet (#451). Returns id (>0). */
+NOTA_API int32_t nota_engine_add_empty_instrument_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Synth. Returns id (>0). */
 NOTA_API int32_t nota_engine_add_instrument_track(NotaEngine* engine);
 /* Adds an instrument track with the built-in Nota Physical (physical modeling). id (>0). */
@@ -1341,6 +1364,11 @@ NOTA_API NotaResult nota_clip_set_notes_live(
     NotaEngine* engine, int32_t track_id, int32_t clip_index, const NotaNoteData* notes, int32_t count);
 /* Currently-pressed live-input pitches (keyboard + MIDI). Returns count written to `out`. */
 NOTA_API int32_t nota_engine_live_held_notes(const NotaEngine* engine, int32_t* out, int32_t max_n);
+/* The pitches a track's instrument is held on, whatever holds them (clips, Session, live input,
+   MIDI routed from other tracks), after MIDI effects: out_bits[0] = pitches 0..63,
+   out_bits[1] = 64..127, bit = pitch % 64. Returns how many are held; 0 and cleared bits for an
+   unknown track, a frozen one or one whose instrument is missing or bypassed. Lock-free; for drawing. */
+NOTA_API int32_t nota_track_sounding_notes(const NotaEngine* engine, int32_t track_id, uint64_t out_bits[2]);
 /* Reads notes of a clip into `out` (length >= max_notes). Returns note count written. */
 NOTA_API int32_t nota_clip_get_notes(
     const NotaEngine* engine, int32_t track_id, int32_t clip_index, NotaNoteData* out, int32_t max_notes);
@@ -1392,6 +1420,7 @@ NOTA_API NotaResult nota_track_note_expression(
  * from any thread. */
 NOTA_API NotaResult nota_engine_controller(NotaEngine* engine, int32_t ctl, float value);
 NOTA_API NotaResult nota_track_controller(NotaEngine* engine, int32_t track_id, int32_t ctl, float value);
+NOTA_API NotaResult nota_track_cc(NotaEngine* engine, int32_t track_id, int32_t cc, int32_t value, int32_t channel);
 /* The last value the engine delivered to the track's instrument for `ctl` (live, clip or
  * automation), NaN when none since the instrument was created. A read for tests and meters. */
 NOTA_API float nota_track_delivered_controller(const NotaEngine* engine, int32_t track_id, int32_t ctl);
@@ -1531,6 +1560,10 @@ NOTA_API void nota_engine_undo_group_end(NotaEngine* engine);
  * was nested (it just closes; the enclosing group decides) or none was open. Message
  * thread. Mute, solo, sends, bypass and the transport are not reverted (see undo). */
 NOTA_API int32_t nota_engine_undo_group_cancel(NotaEngine* engine);
+/* How many undoable edits were made so far, those inside a group included. It only grows, and
+ * mix value gestures, undo, redo and edits made while suspended do not count: a gesture that
+ * reads it after each edit of its own sees whether another edit came between. Message thread. */
+NOTA_API uint64_t nota_engine_edit_count(const NotaEngine* engine);
 /* While suspended, edits push no undo step and leave the redo branch as it is: a script
  * listener's edits during playback are performance, not history (specs/127 research R5).
  * Nests; pair every suspend with a resume. Message thread. */
@@ -2307,6 +2340,19 @@ NOTA_API int32_t nota_track_get_piano_fold(NotaEngine* engine, int32_t track_id)
  * get: 1 linked, 0 not, -1 unknown track (0 for a track that is not a group). */
 NOTA_API NotaResult nota_track_set_edit_link(NotaEngine* engine, int32_t track_id, int32_t on);
 NOTA_API int32_t nota_track_get_edit_link(NotaEngine* engine, int32_t track_id);
+/* Deactivated tracks (specs/153, #545). A track that is off isn't processed: no sound, notes or
+ * sends, no latency, and its hosted plug-ins leave memory (load state 5) until it is on again.
+ * Clips, devices, settings, mute, solo and arm are kept. Audio, instrument and group tracks; a
+ * group takes everything in it along. set changes the whole list in one undo step (none when
+ * nothing changes) and fails, changing nothing, for a return, the Master or an unknown track,
+ * and when turning tracks off while recording or freezing.
+ * get_active: the track's own state, 1 / 0, -1 for an unknown track.
+ * is_off: 1 when it, or a group above it, is deactivated. */
+NOTA_API NotaResult nota_engine_set_tracks_active(NotaEngine* engine, const int32_t* track_ids, int32_t n, int32_t on);
+NOTA_API int32_t nota_track_get_active(NotaEngine* engine, int32_t track_id);
+NOTA_API int32_t nota_track_is_off(NotaEngine* engine, int32_t track_id);
+/* How many of a track's hosted plug-ins, rack children included, are waiting or loading. */
+NOTA_API int32_t nota_track_loading_plugins(NotaEngine* engine, int32_t track_id);
 /* Track clipboard: copy stores independent clones (a group brings its children), paste
  * appends fresh copies (new ids) top-level. copy_many / paste_after are the multi-track forms:
  * paste_after lands the copies after after_track_id inside its group (-1 = top-level at the
@@ -2537,10 +2583,18 @@ NOTA_API NotaResult nota_track_set_instrument_plugin(NotaEngine* engine, int32_t
  * Returns NOTA_ERR_UNKNOWN for unknown kinds or non-instrument tracks. */
 NOTA_API NotaResult nota_track_set_builtin_instrument(NotaEngine* engine, int32_t track_id, int32_t kind);
 
+/* Remove the instrument from an instrument track, leaving an empty instrument track (#451).
+ * One undo step. Returns NOTA_ERR_UNKNOWN if not an instrument track or already empty. */
+NOTA_API NotaResult nota_track_clear_instrument(NotaEngine* engine, int32_t track_id);
+
 /* Append catalog plugin `catalog_index` as an insert effect on the track's
  * device chain. Returns the new device index (>=0), or <0 on failure. The device is
  * there at once but its plug-in is still loading (see nota_device_plugin_load_state). */
 NOTA_API int32_t nota_track_add_effect_plugin(NotaEngine* engine, int32_t track_id, int32_t catalog_index);
+/* The same for a plug-in of a project that the catalog doesn't have (specs/155): a device that
+ * couldn't load, passes audio through and keeps the state it is given. Try again looks it up. */
+NOTA_API int32_t nota_track_add_missing_effect_plugin(
+    NotaEngine* engine, int32_t track_id, const char* identifier, const char* name);
 
 /* ---- hosted plug-ins load after they are inserted (#979, specs/113) ------------------
  * Every way a hosted plug-in gets into a project (insert, instrument, rack chain, project
@@ -2562,14 +2616,14 @@ NOTA_API int32_t nota_engine_plugin_loads_wait(NotaEngine* engine, int32_t timeo
 
 /* A device's load state (device_index -1 = the track's instrument): 0 loaded (or not a
  * hosted plug-in), 1 waiting for another plug-in to load, 2 loading, 3 not responding,
- * 4 couldn't load. */
+ * 4 couldn't load, 5 unloaded while its track is off (specs/153). */
 NOTA_API int32_t nota_device_plugin_load_state(const NotaEngine* engine, int32_t track_id, int32_t device_index);
 
 /* Why, for the app to word: 0 nothing to say, 1 waiting for another plug-in (arg: its
  * name), 2 not responding (arg: this plug-in's name), 3 given up, 4 a load that never
  * returned blocks loading until a restart, 5 it was loading when the app last ended (held
  * back on project open), 6 failed to load (arg: the format's message, may be empty), 7 it
- * left the project while it loaded. */
+ * left the project while it loaded, 8 it isn't installed on this computer. */
 NOTA_API int32_t nota_device_plugin_load_reason_code(const NotaEngine* engine, int32_t track_id, int32_t device_index);
 
 /* The reason's argument (see above); empty when it has none. Valid until the next call. */
@@ -2859,9 +2913,11 @@ NOTA_API int32_t nota_track_unwrap_rack(NotaEngine* engine, int32_t track_id, in
  * The instances move in without being prepared again; automation lanes, CV links, Arp CC
  * targets and sidechain keys on them follow into the rack chain.
  * Returns the rack's address (>= 0 audio effect, -1 the instrument, -1000 - i the i-th MIDI
- * effect) or: -2 bad run, -3 not contiguous / MIDI + audio effects without the instrument,
+ * effect) or: -2 bad run (with_instrument on a track that has no instrument loaded counts as
+ * one), -3 not contiguous / MIDI + audio effects without the instrument,
  * -4 a rack in the run, -5 a device the rack can't host, -6 an instrument a chain can't hold
- * (an Instrument Rack or a Custom instrument), -7 not an instrument track. Distinguish -1 (instrument) by the call. */
+ * (an Instrument Rack or a Custom instrument), -7 not an instrument track. MIDI effects alone
+ * group on an empty instrument track (no instrument needed). Distinguish -1 (instrument) by the call. */
 NOTA_API int32_t nota_track_group_devices(NotaEngine* engine, int32_t track_id, int32_t midi_first, int32_t midi_count,
     int32_t with_instrument, int32_t fx_first, int32_t fx_count);
 /* Ungroup a one-chain rack (family 0 audio effect at index, 1 MIDI effect at index, 2 the
@@ -3478,6 +3534,68 @@ NOTA_API NotaResult nota_plugin_close_editor(NotaEngine* engine, int32_t track_i
 /* 1 while the plugin's editor window is on screen, else 0 (never opened, hidden by its close
  * button, failed to open, or not a hosted plugin). Call from the UI/main thread. */
 NOTA_API int32_t nota_plugin_editor_is_open(const NotaEngine* engine, int32_t track_id, int32_t device_index);
+
+/* Plug-ins that work on a track's clips through ARA (specs/155). Such a plug-in on an audio
+ * track gets the track's clips and usually plays them itself, with the edits made in its editor.
+ * Message thread. */
+typedef struct NotaAraInfo {
+    int32_t capable;      /* 1 = the plug-in supports ARA in a format Nota offers it for */
+    int32_t has_document; /* 1 = it has this track's clips; one device per audio track can */
+    int32_t plays_clips;  /* 1 = and plays them, 0 = it still processes the track's sound */
+    int32_t can_stretch;
+    int32_t shares_notes;
+    int32_t clips;
+    int32_t analysing;     /* clips it still analyses */
+    int32_t edits_unsaved; /* 1 = it failed to store its edits in the last state read: that has older ones, or none */
+} NotaAraInfo;
+typedef struct NotaAraClipInfo {
+    int32_t version;   /* the edited version the clip has, 0 = none; parts of one clip share it */
+    int32_t state;     /* 0 as recorded, 1 analysing, 2 played by the plug-in, 3 couldn't be read */
+    float progress;    /* 0..1 while analysing */
+    int32_t stretches; /* 1 = the plug-in follows the clip's warp */
+    int32_t plays;     /* 1 = the track has a plug-in that is on and plays clips */
+} NotaAraClipInfo;
+typedef struct NotaAraNote {
+    double start_beat; /* from the clip's start */
+    double length_beats;
+    int32_t pitch;
+    float velocity;
+} NotaAraNote;
+/* The track's device that has its clips, -1 for none. */
+NOTA_API int32_t nota_ara_device(const NotaEngine* engine, int32_t track_id);
+NOTA_API NotaResult nota_ara_info(const NotaEngine* engine, int32_t track_id, int32_t device_index, NotaAraInfo* out);
+NOTA_API NotaResult nota_ara_clip_info(
+    const NotaEngine* engine, int32_t track_id, int32_t clip_index, NotaAraClipInfo* out);
+/* The notes the plug-in found in the clip, with its edits. Writes up to `capacity`, returns how
+ * many there are. */
+NOTA_API int32_t nota_ara_clip_notes(
+    const NotaEngine* engine, int32_t track_id, int32_t clip_index, NotaAraNote* out, int32_t capacity);
+/* Clips in the whole project still being analysed: an export or a freeze waits for them. */
+NOTA_API int32_t nota_ara_pending(const NotaEngine* engine);
+/* Counts up when something the clips show changes. */
+NOTA_API int32_t nota_ara_revision(const NotaEngine* engine);
+/* Selects the clip in the plug-in's editor. */
+NOTA_API NotaResult nota_ara_show_clip(NotaEngine* engine, int32_t track_id, int32_t clip_index);
+/* The edited version a clip or a take has, for project files. The edits themselves are in the
+ * plug-in's state. Restoring makes no undo step. */
+NOTA_API int32_t nota_ara_clip_version(const NotaEngine* engine, int32_t track_id, int32_t clip_index);
+NOTA_API NotaResult nota_ara_restore_clip_version(
+    NotaEngine* engine, int32_t track_id, int32_t clip_index, int32_t version);
+NOTA_API int32_t nota_ara_take_version(const NotaEngine* engine, int32_t track_id, int32_t take_id);
+NOTA_API NotaResult nota_ara_restore_take_version(
+    NotaEngine* engine, int32_t track_id, int32_t take_id, int32_t version);
+/* The plug-in's editor inside a native window of the app (HWND, NSView), in that window's pixels.
+ * Closes the plug-in's own window, and opening that one closes this. Fails where a plug-in can't
+ * be shown in another window. width/height: what is asked for in, what the editor took out; 0 in
+ * resize only reads the size. clip shows only that part of the parent window. */
+NOTA_API NotaResult nota_ara_editor_attach(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, void* parent_window, int32_t* width, int32_t* height);
+NOTA_API NotaResult nota_ara_editor_resize(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t* width, int32_t* height);
+NOTA_API NotaResult nota_ara_editor_clip(
+    NotaEngine* engine, int32_t track_id, int32_t device_index, int32_t x, int32_t y, int32_t width, int32_t height);
+NOTA_API void nota_ara_editor_detach(NotaEngine* engine, int32_t track_id, int32_t device_index);
+
 /* The computer keyboard over plug-in editor windows (#221). The app names the keys it plays
  * with (note map, octave, velocity) by key code: a character key's character ('A'-'Z',
  * '0'-'9', punctuation), a named key's AppKit code (F1 = 0xF704 ... F24, arrows 0xF700-0xF703,
@@ -3717,6 +3835,9 @@ typedef struct NotaPluginCatalogEntry {
 /* Copy metadata from one catalog entry. Returns NOTA_OK on success. The
  * borrowed UTF-8 strings are valid until the next metadata call on this thread. */
 NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaPluginCatalogEntry* entry);
+
+/* 1 when catalog entry `index` works on audio clips through ARA, else 0. */
+NOTA_API int32_t nota_pluginhost_plugin_has_ara(int32_t index);
 
 /* Stable identifier for catalog entry `index` (JUCE createIdentifierString),
  * used by project save to reference a plugin across machines/scans. UTF-8,

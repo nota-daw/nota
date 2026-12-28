@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 #pragma once
 
@@ -35,6 +35,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     Track addAudio();
     Track addGroup();
     Track addReturn();
+    Track addEmptyInstrument();
     Track addInstrument(std::string_view slug);
     Track addBuiltinInstrument(int32_t kind);
     Track addSampler(const std::string& path = {}, int32_t rootNote = 60, bool loop = false);
@@ -48,6 +49,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     bool remove(int32_t trackId);
     bool removeMany(const int32_t* ids, int32_t count);
     bool move(int32_t trackId, int32_t toIndex);
+    bool setActive(const int32_t* ids, int32_t count, bool on); // specs/153: one undo step
 
     int32_t createGroup(const int32_t* ids, int32_t count);
     bool ungroup(int32_t groupId);

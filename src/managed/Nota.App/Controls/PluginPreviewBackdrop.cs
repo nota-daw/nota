@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The picture of a hosted plug-in's own window behind its device card (specs/046): the
 // engine keeps a JPEG of the window as it was last hidden; this draws it covering the area

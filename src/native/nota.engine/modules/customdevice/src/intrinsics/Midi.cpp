@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // MIDI helpers (specs/127 step 5, T112): seeded random numbers, scale quantising, chord notes
 // and counters. Tempo conversions (beats() in a script) are instructions over the transport

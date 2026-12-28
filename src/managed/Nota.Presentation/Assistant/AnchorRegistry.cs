@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Every control the manual's Show me steps may point at (specs/098, contracts/anchors.md), as
 // data: its anchor id ("ui:transport.mixer"), the locator name the app binds to the live control,
@@ -86,7 +86,9 @@ public static class AnchorRegistry
         A("ui:transport.snap", "SnapToggle");
         A("ui:transport.automation", "AutomationToggle");
         A("ui:transport.mixer", "MixerToggle");
+        A("ui:transport.controller", "ControllerToggle");
         A("ui:transport.assistant", "AssistantToggle");
+        A("ui:transport.generate-audio", "GenerateToggle");
         A("ui:transport.midi-learn", "MidiLearnBtn");
         A("ui:transport.remote", "RemoteBtn");
         A("ui:transport.dsp", "CpuMeter");
@@ -146,7 +148,9 @@ public static class AnchorRegistry
         Cmd("view.session", "ui:view.session");
         Cmd("view.modular", "ui:view.modular");
         Cmd("view.mixer", "ui:transport.mixer");
+        Cmd("view.controller", "ui:transport.controller");
         Cmd("view.assistant", "ui:transport.assistant");
+        Cmd("view.generateAudio", "ui:transport.generate-audio");
         Cmd("view.automation", "ui:transport.automation");
         Cmd("view.follow", "ui:transport.follow");
         Cmd("view.midiLearn", "ui:transport.midi-learn");

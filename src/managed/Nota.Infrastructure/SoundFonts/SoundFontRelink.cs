@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Nota Mosaic playing an SF2 names its file by path (specs/134 R12, 138). When a project opens
 // on another machine, or after the file moved, the path no longer exists: look the file up by

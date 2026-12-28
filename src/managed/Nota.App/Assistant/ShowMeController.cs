@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Show me (specs/098, US3): walks a how-to's anchored steps one at a time. Entering a step shows
 // the anchor's view and runs its reveal steps (MainWindow.ShowMe), then outlines the control and
@@ -42,6 +42,7 @@ internal sealed class ShowMeController
         _window = window;
         _view = view;
         Hook(_window);
+        view.ChatShown += Stop;   // its steps came from the chat before
     }
 
     public bool Running => _walk is not null;
@@ -186,7 +187,7 @@ internal sealed class ShowMeController
 
     private static Button Btn(string label, Action click, string cls)
     {
-        var b = new Button { Content = label, Classes = { cls }, Height = 26, Padding = new Thickness(10, 0) };
+        var b = new Button { Content = label, Classes = { cls }, Height = 26, Padding = new Thickness(10, 0), Focusable = true, IsTabStop = true };
         Avalonia.Automation.AutomationProperties.SetName(b, label);
         b.Click += (_, _) => click();
         return b;

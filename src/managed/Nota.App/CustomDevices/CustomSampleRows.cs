@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Custom instrument's sample rows (specs/127 step 6, T122): one per sample() its script
 // declares, with the slot's length, Load… (a file picker, or an audio file dropped on the row)

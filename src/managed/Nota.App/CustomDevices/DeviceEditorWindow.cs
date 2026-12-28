@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A custom device's editor (specs/127 T100, T101): one window per device, opened from the
 // card's Edit or its right-click menu and brought forward when it is open. Names complete

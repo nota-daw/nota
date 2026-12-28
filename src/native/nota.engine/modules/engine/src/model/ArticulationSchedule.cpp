@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The articulation scheduler (specs/085, see ArticulationSchedule.h). Times here are absolute
 // transport samples; a block covers [blockStart, blockStart + frames). The note rules are the ones

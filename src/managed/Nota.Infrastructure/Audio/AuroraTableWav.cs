@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // A Nota Aurora wavetable as a file (specs/053): float32 mono WAV, with the `clm ` chunk
 // wavetable editors use to name the frame size (2048), so the file opens as a wavetable

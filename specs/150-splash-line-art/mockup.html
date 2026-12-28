@@ -1,0 +1,282 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>specs/150 · Splash line art — mockup</title>
+<style>
+@font-face{font-family:Geist;font-weight:400;src:url(../../assets/fonts/Geist-Regular.ttf)}
+@font-face{font-family:Geist;font-weight:500;src:url(../../assets/fonts/Geist-Medium.ttf)}
+@font-face{font-family:Geist;font-weight:600;src:url(../../assets/fonts/Geist-SemiBold.ttf)}
+/* Values copied from Theme/Themes/*.json */
+:root{--BgApp:#1E1F22;--BgSunken:#17181A;--Panel:#26282C;--SurfaceHover:#393C41;--TextHeading:#F4F5F6;--TextPrimary:#E8E9EB;--TextSecondary:#C0C4C9;--TextMuted:#A4A9B0;--TextTertiary:#92969D;--BorderDefault:#141517;--Seam:#141517;--Rule:#45484E;--Accent:#FF9F1C;--AccentPicked:#FFB547;--AccentSoft:#4A3B28;--Well:rgba(255,255,255,.055);
+--Track1:#7FB87A;--Track2:#5FB3A8;--Track3:#5AA6C4;--Track4:#6A9FD8;--Track5:#E0A84A;--Track6:#9D90C9;--Track7:#D77A8F;--Track8:#B3B45E;--Track9:#8E9DB0}
+[data-theme=light]{--BgApp:#C9CBCF;--BgSunken:#D6D8DB;--Panel:#E4E5E7;--SurfaceHover:#F7F8F9;--TextHeading:#0E0F11;--TextPrimary:#16171A;--TextSecondary:#3A3D42;--TextMuted:#4F535A;--TextTertiary:#65696F;--BorderDefault:#9DA0A6;--Seam:#9DA0A6;--Rule:#B3B6BB;--Accent:#EF8A0C;--AccentPicked:#8A4A00;--AccentSoft:#FBE3C4;--Well:rgba(0,0,0,.06);
+--Track1:#4A7F46;--Track2:#3A8A7F;--Track3:#357C99;--Track4:#3F78B8;--Track5:#B8862F;--Track6:#7363A8;--Track7:#B4566B;--Track8:#7E7F2F;--Track9:#5D6C80}
+[data-theme=graphite]{--BgApp:#0B0A09;--BgSunken:#100F0D;--Panel:#141310;--SurfaceHover:#252219;--TextHeading:#F2EDE1;--TextPrimary:#E9E4D8;--TextSecondary:#A39D8F;--TextMuted:#8F897C;--TextTertiary:#716D60;--BorderDefault:#2C2923;--Seam:#0C0B09;--Rule:#3A362D;--Accent:#D8A03D;--AccentPicked:#F0C060;--AccentSoft:#2F281B;
+--Track1:#58B368;--Track2:#4E9E7A;--Track3:#3E8E8E;--Track4:#5AA0B8;--Track5:#C77F55;--Track6:#7A6FB0;--Track7:#B05A7A;--Track8:#9AA64A;--Track9:#7FA88E}
+[data-theme=paper]{--BgApp:#DCD6C5;--BgSunken:#E4DFD1;--Panel:#EAE5D7;--SurfaceHover:#E7E1D0;--TextHeading:#1A150E;--TextPrimary:#241F17;--TextSecondary:#5E5849;--TextMuted:#625B50;--TextTertiary:#7E786C;--BorderDefault:#D5CEBB;--Seam:#E0DAC9;--Rule:#BDB5A0;--Accent:#AD7716;--AccentPicked:#5C3C04;--AccentSoft:#E8DDCA;--Well:rgba(0,0,0,.06);
+--Track1:#328140;--Track2:#306F53;--Track3:#256464;--Track4:#317187;--Track5:#985127;--Track6:#4B4082;--Track7:#7F3450;--Track8:#6C752C;--Track9:#598C69}
+[data-theme=light] input,[data-theme=paper] input{color-scheme:light}
+input[type=date]{width:124px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--BgApp);color:var(--TextPrimary);font:400 12px/1.5 Geist,sans-serif;font-feature-settings:"tnum"}
+.strip{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 24px;background:var(--Panel);border-bottom:1px solid var(--Seam)}
+.strip label,.group{display:flex;align-items:center;gap:8px;color:var(--TextMuted)}
+.seg{display:flex;background:var(--Well);border-radius:7px;padding:2px}
+button,input{font:500 11px Geist,sans-serif;font-feature-settings:"tnum";color:var(--TextSecondary);background:none;border:0;border-radius:5px;height:24px;padding:0 9px;transition:background .12s ease-out,color .12s ease-out}
+button:hover{background:var(--SurfaceHover)}
+button[aria-pressed=true]{background:var(--AccentSoft);color:var(--AccentPicked)}
+button:focus-visible,input:focus-visible,.pick:focus-visible{outline:2px solid var(--Accent);outline-offset:2px}
+input{width:76px;color-scheme:dark;background:var(--Well);border-radius:6px;color:var(--TextPrimary)}
+main{max-width:1380px;margin:0 auto;padding:28px 24px 64px}
+h2{font-size:16px;font-weight:600;margin:40px 0 2px;color:var(--TextHeading)}
+p{margin:0 0 16px;color:var(--TextMuted);max-width:72ch}
+.hero{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+.hero h2{margin-top:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:24px 20px}
+.sheet{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px 16px}
+.pick{display:block;width:100%;height:auto;padding:0;text-align:left;background:none;border-radius:9px}
+.pick:hover{background:none}
+svg{display:block;max-width:100%;height:auto}
+.splash rect.edge{stroke:var(--BorderDefault)}
+.cap{display:flex;justify-content:space-between;gap:8px;margin-top:8px;color:var(--TextPrimary);font-weight:500}
+.cap span+span{color:var(--TextTertiary);font-weight:400}
+.note{color:var(--TextMuted);margin-top:2px;font-weight:400;line-height:1.4}
+.run{animation:run 1.6s ease-in-out infinite}
+@keyframes run{from{transform:translateX(-40%)}to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){.run{animation:none}}
+</style>
+</head>
+<body>
+<div class="strip">
+  <div class="group">Theme <div class="seg" id="themes"></div></div>
+  <label>Version <input id="ver" spellcheck="false"></label>
+  <div class="seg"><button id="prev">Previous</button><button id="next">Next</button></div>
+  <label>Launch date <input id="date" type="date"></label>
+  <div class="group">Gradient <div class="seg" id="grad"></div></div>
+</div>
+<main>
+  <div class="hero">
+    <section><h2>Splash</h2><p id="desc"></p><div id="big"></div></section>
+    <section><h2>Reference: About Nota</h2><p>The header from pull request 1461, same curves.</p><div id="about"></div></section>
+  </div>
+  <h2>Holiday art, 15 December to 10 January</h2>
+  <p>On these dates the splash shows one of four holiday pictures instead. The version still picks which one, its details and the layout. From 11 January the usual art returns.</p>
+  <div class="grid" id="fest"></div>
+  <h2>Eight kinds of line</h2>
+  <p>Every kind is one bundle of thin lines stepping between two shapes, coloured from one track colour to another. The gradient behind it fades the same two colours into the panel, in one of four shapes. Click one to open it above.</p>
+  <div class="grid" id="kinds"></div>
+  <h2>From release to release</h2>
+  <p>The version number picks the kind, its shape, the colours and the layout. Consecutive patches always change kind; a new minor version does too, unless it follows patch 5 or later.</p>
+  <div class="grid sheet" id="sheet"></div>
+</main>
+<script>
+/* ==== composer (no DOM) ==== */
+const W=420,H=300,TAU=Math.PI*2;
+const KINDS=[
+ ['Ribbon','The About wave: a band that twists through its own knots'],
+ ['String','A plucked string, caught at successive moments'],
+ ['Orbit','One closed loop, turning as it shrinks'],
+ ['Filter','A resonant low-pass, cutoff sweeping up'],
+ ['Weave','Two bands crossing, each in its own colour'],
+ ['Ripple','Rings spreading over a drum skin'],
+ ['Envelope','Attack and sustain opening step by step'],
+ ['Phase','A Lissajous figure drifting out of phase']];
+// Track-colour pairs whose midpoints stay clean. The first is the pair About uses.
+const PAIRS=[[3,1],[5,3],[6,5],[4,6],[1,0],[2,5],[7,1],[6,3],[4,0]];
+function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}h^=h>>>15;h=Math.imul(h,2246822507);h^=h>>>13;return h>>>0}
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function kindOf(v){const m=/^(\d+)\.(\d+)\.(\d+)/.exec(v);return m?(m[1]*1+m[2]*7+m[3]*3)%8:hash(v)%8}
+function compose(v,force){
+  const r=rng(hash(v)),rr=(a,b)=>a+r()*(b-a),pick=a=>a[Math.floor(r()*a.length)],sgn=()=>r()<.5?-1:1;
+  const kind=force??kindOf(v),layout=pick(['left','bottom','right','bottom','left']);
+  const pair=pick(PAIRS),flip=r()<.5,cols=flip?[pair[1],pair[0]]:pair;
+  const closed=kind===2||kind===5||kind===7;
+  const A=layout==='left'?{x:158,y:0,w:262,h:300}:layout==='right'?{x:0,y:0,w:262,h:300}:{x:0,y:0,w:420,h:200};
+  const T=layout==='left'?{x:0,y:0,w:150,h:300}:layout==='right'?{x:270,y:0,w:150,h:300}:{x:0,y:204,w:420,h:96};
+  const wide=layout==='bottom',lines=[];
+  const add=(n,f,samples,o={})=>{for(let i=0;i<n;i++){const t=n>1?i/(n-1):0,p=[];for(let j=0;j<=samples;j++)p.push(f(j/samples,t));lines.push({p,c:o.c?o.c(t):t,t})}};
+  if(kind===0){ // band half-width h crosses zero at the knots
+    const k=wide?pick([2,3,3]):2,H1=rr(.7,1),G=rr(.35,.75)*sgn(),f=rr(.8,1.3),ph=wide?rr(0,TAU):0,sh=rr(.05,.11)*sgn(),off=wide?rr(.15,.45):0;
+    add(pick([28,31,34]),(u,t)=>{const s=2*t-1,q=k*u+off,g=wide?1:Math.pow(u,.8);
+      return[u+sh*s*Math.sin(Math.PI*u)*Math.cos(Math.PI*q),s*H1*Math.sin(Math.PI*q)*(wide?.8:.35+.65*u)+G*g*Math.sin(TAU*f*u+ph)]},130);
+  }else if(kind===1){ // snapshots of a string through half a period
+    const n=wide?pick([2,3,4]):pick([1,2,3]),m=n+pick([1,2]),b=rr(.3,.65)*sgn();
+    add(pick([30,36,40]),(u,t)=>[u,Math.cos(Math.PI*t)*Math.sin(n*Math.PI*u)+b*Math.cos(Math.PI*t*m/n)*Math.sin(m*Math.PI*u)],140);
+  }else if(kind===2){
+    const n=pick([2,2,3,5]),k=n===2?rr(.3,.42):rr(.14,.24),sp=rr(.45,.8)*TAU/n*sgn(),in0=rr(.28,.45);
+    add(pick([26,30,34]),(u,t)=>{const a=u*TAU,R=(1-(1-in0)*t)*(1+k*Math.cos(n*a)),q=a+sp*t;return[R*Math.cos(q),R*Math.sin(q)]},170);
+  }else if(kind===3){
+    const q0=rr(1.1,1.8),q1=rr(3,5),c0=rr(.16,.26),c1=rr(.68,.8);
+    add(pick([28,32,36]),(u,t)=>{const fc=c0+(c1-c0)*t,x=Math.pow(2,(u-fc)*7),Q=q0+(q1-q0)*t;return[u,-1/Math.hypot(1-x*x,x/Q)-(t-.5)*.35*(1-u)]},190);
+  }else if(kind===4){
+    const f=wide?rr(.9,1.4):rr(.7,1),ph=rr(0,TAU),w=rr(.42,.62),N=pick([15,18,20]);
+    for(const d of[1,-1])add(N,(u,t)=>{const s=2*t-1,th=TAU*f*u+ph;const g=wide?1:Math.pow(u,.7);return[u,g*(d*Math.sin(th)*.9+s*w*(.55+.45*Math.cos(th+d)))]},130,{c:t=>d>0?t*.3:1-t*.3});
+  }else if(kind===5){
+    const n=pick([3,4,5,6]),k=rr(.12,.24),tw=rr(.8,2.4)*sgn(),ph=rr(0,TAU),dx=rr(-.3,.3),dy=rr(-.25,.25);
+    add(pick([20,24,28]),(u,t)=>{const s=.05+.95*t,a=u*TAU,R=s*(1+k*s*Math.sin(n*a+ph+tw*s));return[R*Math.cos(a)+dx*(1-s),R*Math.sin(a)+dy*(1-s)]},170);
+  }else if(kind===6){
+    const a0=rr(.05,.1),a1=rr(.32,.44),s0=rr(.12,.25),s1=rr(.6,.78),rel=rr(.68,.76);
+    add(pick([28,32,36]),(u,t)=>{const a=a0+(a1-a0)*t,S=s0+(s1-s0)*t,dc=.05+.05*t;let y;
+      if(u<a)y=(1-Math.exp(-3*u/a))/(1-Math.exp(-3));
+      else{const e=S+(1-S)*Math.exp(-(u-a)/dc);y=u<rel?e:(S+(1-S)*Math.exp(-(rel-a)/dc))*(Math.exp(-4*(u-rel)/(1-rel))-Math.exp(-4))/(1-Math.exp(-4))}
+      return[u,-y]},200);
+  }else{
+    const[a,b]=pick([[1,2],[2,3],[3,2],[3,4],[1,3]]),d=rr(0,1.5),span=rr(.45,.8);
+    add(pick([20,24,28]),(u,t)=>[Math.sin(a*u*TAU+d+span*t),Math.sin(b*u*TAU)],260);
+  }
+  // Fit: loops sit inside the art area, open bundles run off the card's own edge.
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+  for(const l of lines)for(const[x,y]of l.p){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+  const pinned=kind===1||kind===3||kind===6,padY=wide?20:closed?24:64;
+  let bx=A.x,bw=A.w;
+  if(closed){bx+=16;bw-=32}else if(pinned&&wide){bx+=24;bw-=48}
+  let sx=bw/(closed?x1-x0:1),sy=(A.h-2*padY)/(y1-y0),ox=bx,oy=padY;
+  if(closed){
+    if(kind===7){sx=Math.min(sx,wide?150:200);ox=bx+(bw-sx*(x1-x0))/2}
+    else{const s=Math.min(sx,sy);ox=bx+(bw-s*(x1-x0))/2;oy=padY+(A.h-2*padY-s*(y1-y0))/2;sx=sy=s}
+  }
+  const mirror=!closed&&layout==='right';
+  for(const l of lines)l.p=l.p.map(([x,y])=>{const X=closed?x-x0:x;return[ox+(mirror?1-X:X)*sx,oy+(y-y0)*sy]});
+  return{v,kind,layout,cols,lines,art:A,text:T};
+}
+const FESTIVE=[
+ ['Fir','Drooping branches, tier over tier'],
+ ['Baubles','Glass balls turning on their threads'],
+ ['Snowflake','A hexagon growing into six barbed points'],
+ ['Garland','Swags of wire with small lights']];
+// Local date, 15 December to 10 January inclusive.
+const isFestive=d=>(d.getMonth()===11&&d.getDate()>=15)||(d.getMonth()===0&&d.getDate()<=10);
+// The offset gives 0.64.1, the first release to show holiday art, the baubles.
+const festiveOf=v=>(kindOf(v)+2)%4;
+function composeFestive(v,force){
+  const s=compose(v),A=s.art,wide=s.layout==='bottom',r=rng(hash('festive '+v)),rr=(a,b)=>a+r()*(b-a),pick=a=>a[Math.floor(r()*a.length)];
+  const kind=force??festiveOf(v),lines=[],cx=A.x+A.w/2;
+  // a, b: track-colour indices; the line's colour is their mix at c.
+  const add=(n,a,b,f,samples)=>{for(let i=0;i<n;i++){const t=n>1?i/(n-1):0,p=[];for(let j=0;j<=samples;j++)p.push(f(j/samples,t));lines.push({p,t,c:t,a,b})}};
+  const star=(x,y,R)=>add(5,4,4,(u,t)=>{const a=u*TAU-Math.PI/2,q=R*(.25+.75*t)*(1-.55*(1-Math.pow(Math.abs(Math.cos(2.5*(a+Math.PI/2))),1.6)));return[x+q*Math.cos(a),y+q*Math.sin(a)]},100);
+  if(kind===0){
+    const fir=(x,top,h,w,n,tiers,a,b)=>{add(n,a,b,(u,t)=>{const k=Math.min(tiers-1,Math.floor(t*tiers)),f=t*tiers-k,hw=w*((k+f)/tiers*.55+.45*f*(k+1)/tiers+.03),e=2*u-1;
+      return[x+e*hw,top+h*t*.88+Math.abs(e)**1.7*hw*.32]},60);star(x,top-9,9)};
+    const T=pick([3,4]);
+    if(wide){const d=rr(92,112);fir(cx-d,72,116,44,26,3,1,3);fir(cx+d,58,130,50,28,3,1,3);fir(cx,30,160,74,40,T,0,1)}
+    else{fir(cx+4,52,216,96,46,T,0,1)}
+  }else if(kind===1){
+    const pal=[[6,4],[3,1],[0,1],[5,6]],o=Math.floor(r()*4);
+    const ball=(x,y,R,i,n)=>{const[a,b]=pal[(o+i)%4],tw=rr(.12,.3)*(r()<.5?-1:1),tilt=rr(-.35,.35);
+      add(1,8,8,(u)=>[x,u*(y-R-5)],1);add(3,4,4,(u,t)=>[x+(2*u-1)*R*.13,y-R-1-t*4],1);
+      add(n,a,b,(u,t)=>{const q=u*TAU,m=2*t-1,Y=Math.sin(q),e=Math.cos(q)*(m+tw*1.6*Y*(1-m*m)); // the twist is gone at m = ±1, so the outline stays a circle
+       
+        return[x+R*(e*Math.cos(tilt)-Y*Math.sin(tilt)),y+R*(e*Math.sin(tilt)+Y*Math.cos(tilt))]},110)};
+    if(wide){ball(cx-128,rr(82,104),34,1,17);ball(cx+rr(-8,8),122,60,0,28);ball(cx+126,rr(70,96),42,2,20)}
+    else{ball(cx+36,178,76,0,32);ball(cx-68,rr(78,92),38,1,18)}
+  }else if(kind===2){
+    // Straight-sided rings from a hexagon to a six-pointed star, then barbs on every arm.
+    const flake=(x,y,R,n,a,b,rot,d)=>{const at=(r,q)=>[x+R*r*Math.cos(q+rot),y+R*r*Math.sin(q+rot)];
+      add(n,a,b,(u,t)=>{const k=u*12,i=Math.floor(k)%12,f=k-Math.floor(k),R0=j=>j%2?(.05+.95*t)*(.866-.62*t):.05+.95*t,A=at(R0(i),i*TAU/12),B=at(R0(i+1),(i+1)*TAU/12);
+        return[A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f]},120);
+      for(let i=0;i<6;i++)for(const sd of[1,-1])add(6,a,b,(u,t)=>{const q=i*TAU/6,r0=.5+.3*t,L=(.3-.17*t)*(.8+d*.6)*u,X=r0+L*Math.cos(TAU/6),Y=L*Math.sin(TAU/6)*sd;
+        return at(Math.hypot(X,Y),q+Math.atan2(Y,X))},1)};
+    const d=rr(.25,.5),rot=Math.PI/6;
+    if(wide){flake(cx,100,88,30,3,1,rot,d);flake(cx-142,rr(62,84),36,14,3,8,rot+rr(0,.5),d);flake(cx+140,rr(112,138),44,16,5,3,rot+rr(0,.5),d)}
+    else{flake(cx+6,176,104,34,3,1,rot,d);flake(cx-64,50,32,13,5,3,rot+rr(0,.5),d)}
+  }else{
+    const swag=(x0,x1,y0,y1,sag,n,a,b,lamps)=>{const at=(u,g)=>[x0+(x1-x0)*u,y0+(y1-y0)*u+g*4*u*(1-u)];
+      add(n,a,b,(u,t)=>at(u,sag*(.12+.88*t)),60);
+      for(let i=1;i<=lamps;i++){const[x,y]=at(i/(lamps+1),sag),c=[6,4,1,3][(i+n)%4];
+        add(5,c,c,(u,t)=>{const q=u*TAU,k=.2+.8*t;return[x+5.2*k*Math.sin(q)*(1-.35*Math.cos(q)),y+9+8*k*-Math.cos(q)]},40)}};
+    const j=()=>rr(-8,8);
+    if(wide){const a=150+j(),b=282+j();swag(0,a,16,26,78,20,0,1,3);swag(a,b,26,20,112,24,1,3,4);swag(b,420,20,12,72,20,3,1,3)}
+    else{const m=A.x+A.w*rr(.42,.55),R=A.x+A.w;
+      // Nothing is pegged on the text side: the wires start inside the art area.
+      const L=A.x+(s.layout==='left'?8:0),E=R-(s.layout==='right'?8:0);
+      swag(L,m,26,40,80,18,0,1,3);swag(m,E,40,20,96,20,1,3,3);swag(L,E,120,96,128,26,3,1,6)}
+  }
+  return{...s,kind,lines,festive:true};
+}
+// The ground behind the lines: fades of the art's own two colours, gone by the text.
+// Its own random stream, so the lines of a version do not depend on it.
+const WASHES=['Halo','Slope','Horizon','Corners'];
+const FWASH=[[3,1],[5,6],[3,5],[5,3]];
+function wash(s){
+  const r=rng(hash('wash '+s.v)),rr=(a,b)=>a+r()*(b-a),A=s.art,left=s.layout==='left',wide=s.layout==='bottom';
+  const[a,b]=s.festive?FWASH[s.kind]:s.cols,type=s.festive?[2,0,3,2][s.kind]:Math.floor(r()*4);
+  const far=left?420:0,near=left?150:270,cx=A.x+A.w/2,cy=wide?96:150; // far: the card edge away from the text
+  const rad=(x,y,R,c,k)=>({x,y,R,c,k}),lin=(x1,y1,x2,y2,c,k)=>({x1,y1,x2,y2,c,k});
+  if(type===0){const d=rr(40,80)*(r()<.5?-1:1);return{type,g:[rad(cx-d,cy-rr(10,40),rr(170,210),b,1),rad(cx+d,cy+rr(10,40),rr(150,190),a,.9)]}}
+  if(type===1)return{type,g:wide?[lin(r()<.5?0:420,0,210,215,a,1),lin(210,-40,210,200,b,.6)]:[lin(far,0,near,190,a,1),lin(far,300,near,170,b,.8)]};
+  if(type===2)return{type,g:wide?[lin(210,0,210,205,a,1),rad(rr(60,360),0,rr(180,240),b,.8)]:[lin(far,150,near,150,a,.9),rad(far,rr(20,280),rr(190,240),b,.9)]};
+  const up=r()<.5;return{type,g:wide?[rad(0,up?0:120,230,a,1),rad(420,up?120:0,230,b,1)]:[rad(far,0,230,up?a:b,1),rad(far,300,230,up?b:a,1)]};
+}
+/* ==== end composer ==== */
+
+const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);
+const st={theme:q.get('theme')||'dark',v:q.get('v')||'0.64.1',date:q.get('date')||'2026-12-23',kind:q.has('kind')?+q.get('kind'):null,mode:null,grad:q.get('grad')||'soft'};
+const GRAD={off:0,soft:.2};
+const festiveNow=()=>{const[y,m,d]=st.date.split('-').map(Number);return isFestive(new Date(y,m-1,d))};
+const THEMES={dark:'Studio Dark',light:'Studio Light',graphite:'Ember Graphite',paper:'Ember Paper'};
+const token=n=>getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim();
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,t)=>{a=rgb(a);b=rgb(b);return`rgb(${a.map((x,i)=>Math.round(x+(b[i]-x)*t))})`};
+function mark(x,y,s){ // BrandMark from pull request 1461
+  const k=40/52,R=17*k,w=5*k,pt=(d,r)=>[28+Math.cos(d*Math.PI/180)*r,28+Math.sin(d*Math.PI/180)*r].map(n=>n.toFixed(2)).join(' ');
+  const arc=sw=>`M${pt(135,R)}A${R} ${R} 0 ${sw>180?1:0} 1 ${pt(135+sw,R)}`;
+  return`<g transform="translate(${x} ${y}) scale(${s/56})" fill="none" stroke-linecap="round" stroke-width="${w}"><rect x=".5" y=".5" width="55" height="55" rx="12" fill="#1E1F22" stroke="#323439" stroke-width="1"/><path d="${arc(270)}" stroke="#141517"/><path d="${arc(167.5)}" stroke="#FF9F1C"/><path d="M28 28L${pt(-58,16*k)}" stroke="#F4F5F6"/></g>`}
+let uid=0;
+// The version can come from the URL, so it is escaped before it goes into markup.
+const esc=t=>String(t).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+function ground(s,id){
+  const k=GRAD[st.grad]??GRAD.soft;if(!k)return'';
+  return wash(s).g.map((g,i)=>{const n=id+'w'+i,c=token('Track'+(g.c+1)),stops=[[0,1],[.25,.72],[.5,.4],[.75,.13],[1,0]].map(([o,a])=>`<stop offset="${o}" stop-color="${c}" stop-opacity="${(a*k*g.k).toFixed(3)}"/>`).join('');
+    const def=g.R?`<radialGradient id="${n}" gradientUnits="userSpaceOnUse" cx="${g.x}" cy="${g.y}" r="${g.R}">${stops}</radialGradient>`:`<linearGradient id="${n}" gradientUnits="userSpaceOnUse" x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}">${stops}</linearGradient>`;
+    return`${def}<rect width="${W}" height="${H}" fill="url(#${n})"/>`}).join('')}
+function splash(v,force,fest=false){
+  const s=fest?composeFestive(v,force):compose(v,force),id='c'+uid++,a=token('Track'+(s.cols[0]+1)),b=token('Track'+(s.cols[1]+1));
+  const paths=s.lines.map(l=>`<path d="M${l.p.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')}" stroke="${s.festive?mix(token('Track'+(l.a+1)),token('Track'+(l.b+1)),l.c):mix(a,b,l.c)}"/>`);
+  const row=s.layout==='bottom',tx=s.text.x+22;
+  const brand=row?{m:[tx,230,44],x:tx+58,n:243,ve:261,b:271,w:160}:{m:[tx,92,40],x:tx,n:165,ve:184,b:197,w:106};
+  return`<svg class="splash" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Nota ${esc(v)} splash, ${(fest?FESTIVE:KINDS)[s.kind][0]}">
+<clipPath id="${id}"><rect width="${W}" height="${H}" rx="9"/></clipPath><clipPath id="${id}b"><rect x="${brand.x}" y="${brand.b}" width="${brand.w}" height="3"/></clipPath>
+<g clip-path="url(#${id})"><rect width="${W}" height="${H}" fill="var(--Panel)"/>${ground(s,id)}<g fill="none" stroke-width=".85" stroke-linejoin="round">${paths.join('')}</g></g>
+${mark(...brand.m)}<text x="${brand.x}" y="${brand.n}" font-size="24" font-weight="600" fill="var(--TextHeading)">Nota</text>
+<text x="${brand.x}" y="${brand.ve}" font-size="12" fill="var(--TextMuted)">Version ${esc(v)}</text>
+<g clip-path="url(#${id}b)"><rect x="${brand.x}" y="${brand.b}" width="${brand.w}" height="3" fill="var(--BorderDefault)"/><g class="run" style="transform-box:fill-box"><rect x="${brand.x}" y="${brand.b}" width="${brand.w*.4}" height="3" fill="var(--Accent)"/></g></g>
+<rect class="edge" x=".5" y=".5" width="${W-1}" height="${H-1}" rx="8.5" fill="none"/></svg>`}
+function about(){
+  let o='';for(let i=0;i<=30;i++){const t=i/30,h=[60+35*t,15+128*t],m=[126+36*t,80-12*t];
+    o+=`<path d="M0 78C52 ${78+10*t} ${h} ${m}C${2*m[0]-h[0]} ${2*m[1]-h[1]} ${202+28*t} ${155-180*t} 340 ${54+71*t}" stroke="${mix(token('Track4'),token('Track2'),t)}"/>`}
+  return`<svg width="508" height="144" viewBox="0 0 508 144"><clipPath id="ab"><rect width="508" height="144" rx="9"/></clipPath><g clip-path="url(#ab)"><rect width="508" height="144" fill="var(--Panel)"/><g transform="translate(220)" fill="none" stroke-width=".85">${o}</g></g>${mark(28,48,56)}<text x="100" y="87" font-size="32" font-weight="600" fill="var(--TextHeading)">Nota</text></svg>`}
+// One hand-picked version per kind, so the gallery also shows the layouts and colours.
+const SHOW=['0.70.3','0.67.0','0.66.4','0.65.0','0.68.0','0.71.0','0.66.0','0.69.0'];
+const SHEET=['0.61.1','0.62.1','0.62.2','0.62.3','0.63.1','0.64.0','0.64.1','0.64.2','0.65.0','0.65.1','0.66.0','0.67.0','0.67.1','0.68.0','0.69.0','0.70.0','0.70.1','0.71.0','0.72.0','1.0.0'];
+const isFest=()=>st.mode==='festive'||(st.mode===null&&festiveNow());
+function open(v,kind=null,mode=null){st.v=v;st.kind=kind;st.mode=mode;hero();scrollTo({top:0,behavior:'smooth'})}
+function hero(){
+  const f=isFest(),k=st.kind??undefined,s=f?composeFestive(st.v,k):compose(st.v,k),K=(f?FESTIVE:KINDS)[s.kind];
+  if(document.activeElement!==$('ver'))$('ver').value=st.v;$('date').value=st.date;
+  $('big').innerHTML=splash(st.v,k,f);$('desc').textContent=`${f?'Holiday art. ':''}${K[0]}. ${K[1]}.`}
+function tile(v,k,cap,mode){const b=document.createElement('button');b.className='pick';b.innerHTML=splash(v,k,mode==='festive')+cap;b.onclick=()=>open(v,k??null,mode);return b}
+const FSHOW=['0.64.1','0.66.0','0.68.0','0.67.0','0.67.2','0.64.2','0.66.2','0.66.1'];
+function render(){
+  document.documentElement.dataset.theme=st.theme;
+  document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===st.theme));
+  document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g===st.grad));
+  hero();$('about').innerHTML=about();
+  $('fest').replaceChildren(...FSHOW.map(v=>tile(v,undefined,`<div class="cap"><span>${FESTIVE[festiveOf(v)][0]}</span><span>${v}</span></div><div class="note">${FESTIVE[festiveOf(v)][1]}</div>`,'festive')));
+  $('kinds').replaceChildren(...KINDS.map(([n,d],k)=>tile(SHOW[k],k,`<div class="cap"><span>${n}</span></div><div class="note">${d}</div>`,'usual')));
+  $('sheet').replaceChildren(...SHEET.map(v=>tile(v,undefined,`<div class="cap"><span>${v}</span><span>${KINDS[kindOf(v)][0]}</span></div>`,'usual')))}
+$('themes').innerHTML=Object.entries(THEMES).map(([k,n])=>`<button data-t="${k}">${n}</button>`).join('');
+$('grad').innerHTML=[['off','Off'],['soft','On']].map(([k,n])=>`<button data-g="${k}">${n}</button>`).join('');
+document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{st.grad=b.dataset.g;render()});
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{st.theme=b.dataset.t;render()});
+$('ver').oninput=e=>{const v=e.target.value.trim();if(/^\d+\.\d+\.\d+/.test(v)){st.v=v;st.kind=null;st.mode=null;hero()}};
+const step=d=>{const m=st.v.split('.').map(x=>parseInt(x)||0);m[2]+=d;if(m[2]<0){if(!m[1])return;m[1]--;m[2]=3}st.v=m.join('.');st.kind=null;st.mode=null;hero()};
+$('date').oninput=e=>{if(e.target.value){st.date=e.target.value;st.mode=null;st.kind=null;hero()}};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+render();
+</script>
+</body>
+</html>

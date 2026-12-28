@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Tests for the External MIDI instrument's parked-release fix (specs/115): a release the
 // outgoing ring cannot take is parked (never dropped) while the 16-slot parking list has

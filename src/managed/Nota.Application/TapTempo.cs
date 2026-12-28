@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Tap tempo: the tempo from a series of taps. The estimate is the mean interval over the
 // last eight gaps (first-to-last span / gap count, so one late tap shifts it once, not

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the lead controller is on, in one value (specs/107): the title-bar readout, Nota Remote's
 // focus line and the MCP tools all read it, so they never disagree. In Device mode the focused

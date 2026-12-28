@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Lens tempo sync and key overlay (specs/050, #119): with Sync on, the scope's synced
 // frame spans the song's beat grid (clicks land on their beat lines, this pass left of the

@@ -1,0 +1,194 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/155 · ARA2 plug-ins in the device card — mockup</title>
+<style>
+  @font-face { font-family:Geist; font-weight:400; src:url(../../assets/fonts/Geist-Regular.ttf); }
+  @font-face { font-family:Geist; font-weight:500; src:url(../../assets/fonts/Geist-Medium.ttf); }
+  @font-face { font-family:Geist; font-weight:600; src:url(../../assets/fonts/Geist-SemiBold.ttf); }
+  /* Tokens: src/managed/Nota.App/Theme/Themes/studio-dark.json, studio-light.json.
+     AccentText is AccentBright in the dark theme and AccentPale in the light one. */
+  :root { --BgApp:#1E1F22; --BgSunken:#17181A; --SurfaceDeep:#1B1C1F; --Panel:#26282C; --SurfaceCard:#2B2D31; --SurfaceRaised:#303237; --SurfaceHover:#393C41;
+    --GridBeat:#2A2C30; --GridBar:#3A3C41; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TextDisabled:#757981; --TextOnAccent:#17181A;
+    --VizInk:#D6D8DC; --Seam:#141517; --Rule:#45484E; --Accent:#FF9F1C; --AccentText:#FFB547; --AccentSoft:#4A3B28; --Warning:#F2B53C;
+    --Well:rgba(255,255,255,.055); --WellTrack:rgba(255,255,255,.09); --Track2:#5FB3A8; --Track3:#5AA6C4; }
+  :root.light { --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --SurfaceDeep:#CFD1D4; --Panel:#E4E5E7; --SurfaceCard:#E4E5E7; --SurfaceRaised:#EEEFF1; --SurfaceHover:#F7F8F9;
+    --GridBeat:#BDC0C4; --GridBar:#ADB0B5; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TextDisabled:#797C81; --TextOnAccent:#17181A;
+    --VizInk:#252629; --Seam:#9DA0A6; --Rule:#B3B6BB; --Accent:#EF8A0C; --AccentText:#8A4A00; --AccentSoft:#FBE3C4; --Warning:#7A4F00;
+    --Well:rgba(0,0,0,.06); --WellTrack:rgba(0,0,0,.11); --Track2:#3A8A7F; --Track3:#357C99; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:18px 22px 40px; background:var(--BgApp); color:var(--TextPrimary); font:11px Geist,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  h1 { font-size:16px; font-weight:600; margin:0 0 10px; }
+  button { font:inherit; color:inherit; border:0; background:none; padding:0; cursor:pointer; }
+  button:focus-visible { outline:1px solid var(--TextPrimary); outline-offset:1px; }
+  .bar { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .seg { display:inline-flex; gap:2px; height:26px; padding:2px; border-radius:7px; background:var(--Well); }
+  .seg button { padding:0 10px; border-radius:5px; color:var(--TextSecondary); white-space:nowrap; }
+  .seg button:hover { background:var(--WellTrack); } .seg button.on { background:var(--AccentSoft); color:var(--AccentText); }
+  .cap { max-width:900px; min-height:52px; margin:0 0 10px; font-size:12px; line-height:1.5; color:var(--TextSecondary); }
+  .g { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; flex:none; display:block; }
+
+  .win { position:relative; width:1180px; border:1px solid var(--Seam); background:var(--BgApp); overflow:hidden; }
+  .ruler { height:22px; margin-left:200px; background:var(--Panel); border-bottom:1px solid var(--Seam); position:relative; color:var(--TextSecondary); font-size:9.5px; }
+  .ruler span { position:absolute; top:5px; }
+  .row { display:flex; height:82px; border-bottom:1px solid var(--Seam); }
+  .th { width:200px; flex:none; background:var(--Panel); border-right:1px solid var(--Seam); border-left:4px solid var(--c); padding:11px 12px; }
+  .row.sel .th { background:var(--SurfaceHover); }
+  .th b { font-size:12px; font-weight:600; } .th span { color:var(--TextTertiary); font-size:9.5px; margin-left:5px; } .th div { margin-top:9px; font-size:10.5px; color:var(--TextSecondary); }
+  .lane { flex:1; position:relative; background:repeating-linear-gradient(90deg,transparent 0 121px,var(--GridBar) 121px 122px); }
+  .clip { position:absolute; top:4px; bottom:4px; border-radius:6px; overflow:hidden; background:color-mix(in srgb,var(--c) 20%,var(--BgSunken)); cursor:pointer; text-align:left; display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; }
+  .clip.on { box-shadow:inset 0 0 0 1px var(--TextPrimary); }
+  .clip .t { height:15px; display:flex; align-items:center; gap:5px; padding:0 6px; font-size:9.5px; background:color-mix(in srgb,var(--c) 46%,var(--BgSunken)); }
+  .clip .t .g { width:10px; height:10px; margin-left:auto; stroke-width:2; }
+  .clip svg.w { position:absolute; left:0; top:17px; width:100%; height:54px; }
+  .prog { position:absolute; left:6px; right:6px; bottom:5px; height:3px; border-radius:2px; background:var(--WellTrack); } .prog i { display:block; height:100%; border-radius:2px; background:var(--TextSecondary); }
+
+  .hd { height:38px; display:flex; align-items:center; gap:10px; padding-right:12px; background:var(--Panel); border-bottom:1px solid var(--Seam); }
+  .who { height:100%; display:flex; align-items:center; gap:9px; padding:0 14px 0 11px; border-left:3px solid var(--Track2); border-right:1px solid var(--Seam); } .who b { font-size:12px; font-weight:600; } .who span { font-size:10px; color:var(--TextTertiary); }
+  .sp { flex:1; }
+  .btn { height:26px; padding:0 10px; border-radius:6px; background:var(--Well); display:inline-flex; align-items:center; justify-content:center; gap:7px; white-space:nowrap; } .btn:hover { background:var(--WellTrack); } .btn.pri { font-weight:600; background:var(--WellTrack); }
+  .btn:disabled { color:var(--TextDisabled); cursor:default; background:var(--Well); }
+  .sw { width:18px; height:10px; border-radius:3px; background:var(--WellTrack); position:relative; } .sw::after { content:""; position:absolute; left:1px; top:1px; width:8px; height:8px; border-radius:2px; background:var(--TextSecondary); }
+  .sw.on { background:var(--Accent); } .sw.on::after { left:9px; background:var(--TextOnAccent); }
+  .ed { display:flex; height:320px; background:var(--Panel); }
+  .side { width:240px; flex:none; border-right:1px solid var(--Seam); padding:11px 14px; } .sec { display:grid; gap:7px; padding-bottom:12px; margin-bottom:11px; border-bottom:1px solid var(--Rule); } .sec:last-child { border:0; margin:0; padding:0; }
+  .sec h3 { margin:0; font-size:12px; font-weight:600; } .kv { display:flex; justify-content:space-between; gap:12px; font-size:10px; color:var(--TextTertiary); } .kv b { font-weight:400; font-size:10.5px; color:var(--TextPrimary); text-align:right; }
+  .note { margin:0; line-height:1.45; color:var(--TextTertiary); } .warn { color:var(--Warning); }
+  .cv { flex:1; background:var(--BgSunken); position:relative; } .cv svg { display:block; width:100%; height:100%; }
+  .st { height:24px; display:flex; justify-content:space-between; align-items:center; padding:0 12px; background:var(--Panel); border-top:1px solid var(--Seam); font-size:10px; color:var(--TextTertiary); }
+
+  .chain { display:flex; gap:6px; padding:6px; height:272px; background:var(--SurfaceDeep); }
+  .card { width:260px; height:260px; border-radius:9px; background:var(--SurfaceCard); box-shadow:0 0 0 1px var(--Seam),0 1px 2px rgba(0,0,0,.35); display:flex; flex-direction:column; }
+  .card .h, .ara .h { height:26px; flex:none; display:flex; align-items:center; gap:6px; padding:0 9px; font-size:12px; font-weight:600; } .pw { margin-left:auto; color:var(--Accent); } .pw .g { width:12px; height:12px; }
+  .xl { height:460px; margin:6px 6px 0; border-radius:9px; background:var(--SurfaceCard); box-shadow:0 0 0 1px var(--Seam),0 1px 2px rgba(0,0,0,.35); display:flex; flex-direction:column; }
+  .xl.ara .b svg { height:600px; } .xl .sb { position:absolute; right:3px; top:3px; width:6px; height:300px; border-radius:3px; background:var(--SurfaceHover); }
+  .card.ara { width:896px; flex:none; }
+  .ara .h span:not(.seg), .ara .h em { font-style:normal; font-weight:400; font-size:10px; color:var(--TextTertiary); } .ara .h em { margin-left:auto; } .ara .pw { margin-left:2px; }
+  .ara .b { flex:1; min-height:0; margin:0 5px 5px; border-radius:7px; overflow:hidden; background:var(--BgSunken); position:relative; } .ara .b svg { display:block; width:100%; height:100%; } .ara .b p { position:absolute; left:0; right:0; bottom:8px; margin:0; text-align:center; color:var(--TextTertiary); } .ara .b p.mid { bottom:50%; }
+  .sz { height:18px; padding:1px; font-weight:500; font-size:9.5px; } .sz button { padding:0 6px; } .key { width:20px; height:20px; display:grid; place-items:center; border-radius:7px; color:var(--TextSecondary); } .key:hover { background:var(--Well); }
+  .dt { height:32px; display:flex; align-items:center; gap:7px; padding:0 12px; background:var(--Panel); border-bottom:1px solid var(--Seam); } .dt span { color:var(--TextTertiary); }
+  .mid { margin:auto; color:var(--TextTertiary); display:grid; place-items:center; }
+  .in { flex:1; margin:0 5px 5px; padding:9px; border-radius:7px; background:var(--Panel); box-shadow:inset 0 0 0 1px var(--Seam); display:flex; flex-direction:column; gap:5px; }
+  .in > b { font-size:14px; font-weight:600; } .tags { display:flex; gap:4px; margin:2px 0 5px; } .tag { border:1px solid var(--Rule); border-radius:5px; padding:1px 5px; font-size:9.5px; color:var(--TextSecondary); }
+  .in .btn { width:100%; } .grow { flex:1; }
+
+  .menu { position:absolute; z-index:4; width:250px; white-space:nowrap; padding:4px; border-radius:7px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam); }
+  .menu .mh { padding:5px 9px; font-size:10px; color:var(--TextTertiary); } .menu button { width:100%; height:23px; padding:0 9px; display:flex; align-items:center; gap:8px; border-radius:6px; } .menu i { font-style:normal; margin-left:auto; font-size:10px; color:var(--TextTertiary); }
+  .menu button:hover, .menu .open { background:var(--Accent); color:var(--TextOnAccent); } .menu button:hover i, .menu .open i { color:inherit; } .menu hr { border:0; border-top:1px solid var(--Rule); margin:4px 6px; }
+
+  .plug { position:absolute; z-index:3; left:360px; top:150px; width:680px; border-radius:9px; overflow:hidden; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam),0 14px 36px rgba(0,0,0,.45); }
+  .plug .h { height:30px; display:flex; align-items:center; padding:0 12px; font-weight:600; gap:8px; } .plug .h span { font-weight:400; color:var(--TextTertiary); } .plug .h button { margin-left:auto; }
+  .plug .b { height:290px; background:var(--BgSunken); position:relative; } .plug .b p { position:absolute; left:0; right:0; bottom:8px; margin:0; text-align:center; color:var(--TextTertiary); }
+  h2 { font-size:12px; font-weight:600; margin:0 0 8px; }
+</style>
+</head>
+<body>
+<h1>ARA2 plug-ins in the device card</h1>
+<div class="bar"><span class="seg" id="theme"></span><span class="seg" id="state"></span></div>
+<p class="cap" id="cap"></p>
+<div class="win" id="win"></div>
+
+<script>
+const Q = new URLSearchParams(location.search), $ = s => document.querySelector(s), TH = '\u2009', M = '\u2212';
+const STATES = {
+  menu: ['Add', 'Right-click an audio clip: Edit in lists the installed ARA plug-ins. Picking one puts it first in the track\'s device chain, gives it every audio clip on the track and opens it in ARA2. Dropping the plug-in on the track from the browser does the same.'],
+  analysing: ['Analysing', 'The plug-in reads the whole of each clip once, in the background. A thin bar on the clip shows how far it is. Playback goes on: until a clip is ready, it plays as recorded.'],
+  ara2: ['ARA2: fits', 'The card\'s third size. A plug-in whose interface fits a 260 high card opens inside the card, in its place in the chain; the card only gets wider. It follows the clip selected in the arrangement. The mark in a clip\'s title says the plug-in plays it.'],
+  panel: ['ARA2: too tall', 'A plug-in that needs more height opens in the panel above the chain, the way XL does; the button still says ARA2. Nota asks the plug-in for its smallest size and picks the place itself. The splitter sets the panel\'s height; a plug-in that needs even more scrolls inside it.'],
+  small: ['S', 'Back to the small card: it is the plug-in card as it is today, and the plug-in still plays the clips. L shows its parameters, as now. A plug-in without ARA keeps S and L only.'],
+  popout: ['Own window', 'The key beside the sizes moves the editor to its own window, for a second screen. The card says where it is, and a click brings the window forward: an editor is never shown twice.'],
+  convert: ['To MIDI', 'Convert offers the plug-in\'s own notes first, corrections included. The other conversions stay as they are.'],
+  warp: ['Warp', 'In the clip editor, Warp stays Nota\'s switch, but the plug-in does the stretching, from Nota\'s tempo and warp markers, so the sound is stretched once. If a plug-in can\'t stretch, Nota says so here and the clip plays at its recorded speed.'],
+  missing: ['Plug-in missing', 'The project was opened where the plug-in is not installed. Clips play as recorded, and the edits stay in the project: they come back with the plug-in, also after saving here.'],
+};
+const S = { theme:Q.get('theme') || 'dark', state:STATES[Q.get('state')] ? Q.get('state') : 'ara2', clip:0 };
+const CLIPS = [{ x:0, w:486, n:'Lead vocal take 3', p:100 }, { x:488, w:242, n:'Lead vocal take 3', p:64 }, { x:732, w:244, n:'Ad libs', p:12 }];
+// Found pitches (semitones above the lowest line) and where the plug-in moved them.
+const NOTES = [[.3,.9,3,3],[1.3,.6,5,5],[2,1.6,7,7],[3.9,.5,5,5],[4.5,1.3,4,3],[6.2,.8,3,3],[7.2,2.1,8,8],[9.6,.6,7,7],[10.3,1.1,6,5],[11.7,.7,5,5],[12.6,2.7,3,3]];
+const P = { shrink:'M20 4 L14 10 M14 5 v5 h5 M4 20 L10 14 M10 19 v-5 h-5',  ara:'M4 15 h4 M10 9 h5 M17 5 h3 M8 15 L10 9 M15 9 L17 5', out:'M14 4 h6 v6 M20 4 L11 13 M10 5 H5 v14 h14 v-5', pow:'M12 3v8M6.8 6.8a8 8 0 1 0 10.4 0', x:'M6 6 L18 18 M18 6 L6 18', caret:'M9 6 l6 6 l-6 6', midi:'M4 6 h7 M9 12 h8 M13 18 h7' };
+const g = n => `<svg class="g" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const hash = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const amp = b => { let v = .03; for (const [s, l] of NOTES) if (b >= s && b < s + l) { const t = (b - s) / l; v = Math.min(1, t * 9) * (1 - t * .55) * .85; } return v; };
+function wave(W, H, seed, step = 1.5) { let u = '', d = ''; for (let x = 0; x <= W; x += step) { const v = Math.max(.6, amp(((x / W) * 16 + seed) % 16) * (.62 + .38 * hash(x + seed)) * H / 2); u += `${u ? 'L' : 'M'}${x.toFixed(1)} ${(H / 2 - v).toFixed(1)}`; d = `L${x.toFixed(1)} ${(H / 2 + v).toFixed(1)}` + d; } return u + d + 'Z'; }
+
+function pitches(W, H) {
+  const X = b => b / 16 * W, Y = n => H - 34 - n * (H - 70) / 10; let o = '';
+  for (let n = 0; n <= 10; n++) o += `<line x1="0" x2="${W}" y1="${Y(n) + .5}" y2="${Y(n) + .5}" stroke="var(--GridBeat)"/>`;
+  for (let b = 0; b <= 16; b += 4) o += `<line x1="${X(b) + .5}" x2="${X(b) + .5}" y1="0" y2="${H}" stroke="var(--GridBar)"/>`;
+  for (const [s, l, was, now] of NOTES) {
+    if (was !== now) o += `<rect x="${X(s)}" y="${Y(was) - 5}" width="${X(l)}" height="10" rx="2" fill="none" stroke="var(--TextTertiary)" stroke-dasharray="3 3"/>`;
+    o += `<rect x="${X(s)}" y="${Y(now) - 5}" width="${X(l)}" height="10" rx="2" fill="var(--VizInk)" fill-opacity="${was !== now ? .95 : .62}"/>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${o}</svg>`;
+}
+const gone = () => S.state === 'missing', has = () => S.state !== 'menu', busy = () => S.state === 'analysing';
+
+function arrangement() {
+  const clips = CLIPS.map((c, i) => { const wait = busy() && c.p < 100;
+    return `<button class="clip ${S.clip === i ? 'on' : ''}" data-clip="${i}" style="--c:var(--Track2);left:${c.x}px;width:${c.w - 2}px"><div class="t">${c.n}${has() && !wait && !gone() ? g('ara') : ''}</div>
+      <svg class="w" viewBox="0 0 ${c.w} 54" preserveAspectRatio="none"><path d="${wave(c.w, 48, i * 5)}" transform="translate(0,3)" fill="var(--Track2)"/></svg>${wait ? `<div class="prog"><i style="width:${c.p}%"></i></div>` : ''}</button>`; }).join('');
+  return `<div class="ruler">${[...Array(8)].map((_, i) => `<span style="left:${i * 122 + 5}px">${i + 1}</span>`).join('')}</div>
+    <div class="row sel"><div class="th" style="--c:var(--Track2)"><b>Lead vocal</b><span>Audio</span><div>${busy() ? 'Melodyne is analysing 2 clips' : gone() ? '<em class="warn" style="font-style:normal">Melodyne is missing</em>' : ''}</div></div><div class="lane">${clips}</div></div>
+    <div class="row"><div class="th" style="--c:var(--Track3)"><b>Guitar</b><span>Audio</span></div><div class="lane"><button class="clip" style="--c:var(--Track3);left:0;width:730px;cursor:default" tabindex="-1"><div class="t">Guitar take 1</div><svg class="w" viewBox="0 0 730 54" preserveAspectRatio="none"><path d="${wave(730, 40, 9)}" transform="translate(0,7)" fill="var(--Track3)"/></svg></button></div></div>`;
+}
+const kv = (a, b) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`;
+const inCard = () => ['analysing', 'ara2', 'convert'].includes(S.state), tall = () => S.state === 'panel';
+// Warp is set in the clip editor, which shares the lower panel with Devices.
+function editor() {
+  return `<div class="hd"><div class="who"><b>${CLIPS[S.clip].n}</b><span>Audio</span></div><span class="seg"><button class="on">Sample</button><button>Envelope</button></span>
+      <span class="sp"></span><button class="btn">Snap 1/16</button><button class="btn"><span class="sw on"></span>Warp <span style="color:var(--TextTertiary)">96.00</span></button></div>
+    <div class="ed"><div class="side"><div class="sec"><h3>Clip</h3>${kv('Start', '1.1.1')}${kv('Length', '4.0.0')}${kv('Gain', '0.0' + TH + 'dB')}</div>
+      <div class="sec"><h3>Warp</h3>${kv('Clip tempo', '96.00')}${kv('Project tempo', '104.00')}${kv('Stretched by', 'Melodyne')}<p class="note">The plug-in picks the mode.</p><button class="btn pri" data-go="ara2">Open in ARA2</button></div></div>
+      <div class="cv"><svg viewBox="0 0 938 320" preserveAspectRatio="none"><path d="${wave(938, 250, S.clip * 5)}" transform="translate(0,35)" fill="var(--Track2)" fill-opacity=".8"/></svg></div></div>
+    <div class="st"><span>Drag the brackets to trim</span><span>Lead vocal take 3.wav · 48${TH}kHz</span></div>`;
+}
+const sizes = on => `<span class="seg sz">${[['small', 'S'], ['', 'L'], ['ara2', 'ARA2']].map(([k, t]) => `<button ${k ? `data-go="${k}"` : ''} class="${t === on ? 'on' : ''}">${t}</button>`).join('')}</span>`;
+const key = (n, go, tip) => `<button class="key" data-go="${go}" title="${tip}" aria-label="${tip}">${g(n)}</button>`;
+function ara2Card() {
+  const c = CLIPS[S.clip], wait = busy() && c.p < 100;
+  return `<div class="card ara"><div class="h">Melodyne${sizes('ARA2')}${key('out', 'popout', 'Open in its own window')}<span>${c.n}</span><em>${busy() ? '1 of 3 clips ready' : '3 clips'}</em><i class="pw">${g('pow')}</i></div>
+    <div class="b">${wait ? `<p class="mid">Analysing, ${c.p}${TH}%</p>` : pitches(886, 229)}<p>The plug-in draws everything inside this frame</p></div></div>`;
+}
+// OpenVoxTuner is the real case: its window is never smaller than 1100 x 600.
+function panel() {
+  return `<div class="xl ara"><div class="h">OpenVoxTuner <span>${CLIPS[S.clip].n}</span><em>3 clips</em>${sizes('ARA2')}${key('out', 'popout', 'Open in its own window')}${key('shrink', 'small', 'Close the ARA2 panel')}<i class="pw">${g('pow')}</i></div>
+    <div class="b">${pitches(1140, 600)}<p>The plug-in draws everything inside this frame</p><i class="sb"></i></div></div>`;
+}
+function chain() {
+  const head = (n, x = '') => `<div class="h">${n}${x}<i class="pw">${g('pow')}</i></div>`, eq = `<div class="card">${head('Nota EQ-8')}<div class="in mid">Unchanged</div></div>`;
+  let body = '', h = '';
+  if (gone()) { h = head('Melodyne'); body = `<b>Melodyne</b><div class="warn">Not installed</div><p class="note">The clips play as recorded. The edits of 3 clips are kept in the project.</p><span class="grow"></span><button class="btn">Remove and drop the edits…</button>`; }
+  else if (tall()) { h = head('OpenVoxTuner', sizes('ARA2')); body = '<span class="mid">Open in ARA2 above</span>'; }
+  else if (S.state === 'popout') { h = head('Melodyne', sizes('ARA2')); body = '<button class="mid">Open in its own window</button>'; }
+  else { h = head('Melodyne', sizes('S') + key('out', 'popout', 'Open in its own window')); body = `<b>Melodyne</b><div style="color:var(--TextSecondary)">Celemony</div><div class="tags"><span class="tag">VST3</span><span class="tag">Effect</span><span class="tag">ARA2</span></div>${kv('Clips', '3')}${kv('Params', '4')}${kv('Latency', '0.0' + TH + 'ms')}<span class="grow"></span><button class="btn pri" data-go="popout">${g('out')}Open editor</button><button class="btn">Save preset</button>`; }
+  return `<div class="dt"><b>Lead vocal</b><span>Devices</span></div>${tall() ? panel() : ''}<div class="chain">${inCard() ? ara2Card() : has() ? `<div class="card">${h}<div class="in">${body}</div></div>` : ''}${eq}</div>`;
+}
+function overlays() {
+  const it = (t, r = '', x = '') => `<button ${x}>${t}<i>${r}</i></button>`, sub = `<svg class="g" style="margin-left:auto;width:9px;height:9px" viewBox="0 0 24 24"><path d="${P.caret}"/></svg>`;
+  if (S.state === 'popout') return `<div class="plug"><div class="h">Melodyne <span>Lead vocal · ${CLIPS[S.clip].n}</span><button data-go="ara2" aria-label="Close window">${g('x')}</button></div><div class="b">${pitches(680, 290)}<p>The plug-in draws everything inside this window</p></div></div>`;
+  if (S.state !== 'menu' && S.state !== 'convert') return '';
+  const conv = S.state === 'convert';
+  return `<div class="menu" style="left:300px;top:60px"><div class="mh">Lead vocal take 3 · Audio clip</div>${it('Rename')}${it('Split here')}${it('Reverse')}${it('Consolidate')}<hr>
+      <button class="${conv ? '' : 'open'}" data-go="menu">Edit in${sub}</button>${it('Separate stems')}<button class="${conv ? 'open' : ''}" data-go="convert">Convert${sub}</button><hr>${it('Delete')}</div>
+    <div class="menu" style="left:554px;top:${conv ? 233 : 187}px">${conv ? it('Melodyne notes to new MIDI track', '', 'data-go="ara2"') + '<hr>' + it('Melody to new MIDI track') + it('Harmony to new MIDI track') + it('Drums to new MIDI track') + it('Slice to new MIDI track')
+      : it('Melodyne', 'VST3', 'data-go="analysing"') + it('OpenVoxTuner', 'VST3', 'data-go="panel"') + it('SpectraLayers', 'VST3', 'data-go="analysing"') + it('VocAlign', 'VST3', 'data-go="analysing"')}</div>`;
+}
+function draw() {
+  document.documentElement.classList.toggle('light', S.theme === 'light');
+  const seg = (id, items, on) => $(id).innerHTML = items.map(([k, t]) => `<button data-${id.slice(1)}="${k}" class="${k === on ? 'on' : ''}">${t}</button>`).join('');
+  seg('#theme', [['dark', 'Dark'], ['light', 'Light']], S.theme); seg('#state', Object.entries(STATES).map(([k, v]) => [k, v[0]]), S.state);
+  $('#cap').textContent = STATES[S.state][1];
+  $('#win').innerHTML = arrangement() + (S.state === 'warp' ? editor() : chain()) + overlays();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+  if (d.theme) S.theme = d.theme; else if (d.state || d.go) S.state = d.state || d.go; else if (d.clip) S.clip = +d.clip; else return;
+  draw();
+});
+draw();
+</script>
+</body>
+</html>

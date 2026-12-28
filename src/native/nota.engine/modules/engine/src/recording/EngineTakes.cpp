@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Take lanes (specs/067): the passes of an Arrangement audio loop recording, kept on the track
 // so they can be comped. Takes are graph data, so every edit here is a message-thread clone +
@@ -162,6 +162,10 @@ bool RecordingOps::takeJoinsSettled(const Track& t) const {
     return true;
 }
 
+void RecordingOps::keepAudioTakeStart(double bpmRatio) {
+    if (rt_.audioRecording_ && !rt_.recordSessionAudio_ && !captureLoop_) rt_.audioRecordStartBeat_ *= bpmRatio;
+}
+
 void RecordingOps::placeTakesForTempo() {
     if (!rt_.authoring_) return;
     // A join outlives its takes (flatten, delete), and a tempo change moves the ends of the
@@ -275,6 +279,7 @@ bool RecordingOps::compTake(int32_t trackId, int32_t takeId, double startBeat, d
     clip.sourceOffsetFrames = f0;
     clip.lengthFrames = static_cast<int64_t>(f1 - f0);
     clip.takeId = k->id;
+    clip.ara = k->ara;
     clipsW.push_back(std::move(clip));
     rt_.republishWithTrack(trackId, nt);
     return true;
@@ -524,7 +529,7 @@ int32_t RecordingOps::takeRecordTestArmed(const float* interleaved, int32_t chan
     if (!interleaved || channels <= 0 || frames <= 0 || rt_.audioRecording_ || !rt_.authoring_) return 0;
     std::vector<int32_t> ids;
     for (auto& t : rt_.authoring_->tracks)
-        if (t->armed() && t->type() == TrackType::Audio) ids.push_back(t->id());
+        if (t->armActs() && t->type() == TrackType::Audio) ids.push_back(t->id());
     inputTestMode_ = true; // never open a real device
     takeStartOverride_ = startBeat;
     takePlayingOverride_ = 1;

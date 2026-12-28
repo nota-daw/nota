@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What key handlers ask (specs/096): "is this press action X?" against the user's bindings,
 // instead of comparing Key and KeyModifiers by hand. The handlers keep their own focus gates
@@ -36,6 +36,10 @@ public static class Keys
 
     /// <summary>True when a focused view on this press's route owned it.</summary>
     public static bool Claimed(KeyEventArgs e) => ReferenceEquals(_claimed, e);
+
+    /// <summary>The key came from something the user types into: its characters and editing shortcuts
+    /// stay there (the Scripts editor too, specs/127).</summary>
+    public static bool TakesText(object? source) => source is TextBox or NumericUpDown or AvaloniaEdit.Editing.TextArea;
 
     /// <summary>True when the press is one of action <paramref name="id"/>'s keys.</summary>
     public static bool Is(KeyEventArgs e, string id) => KeyTokens.Chord(e) is { } c && Bindings.Matches(id, c);

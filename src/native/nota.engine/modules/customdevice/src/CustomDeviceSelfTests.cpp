@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // The custom device module's self-tests (specs/127 T079, T084): the verifier refuses every
 // broken shape, the interpreter computes what the instructions say, and the host swaps

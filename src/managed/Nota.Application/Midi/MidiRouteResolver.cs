@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Which saved MIDI port a route can use right now (specs/115 R8). A route names a port by the uid
 // the system gave it; this decides, against the ports connected now, whether that port is there

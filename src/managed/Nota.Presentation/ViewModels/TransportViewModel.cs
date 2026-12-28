@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // M4.1-A: transport as the first MVVM slice. Wraps the engine's transport +
 // master behind observable properties and commands; the clock calls Tick().
@@ -32,9 +32,9 @@ public partial class TransportViewModel(EngineTransport transport, EngineRecorde
     [ObservableProperty] private string _playLabel = "▶ Play";
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private decimal _bpm = 120; // decimal for NumericUpDown
-    /// <summary>False while the master Tempo lane drives the tempo (specs/099): the field then
-    /// shows the tempo under the playhead and takes no input.</summary>
-    [ObservableProperty] private bool _bpmEditable = true;
+    /// <summary>The master Tempo lane drives the tempo (specs/099): <see cref="Bpm"/> then follows
+    /// the playhead. Setting it takes the tempo over, or records the move (specs/146).</summary>
+    [ObservableProperty] private bool _tempoAutomated;
     [ObservableProperty] private int _timeSigNumerator = 4;
     [ObservableProperty] private int _timeSigDenominator = 4;
     /// <summary>The project key as a <see cref="Nota.Application.Samples.MusicalKey.Code"/>
@@ -89,11 +89,61 @@ public partial class TransportViewModel(EngineTransport transport, EngineRecorde
     partial void OnBpmChanged(decimal value)
     {
         if (_followingBpm) return;   // the engine already has it (unrounded): don't echo it back
-        if (_transport.IsTempoAutomated) { FollowEngineBpm(); return; }   // the master Tempo lane leads (specs/099)
+        if (_sceneTempo && _transport.IsTempoAutomated) { FollowEngineBpm(); return; }   // the master Tempo lane leads (specs/099)
         _sentBpm = (double)value;
         _sentBpmAt = Environment.TickCount64;
-        _transport.SetBpm((double)value);
+        // Warped clips re-stretch to the new tempo off this thread (#1428): a drag sends many
+        // tempos a second, and each clip keeps playing its previous stretch until its own lands.
+        tracks.SetDeferWarpBuild(true);
+        try
+        {
+            if (_sceneTempo) _transport.SetBpm((double)value);
+            else
+            {
+                if (_tempoDrag) _transport.BeginTempoMove();
+                _transport.SetBpmByHand((double)value);
+            }
+        }
+        finally { tracks.SetDeferWarpBuild(false); }
+        SyncTempoLead();
+        WarpBuildNeeded?.Invoke();
     }
+
+    private bool _sceneTempo, _tempoDrag;
+
+    /// <summary>A launched scene's tempo: it applies only while no Tempo automation leads.</summary>
+    public void SetSceneBpm(double value)
+    {
+        _sceneTempo = true;
+        Bpm = (decimal)Math.Round(value, 2);
+        _sceneTempo = false;
+    }
+
+    /// <summary>The BPM field is being dragged: every change until <see cref="EndTempoDrag"/> is
+    /// one hand move. A press that changes nothing leaves the automation alone.</summary>
+    public void BeginTempoDrag() => _tempoDrag = true;
+
+    public void EndTempoDrag()
+    {
+        _tempoDrag = false;
+        _transport.EndTempoMove();
+        SyncTempoLead();
+    }
+
+    // The tempo changed hands (a take-over, Re-enable automation, the lane edited): warped clips
+    // need the stretch of whoever leads now.
+    private void SyncTempoLead()
+    {
+        bool automated = _transport.IsTempoAutomated;
+        if (automated) _sentBpm = null;   // nothing of ours can be in flight
+        if (TempoAutomated == automated) return;
+        TempoAutomated = automated;
+        WarpBuildNeeded?.Invoke();
+    }
+
+    /// <summary>The tempo changed with the warped clips' re-stretch left to do: the host polls
+    /// <see cref="TrackCollection.WarpBuildPoll"/> until it is through.</summary>
+    public event Action? WarpBuildNeeded;
 
     public void RestoreBpm(double value)
     {
@@ -328,9 +378,7 @@ public partial class TransportViewModel(EngineTransport transport, EngineRecorde
     /// change is still in flight until the engine reports it, so wait for that first.</summary>
     private void FollowEngineBpm()
     {
-        bool automated = _transport.IsTempoAutomated;
-        if (BpmEditable == automated) BpmEditable = !automated;
-        if (automated) _sentBpm = null;   // nothing of ours can be in flight: the engine refuses it
+        SyncTempoLead();
         double engineBpm = _transport.Bpm;
         if (_sentBpm is double sent)
         {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Nota Pentad — the built-in 5-voice polyphonic analog synth (kind 14), a musically faithful
 // emulation of the Sequential Prophet-5 (Rev 3 architecture: CEM oscillators + CEM3320

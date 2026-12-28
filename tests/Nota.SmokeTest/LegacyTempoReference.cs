@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // specs/099: an independent reading of the #568 tempo map (step / linear / cubic-Bezier
 // segments, incoming tempo at an anchor), integrated finely, so the migration tests compare

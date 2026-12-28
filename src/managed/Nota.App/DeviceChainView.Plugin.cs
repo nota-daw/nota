@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Detail · Devices — a hosted plug-in (VST3 / AU) in the shared shell: the header names the
 // plug-in and its format, the S / L toggle picks the card size (see PluginCard). The size,
@@ -21,8 +21,9 @@ public sealed partial class DeviceChainView
         var info = PluginInfo.Of(track, di);
         var body = PluginCard.Build(ctx, di, info, state);
         double width = state.Mini ? PluginCard.MiniWidth : PluginCard.FullWidth;
-        var toggle = MidiCardHeader.SizeToggle(ctx, () => state.Mini, m => state.Mini = m);
         bool effect = k == ChainKind.Effect;
+        var toggle = effect && track?.GetAraInfo(di).HasClips == true ? HeaderKeys(Ara.Sizes(ctx, di), Ara.WindowKey(di))
+            : MidiCardHeader.SizeToggle(ctx, () => state.Mini, m => state.Mini = m);
         var spec = new ShellSpec(
             Name: info.Name, Subtitle: info.Format, DeviceIndex: di, Count: count,
             Bypassed: track?.Devices.IsAudioEffectBypassed(effect ? di : -1) ?? false, Bypassable: true,

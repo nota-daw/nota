@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <unordered_map>
 #include <cstdint>
 #include <cstddef>
 #include <utility>
@@ -31,6 +32,9 @@ namespace nota::detail {
 // History restores lane order and suppression together. Active recording also
 // suppresses playback, but its lanes must not appear in the re-enable menu.
 void EngineRuntime::restoreAutomationOverrides() {
+    // The step may have moved, removed or brought back lanes: a running write stays on its own.
+    // -1 while the lane is gone (nothing is written); a redo that brings it back finds it again.
+    for (auto& write : activeWrites_) write.laneIndex = automation().automationLaneIndexOf(write.trackId, write.laneId);
     overrides_.clear();
     auto collect = [&](const auto& track) {
         if (!track) return;
@@ -81,6 +85,30 @@ void EngineRuntime::pushUndo() {
     redoStack_.clear(); // a new edit invalidates the redo branch
 }
 
+// A device that leaves the project closes its plug-in's window, as deleting it does. One that goes
+// to another track closes an editor that is in its card there.
+void EngineRuntime::closeDroppedEditors(const Graph& before) {
+    std::unordered_map<const void*, int32_t> kept; // the track each device is on
+    const auto each = [](const Graph& g, const auto& f) {
+        const auto of = [&f](const std::shared_ptr<Track>& t) {
+            if (!t) return;
+            if (t->instrument) f(*t->instrument, t->id());
+            for (const auto& d : t->devices)
+                if (d) f(*d, t->id());
+        };
+        for (const auto& t : g.tracks) of(t);
+        of(g.masterTrack);
+    };
+    if (authoring_) each(*authoring_, [&kept](auto& d, int32_t track) { kept.emplace(&d, track); });
+    each(before, [&kept](auto& d, int32_t track) {
+        const auto now = kept.find(&d);
+        if (now == kept.end()) d.closeEditor();
+        else if constexpr (requires { d.detachEditor(); }) {
+            if (now->second != track) d.detachEditor();
+        }
+    });
+}
+
 // Undo/redo: a snapshot entry swaps the graph (the current state becomes the opposite
 // stack's target); then its mix changes write their before (undo) / after (redo) values —
 // after the graph, so a restored track gets its value. An entry that changes nothing (all
@@ -106,7 +134,9 @@ bool EngineRuntime::undo() {
                 undoStack_.push_back(std::move(e));
                 return false;
             }
+            const Graph* before = editorsUsed_ ? authoring_.get() : nullptr; // the other stack keeps it
             publishRaw(std::move(e.graph), true);
+            if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
@@ -206,7 +236,9 @@ bool EngineRuntime::redo() {
                 redoStack_.push_back(std::move(e));
                 return false;
             }
+            const Graph* before = editorsUsed_ ? authoring_.get() : nullptr; // the other stack keeps it
             publishRaw(std::move(e.graph), true);
+            if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();
             recorder().placeTakesForTempo(); // the snapshot may predate a tempo change
             devices().recomputePdc();
@@ -497,16 +529,22 @@ bool EngineRuntime::tempoAutomated() const {
 
 void EngineRuntime::deriveTempoMap(Graph& g) const {
     const TrackLane* lane = masterTempoLane(g);
-    const bool hasPoints = lane && !lane->points.empty();
+    // specs/146: a hand move leads until the lane is handed back. Taking the tempo over and
+    // giving it back leave every clip on its beat, as a change of a fixed tempo does.
+    const bool held = lane && lane->suppressRead;
+    const bool handover = held != g.tempoHeld;
+    const bool leads = lane && !lane->points.empty() && !held;
     const auto& old = authoring_ ? authoring_->tempoMap : nullptr;
-    if (!hasPoints && !g.tempoMap) return;
-    if (hasPoints && g.tempoMap && g.tempoMap->source.size() == lane->points.size() &&
-        std::equal(lane->points.begin(), lane->points.end(), g.tempoMap->source.begin(),
-            [](const AutomationPoint& a, const AutomationPoint& b) {
-                return a.beat == b.beat && a.value == b.value && a.curve == b.curve;
-            }))
-        return;
-    g.tempoMap = hasPoints ? TempoMap::fromLane(lane->points) : nullptr;
+    g.tempoHeld = held;
+    if (held && g.tempoMap) g.heldTempoMap = g.tempoMap;
+    if (!held && handover) g.tempoMap = std::exchange(g.heldTempoMap, nullptr);
+    // The lane's own map, unless its points changed since it was made.
+    const bool current = leads && g.tempoMap && g.tempoMap->source.size() == lane->points.size() &&
+                         std::equal(lane->points.begin(), lane->points.end(), g.tempoMap->source.begin(),
+                             [](const AutomationPoint& a, const AutomationPoint& b) {
+                                 return a.beat == b.beat && a.value == b.value && a.curve == b.curve;
+                             });
+    if (!current) g.tempoMap = leads ? TempoMap::fromLane(lane->points) : nullptr;
     if (g.tempoMap == old) return;
     // Natural-rate recordings are physical-time anchors: reproject their beat placement,
     // never their source samples, when the musical ruler changes. Only tracks this edit left
@@ -526,18 +564,21 @@ void EngineRuntime::deriveTempoMap(Graph& g) const {
             for (auto& clip : t->clips.write())
                 if (clip.retainedTiming)
                     clip.retainedStartBeat = clip.startBeat = toBeat(clip.retainedTiming->startSeconds);
-            for (auto& take : t->takes.write()) take.tempoMap = g.tempoMap;
+            if (!handover)
+                for (auto& take : t->takes.write()) take.tempoMap = g.tempoMap;
             continue;
         }
-        if (t->takes.empty() && std::none_of(t->clips.begin(), t->clips.end(),
-                                    [](const auto& c) { return !c.warpEnabled || c.retainedTiming; }))
+        if ((t->takes.empty() || handover) && std::none_of(t->clips.begin(), t->clips.end(), [&](const auto& c) {
+                return (!c.warpEnabled && !handover) || c.retainedTiming;
+            }))
             continue;
         t = cloneTrack(*t);
         for (auto& c : t->clips.write()) {
             if (c.retainedTiming) c.retainedStartBeat = c.startBeat = toBeat(c.retainedTiming->startSeconds);
-            else if (!c.warpEnabled)
+            else if (!c.warpEnabled && !handover)
                 c.startBeat = toBeat(beatToSeconds(c.startBeat));
         }
+        if (handover) continue; // placeTakesForTempo follows: takes and their comp move together
         for (auto& take : t->takes.write()) {
             take.originBeat = toBeat(beatToSeconds(take.originBeat));
             take.tempoMap = g.tempoMap;

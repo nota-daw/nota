@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Preset audition: a standalone chain — MIDI effects → instrument → audio effects — built
 // fresh from built-in kinds, that renders a short phrase OFFLINE into a buffer. It is not a
