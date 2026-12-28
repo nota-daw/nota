@@ -46,6 +46,7 @@ internal static class SlotTakeLengthTests
         foreach (var r in BoundaryRightBeforeTheLoopEnd()) yield return r;
         foreach (var r in LoopWrapAcrossTempoChange()) yield return r;
         foreach (var r in TempoEditedWhileWaiting()) yield return r;
+        foreach (var r in SeekBackBeforeTheBoundary()) yield return r;
         foreach (var r in JoinedSlotWaits()) yield return r;
         foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
@@ -581,6 +582,30 @@ internal static class SlotTakeLengthTests
             e.Transport.Stop();
         }
         yield return (worst < 0.1, $"a tempo edit while a take waits keeps its first sound (at most {worst:F3} beats off)");
+    }
+
+    // A seek back from right before the loop's end is no wrap (#1442 review): the boundary there was
+    // never reached, so the take waits on and opens when the playhead does reach it.
+    private static IEnumerable<(bool, string)> SeekBackBeforeTheBoundary()
+    {
+        using var e = Resampling(out var rec);
+        e.Session.SetSlotTakeLength(rec, 0, Open);
+        e.Transport.SetLoop(true, 0.0, 4.01);
+        Rolling(e);
+        e.Recorder.RecordSlot(rec, 0);
+        BeatsPolled(e, 3.96 - e.Transport.PositionBeats, 1);
+        double from = e.Transport.PositionBeats;
+        e.Transport.Seek(1.0);
+        BeatsPolled(e, 1.0, 1); // ~beat 2
+        var waiting = e.Session.GetSlotState(rec, 0);
+        BeatsPolled(e, 5.0 - e.Transport.PositionBeats, 1); // one beat past the boundary at 4
+        e.Recorder.StopSessionRecording();
+        Beats(e, 0.05);
+        double beats = e.Session.TryGetAudioSlot(rec, 0, out var slot) && e.Audio.TryGetSampleInfo(slot.SampleId, out var si) ? si.Frames / Spb : 0.0;
+        yield return (from is > 3.9 and < 4.0 && waiting == SlotState.RecordPending && Near(beats, 1.0, 0.1),
+            $"a seek back from {from:F2} is not taken for a wrap ({waiting}, {beats:F3} beats kept, want 1)");
+        e.Session.StopAll();
+        e.Transport.Stop();
     }
 
     // A second audio slot pressed before the boundary joins the take and waits with it (#1442 review).

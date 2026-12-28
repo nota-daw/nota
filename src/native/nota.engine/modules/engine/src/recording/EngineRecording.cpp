@@ -524,14 +524,12 @@ void RecordingOps::drainInputQueue() {
             return map ? (map->secondsAt(to) - map->secondsAt(from)) * audioRecordSampleRate_ : (to - from) * fpb;
         };
         // The transport loop may have wrapped since the last look, with the boundary in between: the
-        // playhead is then before it again although it was crossed. A seek back looks the same, so
-        // the frames captured since must reach the loop's end (give or take the blocks in flight).
-        constexpr double kSlackSeconds = 0.05;
+        // playhead is then before it again although it was crossed. A seek back looks the same, but
+        // counts no wrap.
+        const uint32_t wraps = rt_.transport_.uiLoopWraps(); // after the playhead
         const double last = boundaryLookBeat_;
-        const bool wrapped =
-            pos < last && rt_.loopWrapsFrom(last) && rt_.retryStartBeat_ >= last &&
-            rt_.retryStartBeat_ < rt_.loopEnd_ &&
-            static_cast<double>(frames) + kSlackSeconds * audioRecordSampleRate_ >= framesBetween(last, rt_.loopEnd_);
+        const bool wrapped = wraps != boundaryLookWraps_ && pos < last && rt_.retryStartBeat_ >= last &&
+                             rt_.retryStartBeat_ < rt_.loopEnd_;
         if (wrapped || pos >= rt_.retryStartBeat_) {
             const double past =
                 wrapped ? framesBetween(rt_.retryStartBeat_, rt_.loopEnd_) + framesBetween(rt_.loopStart_, pos)
@@ -539,6 +537,8 @@ void RecordingOps::drainInputQueue() {
             retryKeepFrom_ =
                 std::max<int64_t>(0, static_cast<int64_t>(captureWritePos_) - static_cast<int64_t>(std::llround(past)));
         }
+        // A wrap the playhead does not show yet is left for the next look.
+        if (pos < last) boundaryLookWraps_ = wraps;
         boundaryLookBeat_ = pos;
     }
 }
@@ -564,6 +564,7 @@ bool RecordingOps::startAudioRecordingLanes(const std::vector<int32_t>& trackIds
     rt_.inputDroppedFrames_.store(0, std::memory_order_relaxed); // fresh drop accounting per take
     awaitCaptureMarker_ = retryingTake_;                         // a retried take keeps nothing from before its marker
     retryKeepFrom_ = -1;
+    boundaryLookWraps_ = rt_.transport_.uiLoopWraps(); // before the playhead: a wrap in between still counts
     rt_.audioRecordStartBeat_ = takePlayhead();
     boundaryLookBeat_ = rt_.audioRecordStartBeat_;
 

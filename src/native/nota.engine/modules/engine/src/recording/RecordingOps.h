@@ -234,7 +234,8 @@ class RecordingOps {
     uint32_t hwCaptureEpoch_ = 0;
     bool awaitCaptureMarker_ = false;
     int64_t retryKeepFrom_ = -1;
-    double boundaryLookBeat_ = 0.0; // the playhead when the drain last looked for that boundary
+    double boundaryLookBeat_ = 0.0;  // the playhead when the drain last looked for that boundary
+    uint32_t boundaryLookWraps_ = 0; // and the loop wraps up to then
     double takeStartOverride_ = std::numeric_limits<double>::quiet_NaN();
     int takePlayingOverride_ = -1;
     double takeBeatOverride_ = std::numeric_limits<double>::quiet_NaN();
