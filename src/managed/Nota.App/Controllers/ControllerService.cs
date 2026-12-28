@@ -114,14 +114,28 @@ public sealed class ConnectedController
             {
                 MiniLab = null;
                 OutputUid = output;
+                Values.Clear();
                 if (Stage == ControllerStage.Active) StartFeedback(midi);
                 if (output.Length > 0) Surface?.Connect();
             }
         }
         return sourceChanged || priorFeedback != MiniLab;
     }
-    // Last value-feedback packet sent per control (a ring, a motor fader), by encoded bytes.
-    internal Dictionary<ControlDecl, byte[]> Values { get; } = new(ReferenceEqualityComparer.Instance);
+
+    // The most recent input known to encode to the packet delivered to this output.
+    internal Dictionary<ControlDecl, (int Value, byte[] Packet)> Values { get; } = new(ReferenceEqualityComparer.Instance);
+
+    internal void SendValue(Nota.Engine.MidiIo midi, ControlDecl control, string template, int value)
+    {
+        bool sent = Values.TryGetValue(control, out var last);
+        if (sent && last.Value == value) return;
+        if (ControlFeedback.Fill(template, value) is not { } packet) return;
+        if (sent && last.Packet.AsSpan().SequenceEqual(packet))
+            Values[control] = (value, last.Packet);
+        else if (midi.TrySend(OutputUid, packet))
+            Values[control] = (value, packet);
+    }
+
     // Pinned buttons held down (a press fires once).
 
     public bool HasKnobs => Profile?.Controls.Any(c => c.Role.Kind == ControlRoleKind.Knob) == true
@@ -1226,13 +1240,9 @@ public sealed class ControllerService
                 if (fb.ValueTemplate is { Length: > 0 } template)
                 {
                     // A ring or a motor fader: the value of what it drives now, through the template.
-                    // Suppression is per encoded packet: only a send that lands is remembered (#1021).
                     trackIds ??= TrackIds();
-                    if (ValueTarget(c, d, trackIds) is not { } vt || _applier.CurrentNormalized(vt) is not { } v) continue;
-                    int v14 = (int)Math.Round(Math.Clamp(v, 0, 1) * 16383);
-                    if (ControlFeedback.Fill(template, v14) is { } msg
-                        && !(c.Values.TryGetValue(d, out var was) && was.AsSpan().SequenceEqual(msg))
-                        && _midi.TrySend(c.OutputUid, msg)) c.Values[d] = msg;
+                    if (ValueTarget(c, d, trackIds) is { } vt && _applier.CurrentNormalized(vt) is { } v)
+                        c.SendValue(_midi, d, template, (int)Math.Round(Math.Clamp(v, 0, 1) * 16383));
                     continue;
                 }
                 bool? on = d.Role.Kind switch
