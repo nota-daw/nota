@@ -118,6 +118,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - A project opened without one of its effect plug-ins keeps the plug-in's place and settings instead of
   dropping it (#668). The card says it isn't installed, and **Try again** loads it after you install and
   scan it.
+- **Volume faders have room for quiet levels** (#452). In the track headers, the Session mixer, the
+  Mixer, the Master and Cue faders and the Stereo Map, −20 dB now stands at 41 % of the travel
+  instead of 7 %, and one level stands at the same point in every view. The marks
+  beside a Mixer fader now stand level with its cap at 0, −12 and −48 dB, and the top one reads
+  +3.5. Saved volumes don't change.
 - **The MIDI Map tab is grouped and fits a narrow browser** (#1495). Mappings are listed under the
   transport and master, each track with its colour, the Session and user tools. Each one shows the
   control and the parameter with its device, so two mappings called Cutoff can be told apart; an
