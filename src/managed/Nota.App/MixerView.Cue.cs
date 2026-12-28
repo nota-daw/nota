@@ -197,7 +197,7 @@ public sealed partial class MixerView
             else if (_cueOutput?.Parent is Control io) ToolTip.SetTip(io, sources);
         }
         double v = _mixer.CueVolume;
-        if (_cueFader is { Dragging: false } f && Math.Abs(f.Value - v) > 1e-3) { f.SetValueExternal(v); if (_cueDb is { } db) db.Value = LinToDb(v); }
-        if (_cueMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - v) > 1e-3) { mf.SetValueExternal(v); if (_cueDb is { } db) db.Value = LinToDb(v); }
+        if (_cueFader is { Dragging: false } f && FaderScale.Moved(f.Value, v)) { f.SetValueExternal(v); if (_cueDb is { } db) db.Value = LinToDb(v); }
+        if (_cueMeterFader is { Dragging: false } mf && FaderScale.Moved(mf.Value, v)) { mf.SetValueExternal(v); if (_cueDb is { } db) db.Value = LinToDb(v); }
     }
 }
