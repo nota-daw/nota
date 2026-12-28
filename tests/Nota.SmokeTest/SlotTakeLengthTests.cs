@@ -45,6 +45,7 @@ internal static class SlotTakeLengthTests
         foreach (var r in RecordingAcrossTheLoop()) yield return r;
         foreach (var r in BoundaryRightBeforeTheLoopEnd()) yield return r;
         foreach (var r in LoopWrapAcrossTempoChange()) yield return r;
+        foreach (var r in TempoEditedWhileWaiting()) yield return r;
         foreach (var r in JoinedSlotWaits()) yield return r;
         foreach (var r in FixedAudioRetry()) yield return r;
         foreach (var r in CancelledCountIn()) yield return r;
@@ -553,6 +554,33 @@ internal static class SlotTakeLengthTests
             e.Transport.Stop();
         }
         yield return (worst < 0.1, $"a take keeps everything from its boundary when the tempo changes at the loop's wrap (at most {worst:F3} beats off)");
+    }
+
+    // The Tempo lane is edited while the take waits (#1442 review): the frames since the boundary
+    // follow the tempo played, not the one the take began with.
+    private static IEnumerable<(bool, string)> TempoEditedWhileWaiting()
+    {
+        double worst = 0.0;
+        for (int k = 0; k < 6; k++)
+        {
+            using var e = Resampling(out var rec);
+            e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(16, 60)]);
+            e.Session.SetSlotTakeLength(rec, 0, Open);
+            Rolling(e);
+            BeatsPolled(e, k * 0.08, 1);
+            double press = e.Transport.PositionBeats;
+            e.Recorder.RecordSlot(rec, 0);
+            BeatsPolled(e, 1.0, 1);
+            e.SetTempoPoints([new TempoPoint(0, 120), new TempoPoint(4, 30)]); // slower from the boundary on
+            BeatsPolled(e, 6.0 - press, 48);
+            e.Recorder.StopSessionRecording();
+            Beats(e, 0.05);
+            double beats = e.Session.TryGetAudioSlot(rec, 0, out var slot) && e.Audio.TryGetSampleInfo(slot.SampleId, out var si) ? si.Frames / Spb : 0.0;
+            worst = Math.Max(worst, Math.Abs(beats - 3.0)); // in beats at 120: the time since the boundary
+            e.Session.StopAll();
+            e.Transport.Stop();
+        }
+        yield return (worst < 0.1, $"a tempo edit while a take waits keeps its first sound (at most {worst:F3} beats off)");
     }
 
     // A second audio slot pressed before the boundary joins the take and waits with it (#1442 review).

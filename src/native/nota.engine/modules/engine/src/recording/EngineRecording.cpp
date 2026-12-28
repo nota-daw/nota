@@ -517,11 +517,11 @@ void RecordingOps::drainInputQueue() {
         const double pos = rt_.transport_.uiPositionBeats();
         const double devSR = rt_.transport_.sampleRate();
         const double fpb = rt_.transport_.samplesPerBeat() * (devSR > 0.0 ? audioRecordSampleRate_ / devSR : 1.0);
-        // Beats to captured frames. The tempo may change in between, at the wrap too: ask the map.
+        // Beats to captured frames. The tempo may change in between, at the wrap too: ask the map —
+        // the one playing now, not the take's: the Tempo lane can be edited while the take waits.
+        const TempoMap* map = rt_.tempoMap();
         const auto framesBetween = [&](double from, double to) {
-            return captureTempoMap_
-                       ? (captureTempoMap_->secondsAt(to) - captureTempoMap_->secondsAt(from)) * audioRecordSampleRate_
-                       : (to - from) * fpb;
+            return map ? (map->secondsAt(to) - map->secondsAt(from)) * audioRecordSampleRate_ : (to - from) * fpb;
         };
         // The transport loop may have wrapped since the last look, with the boundary in between: the
         // playhead is then before it again although it was crossed. A seek back looks the same, so
