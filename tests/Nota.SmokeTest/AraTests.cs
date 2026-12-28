@@ -225,6 +225,20 @@ internal static class AraTests
             yield return (d < 2e-3, $"a transposed clip gives the plug-in the transposed sound (off by {d:0.0000})");
         }
 
+        // The probe is silent for good once it has been left playing without a clip; Melodyne hangs there.
+        using (var plain = new Song(wav))
+        using (var ara = new Song(null).WithPlugin(catalog))
+        {
+            ara.Render(Bar);
+            ara.Track.Clips.AddAudio(wav, 0);
+            double d = Difference(plain.Render(Bar), ara.Render(Bar));
+            ara.Track.Clips.Delete(0);
+            ara.Render(Bar);
+            ara.Engine.History.Undo();
+            double back = Difference(plain.Render(Bar), ara.Render(Bar));
+            yield return (d < 2e-3 && back < 2e-3, $"the plug-in isn't left playing without a clip: it sounds once there is one (off by {d:0.0000}, {back:0.0000})");
+        }
+
         // The engine and the plug-in stretch differently, so only when it sounds is compared.
         using (var stretched = new Song(wav).WithPlugin(catalog))
         {

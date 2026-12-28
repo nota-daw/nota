@@ -85,7 +85,10 @@ void AraClipPlayer::probe() {
 }
 
 void AraClipPlayer::unbind() {
-    withoutRendering([this] { document_->removeRegions(); });
+    withoutRendering([this] {
+        document_->removeRegions();
+        hasRegions_.store(false, std::memory_order_relaxed);
+    });
     arranged_ = {};
 }
 
@@ -113,7 +116,11 @@ void AraClipPlayer::adoptEdits(int32_t id, dsp::IAraPlayer& from, const dsp::Ara
 
 void AraClipPlayer::arrange(const dsp::AraArrangement& arrangement) {
     if (arrangement == arranged_) return;
-    if (document_->changesRegions(arrangement)) withoutRendering([&] { document_->arrange(arrangement); });
+    if (document_->changesRegions(arrangement))
+        withoutRendering([&] {
+            document_->arrange(arrangement);
+            hasRegions_.store(!arrangement.regions.empty(), std::memory_order_relaxed);
+        });
     else
         document_->arrange(arrangement);
     arranged_ = arrangement;
@@ -137,13 +144,17 @@ void AraClipPlayer::process(float* interleaved, int32_t frames, const dsp::Trans
         float* io = interleaved + static_cast<ptrdiff_t>(off) * 2;
         for (int32_t c = 0; c < channelCount_; ++c) std::fill_n(channelPtrs_[static_cast<size_t>(c)], n, 0.0f);
         if (rendering) {
+            // Without a clip the song stands still for it: Melodyne 5.4 never returns from a block after
+            // playing about 63,000 frames of nothing.
+            dsp::TransportInfo heard = now;
+            heard.isPlaying = now.isPlaying && hasRegions_.load(std::memory_order_relaxed);
             // A jump, or a start: what is left of the last block still belongs to the old position.
-            const bool jumped =
-                now.isPlaying != wasPlaying_ || (now.isPlaying && std::llabs(now.timeInSamples - nextSample_) > 1);
+            const bool jumped = heard.isPlaying != wasPlaying_ ||
+                                (heard.isPlaying && std::llabs(heard.timeInSamples - nextSample_) > 1);
             if (jumped) host.flush(plugin_);
-            host.process(plugin_, channelPtrs_.data(), channelCount_, n, nullptr, 0, now);
+            host.process(plugin_, channelPtrs_.data(), channelCount_, n, nullptr, 0, heard);
+            wasPlaying_ = heard.isPlaying;
         }
-        wasPlaying_ = now.isPlaying;
         nextSample_ = now.timeInSamples + (now.isPlaying ? n : 0);
 
         const float* wetLeft = channelPtrs_[0];

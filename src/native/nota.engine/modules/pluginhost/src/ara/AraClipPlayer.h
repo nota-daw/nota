@@ -91,6 +91,7 @@ class AraClipPlayer final : public dsp::IAraPlayer {
     std::atomic<bool> playsClips_{false};
     dsp::AraArrangement arranged_;
 
+    std::atomic<bool> hasRegions_{false}; // changes only while nothing renders
     std::atomic<bool> closed_{false};
     std::atomic<bool> inUse_{false};
 

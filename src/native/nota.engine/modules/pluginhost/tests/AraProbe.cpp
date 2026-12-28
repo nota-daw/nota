@@ -6,7 +6,8 @@
 // edits the version that is selected and is stored in its archive; "Hold" keeps analysis from
 // finishing, "Refuse to store" makes it fail to store its edits, "One pitch" gives all its notes the
 // same pitch, and "Text field" puts a field in the editors it opens next. An archive that doesn't
-// start with its mark is one it can't read.
+// start with its mark is one it can't read. Like Melodyne it can't be left playing without a region:
+// after a quarter of a second of that it is silent for good (Melodyne never returns).
 // NOTA_ARA_PROBE_EDITOR=640x220 sets the size its editor insists on.
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -68,7 +69,9 @@ class Renderer final : public juce::ARAPlaybackRenderer {
     bool processBlock(juce::AudioBuffer<float>& out, juce::AudioProcessor::Realtime,
         const juce::AudioPlayHead::PositionInfo& at) noexcept override {
         out.clear();
-        if (at.getIsPlaying()) {
+        idle_ = at.getIsPlaying() && getPlaybackRegions().empty() ? idle_ + out.getNumSamples() : 0;
+        if (idle_ > rate_ * 0.25) stuck_ = true;
+        if (at.getIsPlaying() && !stuck_) {
             const auto first = static_cast<double>(at.getTimeInSamples().orFallback(0));
             for (const auto* region : getPlaybackRegions()) render(*region, out, first);
         }
@@ -116,6 +119,8 @@ class Renderer final : public juce::ARAPlaybackRenderer {
     std::map<const juce::ARAAudioSource*, juce::AudioBuffer<float>> audio_;
     juce::AudioBuffer<float> delay_;
     int delayAt_ = 0;
+    int idle_ = 0; // frames played without a region
+    bool stuck_ = false;
 };
 
 class Document final : public juce::ARADocumentControllerSpecialisation {

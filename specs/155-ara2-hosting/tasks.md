@@ -75,6 +75,7 @@ Found in the review of the pull request and checked in `--ara`, `--ara-window` o
 - An export could start while a plug-in that had just loaded was still analysing.
 - Where an editor can't be cut to its place, one too large for it stayed hidden.
 - On macOS the transport keys didn't reach Nota while an editor in the card had the focus. Only built there, not tried.
+- Playing a track without clips hung Melodyne 5.4, and starting or stopping a take there then hung Nota: after about 63,000 frames without a region it doesn't return from a block. For a plug-in without clips the song now stands still. Found by trying it by hand; the probe goes silent in the same case.
 - A copy of a clip that was turned off lost its edits when the project was saved: the plug-in only heard of versions that play.
 - A copy of a clip shorter than 20 ms shared the edits of the original: the whole clip was within the tolerance for parts that meet.
 - Notes to a new MIDI track: a note held over a warp marker or a tempo change came as two. Its pieces are joined when the plug-in says in both that the note goes on, so two notes that meet there stay two.
