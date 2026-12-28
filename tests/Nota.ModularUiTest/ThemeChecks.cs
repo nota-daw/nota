@@ -15,8 +15,8 @@ using Nota.Infrastructure;
 using Nota.Presentation;
 using Microsoft.Extensions.DependencyInjection;
 
-/// <summary>--themes: a window that was open when the theme changed looks like one that is built in it, keeps its
-/// geometry in all four themes, and has its first colours back after the way round.</summary>
+/// <summary>--themes: a window that was open when the theme changed keeps its geometry in all four themes. With
+/// --pixels, it also looks like one that is built in the theme, and has its first colours back after the way round.</summary>
 internal static class ThemeChecks
 {
     internal static void Run(Action<bool, string> check, Action pump)
@@ -150,6 +150,20 @@ internal static class ThemeChecks
             using var card = make(engine, pump);
             open.Add(card.Window);
             card.Tick(); card.Tick();
+            if (!CardStage.Pixels)
+            {
+                string built = Shape(card.Window);
+                var moved = new List<string>();
+                foreach (string theme in NotaThemes.BuiltInOrder.Skip(1).Append(home))
+                {
+                    Wear(theme);
+                    pump();
+                    if (Shape(card.Window) != built) moved.Add(theme);
+                }
+                open.Remove(card.Window);
+                check(moved.Count == 0, $"{name}: open while the theme changes, it keeps its geometry (not in {string.Join(", ", moved)})");
+                continue;
+            }
             var moving = Moving(card);
             byte[] first = Still(CardStage.Frame(card.Window), moving);
             string shape = Shape(card.Window);
@@ -213,7 +227,7 @@ internal static class ThemeChecks
             {
                 typeof(MainWindow).GetMethod("SetView", Private)!.Invoke(window, [Enum.Parse(views, view)]);
                 pump(); pump();
-                seen.Add((view, CardStage.Frame(window), Shape(window)));
+                seen.Add((view, CardStage.Pixels ? CardStage.Frame(window) : [], Shape(window)));
             }
             return seen;
         }
@@ -225,6 +239,11 @@ internal static class ThemeChecks
             Wear(theme);
             pump();
             var changed = Look(live);
+            if (!CardStage.Pixels)
+            {
+                for (int i = 0; i < first.Count; i++) check(changed[i].Shape == first[i].Shape, $"{first[i].View}: in {theme} the open window keeps its geometry");
+                continue;
+            }
             var fresh = Built();
             var built = Look(fresh);
             Close(fresh);
@@ -240,6 +259,7 @@ internal static class ThemeChecks
         var back = Look(live);
         for (int i = 0; i < first.Count; i++)
         {
+            if (!CardStage.Pixels) { check(back[i].Shape == first[i].Shape, $"{first[i].View}: back in {home} it has its first geometry"); continue; }
             string? where = CardStage.Differs(first[i].Frame, back[i].Frame, Width);
             check(where is null, $"{first[i].View}: back in {home} it has its first colours ({where ?? "alike"})");
         }
