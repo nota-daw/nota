@@ -114,6 +114,7 @@ if [ "$part" != 1 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --curves
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skins
   echo "==> Headless Mute/Solo exclusion (#419)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
   echo "==> Headless menu and palette commands"
