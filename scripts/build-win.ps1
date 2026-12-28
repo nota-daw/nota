@@ -114,6 +114,9 @@ if ($Part -ne '1') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --curves
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skins
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --dialogs
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --primitives
   Write-Host "==> Headless Mute/Solo exclusion (#419)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
   Write-Host "==> Headless menu and palette commands"
