@@ -133,6 +133,7 @@ int32_t SessionOps::landBlockInSession(const std::vector<BlockClip>& items, int3
     for (const auto& [tid, v] : byTrack) {
         auto old = rt_.findTrackAuthoring(tid);
         if (!old) continue;
+        for (int32_t i = 0; i < static_cast<int32_t>(v.size()); ++i) keepPassSlot(tid, first + i);
         auto nt = rt_.cloneTrack(*old);
         auto& slots = nt->sessionSlots.write();
         if (static_cast<int32_t>(slots.size()) < rt_.authoring_->sceneCount)
@@ -197,6 +198,10 @@ bool SessionOps::setSceneName(int32_t scene, const std::string& name) {
 // map(x) returns the row's new index, or -1 when it is gone. Players are atomics shared with
 // the audio thread, so each is moved with a CAS: a launch racing the edit wins.
 void SessionOps::remapPlayers(const std::function<int32_t(int32_t)>& map) {
+    if (rt_.sessionPass_.active) { // what the pass played follows its row too (#1024)
+        drainSessionPass();        // reported with the row numbers from before the edit
+        rt_.sessionPass_.moveRows(map);
+    }
     for (auto& t : rt_.authoring_->tracks) {
         if (!t->sessionPlayer) continue;
         auto& sp = *t->sessionPlayer;
@@ -280,6 +285,7 @@ int32_t SessionOps::insertSceneRow(int32_t at, int32_t copyFrom, bool capturePla
         slots.insert(slots.begin() + at, row);
         g->tracks.push_back(nt);
     }
+    g->sceneLayout = ++sceneLayoutNext_;
     remapSceneTargets(*g, [at](int32_t x) { return x >= at ? x + 1 : x; });
     rt_.publish(std::move(g));
     remapPlayers([at](int32_t x) { return x >= at ? x + 1 : x; });
@@ -319,6 +325,7 @@ bool SessionOps::moveScene(int32_t from, int32_t to) {
         if (to < from && x >= to && x < from) return x + 1;
         return x;
     };
+    g->sceneLayout = ++sceneLayoutNext_;
     remapSceneTargets(*g, rowMap);
     rt_.publish(std::move(g));
     remapPlayers(rowMap);
@@ -334,7 +341,7 @@ int32_t SessionOps::recordSessionScene(int32_t scene) {
         const SessionSlot* s = slotAt(*t, scene);
         if (s && s->hasClip) continue;
         recordSessionSlot(t->id(), scene);
-        return t->id();
+        return rt_.recordStartStatus_ == 4 ? 0 : t->id(); // refused: an Arrangement audio take runs (#1026)
     }
     return 0;
 }

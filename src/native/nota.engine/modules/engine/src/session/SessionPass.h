@@ -12,11 +12,15 @@
 #include "model/MidiClip.h"
 
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <vector>
 
 namespace nota::detail {
+
+struct SessionSlot;
 
 // One report from the audio thread. Fixed size, copied through an SPSC ring (AR-4, AR-6).
 struct LaunchEvent {
@@ -38,6 +42,9 @@ struct PlayedSpan {
     double end = std::numeric_limits<double>::quiet_NaN(); // NaN while it plays
     double slotPos = 0.0;                                  // the slot's loop position at `start`
     float gain = 1.0f;
+    // What it played, kept when that clip left its slot during the pass (#1024). Null while the
+    // slot still holds it: the slot is then read at the end, with any edits made to its notes.
+    std::shared_ptr<const SessionSlot> held;
     bool open() const { return end != end; }
 };
 
@@ -57,6 +64,11 @@ class SessionPass {
     void reset() { *this = SessionPass{}; }
     void onEvent(const LaunchEvent& e);
     void closeAll(double beat);
+    // The clip in this slot is about to be cleared or replaced: its spans keep `content`. One still
+    // playing ends at `now` and goes on from there with whatever the slot holds next.
+    void keep(int32_t trackId, int32_t slot, const std::shared_ptr<const SessionSlot>& content, double now);
+    // Rows were inserted, removed or moved: the spans follow theirs (-1 = the row is gone).
+    void moveRows(const std::function<int32_t(int32_t)>& map);
     bool empty() const { return spans.empty() && tempoSteps.empty(); }
 
   private:

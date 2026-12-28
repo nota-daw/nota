@@ -17,6 +17,7 @@
 #include "nota/dsp/rt/RtAttributes.h"
 #include "session/SessionPlayer.h"
 #include "session/SessionOps.h"
+#include "session/SessionHelpers.h"
 #include "session/SessionPass.h"
 
 #include <algorithm>
@@ -93,15 +94,16 @@ int32_t SessionOps::sessionPassSpans(PassSpan* out, int32_t cap) const {
         if (out && n < cap) {
             PassSpan& o = out[n];
             o.trackId = s.trackId;
-            o.slot = s.slot;
+            o.slot = s.held ? -1 : s.slot; // its clip is no longer in a slot to draw from
             o.startBeat = s.start;
             // A loop wrap not drained yet can put the playhead before the span: hold it at its start.
             o.endBeat = s.open() ? std::max(s.start, now) : s.end;
             o.slotPos = s.slotPos;
             o.open = s.open() ? 1 : 0;
             o.warped = 0;
-            if (t && s.slot >= 0 && s.slot < static_cast<int32_t>(t->sessionSlots.size())) {
-                const AudioClip& a = t->sessionSlots[static_cast<size_t>(s.slot)].audio;
+            const SessionSlot* slot = s.held ? s.held.get() : t ? session_helpers::slotAt(*t, s.slot) : nullptr;
+            if (slot) {
+                const AudioClip& a = slot->audio;
                 o.warped = a.sample && a.warpEnabled && a.warpBeats > 0.0 ? 1 : 0;
             }
         }
@@ -134,6 +136,35 @@ void SessionOps::drainSessionPass() {
     while (launchEvents_.pop(e))
         if (rt_.sessionPass_.active && e.serial == rt_.sessionPass_.serial) rt_.sessionPass_.onEvent(e);
     rt_.sessionPass_.dropped = passDropped_.load(std::memory_order_relaxed);
+}
+
+void SessionOps::keepPassSlot(int32_t trackId, int32_t scene) {
+    if (!rt_.sessionPass_.active) return;
+    drainSessionPass(); // launches so far belong to the clip that is there now
+    const auto t = rt_.findTrackAuthoring(trackId);
+    const SessionSlot* s = t ? session_helpers::slotAt(*t, scene) : nullptr;
+    if (!s || !s->hasClip) return;
+    rt_.sessionPass_.keep(trackId, scene, std::make_shared<const SessionSlot>(*s), rt_.transport_.uiPositionBeats());
+}
+
+// Undo and Redo swap the whole graph: a clip may be gone from its slot, or every row renumbered.
+void SessionOps::keepPassOverHistory(const Graph& next) {
+    if (!rt_.sessionPass_.active) return;
+    drainSessionPass();
+    const bool rowsMoved = next.sceneLayout != rt_.authoring_->sceneLayout;
+    std::vector<std::pair<int32_t, int32_t>> leaving; // (track, scene)
+    for (const auto& s : rt_.sessionPass_.spans) {
+        if (s.held || s.slot < 0) continue;
+        bool stays = false;
+        if (!rowsMoved)
+            for (const auto& t : next.tracks)
+                if (t && t->id() == s.trackId) {
+                    const SessionSlot* slot = session_helpers::slotAt(*t, s.slot);
+                    stays = slot && slot->hasClip;
+                }
+        if (!stays) leaving.emplace_back(s.trackId, s.slot);
+    }
+    for (const auto& [trackId, scene] : leaving) keepPassSlot(trackId, scene);
 }
 
 void SessionOps::abandonSessionPass() {
@@ -261,9 +292,9 @@ void SessionOps::writePassTrack(int32_t trackId, const std::vector<const PlayedS
     const double spb = rt_.authoringSamplesPerBeat();
     bool changed = false;
     for (const PlayedSpan* sp : spans) {
-        if (sp->slot < 0 || sp->slot >= static_cast<int32_t>(nt->sessionSlots.size())) continue;
-        const SessionSlot& s = nt->sessionSlots[static_cast<size_t>(sp->slot)];
-        if (!s.hasClip) continue;
+        const SessionSlot* played = sp->held ? sp->held.get() : session_helpers::slotAt(*nt, sp->slot);
+        if (!played || !played->hasClip) continue;
+        const SessionSlot& s = *played;
         const double L = s.lengthBeats > 0 ? s.lengthBeats : 4.0;
         const double a = sp->start, b = sp->end;
         if (nt->type() == TrackType::Instrument) {

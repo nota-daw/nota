@@ -135,6 +135,7 @@ bool EngineRuntime::undo() {
                 return false;
             }
             const Graph* before = editorsUsed_ ? authoring_.get() : nullptr; // the other stack keeps it
+            session().keepPassOverHistory(*e.graph);                         // #1024
             publishRaw(std::move(e.graph), true);
             if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();
@@ -237,6 +238,7 @@ bool EngineRuntime::redo() {
                 return false;
             }
             const Graph* before = editorsUsed_ ? authoring_.get() : nullptr; // the other stack keeps it
+            session().keepPassOverHistory(*e.graph);                         // #1024
             publishRaw(std::move(e.graph), true);
             if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();

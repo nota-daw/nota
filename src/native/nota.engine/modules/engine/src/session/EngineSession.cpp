@@ -54,6 +54,7 @@ bool SessionOps::addSessionAudioClip(int32_t trackId, int32_t scene, const std::
     if (sample->source) sample->source->primeAround(static_cast<int64_t>(std::max(0.0, sourceOffsetFrames)), false);
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return false;
+    keepPassSlot(trackId, scene);
     auto nt = rt_.cloneTrack(*old);
     {
         auto& slots = nt->sessionSlots.write();
@@ -78,6 +79,7 @@ bool SessionOps::addSessionAudioFile(int32_t trackId, int32_t scene, const std::
     if (sample->source) sample->source->primeAround(0, false);
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return false;
+    keepPassSlot(trackId, scene);
 
     // Loop length = the file's real duration in beats at the current tempo.
     const double sr = rt_.transport_.sampleRate();
@@ -113,6 +115,7 @@ bool SessionOps::clearSessionSlot(int32_t trackId, int32_t scene) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || scene < 0 || scene >= static_cast<int32_t>(old->sessionSlots.size())) return false;
     if (!old->sessionSlots[static_cast<size_t>(scene)].hasClip) return false;
+    keepPassSlot(trackId, scene);
     // Stop it first if this slot is the one playing/queued (else it keeps looping empty).
     if (old->sessionPlayer) {
         const int32_t p = old->sessionPlayer->playing.load(std::memory_order_relaxed);
@@ -170,10 +173,12 @@ bool SessionOps::removeScene(int32_t scene) {
         for (int32_t tid : along) rt_.recorder().finishCaptureLane(tid);
     }
     if (rt_.recordSessionScene_ == scene) finalizeSessionRecord(false);
+    for (const auto& t : rt_.authoring_->tracks) keepPassSlot(t->id(), scene);
     auto g = rebuildScenes(rt_.authoring_->sceneCount - 1, [scene](std::vector<SessionSlot>& slots) {
         if (scene < static_cast<int32_t>(slots.size())) slots.erase(slots.begin() + scene);
     });
     if (scene < static_cast<int32_t>(g->scenes.size())) g->scenes.erase(g->scenes.begin() + scene);
+    g->sceneLayout = ++sceneLayoutNext_;
     remapSceneTargets(*g, [scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
     rt_.publish(std::move(g));
     remapPlayers([scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
@@ -459,6 +464,13 @@ void SessionOps::recordSessionSlot(int32_t trackId, int32_t scene) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return;
+    // The engine captures one audio take at a time. A slot can't join an Arrangement one, and
+    // starting its own would drop what that has captured (#1026): say so and leave it running.
+    if (t->type() == TrackType::Audio && rt_.audioRecording_ && !rt_.recordSessionAudio_) {
+        rt_.recordStartStatus_ = 4;
+        return;
+    }
+    rt_.recordStartStatus_ = 0;
     // From stop, a take counts in first when a count-in is set (#158), as an Arrangement take
     // does; with the transport already rolling it starts on the launch quantum as before.
     const bool countIn =
@@ -629,6 +641,17 @@ void SessionOps::stopSessionRecord() {
 }
 
 void SessionOps::stopSessionRecordSlot(int32_t trackId) {
+    // Only a track with a slot in the take ends anything: a repeated stop, or one for a track that
+    // records nothing, must not reach the end of the whole take below (#1052).
+    bool records = rt_.recordSessionScene_ >= 0 && rt_.recordSessionTrackId_ == trackId;
+    if (rt_.recordSessionAudio_) {
+        const CaptureLane* l = rt_.recorder().captureLaneOf(trackId);
+        records = records || (l && l->scene >= 0);
+    } else {
+        const int32_t k = rt_.recorder().midiLaneOf(trackId);
+        records = records || (k >= 0 && rt_.midiLanes_[static_cast<size_t>(k)].scene >= 0);
+    }
+    if (!records) return;
     // Several slots record (specs/086): this one lands and loops back, the rest keep going.
     if (rt_.recordSessionAudio_ && rt_.audioRecording_ && rt_.captureLanes_.size() > 1) {
         if (const CaptureLane* l = rt_.recorder().captureLaneOf(trackId)) {

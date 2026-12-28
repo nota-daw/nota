@@ -13,6 +13,7 @@ void inheritGraphLevel(Graph& dst, const Graph& src) {
     dst.meterMap = src.meterMap;
     dst.sceneCount = src.sceneCount;
     dst.scenes = src.scenes;
+    dst.sceneLayout = src.sceneLayout;
     dst.masterVolume = src.masterVolume;
     dst.masterTrack = src.masterTrack;
     dst.panLaw = src.panLaw;

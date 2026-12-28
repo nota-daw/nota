@@ -269,6 +269,11 @@ if (args.Contains("--issue-1325"))
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--session-take-safety"))   // #1024, #1026, #1052
+{
+    foreach (var (ok, label) in SessionTakeSafetyTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-1405"))
 {
     foreach (var (ok, label) in SessionInputTests.Run()) Check(ok, label);
@@ -17450,6 +17455,8 @@ Console.WriteLine("-- take landed follow --");
 foreach (var (ok, label) in TakeLandedFollowTests.Run()) Check(ok, label);
 Console.WriteLine("-- session to arrangement --");
 foreach (var (ok, label) in SessionToArrangementTests.Run()) Check(ok, label);
+Console.WriteLine("-- session take safety --");
+foreach (var (ok, label) in SessionTakeSafetyTests.Run()) Check(ok, label);
 Console.WriteLine("-- midi controllers --");
 foreach (var (ok, label) in MidiControllerTests.Run()) Check(ok, label);
 Console.WriteLine("-- sustain pedal --");

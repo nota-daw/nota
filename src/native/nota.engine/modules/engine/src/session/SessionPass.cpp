@@ -4,6 +4,7 @@
 #include "session/SessionPass.h"
 
 #include "model/MidiClip.h"
+#include "model/Track.h"
 #include "core/EnginePrelude.h"
 
 #include <algorithm>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <cstdint>
 #include <cstddef>
+#include <functional>
 
 namespace nota::detail {
 
@@ -75,6 +77,30 @@ void SessionPass::closeAll(double beat) {
     for (auto& s : spans)
         if (s.open()) close(s, beat);
     prune();
+}
+
+void SessionPass::keep(int32_t trackId, int32_t slot, const std::shared_ptr<const SessionSlot>& content, double now) {
+    const size_t n = spans.size();
+    for (size_t i = 0; i < n; ++i) {
+        PlayedSpan& s = spans[i];
+        if (s.trackId != trackId || s.slot != slot || s.held) continue;
+        if (!s.open()) {
+            s.held = content;
+            continue;
+        }
+        if (now - s.start <= kEps) continue; // nothing of it was heard yet
+        PlayedSpan next = s;
+        next.slotPos = s.slotPos + (now - s.start);
+        next.start = now;
+        s.held = content;
+        close(s, now);
+        spans.push_back(std::move(next));
+    }
+}
+
+void SessionPass::moveRows(const std::function<int32_t(int32_t)>& map) {
+    for (auto& s : spans)
+        if (s.slot >= 0) s.slot = map(s.slot);
 }
 
 std::vector<double> slotRepetitions(double L, bool loop, const PlayedSpan& span) {
@@ -223,6 +249,22 @@ int32_t sessionPassSelfTest() {
         if (!near(p.spans[0].end, 8.0) || !near(p.spans[1].start, 0.0) || !near(p.spans[1].slotPos, 6.0) ||
             !near(p.spans[1].end, 3.0))
             return 6;
+    }
+    { // a clip leaving its slot: closed spans keep it, an open one is split, rows are followed
+        SessionPass p;
+        const std::shared_ptr<const SessionSlot> was = std::make_shared<SessionSlot>();
+        p.onEvent({LaunchEvent::Launch, 1, 0, 0.0, 0.0, 1.0f, 1});
+        p.onEvent({LaunchEvent::Launch, 1, 1, 4.0, 0.0, 1.0f, 1});
+        p.onEvent({LaunchEvent::Launch, 1, 0, 8.0, 1.0, 1.0f, 1});
+        p.moveRows([](int32_t x) { return x + 1; });
+        p.keep(1, 1, was, 10.0);
+        p.closeAll(12.0);
+        if (p.spans.size() != 4) return 30;
+        if (p.spans[0].held != was || p.spans[1].held || p.spans[1].slot != 2) return 31;
+        if (p.spans[2].held != was || !near(p.spans[2].end, 10.0)) return 32;
+        if (p.spans[3].held || p.spans[3].slot != 1 || !near(p.spans[3].start, 10.0) ||
+            !near(p.spans[3].slotPos, 3.0) || !near(p.spans[3].end, 12.0))
+            return 33;
     }
     { // unroll: a 2-beat slot with a note on 0 and 1, played from position 1 for 4 beats
         MidiClip s;

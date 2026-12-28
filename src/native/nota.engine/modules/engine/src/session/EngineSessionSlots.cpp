@@ -188,6 +188,7 @@ bool SessionOps::arrangementClipToSession(int32_t trackId, int32_t clipIndex, in
     if (!old || old->type() != TrackType::Instrument) return false;
     if (clipIndex < 0 || clipIndex >= static_cast<int32_t>(old->midiClips.size())) return false;
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return false;
+    keepPassSlot(trackId, scene);
     auto nt = rt_.cloneTrack(*old);
     {
         auto& slots = nt->sessionSlots.write();
@@ -206,6 +207,7 @@ bool SessionOps::arrangementAudioClipToSession(int32_t trackId, int32_t clipInde
     if (clipIndex < 0 || clipIndex >= static_cast<int32_t>(old->clips.size())) return false;
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return false;
     if (!old->clips[static_cast<size_t>(clipIndex)].sample) return false;
+    keepPassSlot(trackId, scene);
     auto nt = rt_.cloneTrack(*old);
     {
         auto& slots = nt->sessionSlots.write();
@@ -259,6 +261,7 @@ bool SessionOps::addSessionMidiClip(int32_t trackId, int32_t scene, double lengt
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || old->type() != TrackType::Instrument) return false;
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return false;
+    keepPassSlot(trackId, scene);
     auto nt = rt_.cloneTrack(*old);
     {
         auto& slots = nt->sessionSlots.write();
@@ -685,6 +688,7 @@ bool SessionOps::copySessionSlot(int32_t srcTrack, int32_t srcScene, int32_t dst
     if (!from || !from->hasClip || dstScene < 0 || dstScene >= rt_.authoring_->sceneCount) return false;
     if (srcTrack == dstTrack && srcScene == dstScene) return true;
     const SessionSlot copy = *from; // before cloning: src may be dst
+    keepPassSlot(dstTrack, dstScene);
     auto nt = rt_.cloneTrack(*dst);
     {
         auto& slots = nt->sessionSlots.write();
