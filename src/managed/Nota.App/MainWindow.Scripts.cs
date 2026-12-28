@@ -207,7 +207,7 @@ public partial class MainWindow
     /// console line goes to the status bar.</summary>
     private async Task<bool> RunUserToolAsync(Guid id, JsonObject? args = null)
     {
-        var scripts = App.Services.GetRequiredService<IScriptLibrary>();
+        var scripts = App.Services.GetRequiredService<Func<IScriptLibrary>>()();
         if (scripts.Find(id) is not { } item || _vm is null) return false;
         JsonElement? arguments = args is null ? null : JsonSerializer.SerializeToElement(args);
         var result = await scripts.RunToolAsync(item, arguments, what =>
