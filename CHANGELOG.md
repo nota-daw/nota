@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Edit cursor** (#1560). Cut and paste in the Arrangement while the song plays: click a lane or a clip
+  during playback to place a second, still line there. Split and Paste use it instead of the moving playhead.
+  - Placing it pauses Follow, so the place stays in view. When it is out of view, its arrow on the ruler
+    brings it back.
+  - It stays after Stop, until the next click on a lane. **Esc** removes it. Without it, edits go to the
+    playhead as before.
 - **Nota.UI** (#1557). Nota's colour themes, styles, icons, knobs, sliders, faders, number boxes,
   meters, menus, graphs and other shared controls are now a library of their own that other Avalonia apps can build on. A new gallery app, **Nota.UI Showcase**, shows the
   palettes, type, text states, icons and each control in every state, with its code. Nota looks and
