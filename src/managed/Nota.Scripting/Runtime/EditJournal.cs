@@ -75,12 +75,13 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
             case "set_master_volume":
                 KeepValue(("master", 0, 0), () => mixer.MasterVolume, mixer.SetMasterVolume); break;
             case "set_track_mute" or "set_track_solo" when Info(track) is not null:
-                KeepRead(("mix", trackId, 0), () => (track!.CaptureMuteSolo(), track.IsSoloSafe), v =>
-                {
-                    var (mix, safe) = ((TrackMuteSolo, bool))v;
-                    track!.ApplyMuteSolo(mix);
-                    if (track.IsSoloSafe != safe) track.SetSoloSafe(safe);
-                }); break;
+                // Two values, so that a hand edit of one leaves the other to be put back.
+                if (tool == "set_track_mute" || Has(args, "solo"))
+                    KeepRead(("mix", trackId, 0), () => track!.CaptureMuteSolo(),
+                        v => track!.ApplyMuteSolo((TrackMuteSolo)v));
+                if (tool == "set_track_solo" && Has(args, "safe"))
+                    KeepValue(("soloSafe", trackId, 0), () => track!.IsSoloSafe ? 1 : 0, v => track!.SetSoloSafe(v != 0));
+                break;
             case "set_track_arm" when Info(track) is not null:
                 KeepValue(("arm", trackId, 0), () => Info(track)?.IsArmed == true ? 1f : 0f, v => track!.SetArmed(v != 0)); break;
             case "set_send" when track is not null:
@@ -240,6 +241,9 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
 
     private static TrackSnapshot? Info(Track? track) =>
         track is not null && track.TryGetSnapshot(out var info) ? info : null;
+
+    private static bool Has(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null;
 
     private static int Int(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number

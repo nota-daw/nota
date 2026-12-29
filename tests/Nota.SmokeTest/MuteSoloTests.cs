@@ -130,9 +130,34 @@ internal static class MuteSoloTests
         yield return (projectSaved && projectRestored, "Project save and reopen keep the Mute saved under Solo");
 
         foreach (var result in SoloSafe()) yield return result;
+        foreach (var result in ScriptJournal()) yield return result;
     }
 
     // specs/156
+    // A script's temporary mute and the user's solo safe are told apart when the script stops.
+    private static IEnumerable<(bool Ok, string Label)> ScriptJournal()
+    {
+        using var e = new Nota.Engine.Engine();
+        var track = e.Tracks.AddAudio();
+        var journal = new Nota.Scripting.Runtime.EditJournal(e.Tracks, e.Transport, e.Mixer);
+        void Call(string tool, object args, Action write)
+        {
+            journal.BeforeCall(tool, System.Text.Json.JsonSerializer.SerializeToElement(args));
+            write();
+            journal.AfterCall();
+        }
+
+        Call("set_track_mute", new { trackId = track.Id, muted = true }, () => track.SetMute(true));
+        track.SetSoloSafe(true);   // by hand
+        journal.Revert(sparingUserEdits: true);
+        yield return (!track.CaptureMuteSolo().IsMuted && track.IsSoloSafe, "A script's mute is put back though the user changed solo safe meanwhile");
+
+        Call("set_track_solo", new { trackId = track.Id, safe = false }, () => track.SetSoloSafe(false));
+        track.SetMute(true);      // by hand
+        journal.Revert(sparingUserEdits: true);
+        yield return (track.CaptureMuteSolo().IsMuted && track.IsSoloSafe, "A script's solo safe is put back though the user changed mute meanwhile");
+    }
+
     private static IEnumerable<(bool Ok, string Label)> SoloSafe()
     {
         using var e = new Nota.Engine.Engine();
