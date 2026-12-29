@@ -587,7 +587,7 @@ class EngineRuntime {
     double rtLaneNow_[16] = {}, rtLaneSlotLen_[16] = {};
     bool rtLaneSlot_[16] = {}, rtLaneLive_[16] = {};
     bool rtLaneWasLive_[16] = {}, rtLaneJustLive_[16] = {};
-    int32_t recordStartStatus_ = 0; // 0 ok, 1 no armed track, 2 audio input failed
+    int32_t recordStartStatus_ = 0; // as nota_engine_record_start_status
 
     TakeAttempt takeAttempt_; // discard & retry snapshot (specs/078)
     bool takePushing_ = false;

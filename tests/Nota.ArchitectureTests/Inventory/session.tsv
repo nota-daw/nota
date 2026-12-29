@@ -1,6 +1,7 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/SessionClipLengthControls.cs	SessionClipLengthControls	047-session	added	verified	SessionClipLength	SessionClipLengthChecks	specs/128-avalonia-ui-refactor/evidence/session.md	retained
 src/managed/Nota.App/SessionSlotPreview.cs	SessionSlotPreview	047-session	added	verified	SessionSlotPreview	SessionGridChecks	specs/153-deactivate-tracks/plan.md	extracted
+src/managed/Nota.App/SessionSlotRecording.cs	SessionSlotRecording	047-session	added	verified	SessionSlotRecording	SessionGridChecks	.specify/bugs/session-recording-takes/fix.md	extracted
 src/managed/Nota.App/SessionView.Axis.cs	SessionView	047-session	seed	verified	SessionGridNav	SmokeTest (SessionGridNav)	specs/128-avalonia-ui-refactor/evidence/session.md	retained
 src/managed/Nota.App/SessionView.Grid.cs	SessionView	047-session	seed	verified	SessionLaunches, SessionView selection	SessionGridChecks	specs/128-avalonia-ui-refactor/evidence/session.md	extracted
 src/managed/Nota.App/SessionView.Grid.cs	SessionView.BlankCell	047-session	seed	verified	SessionLaunches, SessionView selection	SessionGridChecks	specs/128-avalonia-ui-refactor/evidence/session.md	retained

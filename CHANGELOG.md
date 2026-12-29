@@ -152,6 +152,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Session recording keeps what is already recorded.**
+  - Stopping one track's slot again, or stopping a track that records nothing, no longer ends another
+    track's take (#1052).
+  - Recording into an audio slot while the Arrangement records audio no longer clears the Arrangement take.
+    The slot does not start, and the status bar says why (#1026).
+  - A Session clip played into the Arrangement is written as you heard it, even if you clear or replace its
+    slot, or move or remove its scene, before you stop recording (#1024).
 - **Colour picker** (#1247). **Esc** during a drag puts the colour back, and a drag that another window interrupts
   is over instead of going on with the next move. For an accent of your own, that is the accent you had before the drag.
 - **Progress windows and menus** (#1247). The close button of a progress window no longer hides it while an export

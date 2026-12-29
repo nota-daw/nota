@@ -278,6 +278,10 @@ struct LandingRule {
 
 struct SessionSlot {
     bool hasClip = false;
+    // Which clip this is: new for every clip that lands in a slot, kept through edits of it and by
+    // Undo. The audio thread reports it, so a pass knows what a slot held when it played (#1024).
+    // 0 = not numbered. Never serialized.
+    uint32_t contentId = 0;
     MidiClip midi;            // instrument tracks: notes relative to slot start
     AudioClip audio;          // audio tracks: captured sample, looped over lengthBeats (M5-4)
     double lengthBeats = 4.0; // loop length
@@ -846,6 +850,7 @@ class Track {
 // Audio clips are addressed by index: >= 0 is an arrangement clip, <= kSessionClipBase is
 // the audio take in a Session slot (scene = kSessionClipBase - index). The clip editing API
 // (warp, region, pitch, gain, envelopes, peaks) takes either, so a slot edits like a clip.
+uint32_t nextSlotContentId(); // message thread
 inline constexpr int32_t kSessionClipBase = -2;
 inline int32_t sessionSceneOfClip(int32_t clipIndex) {
     return clipIndex <= kSessionClipBase ? kSessionClipBase - clipIndex : -1;
