@@ -21,7 +21,7 @@ Run on Windows on 2026-12-29.
 
 | Check | Result |
 |---|---|
-| `--scripts-panel` on a real window, 14 new checks | 19 passed |
+| `--scripts-panel` on a real window, 15 new checks | 20 passed |
 | `--external-refresh` | 46 passed |
 | `--assistant-turn` | 45 passed |
 | `--startup` | 74 passed |

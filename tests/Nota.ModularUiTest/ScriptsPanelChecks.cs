@@ -60,7 +60,9 @@ internal static class ScriptsPanelChecks
         pump();
         check(Part<TextBlock>("_meta").Text!.Contains(" · "), $"typing marks it edited ({Part<TextBlock>("_meta").Text})");
         panel.SaveIfEdited();
-        check(item.Source == editor.Text && !Part<TextBlock>("_meta").Text!.Contains(" · ") | item.Version > 1, $"saving keeps the text (version {item.Version})");
+        pump();
+        check(item.Source == editor.Text && item.Source.Contains("add_audio_track"), $"saving keeps the text (version {item.Version})");
+        check(!Part<TextBlock>("_meta").Text!.Contains(" · "), $"saving clears the edited mark ({Part<TextBlock>("_meta").Text})");
 
         // ---- a run changes the project as one undo step; a failing one says where
         int tracks = vm.Engine.Tracks.Count;
