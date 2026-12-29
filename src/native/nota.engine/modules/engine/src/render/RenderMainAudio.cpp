@@ -23,6 +23,7 @@
 #include "session/SessionOps.h"
 #include "render/RenderHelpers.h"
 #include "render/RenderRoutingPlan.h"
+#include "render/SoloSpread.h"
 #include "render/HybridBufferController.h"
 #include "render/RenderAutomationClock.h"
 #include "render/RenderMixerAutomation.h"
@@ -163,7 +164,7 @@ void EngineRuntime::mixMainAudio(
                 if (si < 0) break;
                 m |= grpT[si]->off || grpT[si]->mute();
                 fm |= grpT[si]->off || (grpT[si]->mute() && !(cueOn && grpT[si]->cue()));
-                s |= grpT[si]->soloActs();
+                s |= grpT[si]->heardInSolo();
                 ++depth;
                 a = grpParent[si];
             }
@@ -181,7 +182,7 @@ void EngineRuntime::mixMainAudio(
             return s >= 0 && grpFeedMute[s];
         };
         auto leafSolo = [&](Track& t) {
-            if (t.solo()) return true;
+            if (t.heardInSolo()) return true;
             int s = slotOf(t.groupId());
             return s >= 0 && grpSoloE[s];
         };
@@ -239,15 +240,7 @@ void EngineRuntime::mixMainAudio(
                 for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
                     for (const auto& edge : plan.nodes[*it].edges)
                         if (edge.to < ntracks && rs_->mainCapture[edge.to]) rs_->mainCapture[*it] = 1;
-            // A soloed receiving bus hears its sources; a soloed source can reach its
-            // receiving buses without making those buses' own clips audible.
-            for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
-                for (const auto& edge : plan.nodes[*it].edges)
-                    if (edge.to < ntracks && rs_->mainOwnSolo[edge.to]) rs_->mainOwnSolo[*it] = 1;
-            std::copy_n(rs_->mainOwnSolo.data(), ntracks, rs_->mainSolo.data());
-            for (size_t i : plan.order)
-                for (const auto& edge : plan.nodes[i].edges)
-                    if (edge.to < ntracks && rs_->mainSolo[i]) rs_->mainSolo[edge.to] = 1;
+            spreadSolo(plan, ntracks, rs_->mainOwnSolo.data(), rs_->mainSolo.data());
         }
         for (size_t li = 0; li < ntracks; ++li) {
             Track& t = *g->tracks[li];

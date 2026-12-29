@@ -31,6 +31,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     Track byId(int32_t trackId) const;
     Track master() const;
     bool infoAt(int32_t index, engine::TrackInfo& out) const;
+    int32_t readMix(engine::TrackMixInfo* out, int32_t cap) const; // returns the track count
 
     Track addAudio();
     Track addGroup();

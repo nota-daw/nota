@@ -1170,7 +1170,8 @@ public sealed partial class SessionView
                 MenuKit.Item(Loc.T("common.show_in_modular"), GlyphKind.Modular, () => ShowInModularRequested?.Invoke(c.TrackId)),   // specs/095
             },
             TrackPower.Can(_tracks, c.TrackId)
-                ? new Control[] { MenuKit.Item(c.Off ? Loc.T("track_power.activate") : Loc.T("track_power.deactivate"), GlyphKind.Power, () => ToggleTrackActive(c.TrackId)) }
+                ? [MenuKit.Item(c.Off ? Loc.T("track_power.activate") : Loc.T("track_power.deactivate"), GlyphKind.Power, () => ToggleTrackActive(c.TrackId)),
+                    .. TrackMix.SoloSafeItem(_tracks, [c.TrackId])]
                 : Array.Empty<Control>(),
             new Control[] { AddTrackSubmenu(c.TrackId) },
             new Control[]
