@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
-namespace Nota.Remote;
+namespace Nota.Application.Remote;
 
 /// <summary>The phone's mappable controls, in one id space so a MIDI Learn mapping needs only a
 /// number. Stable: the ids are stored in the project's MIDI map. A mapping belongs to the control,
@@ -61,7 +61,7 @@ public sealed record RemoteControllerFocus(
 
 /// <summary>The app side of Nota Remote: everything that lives above the engine (the transport
 /// view-model, MIDI Learn, the arrangement's sections, track colours, redraws). Implemented by
-/// Nota.App. Every member is called on the UI thread, from <see cref="RemoteHub.Tick"/>.</summary>
+/// Nota.App. Every member is called on the UI thread, from the hub's Tick.</summary>
 public interface IRemoteHost
 {
     /// <summary>Editable notes on one track. A negative articulation means mixed.</summary>

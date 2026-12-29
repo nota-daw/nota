@@ -31,7 +31,7 @@ Each phase after the setup is one pull request (plan § Delivery). A phase start
 - [x] T016 [US2] Add `showcase/Nota.UI.Showcase.Tests/`: every public control has an example, no Nota reference, every page opens in every theme
 - [x] T017 Run the Showcase tests in `.github/workflows/` when the library or the Showcase changes
 - [x] T018 Update `ARCHITECTURE.md`, `BUILD.md`, `DESIGN.md`, `CHANGELOG.md`, `FEATURES.md` and `.claude/skills/nota-design/SKILL.md`, then `scripts/sync-agent-skills.sh`
-- [ ] T019 Compare the pictures with T002 and run `scripts/build-win.ps1`
+- [x] T019 Compare the pictures with T002 and run `scripts/build-win.ps1`
 
 ## Phase 3: Pull request 2, value controls (US1, US2)
 

@@ -3229,3 +3229,9 @@ Nota.Application/Generation/PromptIdeas.cs	Latin pop	# data: genre name, goes in
 Nota.Application/Generation/PromptIdeas.cs	Motown	# data: genre name, goes into the description the model reads
 Nota.Application/Generation/PromptIdeas.cs	More	# data: genre family, in English like the genre names under it
 Nota.Application/Palette/CommandCatalog.cs	ai loop melody vocal voice lyrics make create music	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Remote/RemoteContracts.cs	$"Control {id}"	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	$"Macro {id}"	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	Tilt ←→	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	Tilt ↑↓	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	XY ←→	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	XY ↑↓	# data: the phone controls' names, as the phone shows them

@@ -25,6 +25,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public TransportViewModel Transport { get; }
     public BrowserViewModel Browser { get; }
     public ISettingsService Settings { get; }
+    public Nota.Application.Tools.IScriptRuns Scripts => _scripts();
+    private readonly Func<Nota.Application.Tools.IScriptRuns> _scripts;   // resolved when asked: scripts load after the audio starts
 
     /// <summary>Fired ~30 Hz with the playhead position in beats.</summary>
     public event Action<double>? PlayheadUpdated;
@@ -134,8 +136,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public MainWindowViewModel(Nota.Engine.Engine engine, TransportViewModel transport,
                                BrowserViewModel browser, ISettingsService settings,
                                IPeriodicTimerFactory timers, EngineBuildInfo build,
-                               ILogSink log)
+                               ILogSink log, Func<Nota.Application.Tools.IScriptRuns> scripts)
     {
+        _scripts = scripts;
         Engine = engine;
         Transport = transport;
         Browser = browser;

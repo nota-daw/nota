@@ -30,7 +30,6 @@ The theme layer and the first controls move from Nota.App to Nota.UI. Nota looks
 
 | Before | After |
 |---|---|
-| `MainWindow.RemoteThemeOf(Nota.App.NotaColourTheme)`, DEP 3 | `MainWindow.RemoteThemeOf(Nota.UI.NotaColourTheme)`, DEP 3 |
 | `NotaThemes.ThemesFolder`, DEP 1 + 1 | `UserThemes.Folder`, DEP 1 + 1 |
 | `Nota.App.Glyph.Draw`, FLOW 54 | `Nota.UI.Glyph.Draw`, FLOW 54 |
 
