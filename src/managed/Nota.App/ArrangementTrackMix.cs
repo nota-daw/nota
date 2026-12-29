@@ -27,7 +27,7 @@ internal sealed class ArrangementTrackMix(Func<TrackCollection?> tracks, Action 
 
     private TrackMixKey Key(bool solo, int trackId, bool off)
     {
-        var key = new TrackMixKey(solo, TrackMixLook.Header, _reading[trackId], off, keys =>
+        var key = TrackMixKeys.Create(solo, TrackMixLook.Header, _reading[trackId], off, keys =>
         {
             if (tracks() is not { } all) return;
             if (solo) TrackMix.PressSolo(all, trackId, keys); else TrackMix.PressMute(all, trackId);

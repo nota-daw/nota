@@ -35,9 +35,9 @@ Each phase after the setup is one pull request (plan § Delivery). A phase start
 
 ## Phase 3: Pull request 2, value controls (US1, US2)
 
-- [ ] T020 [US1] Move value entry, drag, grab, hold and text helpers to `src/managed/Nota.UI/Controls/`; keep device-parameter parts in `src/managed/Nota.App/Controls/ValueEntry.Params.cs`
-- [ ] T021 [US1] Move `Knob`, `PanKnob`, `SliderTrack`, `RangeSliderTrack`, `ValueBar`, `VFader`, `MiniFader`, `PanBar`, `PerformWheel`, `DragNumber`, `Inactive` and the mute, solo and arm keys (`TrackMixKey`) with bindable value, range, default, label and change events
-- [ ] T022 [US2] Add the knob, slider and fader pages, the track buttons, the number box and the device segments in `showcase/Nota.UI.Showcase/Pages/`
+- [x] T020 [US1] Move value entry, drag, grab, hold and text helpers to `src/managed/Nota.UI/Controls/`; keep device-parameter parts in `src/managed/Nota.App/Controls/ParamFields.cs`
+- [x] T021 [US1] Move `Knob`, `PanKnob`, `SliderTrack`, `RangeSliderTrack`, `ValueBar`, `VFader`, `MiniFader`, `PanBar`, `PerformWheel`, `DragNumber`, `Inactive` and the mute, solo and arm keys (`TrackMixKey`) and the device segments (`Segments`) with bindable value, range, default, label and change events
+- [x] T022 [US2] Add the knob, slider and fader pages, the track buttons, the number box and the device segments in `showcase/Nota.UI.Showcase/Pages/`
 
 ## Phase 4: Pull request 3, meters, menus and graphs (US1, US2)
 

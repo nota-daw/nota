@@ -209,7 +209,7 @@ public sealed partial class MixerView
         stack.Children.Add(Wide(mute));
         stack.Children.Add(Wide(solo));
         if (_builtCueShown) stack.Children.Add(Wide(CueToggle(id, out sync.Cue)));
-        if (!isReturn) stack.Children.Add(Wide(ArmToggle(ti.IsArmed, (v, additive) => TrackArming.Set(_tracks, _engine.Recorder, id, v, additive), out sync.Arm)));
+        if (!isReturn) stack.Children.Add(Wide(ArmKey(id, ti.IsArmed, out sync.Arm)));
         if (ti.Kind == TrackKind.Group) { stack.Children.Add(Wide(LinkKey(id, out var linkSync))); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = ButtonsH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = stack };

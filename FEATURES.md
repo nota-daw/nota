@@ -2507,6 +2507,8 @@ security boundary or make the session read-only.
   with the curated `release-notes/X.Y.Z.en.md` as its body.
 - **Nota.UI**: the colour themes, styles, icons and shared controls are a separate library for
   Avalonia apps, with the four built-in themes, an app's own accent and its own theme file.
+  Knobs, sliders, faders, wheels and number boxes bind their value, range and default, and
+  report where a change begins and ends, so an app can make it one undo step.
   The **Nota.UI Showcase** app (`showcase/`) shows the palettes, type, text states, shapes,
   icons and each control in every state, with code to copy.
 - **Tests**: an engine smoke test after every build, and a performance gate on engine

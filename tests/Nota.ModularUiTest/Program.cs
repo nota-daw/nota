@@ -520,6 +520,12 @@ if (args.Contains("--value-controls"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--scripts-panel"))
+{
+    ScriptsPanelChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--external-refresh"))
 {
     ExternalRefreshChecks.Run(Check, Pump);

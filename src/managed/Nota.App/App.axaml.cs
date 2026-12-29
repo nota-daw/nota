@@ -31,6 +31,7 @@ public partial class App : Avalonia.Application
         NotaNum.Install();
         // One typeface with tabular figures, so digits keep their width everywhere.
         NotaFonts.InstallTabular();
+        ValueGrab.IsCancel = e => Input.Keys.Is(e, "edit.cancel");   // a held value goes back on the user's own key
         ControlMark.Painter = AutomationMarker.Draw;   // the library's controls wear the automation dot
         UiText.Lookup = Nota.Application.Localization.Loc.ForLibrary;   // and speak the app's language
         NotaTextSize.Install();
@@ -186,7 +187,9 @@ public partial class App : Avalonia.Application
         });
         services.AddSingleton<ICustomDeviceEditing>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
         services.AddSingleton<ISavedDevices>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
-        services.AddSingleton<RemoteService>();
+        services.AddSingleton<Nota.Application.Remote.IPhoneRemote>(sp => new Nota.Remote.RemoteService(
+            sp.GetRequiredService<Nota.Engine.Engine>(), sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogSink>(),
+            System.IO.Path.Combine(NotaPaths.SubDir("remote"), "trusted.json")));
         // Presentation.
         services.AddSingleton(sp =>
         {
@@ -196,6 +199,11 @@ public partial class App : Avalonia.Application
         services.AddSingleton<Nota.Application.Browser.IProjectSummaries, ProjectSummaryReader>();   // spec 092
         services.AddSingleton<BrowserViewModel>();
         services.AddSingleton<Func<IScriptRuns>>(sp => () => sp.GetRequiredService<Nota.Scripting.ScriptingService>().Host);
+        // Through a Func: the container would dispose the service once more for a second registration.
+        services.AddSingleton<Func<Nota.Application.Scripts.IScriptLibrary>>(sp => () => sp.GetRequiredService<Nota.Scripting.ScriptingService>());
+        services.AddSingleton<Func<Func<string, string, string, System.Threading.Tasks.Task<bool>>, Nota.Presentation.Scripts.ScriptsModel>>(sp => ask => new(
+            sp.GetRequiredService<Nota.Scripting.ScriptingService>(), sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>(), ask,
+            action => Avalonia.Threading.Dispatcher.UIThread.Post(action), time => NotaNum.Unit(time.TotalMilliseconds, "0", "ms")));
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
         SkillsPage.Use(() => Services.GetRequiredService<ISkillStore>(), Nota.Mcp.Skills.SkillLibrary.IsBuiltIn);

@@ -8,7 +8,6 @@
 
 using Nota.Application;
 using Nota.Scripting.Library;
-using Nota.Scripting.Model;
 
 namespace Nota.Scripting;
 

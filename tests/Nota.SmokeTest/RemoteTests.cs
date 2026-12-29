@@ -54,6 +54,7 @@ internal static class RemoteTests
         foreach (var r in Engine()) yield return r;
         foreach (var r in Pairing()) yield return r;
         foreach (var r in Links()) yield return r;
+        foreach (var r in RemoteServiceTests.Run()) yield return r;
         foreach (var r in Session()) yield return r;
     }
 

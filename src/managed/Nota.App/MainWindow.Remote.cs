@@ -19,7 +19,7 @@ namespace Nota.App;
 
 public partial class MainWindow
 {
-    private RemoteService? _remote;
+    private IPhoneRemote? _remote;
     private PhoneHost? _phoneHost;   // what the phones see and do here
     private int _remoteSeenActivity;
     private DateTime _remoteLastActivity;
@@ -27,13 +27,13 @@ public partial class MainWindow
     private void InitRemote()
     {
         if (_vm is null) return;
-        var remote = _remote = App.Services.GetRequiredService<RemoteService>();
-        _bindings.Assign<IRemoteHost>(_phoneHost = NewPhoneHost(_vm, remote), v => remote.Hub.Host = v);
+        var remote = _remote = App.Services.GetRequiredService<IPhoneRemote>();
+        _bindings.Assign<IRemoteHost>(_phoneHost = NewPhoneHost(_vm, remote), v => remote.Host = v);
         _bindings.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(SyncRemoteButton), h => remote.Changed += h, h => remote.Changed -= h);
-        Timeline.PlayerBadge = id => _remote?.Hub.PlayersOf(id) is { Count: > 0 } p ? string.Join(", ", p) : null;
+        Timeline.PlayerBadge = id => _remote?.PlayersOf(id) is { Count: > 0 } p ? string.Join(", ", p) : null;
         _vm.PlayheadUpdated += _ =>
         {
-            _remote?.Hub.Tick();
+            _remote?.Tick();
             SyncRemoteDot();
         };
         // Learn armed / a control picked: the phones show the banner and dashed outlines.
@@ -61,7 +61,7 @@ public partial class MainWindow
     {
         if (_remote is null || _vm is null) return;
         bool on = _vm.Settings.Current.RemoteEnabled && _remote.Running;
-        int n = _remote.Hub.Devices.Count;
+        int n = _remote.Devices.Count;
         RemoteCount.Text = on ? n.ToString() : Loc.T("main.off_remote");   // short: the bar sheds this button when it is too wide
         RemoteBtn.Classes.Set("lit", on);
         ToolTip.SetTip(RemoteBtn, !_vm.Settings.Current.RemoteEnabled ? Loc.T("main.play_and_control_nota_from")
@@ -72,9 +72,9 @@ public partial class MainWindow
     private void SyncRemoteDot()
     {
         if (_remote is null) return;
-        int a = _remote.Hub.ActivityCount;
+        int a = _remote.ActivityCount;
         if (a != _remoteSeenActivity) { _remoteSeenActivity = a; _remoteLastActivity = DateTime.UtcNow; }
-        bool connected = _remote.Running && _remote.Hub.Devices.Count > 0;
+        bool connected = _remote.Running && _remote.Devices.Count > 0;
         bool lit = connected && (DateTime.UtcNow - _remoteLastActivity).TotalMilliseconds < 150;
         var want = lit ? NotaPalette.AccentBright : connected ? NotaPalette.Success : NotaPalette.BorderStrong;
         if (!ReferenceEquals(RemoteDot.Fill, want)) RemoteDot.Fill = want;
@@ -83,11 +83,11 @@ public partial class MainWindow
     private async System.Threading.Tasks.Task ShutdownRemoteAsync()
     {
         if (_remote is null) return;
-        _remote.Hub.Host = null;
+        _remote.Host = null;
         await _remote.ShutdownAsync();
     }
 
-    private PhoneHost NewPhoneHost(MainWindowViewModel vm, RemoteService remote) => new(vm, Timeline, new PhoneHost.Views
+    private PhoneHost NewPhoneHost(MainWindowViewModel vm, IPhoneRemote remote) => new(vm, Timeline, new PhoneHost.Views
     {
         Name = () => remote.HostName,
         ShownRoll = () => _clipEditor is not null && ClipEditorShown(_clipEditor) && (DetailFloating || DetailClipBtn.IsChecked == true) ? _editorRoll : null,

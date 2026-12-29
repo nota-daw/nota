@@ -6,7 +6,6 @@
 // enabled and a pending draft). Message thread.
 
 using System.Text.Json;
-using Nota.Scripting.Model;
 
 namespace Nota.Scripting.Library;
 

@@ -192,72 +192,23 @@ internal static class DeviceCardKit
         return host;
     }
 
-    // Segments inside a device: a groove (1 padding, corner 5) holding cells (6 × 1 padding,
-    // corner 3, 9 in ink 3); the picked cell rises out of the groove in the soft tint with
-    // orange text. Two to four choices; more than four is a dropdown. `current` returns the
-    // picked index, or −1 when the value sits between choices. An inactive strip (`dim` —
-    // e.g. a shelf band's slope) draws every cell in ink 4, never faded; the picked cell still
-    // rises in a plain grey (SurfaceRaised) with ink-3 text, so the value stays readable.
-    // `fill` spreads the cells over the full width; `padX` narrows each cell's side padding
-    // where a strip must fit a tight column; `fontSize` drops (never below 7) for a dense strip.
-    // Left button picks; right-click bubbles. `sync` repaints — register it with the card.
+    // Segments inside a device: Nota.UI's strip over a parameter. Two to four choices; more than four
+    // is a dropdown. `current` returns the picked index, or −1 when the value sits between choices.
+    // `dim` — e.g. a shelf band's slope — draws it inactive. `fill` spreads the cells over the full
+    // width; `padX` narrows each cell's side padding where a strip must fit a tight column; `fontSize`
+    // drops (never below 7) for a dense strip. `sync` repaints — register it with the card.
     internal static Border Segments(string[] names, Func<int> current, Action<int> pick, out Action sync,
         bool fill = false, double minSegWidth = 0, Func<bool>? dim = null, double padX = 6, double fontSize = NotaType.RowLabel, IBrush? pickedBackground = null, IBrush? pickedForeground = null)
     {
-        int n = names.Length;
-        (int, bool)? shown = null;
-        var cells = new Border[n];
-        var texts = new TextBlock[n];
-        Panel row = fill ? new Grid() : new StackPanel { Orientation = Orientation.Horizontal };
-        for (int i = 0; i < n; i++)
+        Segments strip = null!;
+        void Paint() => (strip.SelectedIndex, strip.IsDim) = (current(), dim?.Invoke() ?? false);
+        strip = new Segments(fill, minSegWidth, padX, fontSize, pickedBackground, pickedForeground)
         {
-            int iv = i;
-            var tb = new TextBlock
-            {
-                Text = NotaText.Label(names[i]), FontSize = Math.Max(7, fontSize), HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-            };
-            var c = new Border
-            {
-                CornerRadius = NotaRadius.Switch, Padding = new Thickness(padX, 1), MinWidth = minSegWidth,
-                Cursor = new Cursor(StandardCursorType.Hand), Background = Brushes.Transparent, Child = tb,
-            };
-            c.PointerPressed += (_, e) =>
-            {
-                if (!e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) return;
-                pick(iv); Paint(); e.Handled = true;
-            };
-            if (fill)
-            {
-                ((Grid)row).ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-                Grid.SetColumn(c, i);
-            }
-            cells[i] = c; texts[i] = tb; row.Children.Add(c);
-        }
-        void Paint()
-        {
-            int cur = current();
-            bool d = dim?.Invoke() ?? false;
-            if (shown == (cur, d)) return;   // painted again on every tick; the ink of an inactive section stays
-            shown = (cur, d);
-            for (int i = 0; i < n; i++)
-            {
-                bool picked = i == cur, on = picked && !d;
-                cells[i].Background = on ? pickedBackground ?? NotaPalette.AccentSoft : picked ? NotaPalette.SurfaceRaised : Brushes.Transparent;
-                PickedCell.Lift(cells[i], picked);
-                texts[i].Foreground = on ? pickedForeground ?? AccentBright : picked ? TextSecondary : d ? TextDisabled : TextTertiary;
-            }
-        }
-        sync = Paint;
-        Paint();
-        var host = new Border
-        {
-            Background = NotaPalette.Groove, CornerRadius = NotaRadius.Cell, Padding = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center, Child = row,
+            ItemsSource = Array.ConvertAll(names, NotaText.Label), Pick = i => { pick(i); Paint(); },
         };
-        host.BindResource(Border.BoxShadowProperty, "Shadow.Groove");
-        if (!fill) host.HorizontalAlignment = HorizontalAlignment.Left;
-        return host;
+        Paint();
+        sync = Paint;
+        return strip;
     }
 
     // A slider row: its name (9, ink 3, sentence case) · a 9px value bar in a groove · the

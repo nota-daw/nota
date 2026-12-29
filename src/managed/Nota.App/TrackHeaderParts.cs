@@ -33,27 +33,6 @@ internal static class TrackHeaderParts
         Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
     };
 
-    // onChanged(armed, modifiers): ⌘/Ctrl arms without disarming the others (#332), ⌥ bypasses a group Link (specs/076).
-    public static Control ArmToggle(bool initial, Action<bool, KeyModifiers> onChanged)
-    {
-        bool state = initial;
-        var disc = new Glyph(GlyphKind.Record, 8);
-        var chip = HeaderKey(disc);
-        ToolTip.SetTip(chip, TrackArming.Tip);
-        void Paint()
-        {
-            chip.Background = state ? NotaPalette.Record : NotaPalette.Well;
-            disc.Foreground = state ? NotaPalette.RecordInk : NotaPalette.Record;
-        }
-        Paint();
-        chip.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
-            e.Handled = true; state = !state; Paint(); onChanged(state, e.KeyModifiers);
-        };
-        return chip;
-    }
-
     // The header meter (specs/094): a vertical stereo bar at the right, inside the card on every
     // row height — MeterBar's 40 px floor is for the mixer, a Compact header has 18 px for it.
     public static MeterBar HeaderMeter(double rowInner)

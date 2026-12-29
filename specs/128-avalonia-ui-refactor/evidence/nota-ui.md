@@ -14,6 +14,10 @@ The theme layer and the first controls move from Nota.App to Nota.UI. Nota looks
 | The user's theme folder and the classic palettes | UserThemes, ClassicThemes (App) | `--themes`, `--skins` |
 | The automation dot on a library control | ControlMark, given by App | `--value-controls` |
 | The words of a problem in a theme file | UiText, given Nota's language by App | smoke test, § localization |
+| A value, its range, default and gesture | ValueControl, RangedValueControl | Nota.UI.Showcase.Tests, `--value-controls` |
+| Typing a value in place | ValueEntry, ValueText | `--value-controls`, ValueEntryTests |
+| Which device parameters a card's entry offers | ParamFields (App) | `--value-controls` |
+| How a mute, solo and arm button looks and presses | TrackMixKey; its three sizes in Nota: TrackMixKeys (App) | `--mute-solo` |
 
 ## Cases
 
@@ -35,6 +39,17 @@ The theme layer and the first controls move from Nota.App to Nota.UI. Nota looks
 
 It also reports two findings that develop already has, in files this change touches: the size of `DeviceChainView`
 (the change keeps its line count) and `App.Services` in `PreferencesWindow.FontPicker`.
+
+The value controls add these renames:
+
+| Before | After |
+|---|---|
+| `Nota.App.Knob.Render`, FLOW 30 | `Nota.UI.Knob.Render`, FLOW 26 |
+| `Nota.App.ValueEntry.Open`, FLOW 42 | `Nota.UI.ValueEntry.Open`, FLOW 42 |
+| `Nota.App.ValueText.Solve`, FLOW 24 | `Nota.UI.ValueText.Solve`, FLOW 24 |
+| `ArrangementView.BuildSlimRow(… Nota.App.MiniFader …)`, FLOW 27 | the same method with `Nota.UI.MiniFader`, FLOW 27 |
+
+Two limits went down: the sizes of `MixerView` (1277 → 1266) and `SessionView` (2187 → 2163).
 
 ## Defects
 

@@ -2470,7 +2470,7 @@ public sealed partial class ArrangementView : UserControl
         // Record-arm applies to instrument (MIDI capture) + audio (input capture) tracks;
         // return and group tracks have no input, so they get no arm chip.
         if (!t.IsReturn && !t.IsGroup)
-            btnRow.Children.Add(ArmToggle(t.Armed, (v, mods) =>
+            btnRow.Children.Add(TrackMixKeys.Arm(TrackMixLook.Header, t.Armed, (v, mods) =>
             {
                 t.Armed = v;
                 if (_engine is { } engine) TrackArming.Set(engine.Tracks, engine.Recorder, t.Id, v, mods);

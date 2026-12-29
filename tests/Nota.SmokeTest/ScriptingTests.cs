@@ -17,7 +17,7 @@ using Nota.Infrastructure;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
 using Nota.Scripting;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 using Nota.Scripting.Runtime;
 
 namespace Nota.SmokeTest;
@@ -122,11 +122,11 @@ internal static partial class ScriptingTests
     // T042: the draft's diff in order, with the moved and changed lines where they are.
     private static IEnumerable<(bool, string)> Diffs()
     {
-        var d = Nota.Scripting.Model.LineDiff.Compute("a\nb\nc\nd", "a\nB\nc\nd\ne");
-        string shape = string.Concat(d.Select(l => l.Kind switch { Nota.Scripting.Model.DiffKind.Added => "+", Nota.Scripting.Model.DiffKind.Removed => "-", _ => "=" } + l.Text));
+        var d = Nota.Application.Scripts.LineDiff.Compute("a\nb\nc\nd", "a\nB\nc\nd\ne");
+        string shape = string.Concat(d.Select(l => l.Kind switch { Nota.Application.Scripts.DiffKind.Added => "+", Nota.Application.Scripts.DiffKind.Removed => "-", _ => "=" } + l.Text));
         yield return (shape == "=a+B-b=c=d+e" || shape == "=a-b+B=c=d+e", "a line diff keeps the order: " + shape);
-        yield return (Nota.Scripting.Model.LineDiff.Count("x\ny", "x\ny") == (0, 0), "the same text has no changes");
-        yield return (Nota.Scripting.Model.LineDiff.Count("", "one\ntwo") == (2, 1), "from empty: the new lines, and the empty one removed");
+        yield return (Nota.Application.Scripts.LineDiff.Count("x\ny", "x\ny") == (0, 0), "the same text has no changes");
+        yield return (Nota.Application.Scripts.LineDiff.Count("", "one\ntwo") == (2, 1), "from empty: the new lines, and the empty one removed");
     }
 
     private static (ScriptingService, ToolCatalog) Make(Nota.Engine.Engine e, string dir)
@@ -655,7 +655,7 @@ internal static partial class ScriptingTests
         e.Transport.Seek(0);
         var item = s.Create("Bars", "on('bar', function (ev) { log(ev.bar); });");
         Flush(s);
-        yield return (item.Listens is [{ Event: "bar", OnStop: Nota.Scripting.Events.StopMode.Restore }] && s.Host.Listening.Contains(item.Id),
+        yield return (item.Listens is [{ Event: "bar", OnStop: Nota.Application.Scripts.StopMode.Restore }] && s.Host.Listening.Contains(item.Id),
             "scripting: a script with on('bar', …) is read as a listener and starts listening");
         e.Transport.Play();
         var buf = new float[2 * 2048];
@@ -766,7 +766,7 @@ internal static partial class ScriptingTests
         Flush(s);
         Transport(s, e, true);
         Transport(s, e, false);
-        yield return (keep.Listens.All(l => l.OnStop == Nota.Scripting.Events.StopMode.Keep) && Math.Abs(Volume(e, track) - 0.25f) < 1e-4,
+        yield return (keep.Listens.All(l => l.OnStop == Nota.Application.Scripts.StopMode.Keep) && Math.Abs(Volume(e, track) - 0.25f) < 1e-4,
             $"scripting: Keep leaves the listener's value when the transport stops ({Volume(e, track)})");
         s.Delete(keep);
         Flush(s);
