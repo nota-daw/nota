@@ -57,6 +57,7 @@ internal static class ValueEntry
         public readonly WeakReference<Control> Owner = new(owner);
         public readonly Func<IReadOnlyList<ValueField>> Fields = fields;
         public readonly Func<ValueField, Anchor> AnchorOf = anchor;
+        public Action<TextBlock?>? MoveReadout { get; init; }
     }
 
     /// <summary>Where a box sits: a rectangle in <c>Visual</c>'s coordinates; <c>Font</c> is the read-out
@@ -91,19 +92,32 @@ internal static class ValueEntry
             : new Anchor(control, new Rect(control.Bounds.Size), null);
         var fields = new[] { field };
         if (control is TextBlock tb) tb.Background ??= Brushes.Transparent;
-        Entries.AddOrUpdate(control, new Entry(control, () => fields, AnchorOf));
+        Entries.AddOrUpdate(control, new Entry(control, () => fields, AnchorOf) { MoveReadout = MoveReadout });
         void Press(object? s, PointerPressedEventArgs e)
         {
             bool onReadout = control is TextBlock || readout is not null && ReferenceEquals(s, readout)
                              || control is IInlineReadout ir && ir.ReadoutAt(e.GetPosition(control));
             if (Pressed(e, s as Visual ?? control, field, onReadout: onReadout)) Open(control, field, AnchorOf(field));
         }
-        control.AddHandler(InputElement.PointerPressedEvent, Press, RoutingStrategies.Tunnel);
-        if (readout is not null && !ReferenceEquals(readout, control))
+        void Listen()
         {
+            if (readout is null || ReferenceEquals(readout, control)) return;
             readout.Background ??= Brushes.Transparent;   // the whole column takes the click, not just the glyphs
             readout.AddHandler(InputElement.PointerPressedEvent, Press, RoutingStrategies.Tunnel);
+            if (menu) readout.AddHandler(Control.ContextRequestedEvent, Context);
         }
+        void MoveReadout(TextBlock? next)
+        {
+            if (readout is not null && !ReferenceEquals(readout, control))
+            {
+                readout.RemoveHandler(InputElement.PointerPressedEvent, Press);
+                readout.RemoveHandler(Control.ContextRequestedEvent, Context);
+            }
+            readout = next;
+            Listen();
+        }
+        control.AddHandler(InputElement.PointerPressedEvent, Press, RoutingStrategies.Tunnel);
+        Listen();
         if (!menu) return;
         void Context(object? s, ContextRequestedEventArgs e)
         {
@@ -113,7 +127,12 @@ internal static class ValueEntry
         }
         control.AddHandler(Control.ContextRequestedEvent, Context);
         RightClickRaisesContext(control);
-        if (readout is not null && !ReferenceEquals(readout, control)) readout.AddHandler(Control.ContextRequestedEvent, Context);
+    }
+
+    /// <summary>Give an attached control another read-out to type on, or none.</summary>
+    public static void MoveReadout(Control control, TextBlock? readout)
+    {
+        if (Entries.TryGetValue(control, out var entry)) entry.MoveReadout?.Invoke(readout);
     }
 
     /// <summary>Avalonia raises ContextRequested from Control.OnPointerReleased, so a control that

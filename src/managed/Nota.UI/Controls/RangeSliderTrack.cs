@@ -217,6 +217,17 @@ public sealed class RangeSliderTrack : Control, IValueHandles
         var at = e.GetPosition(this);
         double lo = Lo, hi = Hi;
         int handle = Nearer(at.X);
+        // Without a label no ValueEntry is there to take the double-click.
+        double back = handle == 0 ? _defaultLow : _defaultHigh;
+        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) && !double.IsNaN(back))
+        {
+            e.Handled = true;
+            if (Math.Abs(Place(back) - (handle == 0 ? lo : hi)) < 1e-9) return;
+            Begin(handle);
+            Propose(handle, Place(back));
+            End(handle);
+            return;
+        }
         if (!_grab.Take(e, () => Propose(handle, handle == 0 ? lo : hi))) return;
         _last = at;
         _drag = handle;

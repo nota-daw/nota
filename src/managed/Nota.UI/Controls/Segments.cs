@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -35,6 +36,8 @@ public sealed class Segments : Border
     private readonly bool _fill;
     private readonly double _minCell, _padX, _fontSize;
     private readonly IBrush _picked, _pickedInk;
+    private INotifyCollectionChanged? _followed;
+    private bool _attached;
     private readonly List<(Border Cell, TextBlock Text)> _cells = [];
 
     /// <summary>A strip without choices.</summary>
@@ -77,9 +80,36 @@ public sealed class Segments : Border
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == ItemsSourceProperty) Build();
+        if (change.Property == ItemsSourceProperty) { Follow(_attached); Build(); }
         else if (change.Property == SelectedIndexProperty || change.Property == IsDimProperty) Paint();
     }
+
+    /// <inheritdoc/>
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _attached = true;
+        Follow(true);
+        if (_followed is not null) Build();   // it may have changed while the strip was away
+    }
+
+    /// <inheritdoc/>
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _attached = false;
+        Follow(false);
+    }
+
+    // Only while the strip is on screen, so a list that lives longer does not keep it alive.
+    private void Follow(bool follow)
+    {
+        if (_followed is not null) _followed.CollectionChanged -= ChoicesChanged;
+        _followed = follow ? ItemsSource as INotifyCollectionChanged : null;
+        if (_followed is not null) _followed.CollectionChanged += ChoicesChanged;
+    }
+
+    private void ChoicesChanged(object? sender, NotifyCollectionChangedEventArgs e) => Build();
 
     private void Build()
     {

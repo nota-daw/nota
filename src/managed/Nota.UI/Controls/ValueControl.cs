@@ -99,7 +99,7 @@ public abstract class ValueControl : Control
     public TextBlock? Readout
     {
         get => _readout;
-        set { if (SetAndRaise(ReadoutProperty, ref _readout, value)) { TakeTyping(); Written(); } }
+        set { if (SetAndRaise(ReadoutProperty, ref _readout, value)) { if (_typing) ValueEntry.MoveReadout(this, value); else TakeTyping(); Written(); } }
     }
 
     /// <summary>Drawn as inactive while it still takes input, for a part of a device that is switched off.</summary>
@@ -189,10 +189,13 @@ public abstract class ValueControl : Control
         DefaultNow = () => double.IsNaN(_default) ? null : Math.Clamp(PlaceOf(_default), 0, 1),
     };
 
+    private bool _typing;   // the entry is the one made here, not one the app attached
+
     private void TakeTyping()
     {
         if (_label is null || TopLevel.GetTopLevel(this) is null || ValueEntry.IsAttached(this)) return;
         ValueEntry.Attach(this, LabelledField(), _readout);
+        _typing = true;
     }
 
     /// <inheritdoc/>

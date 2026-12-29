@@ -167,6 +167,7 @@ public sealed class DragNumber : UserControl, IInlineReadout
         {
             NameNow = () => _label ?? "",
             DefaultNow = () => double.IsNaN(_default) ? null : Math.Clamp(Place(_default), 0, 1),
+            CommitTyped = CommitExact,   // a fraction that the format does not show still counts
         }, _display);
     }
 
@@ -252,17 +253,25 @@ public sealed class DragNumber : UserControl, IInlineReadout
         _editing = false;
         _editor.IsVisible = false;
         _display.IsVisible = true;
-        // The field's own unit: a number typed with a unit word ("12ms") keeps the number as written.
-        if (ValueText.Read(_editor.Text ?? "", out double mul, out _) is { } read && !double.IsNaN(read))
-        {
-            double v = Math.Clamp(read / mul, _min, _max);
-            if (Math.Abs(v - _value) < 1e-12) return;
-            Move(v);
-            Begin();
-            ValueChanged?.Invoke(_value);
-            End();
-        }
+        CommitExact(_editor.Text ?? "");
     }
+
+    private void CommitExact(string typed)
+    {
+        // The field's own unit: a number typed with a unit word ("12ms") keeps the number as written.
+        if (ValueText.Read(typed, out double mul, out _) is not { } read || double.IsNaN(read)) return;
+        double v = Math.Clamp(read / mul / FormatScale(), _min, _max);
+        if (Math.Abs(v - _value) < 1e-12) return;
+        Move(v);
+        Begin();
+        ValueChanged?.Invoke(_value);
+        End();
+    }
+
+    // A percent format writes 0.5 as 50.
+    private double FormatScale()
+        => ValueText.Read(100.0.ToString(_format, NotaNum.Culture), out double mul, out _) is { } shown && shown / mul / 100 is var scale
+           && scale is 100 or 1000 ? scale : 1;
 
     private void CancelEditor()
     {

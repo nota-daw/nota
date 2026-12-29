@@ -286,6 +286,61 @@ Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.C
     var second = strip.GetVisualDescendants().OfType<TextBlock>().Last();
     Drag(second, 0, 0);
     Check(key.IsChecked && strip.SelectedIndex == 1, "a click turns a track button on and picks a segment");
+
+    var modes = new System.Collections.ObjectModel.ObservableCollection<string> { "LP", "HP" };
+    strip = Place(new Segments { ItemsSource = modes, SelectedIndex = 0 });
+    string Words() => string.Join(' ', strip.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+    modes.Insert(1, "BP");
+    Settle();
+    string grown = Words();
+    stage.Content = null;
+    modes.RemoveAt(0);
+    Place(strip);
+    Check(grown == "LP BP HP" && Words() == "BP HP", $"segments follow their list, also one that changed while they were away ({grown}; {Words()})");
+
+    void Twice(Control c, double x)
+    {
+        Apart();
+        var at = c.TranslatePoint(new Point(x, c.Bounds.Height / 2), stage)!.Value;
+        for (int i = 0; i < 2; i++) { stage.MouseDown(at, MouseButton.Left); stage.MouseUp(at, MouseButton.Left); }
+        Settle();
+    }
+    void Type(string text)
+    {
+        stage.KeyTextInput(text);
+        stage.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Settle();
+    }
+
+    range = Place(new RangeSliderTrack { Low = 20, High = 100, Maximum = 127, DefaultLow = 5, DefaultHigh = 120, Width = 200 });
+    var bracket = new List<string>();
+    range.ChangeStarted += (_, _) => bracket.Add("start");
+    range.RangeChanged += (_, _) => bracket.Add("moved");
+    range.ChangeCompleted += (_, _) => bracket.Add("end");
+    Twice(range, 100 / 127.0 * 200);
+    Check(range.Low == 20 && Math.Abs(range.High - 120) < 1e-9 && string.Join(' ', bracket).EndsWith("start moved end", StringComparison.Ordinal),
+        $"a range without a label goes back to its default ({range.Low}–{range.High}, {string.Join(' ', bracket)})");
+
+    var number = Place(new DragNumber { Label = "Depth", Value = 12, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+    Twice(number, number.Bounds.Width / 2);
+    Type("12.25");
+    double exact = number.Value;
+    number = Place(new DragNumber { Label = "Mix", Maximum = 1, Value = 0.2, StringFormat = "0 %", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+    Twice(number, number.Bounds.Width / 2);
+    Type("50.5");
+    Check(exact == 12.25 && Math.Abs(number.Value - 0.505) < 1e-9, $"a typed number keeps a fraction that is not shown ({exact}, {number.Value})");
+
+    var (first, next) = (new TextBlock(), new TextBlock());
+    knob = new Knob { Accent = true, Label = "Tune", Value = 12, Minimum = -24, Maximum = 24, StringFormat = "0 st", Readout = first };
+    Place(new StackPanel { Children = { knob, first, next } });
+    knob.Readout = next;
+    Settle();
+    Twice(first, 5);
+    Type("3");
+    double untouched = knob.Value;
+    Twice(next, 5);
+    Type("-7");
+    Check(untouched == 12 && Math.Abs(knob.Value + 7) < 0.01 && next.Text == "−7 st", $"a value line given later takes over the typing ({untouched}, {knob.Value:0.###}, {next.Text})");
     stage.Close();
 }
 
