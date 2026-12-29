@@ -457,7 +457,7 @@ class EngineRuntime {
     void restoreRackMacros();
     void closeDroppedEditors(const Graph& before); // of devices an undo or redo took away
     bool editorsUsed_ = false;                     // a plug-in's editor was opened, so there may be some to close
-    void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
+    void keepLiveMix(Graph& restored, const Graph& live) const; // sends (specs/069), solo safe (specs/156)
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;
     size_t noteStatesKept_ = 1;

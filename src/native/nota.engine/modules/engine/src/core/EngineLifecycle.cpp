@@ -173,6 +173,7 @@ std::shared_ptr<Track> EngineRuntime::cloneTrack(const Track& t) const {
     nt->setPan(t.pan());
     nt->setMute(t.mute());
     nt->setSolo(t.solo());
+    nt->setSoloSafe(t.soloSafe());
     nt->setMuteBeforeSolo(t.muteBeforeSolo());
     nt->setArmed(t.armed());
     nt->setCue(t.cue());                 // Cue (specs/089)

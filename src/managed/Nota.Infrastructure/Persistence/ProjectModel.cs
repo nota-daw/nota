@@ -165,6 +165,7 @@ public sealed class TrackDto
     public float Pan { get; set; }
     public bool Mute { get; set; }
     public bool Solo { get; set; }
+    public bool? SoloSafe { get; set; }       // heard while others are soloed (specs/156); written only when on
     public bool? MuteBeforeSolo { get; set; } // Mute saved under Solo (#419); written only when on
     public bool Armed { get; set; }
     public bool? Cue { get; set; }              // in Cue (specs/089); null = not (and older files)

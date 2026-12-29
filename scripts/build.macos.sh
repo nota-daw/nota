@@ -75,6 +75,7 @@ if [ "$part" != 2 ]; then
   echo "==> Headless MiniFader drag (#1311)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-activity
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-solo
   echo "==> Headless Mixer Devices section (#478)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
   echo "==> Headless Arrangement and clip editor regressions"

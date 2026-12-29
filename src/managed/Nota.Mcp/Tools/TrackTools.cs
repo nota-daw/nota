@@ -50,19 +50,23 @@ public sealed class TrackTools(TrackCollection tracks, Mixer mixer, EditHistory 
         => Mutate(() => MixEdit.Step(mixer, () => SetTrack(trackId, track => track.SetVolume(Math.Clamp(volume, 0f, 1f))), MixGestureTarget.Volume(trackId)));   // one undo step
 
     [McpServerTool(Name = "set_track_pan"), ToolSafety(Safety.Change), Description("Set a track's pan (-1 left .. 0 centre .. +1 right).")]
-    public Task SetTrackPan(int trackId, [Description("-1..1")] float pan)
+    public Task SetTrackPan(int trackId, float pan)
         => Mutate(() => MixEdit.Step(mixer, () => SetTrack(trackId, track => track.SetPan(Math.Clamp(pan, -1f, 1f))), MixGestureTarget.Pan(trackId)));   // one undo step
 
-    [McpServerTool(Name = "set_track_mute"), ToolSafety(Safety.Change), Description("Mute or unmute a track.")]
+    [McpServerTool(Name = "set_track_mute"), ToolSafety(Safety.Change), Description("Mute a track.")]
     public Task SetTrackMute(int trackId, bool mute) => Mutate(() => SetTrack(trackId, track => track.SetMute(mute)));
 
-    [McpServerTool(Name = "set_track_solo"), ToolSafety(Safety.Change), Description("Solo or unsolo a track.")]
-    public Task SetTrackSolo(int trackId, bool solo) => Mutate(() => SetTrack(trackId, track => track.SetSolo(solo)));
+    [McpServerTool(Name = "set_track_solo"), ToolSafety(Safety.Change), Description("Solo a track. safe: heard while others are soloed.")]
+    public Task SetTrackSolo(int trackId, bool? solo = null, bool? safe = null) => Mutate(() => SetTrack(trackId, track =>
+    {
+        if (solo is { } s) track.SetSolo(s);
+        if (safe is { } keep) track.SetSoloSafe(keep);
+    }));
 
-    [McpServerTool(Name = "set_track_arm"), ToolSafety(Safety.Change), Description("Arm or disarm a track for recording.")]
+    [McpServerTool(Name = "set_track_arm"), ToolSafety(Safety.Change), Description("Arm a track for recording.")]
     public Task SetTrackArm(int trackId, bool armed) => Mutate(() => SetTrack(trackId, track => track.SetArmed(armed)));
 
-    [McpServerTool(Name = "move_track"), ToolSafety(Safety.Change), Description("Reorder a (non-return) track to a new index within the regular track list.")]
+    [McpServerTool(Name = "move_track"), ToolSafety(Safety.Change), Description("Move a (non-return) track to an index in the track list.")]
     public Task MoveTrack(int trackId, int toIndex) => Mutate(() => SetTrack(trackId, track => tracks.TryMove(track, toIndex)));
 
     [McpServerTool(Name = "group_tracks"), ToolSafety(Safety.Change), Description("Group the given tracks under a new group track. Returns the group track id (or -1).")]

@@ -944,6 +944,25 @@ NOTA_API NotaResult nota_track_set_mute(NotaEngine* engine, int32_t track_id, in
 NOTA_API NotaResult nota_track_set_solo(NotaEngine* engine, int32_t track_id, int32_t solo);
 NOTA_API NotaResult nota_track_set_mute_before_solo(NotaEngine* engine, int32_t track_id, int32_t on);
 NOTA_API int32_t nota_track_get_mute_before_solo(const NotaEngine* engine, int32_t track_id);
+/* Solo safe (specs/156): the track is heard while others are soloed, and silences nothing by
+ * itself. Audio, instrument and group tracks (a group keeps everything in it audible). Saved by
+ * the app, not part of undo, as solo. set: NOTA_ERR_INVALID_ARG for any other track. */
+NOTA_API NotaResult nota_track_set_solo_safe(NotaEngine* engine, int32_t track_id, int32_t on);
+NOTA_API int32_t nota_track_get_solo_safe(const NotaEngine* engine, int32_t track_id);
+/* What every track's M and S keys show, in track order. SOLO_SILENCED: a solo elsewhere keeps all
+ * of it out of the mix. CLIPS_UNHEARD: its clips are silent through its own mute, a group's mute
+ * or a solo; a track that only carries a soloed track's sound has this one alone. Neither is set
+ * on a deactivated track. Returns the track count; fills at most cap entries. */
+#define NOTA_TRACK_MIX_MUTED 1u
+#define NOTA_TRACK_MIX_SOLOED 2u
+#define NOTA_TRACK_MIX_SOLO_SAFE 4u
+#define NOTA_TRACK_MIX_SOLO_SILENCED 8u
+#define NOTA_TRACK_MIX_CLIPS_UNHEARD 16u
+typedef struct NotaTrackMix {
+    int32_t track_id;
+    uint32_t flags;
+} NotaTrackMix;
+NOTA_API int32_t nota_engine_read_track_mix(const NotaEngine* engine, NotaTrackMix* out, int32_t cap);
 NOTA_API int32_t nota_engine_track_count(const NotaEngine* engine);
 /* Track lifecycle (context menu). duplicate deep-copies the track (instrument/
  * devices incl. hosted plugins, clips, session, automation, mixer) after the
