@@ -51,7 +51,7 @@ internal static class TransientTests
             var presets = catalog.All().Where(p => p.Id.StartsWith("transient/", StringComparison.Ordinal)).ToArray();
             var silent = presets.Where(p => RenderPreset(file, catalog, p.Id) is not { } v || !v.All(float.IsFinite) || Peak(v) < .01f)
                 .Select(p => p.DisplayName).ToArray();
-            yield return (presets.Length == 16 && silent.Length == 0,
+            yield return (presets.Length >= 16 && silent.Length == 0,
                 $"Transient's {presets.Length} factory presets load and render finite, non-silent audio ({string.Join(", ", silent)})");
 
             yield return (Recall(Path.Combine(dir, "recall.nota")), "Transient keeps every parameter and its key source through save and reload");

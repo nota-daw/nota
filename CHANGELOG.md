@@ -31,6 +31,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - **Favorites** keeps the presets you star, in every project. **My presets** lists the ones you saved for
     this device and loads them in place. **Save as…** is in the panel too.
   - A device with 16 presets or fewer shows a small list without search or categories.
+- **More than 1,300 new factory presets**. Every instrument you can add now has at least 100, except
+  Nota Rhythm, which has its kits.
+  - They cover current electronic music: hard techno rumble and hoover, amapiano log drums, UK garage
+    organ bass, dubstep growls, dub chords, liquid pads, hyperpop leads, lo-fi keys and more.
+  - The audio and MIDI effects have more starting points too, most of all Nota Color, Shifter, Vocoder,
+    Transient and Fusion.
+  - Nota Mosaic has 17 new built-in multisamples, such as prepared piano, harmonium, cello, choir, flute,
+    kalimba, gamelan and vocal chops. Nota makes each one the first time you load a preset that uses it.
 - **Edit cursor** (#1560). Cut and paste in the Arrangement while the song plays: click a lane or a clip
   during playback to place a second, still line there. Split and Paste use it instead of the moving playhead.
   - Placing it pauses Follow, so the place stays in view. When it is out of view, its arrow on the ruler

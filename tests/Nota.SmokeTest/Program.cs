@@ -212,6 +212,13 @@ if (args.Contains("--device-interface"))
     return failures == 0 ? 0 : 1;
 }
 
+// The factory catalog (specs/160) alone: `--factory-presets`. Also part of the full run.
+if (args.Contains("--factory-presets"))
+{
+    foreach (var (ok, label) in FactoryPresetTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 // Rewrites Devices/Profiles/*.json from the devices themselves (specs/143 R6): `--device-profiles`.
 if (args.Contains("--device-profiles"))
 {
@@ -3220,7 +3227,7 @@ Console.WriteLine("-- Nota Physical --");
         for (int i = 0; i < pc; i++) ids.Add(t.Devices.GetPluginParameterId(-1, i));
         var cat = new FactoryPresetCatalog();
         var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 2).ToList();
-        Check(mine.Count == 32, $"Nota Physical ships 32 factory presets (got {mine.Count})");
+        Check(mine.Count >= 100, $"Nota Physical ships ≥ 100 factory presets (got {mine.Count})");
         var bad = mine.SelectMany(p => cat.Document(p.Id)!.NamedParams!.Keys.Where(k => !ids.Contains(k)).Select(k => $"{p.DisplayName}:{k}")).ToList();
         Check(bad.Count == 0, $"every Physical preset param id exists{(bad.Count > 0 ? " — bad: " + string.Join(", ", bad) : "")}");
         var tp = pe.Tracks.AddInstrument(InstrumentKind.PhysicalSynth);
@@ -3529,7 +3536,7 @@ Console.WriteLine("-- Nota Aurora --");
         for (int i = 0; i < pc; i++) auroraIds.Add(t.Devices.GetPluginParameterId(-1, i));
         var cat = new FactoryPresetCatalog();
         var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 5).ToList();
-        Check(mine.Count == 25, $"Nota Aurora ships 25 factory presets (got {mine.Count})");
+        Check(mine.Count >= 100, $"Nota Aurora ships ≥ 100 factory presets (got {mine.Count})");
         var bad = mine.SelectMany(p => cat.Document(p.Id)!.NamedParams!.Keys.Where(k => !auroraIds.Contains(k)).Select(k => $"{p.DisplayName}:{k}")).ToList();
         Check(bad.Count == 0, $"every Aurora preset param id exists{(bad.Count > 0 ? " — bad: " + string.Join(", ", bad) : "")}");
         var tp = ae.Tracks.AddInstrument(InstrumentKind.WavetableSynth);
@@ -3772,7 +3779,7 @@ Console.WriteLine("-- Nota Volt --");
         for (int i = 0; i < pc; i++) voltIds.Add(t.Devices.GetPluginParameterId(-1, i));
         var cat = new FactoryPresetCatalog();
         var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 6).ToList();
-        Check(mine.Count == 25 + 24 + 25, $"Nota Volt ships 74 factory presets (got {mine.Count})");
+        Check(mine.Count >= 100, $"Nota Volt ships ≥ 100 factory presets (got {mine.Count})");
         int ported = cat.All().Count(p => p.IsInstrument && p.BuiltinKind is 0 or 7 && p.Category.Length > 0);
         Check(ported == 24 + 25, $"every filed Synth / Bass preset has a Volt port ({ported})");
         var silent = new List<string>();
@@ -4288,7 +4295,7 @@ Console.WriteLine("-- Nota Pentad --");
     {
         var cat = new FactoryPresetCatalog();
         var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 14).ToList();
-        Check(mine.Count == 40, $"Nota Pentad ships 40 factory presets (got {mine.Count})");
+        Check(mine.Count >= 100, $"Nota Pentad ships ≥ 100 factory presets (got {mine.Count})");
         var bad = mine.SelectMany(p => cat.Document(p.Id)!.NamedParams!.Keys.Where(k => !ids.Contains(k)).Select(k => $"{p.DisplayName}:{k}")).ToList();
         Check(bad.Count == 0, $"every Pentad preset param id exists{(bad.Count > 0 ? " — bad: " + string.Join(", ", bad) : "")}");
         var ta = pe.Tracks.AddInstrument(InstrumentKind.Pentad);
@@ -4492,7 +4499,7 @@ Console.WriteLine("-- Nota Consort --");
     {
         var cat = new FactoryPresetCatalog();
         var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 15).ToList();
-        Check(mine.Count == 28, $"Nota Consort ships 28 factory presets (got {mine.Count})");
+        Check(mine.Count >= 100, $"Nota Consort ships ≥ 100 factory presets (got {mine.Count})");
         var bad = mine.SelectMany(p => cat.Document(p.Id)!.NamedParams!.Keys.Where(k => !cids.Contains(k)).Select(k => $"{p.DisplayName}:{k}")).ToList();
         Check(bad.Count == 0, $"every Consort preset param id exists{(bad.Count > 0 ? " — bad: " + string.Join(", ", bad) : "")}");
         var ta = ce.Tracks.AddInstrument(InstrumentKind.Consort);
@@ -4874,7 +4881,7 @@ Console.WriteLine("-- Nota Operator --");
         for (int i = 0; i < t.Devices.GetPluginParameterCount(-1); i++) opIdSet.Add(t.Devices.GetPluginParameterId(-1, i));
         var cat = new FactoryPresetCatalog();
         var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 9).ToList();
-        Check(mine.Count == 25, $"Nota Operator ships 25 factory presets (got {mine.Count})");
+        Check(mine.Count >= 100, $"Nota Operator ships ≥ 100 factory presets (got {mine.Count})");
         var bad = mine.SelectMany(p => cat.Document(p.Id)!.NamedParams!.Keys.Where(k => !opIdSet.Contains(k)).Select(k => $"{p.DisplayName}:{k}")).ToList();
         Check(bad.Count == 0, $"every Operator preset param id exists{(bad.Count > 0 ? " — bad: " + string.Join(", ", bad) : "")}");
         var tp = oe.Tracks.AddInstrument(InstrumentKind.OperatorSynth);
@@ -5048,7 +5055,7 @@ Console.WriteLine("-- Nota Grain --");
     {
         var cat = new FactoryPresetCatalog();
         var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 10).ToList();
-        Check(mine.Count == 50, $"Nota Grain ships 50 factory presets (got {mine.Count})");
+        Check(mine.Count >= 100, $"Nota Grain ships ≥ 100 factory presets (got {mine.Count})");
         var folders = mine.Select(p => p.Category).Distinct().ToList();
         Check(folders.Count >= 8 && mine.All(p => p.Category.Length > 0), $"Grain presets are filed in folders ({string.Join(", ", folders)})");
         var bad = mine.SelectMany(p => cat.Document(p.Id)!.NamedParams!.Keys.Where(k => !gIds.Contains(k)).Select(k => $"{p.DisplayName}:{k}")).ToList();
@@ -5227,7 +5234,7 @@ Console.WriteLine("-- Nota Flux --");
     {
         var cat = new FactoryPresetCatalog();
         var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == 11).ToList();
-        Check(mine.Count == 25, $"Nota Flux ships 25 factory presets (got {mine.Count})");
+        Check(mine.Count >= 100, $"Nota Flux ships ≥ 100 factory presets (got {mine.Count})");
         var bad = mine.SelectMany(p => cat.Document(p.Id)!.NamedParams!.Keys.Where(k => !fIds.Contains(k)).Select(k => $"{p.DisplayName}:{k}")).ToList();
         Check(bad.Count == 0, $"every Flux preset param id exists{(bad.Count > 0 ? " — bad: " + string.Join(", ", bad) : "")}");
         t.Clips.SetNotes(0, new[] { new MidiNote(48, 0.0, 1.5, 0.9f), new MidiNote(55, 0.0, 1.5, 0.9f), new MidiNote(62, 0.5, 1.0, 0.9f) });
@@ -7540,8 +7547,8 @@ Console.WriteLine("-- Nota Shutter --");
             var cat = new FactoryPresetCatalog();
             var mine = cat.All().Where(p => !p.IsInstrument && !p.IsMidiEffect && p.BuiltinKind == 19).ToList();
             Check(mine.Count >= 40, $"Nota Shutter ships ≥ 40 factory presets ({mine.Count})");
-            Check(mine.Count(p => p.Id.StartsWith("shutter/") && cat.Document(p.Id)!.NamedParams!.ContainsKey("Pattern Target")) == 15,
-                  "Nota Shutter ships 15 pattern presets");
+            Check(mine.Count(p => p.Id.StartsWith("shutter/") && cat.Document(p.Id)!.NamedParams!.ContainsKey("Pattern Target")) >= 15,
+                  "Nota Shutter ships ≥ 15 pattern presets");
             var bad = mine.SelectMany(p => cat.Document(p.Id)!.NamedParams!.Keys.Where(k => !names.Contains(k)).Select(k => $"{p.DisplayName}:{k}")).ToList();
             Check(bad.Count == 0, $"every Shutter preset param name exists{(bad.Count > 0 ? " — bad: " + string.Join(", ", bad) : "")}");
             int pf = 0;
@@ -11598,15 +11605,7 @@ Console.WriteLine("-- Built-in instrument presets + factory catalog --");
     Check(all.Any(p => p.IsInstrument) && all.Any(p => !p.IsInstrument), "catalog has both instrument + effect presets");
     Check(all.Any(p => p.IsInstrument && p.BuiltinKind == 5), "catalog has Aurora (wavetable) presets");
 
-    var fxTrack = engine.Tracks.AddInstrument();
-    int okInst = 0, okFx = 0, fail = 0;
-    foreach (var p in all)
-    {
-        string w = factory.Apply(engine.Tracks, engine.History, engineSamples, p.Id, fxTrack);
-        if (w.Length != 0) { fail++; continue; }
-        if (p.IsInstrument) okInst++; else okFx++;
-    }
-    Check(fail == 0, $"every factory preset applies cleanly ({okInst} instrument, {okFx} effect, {fail} failed)");
+    foreach (var (ok, label) in FactoryPresetTests.Run()) Check(ok, label);
 
     // An effect factory preset restores its named params onto a device.
     var compTrack = engine.Tracks.AddInstrument();
