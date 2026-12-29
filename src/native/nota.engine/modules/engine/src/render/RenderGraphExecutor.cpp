@@ -281,7 +281,7 @@ void RenderGraphExecutor::initGroupsAndBuses(MixContext& ctx) {
                 const Track* gt = plan->groupSlot(gs.ancestors[static_cast<size_t>(k)]).track;
                 m |= gt->off || gt->mute();
                 fm |= gt->off || (gt->mute() && !(ctx.cueOn && gt->cue()));
-                s |= gt->soloActs();
+                s |= gt->heardInSolo();
             }
             bw.mute = m;
             bw.feedMute = fm;
@@ -309,7 +309,7 @@ void RenderGraphExecutor::initGroupsAndBuses(MixContext& ctx) {
                 const Track* gt = gw[static_cast<size_t>(si)].track;
                 m |= gt->off || gt->mute();
                 fm |= gt->off || (gt->mute() && !(ctx.cueOn && gt->cue()));
-                s |= gt->soloActs();
+                s |= gt->heardInSolo();
                 ++depth;
                 a = gt->groupId();
             }
@@ -344,7 +344,7 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         return s >= 0 && gw[static_cast<size_t>(s)].feedMute;
     };
     auto leafSolo = [&](size_t li, const Track& t) {
-        if (t.solo()) return true;
+        if (t.heardInSolo()) return true;
         const int s = ctx.plan ? ctx.plan->leafParentGroupSlot(li) : ctx.groupSlotOf(t.groupId());
         return s >= 0 && gw[static_cast<size_t>(s)].solo;
     };

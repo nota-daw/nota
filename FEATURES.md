@@ -30,12 +30,12 @@ Contents
 
 - **Multi-output audio interfaces**: every backend opens all of the device's outputs (up
   to 64), so Main and Cue can play on any two pairs.
-- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3 + VST2**
+- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3 + VST2 + CLAP**
   hosting. Distributed as a separate `.dmg` for Apple Silicon and for Intel (ad-hoc signed).
 - **Windows** (x64): WASAPI (shared + **exclusive mode** for minimum latency) or **ASIO**
-  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2** hosting. Distributed as an Inno Setup installer
+  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2 + CLAP** hosting. Distributed as an Inno Setup installer
   (`Nota-Setup-<version>-x64.exe`; arm64 is also built).
-- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2** hosting.
+- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2 + CLAP** hosting.
   With **Automatic** or **EGL**, Nota prefers native Wayland and falls back to X11.
   **GLX**, **Vulkan**, **CPU** and safe graphics mode require X11 or XWayland.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
@@ -387,6 +387,11 @@ own window — see
   arms that track alone, ⌘-click arms several; **Transport ▸ Auto-arm selected track** (off by
   default) arms the instrument track you select.
   Double-click resets to the default.
+- **Solo and Mute show what is heard**, the same in the Arrangement, Mixer and Session: while something
+  is soloed, M is tinted on every track the solo silences, and a click on a tinted M clears every solo.
+  Clips that aren't heard are dimmed in the Arrangement and stay editable. Alt-click S solos a track
+  alone. **Solo safe** (Shift-click S, or the track menu; also over MCP) keeps a track audible while
+  others are soloed; saved with the project.
 - **Mixer** (**View → Mixer**, ⌘⇧M / Ctrl+Shift+M, or the toolbar's **Mixer** button after
   Automation, which reads as on while the Mixer is shown, docked or in its window): a strip
   per track in the Arrangement's order — each group, then its tracks — then the returns,
@@ -1713,7 +1718,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## Plugin hosting
 
-- **AU** (macOS), **VST3**, and **VST2** (all platforms) — instruments and effects,
+- **AU** (macOS), **CLAP**, **VST3** and **VST2** (all platforms) — instruments and effects,
   processed in fixed 64-sample blocks whatever the buffer size (64 samples of latency that
   delay compensation absorbs).
 - **Loading in the background**: an inserted plugin (and every plugin in a project being
@@ -1733,8 +1738,8 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Effect plug-ins that aren't installed** keep their place and settings in the project, and load with
   **Try again** once they are installed and scanned.
 - **Scanning** and a catalogue of installed plugins (a separate `nota-scanworker`), per-format
-  scan paths in Settings — the system's standard VST3 and VST2 folders (including `VST_PATH`
-  for VST2) plus Nota's `<data>/plugins/VST3` and `<data>/plugins/VST2` folders listed as
+  scan paths in Settings — standard CLAP, VST3 and VST2 folders (including
+  `CLAP_PATH` and `VST_PATH`) plus each format's folder in `<data>/plugins` listed as
   removable `Default` entries, with **Restore defaults** — and Rescan.
   Removing a default folder stops scanning it and prunes its plug-ins on rescan. Four plugins
   load at a time, each with a time limit (a stuck one is retried alone, then skipped); progress
@@ -2495,6 +2500,10 @@ security boundary or make the session read-only.
 - **Release CI**: a GitHub Actions workflow builds and packages every target (x64 + arm64
   across macOS, Windows and Linux) on a `vX.Y.Z` release tag, and drafts the GitHub release
   with the curated `release-notes/X.Y.Z.en.md` as its body.
+- **Nota.UI**: the colour themes, styles, icons and shared controls are a separate library for
+  Avalonia apps, with the four built-in themes, an app's own accent and its own theme file.
+  The **Nota.UI Showcase** app (`showcase/`) shows the palettes, type, text states, shapes,
+  icons and each control in every state, with code to copy.
 - **Tests**: an engine smoke test after every build, and a performance gate on engine
   pull requests: instruction counts (fails above 1%) and timing (above 15%) per scenario
   against the base branch, plus an idle-CPU check on all three OSes

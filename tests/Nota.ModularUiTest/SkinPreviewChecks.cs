@@ -11,7 +11,6 @@ using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
 using Nota.Application;
-using Nota.Application.Themes;
 
 /// <summary>--skins: a skin's pictures show that skin, change nothing the user chose or sees, and leave no window,
 /// view or handler behind, also when one of them cannot be drawn.</summary>
@@ -20,6 +19,16 @@ internal static class SkinPreviewChecks
     private static readonly string[] Drawn = ["arrangement", "mixer", "device-rack", "piano-roll", "preferences", "menu", "dialog"];
 
     internal static void Run(Action<bool, string> check, Action pump) => ThemeChecks.OnDesktop(open => Pictures(check, pump, open));
+
+    /// <summary>--skins --shots folder: every part in every built-in theme and look, to compare two builds.</summary>
+    internal static void Shots(string folder) => ThemeChecks.OnDesktop(_ =>
+    {
+        Directory.CreateDirectory(folder);
+        foreach (var theme in NotaThemes.BuiltIn)
+        foreach (var look in new[] { Look.New, Look.Classic })
+        foreach (var (name, png) in Render(theme.Id, look, Drawn))
+            File.WriteAllBytes(Path.Combine(folder, $"{theme.Id}-{Looks.Id(look)}-{name}.png"), png);
+    });
 
     private static void Pictures(Action<bool, string> check, Action pump, ICollection<Window> open)
     {

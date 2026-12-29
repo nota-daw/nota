@@ -39,7 +39,7 @@ class NOTA_PLUGINHOST_API PluginHostBackendRegistry final {
     std::vector<std::shared_ptr<IPluginHostBackend>> backends_;
 };
 
-/// Registers all built-in host backends (VST3, AU on macOS, VST2) cleanly once.
+/// Registers all built-in host backends once.
 NOTA_PLUGINHOST_API void registerBuiltinHostBackends();
 
 } // namespace nota::pluginhost

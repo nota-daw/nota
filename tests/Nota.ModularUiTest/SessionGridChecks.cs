@@ -11,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Nota.App;
 using Nota.App.Input;
+using Nota.Application.Localization;
 using Nota.Engine;
 
 internal static class SessionGridChecks
@@ -25,6 +26,7 @@ internal static class SessionGridChecks
         Drags(Check, pump);
         LostFirst(Check, pump);
         Attach(Check, pump);
+        RefusedRecord(Check, pump);
         return ran;
     }
 
@@ -159,6 +161,36 @@ internal static class SessionGridChecks
     }
 
     /// <summary>A shown grid: clips 60, 61 and 62 on scenes 0–2 of the first of two tracks.</summary>
+    // An armed empty slot pressed while the Arrangement records audio: nothing starts, and the
+    // status line says why (#1026).
+    private static void RefusedRecord(Action<bool, string> check, Action pump)
+    {
+        using var engine = new Engine();
+        engine.Audio.Stop();
+        engine.Transport.SetCountIn(0);
+        var source = engine.Tracks.AddInstrument();
+        Track first = engine.Tracks.AddAudio(), second = engine.Tracks.AddAudio();
+        first.RecordInputSource = second.RecordInputSource = source.Id;   // no capture device needed
+        first.SetArmed(true);
+        engine.Recorder.Start();
+        second.SetArmed(true);
+        var view = new SessionView(engine);
+        string said = "";
+        view.Status += text => said = text;
+        view.Refresh();
+        pump();
+        view.SelectSlot(second.Id, 0);
+        view.LaunchSelection();
+        check(said == Loc.T("session.record_refused_arrangement_take") && engine.Recorder.GetRecordingTrackIds() is [var id] && id == first.Id,
+            $"recording into a slot during an Arrangement audio take is refused with a reason ({said})");
+        engine.Recorder.Stop();
+        first.SetArmed(false);
+        second.SetArmed(false);
+        said = "";
+        EnvelopeEditingChecks.Invoke(view, "SessionRec");
+        check(said == Loc.T("session.toolbar.arm_a_track_with_an"), $"with the take over, Session rec asks for an armed track ({said})");
+    }
+
     private sealed class Rig : IDisposable
     {
         private readonly Engine _engine = new();

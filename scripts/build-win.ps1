@@ -75,6 +75,7 @@ if ($Part -ne '2') {
   Write-Host "==> Headless MiniFader drag (#1311)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-activity
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-solo
   Write-Host "==> Headless Mixer Devices section (#478)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
   Write-Host "==> Headless Arrangement and clip editor regressions"
@@ -83,6 +84,11 @@ if ($Part -ne '2') {
 
   Write-Host "==> Smoke test"
   dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
+
+  Write-Host "==> Hosted CLAP instrument and effect"
+  $env:NOTA_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("nota-clap-" + [guid]::NewGuid().ToString('N'))
+  dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll --hosted-clap-plugin `
+      (Resolve-Path "$Native/nota-clap-probe_artefacts/Release/CLAP").Path (Resolve-Path "$Native/nota-scanworker.exe").Path
 
   Write-Host "==> Plugin scan check (large folders, scratch data dir)"
   $env:NOTA_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("nota-scan-scale-" + [guid]::NewGuid().ToString('N'))
@@ -108,6 +114,7 @@ if ($Part -ne '1') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --generic-feedback
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assistant-turn
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh
@@ -117,6 +124,8 @@ if ($Part -ne '1') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skins
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --dialogs
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --primitives
   Write-Host "==> Headless Mute/Solo exclusion (#419)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
   Write-Host "==> Headless menu and palette commands"

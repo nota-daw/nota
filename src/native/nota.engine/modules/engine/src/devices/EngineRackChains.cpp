@@ -11,9 +11,9 @@
 #include "devices/RackOps.h"
 #include "nota/devices/DeviceIds.h"
 #include "nota/devices/racks/DrumRack.h" // IWYU pragma: keep
-#include "nota/devices/racks/MidiRack.h"
+#include "nota/devices/racks/MidiRack.h" // IWYU pragma: keep
 #include "nota/devices/racks/RackCore.h"
-#include "nota/devices/racks/RackDevice.h"
+#include "nota/devices/racks/RackDevice.h" // IWYU pragma: keep
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/capabilities/IMosaicInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
@@ -363,7 +363,8 @@ int32_t RackOps::chainInstrumentGetState(int32_t t, int32_t di, int32_t c, uint8
     auto* r = coreAt(t, di);
     Instrument* inst = r ? r->chainInstrument(c) : nullptr;
     if (!inst) return 0;
-    std::vector<uint8_t> v = inst->getState();
+    std::vector<uint8_t> v;
+    if (!inst->tryGetState(v)) return -1;
     if (out && cap >= static_cast<int32_t>(v.size())) std::copy(v.begin(), v.end(), out);
     return static_cast<int32_t>(v.size());
 }

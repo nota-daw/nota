@@ -72,7 +72,7 @@ public sealed class Settings
     public string SystemLightTheme { get; set; } = Appearance.StudioLight;
     /// <summary>The accent colour (spec 084, Settings → Appearance): empty for Orange, a preset
     /// id, or "custom" for <see cref="CustomAccent"/>. One choice, worn in every theme. An
-    /// unknown value reads as Orange (<see cref="Nota.Application.Accent.Resolve"/>).</summary>
+    /// unknown value reads as Orange (<see cref="AccentSettings.Resolve"/>).</summary>
     public string Accent { get; set; } = "";
     /// <summary>The last custom accent, #RRGGBB — kept while a preset is worn, so Custom
     /// offers it again.</summary>
@@ -356,8 +356,8 @@ public sealed class Settings
     /// <see cref="Application.InterfaceScale.Presets"/>; anything else reads as 100.</summary>
     public int InterfaceScale { get; set; } = Application.InterfaceScale.Default;
     /// <summary>Text size step in points (Settings → Appearance, spec 038): one of
-    /// <see cref="Application.TextSize.Steps"/>; anything else reads as 0.</summary>
-    public int TextSize { get; set; } = Application.TextSize.Default;
+    /// <see cref="UI.TextSize.Steps"/>; anything else reads as 0.</summary>
+    public int TextSize { get; set; } = UI.TextSize.Default;
     /// <summary>The interface font family name (Settings → Appearance): any family installed on
     /// this computer, worn over the app's Geist faces like a skin's font.family. Empty (default) or
     /// an uninstalled name reads as the app's own font; applied live.</summary>

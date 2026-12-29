@@ -162,6 +162,10 @@ class MockClapHostBackend final : public nota::pluginhost::IPluginHostBackend {
         return {nota::dsp::PluginFormatKind::Clap, "CLAP", "CLAP", false, true, true};
     }
     bool supports(const nota::dsp::PluginDescriptor& p) const override { return p.formatName == "CLAP"; }
+    mutable int preparations = 0;
+    bool latencyChanged = false;
+    void prepareOnMainThread() const override { ++preparations; }
+    bool serviceMainThread() override { return std::exchange(latencyChanged, false); }
     bool preloadBinary(const nota::dsp::PluginDescriptor&, std::string&) const override { return true; }
     std::unique_ptr<nota::pluginhost::IHostedPluginInstance> createInstance(
         const nota::dsp::PluginDescriptor& p, double sr, int32_t maxBlock, std::string*) const override {

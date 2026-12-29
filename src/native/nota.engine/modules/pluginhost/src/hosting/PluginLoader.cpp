@@ -207,6 +207,9 @@ void PluginLoader::resume(const std::shared_ptr<LoadTicket>& t) {
 }
 
 void PluginLoader::enqueue(const std::shared_ptr<LoadTicket>& t) {
+    if (t->registry && !isMissing(t->desc)) {
+        if (const auto backend = t->registry->findForPlugin(t->desc)) backend->prepareOnMainThread();
+    }
     t->state_ = LoadState::Waiting;
     t->reason_ = LoadReason::None;
     t->reasonArg_.clear();

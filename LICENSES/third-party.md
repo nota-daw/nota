@@ -20,7 +20,7 @@ Build tools and optional downloads have their own sections.
 | .NET | 10 | Managed runtime and ASP.NET Core. Related NuGet libraries include System.Numerics.Tensors and the test dependencies Microsoft.Bcl.AsyncInterfaces, Microsoft.Win32.Registry and System.Security.AccessControl. | MIT | ✅ in use |
 | Acornima | 1.9.1 | JavaScript parser, Jint's dependency (specs/127) | **BSD-3-Clause** | ✅ in use — NuGet (transitive), package license expression checked |
 | ANGLE | 2.1.27548.20260419 | Windows graphics backend (`Avalonia.Angle.Windows.Natives`, bundled LICENSE) | BSD-3-Clause | NuGet |
-| Avalonia | 12.2.2 | UI framework, Avalonia.Desktop, Themes.Fluent, Wayland, Win32, X11, FreeDesktop, FreeDesktop.AtSpi, Native, Remote.Protocol, Skia and HarfBuzz. Includes Avalonia.AvaloniaEdit 12.0.0 (Scripts), BuildServices 12.0.0, Avalonia.Headless and Fonts.Inter (tests). | MIT | ✅ in use — includes Avalonia.Wayland on Linux |
+| Avalonia | 12.2.2 | UI framework, Avalonia.Desktop, Themes.Fluent, Wayland, Win32, X11, FreeDesktop, FreeDesktop.AtSpi, Native, Remote.Protocol, Skia and HarfBuzz. Includes Avalonia.AvaloniaEdit 12.0.0 (Scripts), BuildServices 12.0.0, Avalonia.Headless, Markup.Xaml.Loader and Fonts.Inter (tests). | MIT | ✅ in use — includes Avalonia.Wayland on Linux |
 | CommunityToolkit.Mvvm | 8.4.0 | View models | MIT | NuGet |
 | Geist and Geist Mono | 1.7.2 | UI typefaces by Vercel. Geist Mono displays values under the classic look (`assets/fonts`). | **SIL OFL 1.1** | ✅ in use — see note 5 |
 | HarfBuzzSharp | 8.3.1.3 | Text shaping, including NativeAssets packages | MIT | NuGet |
@@ -55,6 +55,7 @@ Build tools and optional downloads have their own sections.
 | Signalsmith Linear and Stretch | fft.h and Stretch v1.3.2 | signalsmith-linear for FFT and linear DSP primitives, signalsmith-stretch for clip warping and pitch shift | MIT | ✅ CPM pinned tarballs, byte-identical to former snapshot |
 | Steinberg ASIO SDK | 2.3.4 (2025-10-15) | ASIO driver I/O (Windows). Uses the GPLv3 option of the proprietary / GPLv3 dual license. | **GPL-3.0** | ✅ in use — CPM pinned zip, headers only, Windows only — see note 8 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |
+| [CLAP](https://github.com/free-audio/clap/tree/1.2.11) | 1.2.11 | Native CLAP scanner, host and test probe | **MIT** | CPM, headers only. [Notice](clap-MIT.txt) |
 | Xaymar vst2sdk | v0.4.0 (2025-08-18; commit `339d4f3`) | Clean-room VST 2.x interface headers | **BSD-3-Clause** | ✅ in use — CPM release tarball, headers only — see note 9 |
 
 ### Nota Remote

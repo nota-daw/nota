@@ -21,19 +21,18 @@
 #include "nota/dsp/capabilities/IRhythmInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
-#include "nota/dsp/rt/SilenceGate.h"
 #include "nota/pluginhost/PluginHostModule.h"
 #include "render/HybridBufferController.h"
+#include "render/RenderTypes.h"
 
 #include <algorithm>
-#include <array>
-#include <atomic>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -249,7 +248,7 @@ void DeviceOps::pushInstrumentEdit(int32_t trackId, int32_t deviceIndex, int32_t
     rt_.redoStack_.clear();
     // Inside an open undo group (a whole pattern written step by step), the edits of one
     // instrument fold into the group's entry for it: the first `before`, the latest `after`.
-    // So a long run of actions is one entry and can't push the group's start out of the history.
+    // So a long run of actions keeps two states, not two for each.
     if (rt_.undoGroupDepth_ > 0 && rt_.undoStack_.size() > rt_.undoGroupBase_) {
         for (auto it = rt_.undoStack_.begin() + static_cast<std::ptrdiff_t>(rt_.undoGroupBase_);
             it != rt_.undoStack_.end(); ++it)
@@ -263,10 +262,7 @@ void DeviceOps::pushInstrumentEdit(int32_t trackId, int32_t deviceIndex, int32_t
     rt_.noteStates_.push_back(std::move(after));
     const auto at = static_cast<float>(rt_.noteStates_.size() - 2);
     rt_.undoStack_.push_back({nullptr, {MixChange{kind, trackId, at, at + 1.0f, deviceIndex, chain}}});
-    if (rt_.undoStack_.size() > EngineRuntime::kMaxUndoDepth) {
-        rt_.undoStack_.erase(rt_.undoStack_.begin());
-        if (rt_.undoGroupDepth_ > 0 && rt_.undoGroupBase_ > 0) --rt_.undoGroupBase_;
-    }
+    rt_.limitUndoHistory();
     compactNoteStates();
 }
 
@@ -310,7 +306,9 @@ bool DeviceOps::recordInstrumentState(
     Instrument* inst = chain >= -1 ? editStateInstrument(trackId, deviceIndex, chain) : nullptr;
     if (chain == -1 && customdevice::asCustomDevice(inst) == nullptr) return false;
     if (!inst || !before || size <= 0) return false;
-    pushInstrumentEdit(trackId, deviceIndex, chain, std::vector<uint8_t>(before, before + size), inst->getState(),
+    std::vector<uint8_t> after;
+    if (!inst->tryGetState(after)) return false;
+    pushInstrumentEdit(trackId, deviceIndex, chain, std::vector<uint8_t>(before, before + size), std::move(after),
         MixKind::InstrumentState);
     return true;
 }
@@ -697,6 +695,7 @@ std::shared_ptr<Instrument> DeviceOps::cloneInstrumentBody(const Instrument& src
         c->editorPreview = src.editorPreview; // its window's picture comes along (specs/046)
         return c;
     } // hosted plugin
+    if (src.asRack()) return nullptr; // A failed rack capture cannot be copied as an empty instrument.
     auto inst = dsp::DeviceRegistry::createInstrument(src.kind());
     if (!inst) return nullptr;
     inst->setSampleRate(sr);

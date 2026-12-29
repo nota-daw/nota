@@ -227,6 +227,19 @@ internal static class MidiViewChecks
             int swept = Values(card.Track).Skip(ArpGrid.LVel).Take(16).Count(v => v is > 0.45f and < 0.6f);
             int after16 = Undoable();
             check(full is > 0 and < 200 && swept >= 15 && after16 == full, $"Arp's velocity lane: a drag over the whole lane drops no more of a full history ({swept} steps; {full} -> {after16})");
+            // Nor when a controller moves a step of the lane first, so that each step is recorded on its own (#1551).
+            Fill();
+            var before16 = Values(card.Track);
+            card.Press(at);
+            card.Track.Devices.SetMidiEffectParameter(0, ArpGrid.LVel + 5, 0.3f);
+            before16[ArpGrid.LVel + 5] = 0.3f;
+            for (int i = 1; i < 16; i++) card.Move(at + new Vector(card.Find<ArpGrid>().Bounds.Width * i / 16, 40));
+            card.Release(at);
+            swept = Values(card.Track).Zip(before16).Count(v => v.First != v.Second);
+            engine.History.Undo();
+            bool back = Values(card.Track).SequenceEqual(before16);
+            int shared = 1 + Undoable();
+            check(swept >= 15 && back && shared == full, $"Arp's velocity lane: nor when a controller moves a step of it meanwhile ({swept} steps; one Undo {back}; {full} -> {shared})");
             // A finger goes down on the lane in the middle of the drag.
             string before = Lanes();
             card.Press(at);

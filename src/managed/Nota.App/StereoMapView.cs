@@ -166,6 +166,8 @@ public sealed class StereoMapView : Control, IValueEntryHost
         });
     }
 
+    private readonly TrackMixReading _mix = new();   // what a solo silences (specs/156)
+
     /// <summary>Re-reads tracks and measurements now (the frame loop does this every frame).</summary>
     public void Pull()
     {
@@ -182,9 +184,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
         bool refreshLooks = _frame % 30 == 1;   // names / colours: twice a second is plenty
         _items.Clear();
         int n = _tracks.Count;
-        bool anySolo = false;
-        for (int i = 0; i < n; i++)
-            if (_tracks.TryGetSnapshot(i, out var t) && t.Kind != TrackKind.Group && t.IsSoloed) { anySolo = true; break; }
+        _mix.Refresh(_tracks);
 
         int rows = _mixer.ReadStereoMeasures(_measures);
         if (rows > _measures.Length) { _measures = new StereoMeasureReading[rows + 16]; rows = _mixer.ReadStereoMeasures(_measures); }
@@ -200,7 +200,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
             var item = new Item
             {
                 Id = t.Id, Name = look.name, Color = look.color, Pan = t.Pan, Volume = t.Volume,
-                Muted = t.IsMuted, Dimmed = anySolo && !t.IsSoloed && t.Kind != TrackKind.Return,
+                Muted = t.IsMuted, Dimmed = _mix[t.Id].HasFlag(TrackMixFlags.SoloSilenced),
             };
             if (_measureAt.TryGetValue(t.Id, out int mi)) { item.M = _measures[mi]; item.Has = true; }
             _items.Add(item);

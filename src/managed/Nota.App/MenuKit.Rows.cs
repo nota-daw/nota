@@ -142,7 +142,7 @@ internal static partial class MenuKit
         Grid.SetColumn(group, 1);
         group.VerticalAlignment = VerticalAlignment.Center;
         line.Children.Add(group);
-        return row.Attach(line, (i, all) => pick(options[i].Value, all));
+        return row.Attach(line, (i, all) => pick(options[i].Value, all), group);
     }
 
     /// <summary>A small colour chip for a menu's value column — a user colour that is data (a
@@ -186,6 +186,7 @@ internal static partial class MenuKit
     {
         private readonly List<(Border Cell, int Value, Action<Border, bool, bool> Paint, int Up, int Down)> _cells = new();
         private int _chosen = -1, _cursor = -1;
+        private int _pointed = -1;   // the cell the pointer went over last, until it leaves them
         private KeyModifiers _mods;
 
         public int Count => _cells.Count;
@@ -196,7 +197,7 @@ internal static partial class MenuKit
             _cells.Add((cell, value, paint, up, down));
             if (chosen) _chosen = i;
             cell.Background ??= Brushes.Transparent;
-            cell.PointerEntered += (_, _) => Move(i);
+            cell.PointerEntered += (_, _) => Move(_pointed = i);
             paint(cell, chosen, false);
         }
 
@@ -208,15 +209,25 @@ internal static partial class MenuKit
             if (i >= 0) Repaint(i);
         }
 
+        // The menu selects the row after the pointer has entered a cell, and that puts the cursor on the chosen one.
+        private void Point()
+        {
+            int over = _cells.FindIndex(c => c.Cell.IsPointerOver);
+            if (over >= 0) _pointed = over;
+            if (over >= 0 && over != _cursor) Move(over);
+        }
+
         private void Repaint(int i) => _cells[i].Paint(_cells[i].Cell, i == _chosen, i == _cursor);
 
-        public MenuItem Attach(Control content, Action<int, bool> apply)
+        /// <param name="cells">Where the cells are, when the row holds more: a click beside them picks nothing.</param>
+        public MenuItem Attach(Control content, Action<int, bool> apply, Control? cells = null)
         {
             var mi = new MenuItem { Header = content };
             mi.Classes.Add("inline");
-            content.PointerExited += (_, _) => Move(-1);
+            (cells ?? content).PointerExited += (_, _) => Move(_pointed = -1);
             // Remember the modifiers of the gesture that will become Click.
-            mi.AddHandler(InputElement.PointerReleasedEvent, (_, e) => _mods = e.KeyModifiers, RoutingStrategies.Tunnel);
+            mi.AddHandler(InputElement.PointerReleasedEvent, (_, e) => { _mods = e.KeyModifiers; Point(); Move(_pointed); }, RoutingStrategies.Tunnel);
+            mi.AddHandler(InputElement.PointerMovedEvent, (_, _) => Point(), RoutingStrategies.Tunnel);
             mi.AddHandler(InputElement.KeyDownEvent, (_, e) =>
             {
                 _mods = e.KeyModifiers;

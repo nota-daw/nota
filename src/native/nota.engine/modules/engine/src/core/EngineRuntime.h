@@ -457,7 +457,7 @@ class EngineRuntime {
     void restoreRackMacros();
     void closeDroppedEditors(const Graph& before); // of devices an undo or redo took away
     bool editorsUsed_ = false;                     // a plug-in's editor was opened, so there may be some to close
-    void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
+    void keepLiveMix(Graph& restored, const Graph& live) const; // sends (specs/069), solo safe (specs/156)
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;
     size_t noteStatesKept_ = 1;
@@ -520,6 +520,9 @@ class EngineRuntime {
     bool applyMix(const MixChange& c, bool after);
     static void mergeMix(std::vector<MixChange>& into, const std::vector<MixChange>& later);
     static constexpr size_t kMaxUndoDepth = 128;
+    void limitUndoHistory();
+    void recordMixGesture(OpenMixGesture& g); // its step in the history, if it changed anything
+    void combineUndoGroup();
     int32_t undoGroupDepth_ = 0;
     int32_t historySuspend_ = 0;
     size_t undoGroupBase_ = 0;
@@ -584,7 +587,7 @@ class EngineRuntime {
     double rtLaneNow_[16] = {}, rtLaneSlotLen_[16] = {};
     bool rtLaneSlot_[16] = {}, rtLaneLive_[16] = {};
     bool rtLaneWasLive_[16] = {}, rtLaneJustLive_[16] = {};
-    int32_t recordStartStatus_ = 0; // 0 ok, 1 no armed track, 2 audio input failed
+    int32_t recordStartStatus_ = 0; // as nota_engine_record_start_status
 
     TakeAttempt takeAttempt_; // discard & retry snapshot (specs/078)
     bool takePushing_ = false;

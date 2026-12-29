@@ -67,7 +67,7 @@ internal static partial class DesignTokenCheck
         var managed = Path.Combine(root, "src/managed");
         var app = Path.Combine(managed, "Nota.App");
 
-        var fixedMap = FixedMap(File.ReadAllText(Path.Combine(app, "Theme/NotaText.cs")));
+        var fixedMap = FixedMap(File.ReadAllText(Ui(app, "Theme/NotaText.cs")));
         yield return (fixedMap.Count > 0, $"NotaText.Fixed parsed ({fixedMap.Count} acronyms and units)");
 
         var files = SourceFiles(app, ".cs", ".axaml")

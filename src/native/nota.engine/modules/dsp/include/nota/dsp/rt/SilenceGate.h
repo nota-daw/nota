@@ -110,8 +110,8 @@ class NOTA_DSP_API SilenceGate {
     NOTA_NOINLINE uint32_t beginBlockSlow(bool* outSkip) noexcept;
     NOTA_NOINLINE void observeQuietSlow(int32_t frames, uint32_t blockEpoch) noexcept;
 
-    double sampleRate_ = 44100.0;
-    uint64_t hangoverSamples_ = 11025;
+    std::atomic<double> sampleRate_{44100.0};
+    std::atomic<uint64_t> hangoverSamples_{11025};
     float releaseThreshold_ = kDefaultReleaseThreshold;
     uint64_t quietSamples_ = 0;
 

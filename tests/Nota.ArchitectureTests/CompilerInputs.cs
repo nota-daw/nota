@@ -65,7 +65,7 @@ static class CompilerInputs
         var args = CSharpCommandLineParser.Default.Parse(File.ReadLines(Path.Combine(folder, "args.txt")), source, null);
         if (args.Errors.Any(e => e.Severity == DiagnosticSeverity.Error) || !args.ParseOptions.PreprocessorSymbolNames.Contains("RELEASE"))
             throw new InvalidDataException($"Invalid Release arguments for {project}: {string.Join(", ", args.Errors)}");
-        if (project is "Nota.Engine" or "Nota.Application" or "Nota.Presentation")
+        if (project is "Nota.Engine" or "Nota.Application" or "Nota.Presentation" or "Nota.UI.Core")
         {
             foreach (var reference in args.MetadataReferences)
             {
@@ -74,7 +74,7 @@ static class CompilerInputs
                     yield return new("DEP", project, "reference:" + name, 1, projectFile, 1, 1);
             }
         }
-        if (project is not ("Nota.App" or "Nota.Presentation")) yield break;
+        if (project is not ("Nota.App" or "Nota.Presentation" or "Nota.UI")) yield break;
         var paths = args.SourceFiles.Select(f => f.Path)
             .Concat(Directory.GetFiles(Path.Combine(folder, "generated"), "*.cs", SearchOption.AllDirectories));
         var trees = paths.Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path).ReplaceLineEndings("\n"),

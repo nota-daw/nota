@@ -22,6 +22,11 @@ All native third-party code (JUCE included) is fetched by CPM into the build
 dir — nothing is vendored or submoduled, so a plain `git clone` is enough.
 See "CMake dependencies (CPM)" below for the cache story.
 
+The CLAP scanner, host and `nota-clap-probe` test plug-in use the pinned MIT headers
+from free-audio/clap 1.2.11. Build the probe with `NOTA_BUILD_RENDER_PROBE=ON` (default).
+The platform build scripts scan it from `nota-clap-probe_artefacts/Release/CLAP` in a
+temporary profile and check audio, delay compensation and project recall.
+
 ## CMake dependencies (CPM)
 
 Small header-only libs are fetched by [CPM](https://github.com/cpm-cmake/CPM.cmake) into the build dir (`_deps`)
@@ -167,9 +172,12 @@ src/managed/Nota.Application/  # ports (interfaces) and use cases
 src/managed/Nota.Infrastructure/  # App adapters, .nota persistence, device services
 src/managed/Nota.Engine/       # standalone managed engine API and C ABI bindings
 src/managed/Nota.Presentation/ # view-models
+src/managed/Nota.UI.Core/      # theme files, accent and text-size rules (no Avalonia)
+src/managed/Nota.UI/           # colour themes, styles and shared controls
 src/managed/Nota.App/          # Avalonia application
 src/managed/Nota.Mcp/          # MCP server
 tests/Nota.SmokeTest/          # end-to-end check: C# -> C ABI -> engine -> audio device
+showcase/                      # Nota.UI.Showcase.sln: the gallery of Nota.UI
 ```
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these fit together and the rules that
@@ -179,6 +187,24 @@ under `modules/<name>/src/` with hidden symbol visibility, explicit export macro
 SPDX two-line header on every file), and CMake-generated symbol export filters
 (`NotaModuleHelpers.cmake`). `nota_pluginhost` and `pluginscanner/src/backends/juce/` own
 the private static JUCE linkages while exporting `0` JUCE symbols.
+
+## The Nota.UI Showcase
+
+The gallery shows the themes, type, icons and every shared control of `Nota.UI`. It has its
+own solution and needs only the .NET SDK, not the engine:
+
+```bash
+dotnet run --project showcase/Nota.UI.Showcase.Desktop -c Release
+```
+
+Its checks open every page in every theme and load every code example. Give them a folder to
+also save pictures of the pages:
+
+```bash
+dotnet run --project showcase/Nota.UI.Showcase.Tests -c Release -- <folder>
+```
+
+CI runs the checks when the library or the gallery changes (`showcase.yml`).
 
 ## Building the parts by hand
 
