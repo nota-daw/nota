@@ -18,7 +18,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
-using Nota.Remote;
+using Nota.Application.Remote;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -31,7 +31,7 @@ public sealed partial class PreferencesWindow
     private Control RemotePane()
     {
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        var remote = App.Services.GetRequiredService<RemoteService>();
+        var remote = App.Services.GetRequiredService<IPhoneRemote>();
 
         var portBox = new TextBox
         {
@@ -86,8 +86,8 @@ public sealed partial class PreferencesWindow
         var trustedHost = new ContentControl();
         void RenderTrusted()
         {
-            var connected = remote.Hub.Devices.Select(d => d.DeviceId).ToHashSet();
-            var list = remote.Pairing.Trusted.OrderByDescending(d => d.LastSeen).ToList();
+            var connected = remote.Devices.Select(d => d.DeviceId).ToHashSet();
+            var list = remote.Trusted.OrderByDescending(d => d.LastSeen).ToList();
             if (list.Count == 0) { trustedHost.Content = EmptyBox(Loc.T("preferences.remote.no_phone_has_paired_yet")); return; }
             var rows = new List<Control>();
             foreach (var d in list)
@@ -99,7 +99,7 @@ public sealed partial class PreferencesWindow
                 forget.Height = 24; forget.FontSize = 10; forget.Padding = new Thickness(10, 0);
                 ToolTip.SetTip(forget, Loc.T("preferences.remote.disconnect_it_and_make_it"));
                 string id = d.Id;
-                forget.Click += (_, _) => { remote.Hub.Forget(id); RenderTrusted(); };
+                forget.Click += (_, _) => { remote.Forget(id); RenderTrusted(); };
                 rows.Add(ListRow(38, "Auto,*,Auto,Auto", Dot(live ? NotaPalette.SuccessDim : BorderStrong), name, seen, forget));
             }
             trustedHost.Content = Table(rows);
