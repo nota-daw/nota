@@ -12,7 +12,6 @@ using Jint.Native.Json;
 using JsJson = Jint.Native.Json.JsonSerializer;
 using NetJson = System.Text.Json.JsonSerializer;
 using Jint.Native.Object;
-using Nota.Scripting.Model;
 
 namespace Nota.Scripting.Tools;
 

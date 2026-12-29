@@ -16,23 +16,21 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
-using Nota.Scripting;
-using Nota.Scripting.Events;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 using Safety = Nota.Application.Assistant.Safety;
 
 namespace Nota.App.Scripting;
 
 internal sealed class ToolInspector : ScrollViewer
 {
-    private readonly ScriptingService _svc;
+    private readonly IScriptLibrary _svc;
     private readonly StackPanel _root = new() { Margin = new Thickness(0, 0, 0, 10) };
     private ScriptItem? _item;
 
     /// <summary>The name was changed here.</summary>
     public event Action? Renamed;
 
-    public ToolInspector(ScriptingService svc)
+    public ToolInspector(IScriptLibrary svc)
     {
         _svc = svc;
         Content = _root;
@@ -113,8 +111,8 @@ internal sealed class ToolInspector : ScrollViewer
     {
         if (item.Listens.Count == 0) return;
         var ls = Section(Loc.T("scripts.inspector.listens_to"));
-        var state = _svc.Host.ListenerState(item.Id);
-        bool listening = _svc.Host.Listening.Contains(item.Id);
+        var state = _svc.ListenerState(item.Id);
+        bool listening = _svc.Listening.Contains(item.Id);
         for (int i = 0; i < item.Listens.Count; i++)
         {
             var spec = item.Listens[i];
@@ -129,7 +127,7 @@ internal sealed class ToolInspector : ScrollViewer
             };
             var stop = new TextBlock
             {
-                Text = off ? Loc.F("scripts.inspector.listener_off", Nota.Scripting.Runtime.ScriptHost.MaxListenerFailures)
+                Text = off ? Loc.F("scripts.inspector.listener_off", _svc.MaxListenerFailures)
                     : spec.OnStop == StopMode.Keep ? Loc.T("scripts.inspector.on_stop_keep") : Loc.T("scripts.inspector.on_stop_restore"),
                 FontSize = NotaType.Caption, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0),
                 Foreground = off ? NotaPalette.Danger : NotaPalette.TextSecondary,

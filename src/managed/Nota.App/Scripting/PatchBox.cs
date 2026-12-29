@@ -25,7 +25,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
 using Nota.Application.Patches;
-using Nota.Scripting.Patches;
 using ValueType = Nota.Application.Patches.ValueType;
 
 namespace Nota.App.Scripting;

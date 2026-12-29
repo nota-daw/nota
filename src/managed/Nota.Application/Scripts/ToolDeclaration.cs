@@ -8,8 +8,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nota.Application.Assistant;
 
-namespace Nota.Scripting.Model;
+namespace Nota.Application.Scripts;
 
 public enum ParamType { Number, Int, Bool, Text, Choice, Track, Clip, Device }
 

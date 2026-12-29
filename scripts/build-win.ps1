@@ -118,6 +118,7 @@ if ($Part -ne '1') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assistant-turn
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --scripts-panel
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --value-controls
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --meters
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --curves
