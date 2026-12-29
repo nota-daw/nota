@@ -73,7 +73,8 @@ references `Nota.UI`. The classic look, the online theme catalogue and every dev
 control stay in `Nota.App`. The library speaks English by itself; Nota gives it its own
 translations through `UiText.Lookup`. Its value controls derive from `ValueControl`, which reports
 the start and end of a change; the App binds them to parameters, automation and undo
-(`InstrumentControls`, `ParamFields`, `TrackMixKeys`).
+(`InstrumentControls`, `ParamFields`, `TrackMixKeys`). Its meters take plain levels (`MeterReadings`
+gives them the engine's), and a filter graph reads its spectrum from an `ISpectrumSource`.
 
 ## Architecture rules (AR-*)
 

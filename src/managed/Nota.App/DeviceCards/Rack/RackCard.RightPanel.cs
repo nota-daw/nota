@@ -80,7 +80,7 @@ internal sealed partial class RackCardView
         dup.HorizontalAlignment = del.HorizontalAlignment = HorizontalAlignment.Stretch;
         var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 4, Children = { dup, del } };
         Grid.SetColumn(del, 1);
-        var foot = Section(buttons, SectionEdge.Top);
+        var foot = Section(buttons);
         DockPanel.SetDock(foot, Dock.Bottom);
         return new DockPanel { LastChildFill = true, Children = { foot, stack } };
     }
@@ -176,7 +176,7 @@ internal sealed partial class RackCardView
                 ToolTip.SetTip(toggles.Children[^1], Loc.T("device.rack.right_panel.notes_no_chain_takes_reach"));
                 break;
         }
-        var foot = Section(toggles, SectionEdge.Top);
+        var foot = Section(toggles);
         DockPanel.SetDock(foot, Dock.Bottom);
         return new DockPanel { LastChildFill = true, Children = { foot, stack } };
     }

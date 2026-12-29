@@ -80,9 +80,16 @@ foreach (var theme in NotaThemes.BuiltIn)
 
 // -- the code on the pages works (US2) --
 var broken = new List<string>();
-int codes = 0;
+int codes = 0, classes = 0;
 foreach (var example in Page.All.SelectMany(p => p.Build()).OfType<Example>())
 {
+    if (example.InCSharp)
+    {
+        // The app is built from it, so it works; it must use nothing that is not public.
+        classes++;
+        if (!example.Code.StartsWith("internal sealed class", StringComparison.Ordinal) || !example.Code.EndsWith('}')) broken.Add($"{example.Title}: no class");
+        continue;
+    }
     codes++;
     try
     {
@@ -90,7 +97,7 @@ foreach (var example in Page.All.SelectMany(p => p.Build()).OfType<Example>())
     }
     catch (Exception e) { broken.Add($"{example.Title}: {e.Message}"); }
 }
-Check(codes > 0 && broken.Count == 0, broken.Count == 0 ? $"the code of all {codes} examples loads" : "code that does not load: " + string.Join("; ", broken));
+Check(codes > 0 && classes == 3 && broken.Count == 0, broken.Count == 0 ? $"the code of all {codes} examples loads, and {classes} show a class of the app" : "code that does not load: " + string.Join("; ", broken));
 var known = Page.All.First(p => p.Name == "Colours").Build().SelectMany(c => c is Panel p ? p.Children : []).OfType<Button>().Count();
 Check(known > 40, $"the Colours page has its swatches ({known})");
 
@@ -382,6 +389,87 @@ Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.C
     stage.Close();
 }
 
+// -- meters, the colour picker and menu rows as another app uses them (FR-008, FR-010) --
+{
+    var stage = new Window { Width = 400, Height = 300 };
+    stage.Show();
+    T Place<T>(T c) where T : Control { stage.Content = c; Settle(); return c; }
+    void Click(Point at) { stage.MouseDown(at, MouseButton.Left); stage.MouseUp(at, MouseButton.Left); Settle(); }
+    Color At(Control c, double x, double y)
+    {
+        Settle();
+        using var frame = stage.CaptureRenderedFrame()!;
+        using var pixels = frame.Lock();
+        var p = c.TranslatePoint(new Point(x, y), stage)!.Value;
+        int argb = System.Runtime.InteropServices.Marshal.ReadInt32(pixels.Address, (int)p.Y * pixels.RowBytes + (int)p.X * 4);
+        return pixels.Format == Avalonia.Platform.PixelFormat.Rgba8888
+            ? Color.FromRgb((byte)argb, (byte)(argb >> 8), (byte)(argb >> 16)) : Color.FromUInt32((uint)argb | 0xFF000000);
+    }
+    Color Brush(string key) => ((ISolidColorBrush)Application.Current!.FindResource(key)!).Color;
+
+    var signal = new Slider { Minimum = 0, Maximum = 2, Value = 0.9 };
+    var bar = new MeterBar { Height = 200, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+    bar.Bind(MeterBar.LeftProperty, new Avalonia.Data.Binding("Value") { Source = signal });
+    Place(bar);
+    // −60 to +6 dB up 200 px: 100 is −27 dB, 21 is −1 dB.
+    var (safe, hot) = (At(bar, 1, 100), At(bar, 1, 25));
+    Check(safe == Brush("Brush.MeterSafe") && hot == Brush("Brush.MeterHot") && Math.Abs(bar.Left - 0.9) < 1e-6 && bar.Right == 0,
+        $"a bound meter shows its level in the theme's colours ({safe}, {hot})");
+    signal.Value = 0;
+    var held = Enumerable.Range(15, 12).Select(y => At(bar, 1, y)).ToHashSet();
+    Click(bar.TranslatePoint(new Point(2, 100), stage)!.Value);
+    var cleared = Enumerable.Range(15, 12).Select(y => At(bar, 1, y)).ToHashSet();
+    Check(held.Count > 1 && cleared.Count == 1, $"silence leaves the peak mark until a click ({held.Count}, {cleared.Count})");
+
+    var turned = new MeterBar { Horizontal = true };
+    var (length, across) = (turned.MinWidth, turned.Height);
+    turned.Horizontal = false;
+    Check(length == 80 && across == turned.Width && double.IsNaN(turned.Height) && turned.MinWidth == 0, $"a meter lies down and stands up again ({length}, {across})");
+
+    var gr = Place(new GrMeter { Height = 120, Reduction = 6, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left });
+    var (above, below) = (At(gr, 3, 30), At(gr, 3, 90));
+    gr.Reduction = double.NaN;
+    Check(above == Brush("Brush.Accent") && below != above && At(gr, 3, 30) == below, $"gain reduction falls from the top ({above}, {below})");
+
+    var picker = new ColourPicker { Colour = Color.Parse("#6A9FD8"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+    Place(picker);
+    var heard = new List<string>();
+    picker.ChangeStarted += (_, _) => heard.Add("start");
+    picker.PropertyChanged += (_, e) => { if (e.Property == ColourPicker.ColourProperty) heard.Add("colour"); };
+    picker.ChangeCompleted += (_, _) => heard.Add("end");
+    var given = picker.Colour;
+    Click(new Point(1, 131));   // the dark corner
+    Check(given == Color.Parse("#6A9FD8") && picker.Colour.R < 8 && string.Join(' ', heard) == "start colour end", $"the colour picker tells what was picked ({picker.Colour}, {string.Join(' ', heard)})");
+    picker.Colour = Colors.White;
+    Check(picker.Colour == Colors.White && heard[^1] == "colour", "and shows the colour it is given");
+
+    int chosen = -2;
+    var palette = MenuParts.ColourGrid([Brushes.Red, Brushes.Lime, Brushes.Blue, Brushes.Gray], 2, 0, i => chosen = i);
+    Place(new Menu { Items = { palette } });
+    palette.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right, Source = palette });
+    palette.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+    Check(chosen == 2, $"a palette in a menu picks with the keyboard ({chosen})");
+    var groups = new ContextMenu();
+    MenuParts.AddGroups(groups.Items, [], [MenuParts.Item("Copy")], null, [MenuParts.Item("Delete")]);
+    Check(groups.Items.Count == 3 && groups.Items[1] is Separator, "groups of a menu have one rule between them");
+
+    var tone = new Tone();
+    var graph = Place(new FilterProbe { Spectrum = new FilterSpectrum(tone) });
+    // The graph reads on a timer, and timers run only in the loop.
+    void Loop(int ms) { using var stop = new CancellationTokenSource(ms); Dispatcher.UIThread.MainLoop(stop.Token); }
+    for (int i = 0; i < 20 && !graph.Spectrum!.Live; i++) Loop(50);
+    var bands = graph.Spectrum!.Bands;
+    int peak = Enumerable.Range(0, bands.Count).MaxBy(i => bands[i]);
+    double at = 20 * Math.Pow(900, (peak + 0.5) / bands.Count);
+    Check(graph.Spectrum.Live && at is > 900 and < 1120, $"a filter graph reads the spectrum of its source (peak at {at:0} Hz)");
+    stage.Content = null;
+    Settle();
+    int reads = tone.Reads;
+    Loop(100);
+    Check(reads > 0 && tone.Reads == reads, "and stops when it leaves the screen");
+    stage.Close();
+}
+
 // -- the theme as another app uses it (FR-027) --
 var look = App.Look;
 Color Worn(string key) => ((ISolidColorBrush)Application.Current!.FindResource(key)!).Color;
@@ -409,3 +497,32 @@ Check(named, "an unknown theme is an error that names the ones there are");
 
 Console.WriteLine(failures == 0 ? "SHOWCASE OK" : $"SHOWCASE: {failures} FAILED");
 return failures == 0 ? 0 : 1;
+
+/// <summary>A tone of 1 kHz.</summary>
+sealed class Tone : ISpectrumSource
+{
+    public int Reads { get; private set; }
+    public bool CanRead => true;
+    public double SampleRate => 48000;
+
+    public int Read(float[] samples)
+    {
+        Reads++;
+        for (int i = 0; i < samples.Length; i++) samples[i] = (float)Math.Sin(2 * Math.PI * 1000 * i / SampleRate);
+        return samples.Length;
+    }
+}
+
+/// <summary>A filter graph another app could write.</summary>
+sealed class FilterProbe : FilterGraphBase
+{
+    protected override double CutoffHz => 1000;
+    protected override double ResponseDb(double hz) => hz < 1000 ? 0 : -12;
+
+    public override void Render(DrawingContext context)
+    {
+        DrawBack(context);
+        DrawCurve(context, ResponseDb);
+        DrawFront(context);
+    }
+}

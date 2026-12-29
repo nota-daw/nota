@@ -148,6 +148,14 @@ internal static class Fields
             [new DragNumber { Label = "Tempo", Minimum = 20, Maximum = 999, Value = 124, Default = 120, Step = 0.5, StringFormat = "0.00 BPM", FontSize = 13 },
              new DragNumber { Label = "Gain", Minimum = -60, Maximum = 6, Value = -6, Default = 0, Step = 0.1, StringFormat = "0.0 dB", FloorText = "−∞ dB", FontSize = 13 }],
             note: "Drag to change. Double-click the number to type.");
+
+        var picker = new ColourPicker { Colour = Avalonia.Media.Color.Parse("#6A9FD8") };
+        var code = new SelectableTextBlock { FontSize = 11 }.Res(TextBlock.ForegroundProperty, "Brush.TextPrimary");
+        void Name() => code.Text = $"#{picker.Colour.R:X2}{picker.Colour.G:X2}{picker.Colour.B:X2}";
+        picker.PropertyChanged += (_, e) => { if (e.Property == ColourPicker.ColourProperty) Name(); };
+        Name();
+        yield return new Example("Colour picker", "ColourPicker", """<nota:ColourPicker Colour="{Binding TrackColour}" />""",
+            [picker, code], note: "Saturation and brightness on the area, the hue on the strip. Esc takes a drag back.");
     }
 }
 
@@ -184,6 +192,16 @@ internal static class Menus
             [("Rest", Shown(Item("Copy", GlyphKind.Copy, "Ctrl+C"))), ("Hover", Shown(Item("Copy", GlyphKind.Copy, "Ctrl+C").In(":selected"))),
              ("Disabled", Shown(Item("Paste", GlyphKind.Paste, "Ctrl+V").Off())), ("Danger", Shown(Item("Delete", GlyphKind.Trash, "Delete").Class("danger")))],
             "Click the button, or right-click it.", open: true);
+
+        var rows = new TrackMenu();
+        var track = new Button { Content = "Open track menu" };
+        track.Click += (_, _) => rows.Build().Open(track);
+        yield return new Example("Rows in a menu", "MenuParts", Example.Source(nameof(TrackMenu)), [track],
+            [("Header", Shown(MenuParts.Header("Lead vocal", new SolidColorBrush(Color.Parse("#6A9FD8")), "Audio · 3"))),
+             ("Segments", Shown(MenuParts.Segments("Height", [("S", 0), ("L", 1)], 0, (_, _) => { }))),
+             ("Value", Shown(MenuParts.ValueItem("Output", null, "Main"))),
+             ("Switch", Shown(MenuParts.SwitchItem("Freeze", GlyphKind.Freeze, true, () => { })))],
+            "What a menu acts on, a palette, a choice and a switch. The arrow keys reach them too.", inCSharp: true);
 
         yield return new Example("Dialog", "Border, Button", """
             <StackPanel Orientation="Horizontal" Spacing="8">

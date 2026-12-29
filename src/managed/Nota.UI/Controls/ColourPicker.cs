@@ -12,26 +12,39 @@ using System;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-internal sealed class ColourPicker : StackPanel
+/// <summary>Picks a colour: saturation and brightness on an area, the hue on a strip below it.</summary>
+public sealed class ColourPicker : StackPanel
 {
-    public const double W = 216, AreaH = 132, StripH = 10;
+    /// <summary>The picked colour.</summary>
+    public static readonly DirectProperty<ColourPicker, Color> ColourProperty = AvaloniaProperty.RegisterDirect<ColourPicker, Color>(
+        nameof(Colour), c => c.Colour, (c, v) => c.Colour = v, Colors.Red, BindingMode.TwoWay);
+
+    internal const double W = 216, AreaH = 132, StripH = 10;
 
     private readonly SpectrumArea _area;
     private readonly HueStrip _strip;
     private double _h, _s = 1, _v = 1;
 
     /// <summary>Raised on every step of a drag, with the colour (0xRRGGBB).</summary>
-    public event Action<uint>? ColourChanged;
+    internal event Action<uint>? ColourChanged;
     /// <summary>A drag begins, before its first colour; Esc took one back, after the colour from before it.</summary>
-    public event Action? DragStarted, DragTakenBack;
+    internal event Action? DragStarted, DragTakenBack;
 
+    /// <summary>The user starts to change the colour.</summary>
+    public event EventHandler? ChangeStarted;
+
+    /// <summary>The user has finished changing the colour.</summary>
+    public event EventHandler? ChangeCompleted;
+
+    /// <summary>A picker at red.</summary>
     public ColourPicker()
     {
         Spacing = 8;
@@ -41,34 +54,51 @@ internal sealed class ColourPicker : StackPanel
         Children.Add(_strip);
     }
 
+    /// <summary>The picked colour. It is always opaque.</summary>
+    public Color Colour
+    {
+        get => Color.FromUInt32(0xFF000000 | Rgb);
+        // What the picker told a binding comes back: the same colour keeps its exact hue.
+        set { if ((value.ToUInt32() & 0xFFFFFF) is var rgb && rgb != Rgb) Set(rgb); }
+    }
+
     /// <summary>The colour shown, 0xRRGGBB.</summary>
-    public uint Rgb => HsvToRgb(_h, _s, _v);
+    internal uint Rgb => HsvToRgb(_h, _s, _v);
 
     /// <summary>Show <paramref name="rgb"/> without raising <see cref="ColourChanged"/>. A grey
     /// keeps the hue the strip already had.</summary>
-    public void Set(uint rgb)
+    internal void Set(uint rgb)
     {
+        var before = Colour;
         var (h, s, v) = RgbToHsv(rgb);
         if (s > 0 && v > 0) _h = h;
         _s = s;
         _v = v;
         _area.InvalidateVisual();
         _strip.InvalidateVisual();
+        Shown(before);
+    }
+
+    private void Shown(Color before)
+    {
+        if (Colour != before) RaisePropertyChanged(ColourProperty, before, Colour);
     }
 
     private void Picked(double? h, double? s, double? v)
     {
+        var before = Colour;
         if (h is { } hh) _h = hh;
         if (s is { } ss) _s = ss;
         if (v is { } vv) _v = vv;
         _area.InvalidateVisual();
         _strip.InvalidateVisual();
+        Shown(before);
         ColourChanged?.Invoke(Rgb);
     }
 
     // ---- colour maths ------------------------------------------------------------------
 
-    public static uint HsvToRgb(double h, double s, double v)
+    internal static uint HsvToRgb(double h, double s, double v)
     {
         h = ((h % 360) + 360) % 360 / 60;
         double c = v * s, x = c * (1 - Math.Abs(h % 2 - 1)), m = v - c;
@@ -81,7 +111,7 @@ internal sealed class ColourPicker : StackPanel
         return (B(r + m) << 16) | (B(g + m) << 8) | B(b + m);
     }
 
-    public static (double H, double S, double V) RgbToHsv(uint rgb)
+    internal static (double H, double S, double V) RgbToHsv(uint rgb)
     {
         double r = ((rgb >> 16) & 0xFF) / 255.0, g = ((rgb >> 8) & 0xFF) / 255.0, b = (rgb & 0xFF) / 255.0;
         double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
@@ -102,7 +132,7 @@ internal sealed class ColourPicker : StackPanel
         protected Surface(ColourPicker owner)
         {
             Owner = owner;
-            _grab = new ValueGrab(this, () => { });
+            _grab = new ValueGrab(this, () => Owner.ChangeCompleted?.Invoke(Owner, EventArgs.Empty));
             Cursor = new Cursor(StandardCursorType.Cross);
             ClipToBounds = false;
         }
@@ -144,6 +174,7 @@ internal sealed class ColourPicker : StackPanel
             var (h, s, v) = (Owner._h, Owner._s, Owner._v);
             if (!_grab.Take(e, () => { Owner.Picked(h, s, v); Owner.DragTakenBack?.Invoke(); })) return;
             Owner.DragStarted?.Invoke();
+            Owner.ChangeStarted?.Invoke(Owner, EventArgs.Empty);
             PickAt(e.GetPosition(this));
         }
 

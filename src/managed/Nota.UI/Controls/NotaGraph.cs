@@ -20,23 +20,34 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-internal static class NotaGraph
+/// <summary>The one window every graph is drawn in, and the parts inside it: grid, title, axis labels, curves,
+/// points and a legend. Call it from a control's Render; the pens and brushes follow the theme.</summary>
+public static class NotaGraph
 {
+    /// <summary>The corner of the window.</summary>
     public static double Radius => NotaRadius.FieldValue;   // 6, as the skin draws it
+    /// <summary>The width of a curve: the main one, and any other.</summary>
     public const double PrimaryWidth = 1.8, SecondaryWidth = 1.4;
+    /// <summary>The size of a point, and of the ring around it.</summary>
     public const double NodeD = 7, NodeRing = 2;
+    /// <summary>The text size of axis labels and of the title.</summary>
     public const double AxisSize = NotaType.Axis, TitleSize = 8;   // axis labels 7.5 in ink 4; a graph title 8
     /// <summary>Where a plot starts under the title row (title ink ends near 18), and how far its floor
     /// sits above the bottom edge, clear of the corner axis labels (which take the last 16 px) — so no
     /// grid line, frame line or resting trace runs through a label.</summary>
     public const double PlotTop = 22, PlotFloor = 18;
 
+    /// <summary>The ground of the window.</summary>
     public static IBrush Ground => NotaPalette.BgSunken;
+    /// <summary>The line around the window.</summary>
     public static IBrush Frame => NotaPalette.GraphBorder;
+    /// <summary>The grid lines.</summary>
     public static IBrush Grid => NotaPalette.VizGrid;
+    /// <summary>The ink of axis labels.</summary>
     public static IBrush AxisInk => NotaPalette.TextAxis;
+    /// <summary>The ink of the title.</summary>
     public static IBrush TitleInk => NotaPalette.TextMuted;
 
     /// <summary>The chroma for the n-th source in a graph: viz ink, teal, rose, blue.</summary>
@@ -48,8 +59,11 @@ internal static class NotaGraph
         _ => NotaPalette.Steel,
     };
 
+    /// <summary>Draws a grid line.</summary>
     public static readonly IPen GridPen = new Pen(NotaPalette.VizGrid, 1);
+    /// <summary>Draws the line around the window.</summary>
     public static readonly IPen FramePen = new Pen(NotaPalette.GraphBorder, 1);
+    /// <summary>Draws the main curve.</summary>
     public static readonly IPen PrimaryPen = new Pen(NotaPalette.VizInk, PrimaryWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
     /// <summary>A secondary curve in its chroma.</summary>
@@ -81,7 +95,18 @@ internal static class NotaGraph
     public static FormattedText AxisText(string text, IBrush? ink = null, double size = AxisSize, AvaloniaObject? owner = null)
         => new NotaFormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NotaFonts.Measure, size, ink ?? AxisInk, owner ?? NotaTextSize.InCard);
 
-    public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
+    /// <summary>A corner of the window.</summary>
+    public enum Corner
+    {
+        /// <summary>Top left.</summary>
+        TopLeft,
+        /// <summary>Top right.</summary>
+        TopRight,
+        /// <summary>Bottom left.</summary>
+        BottomLeft,
+        /// <summary>Bottom right.</summary>
+        BottomRight,
+    }
 
     /// <summary>Place an axis label in a corner of <paramref name="r"/>, inset 4px.</summary>
     public static void Axis(DrawingContext ctx, Rect r, Corner corner, string text, IBrush? ink = null)
@@ -122,8 +147,8 @@ internal static class NotaGraph
         ctx.DrawText(ft, at);
     }
 
-    /// <summary>The graph title: sentence case, top-left, inside the window.</summary>
-    /// Returns where the text went (for a title that is also a control).
+    /// <summary>The graph title: sentence case, top-left, inside the window. Returns where the text went
+    /// (for a title that is also a control).</summary>
     public static Rect Title(DrawingContext ctx, Rect r, string title, IBrush? ink = null)
     {
         var ft = new NotaFormattedText(NotaText.Label(title), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
@@ -140,7 +165,16 @@ internal static class NotaGraph
         ctx.DrawEllipse(fill, new Pen(Ground, NodeRing), p, NodeD / 2 + NodeRing / 2, NodeD / 2 + NodeRing / 2);
     }
 
-    public enum Mark { Line, Dashed, Area }
+    /// <summary>How a legend shows an item.</summary>
+    public enum Mark
+    {
+        /// <summary>A line.</summary>
+        Line,
+        /// <summary>A dashed line.</summary>
+        Dashed,
+        /// <summary>A filled square.</summary>
+        Area,
+    }
 
     /// <summary>A legend inside the window, right-aligned at <paramref name="right"/>: each item is a
     /// drawn sample (solid line, dashed line or area swatch) followed by its word — never a typed

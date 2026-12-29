@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -10,13 +12,15 @@ using Avalonia.Media;
 
 namespace Nota.UI;
 
-/// <summary>The parts of a context menu that need nothing of the app.</summary>
-internal static class MenuParts
+/// <summary>The parts of a context menu: items with an icon, a shortcut, a value or a switch, and the rows that a
+/// plain menu item cannot show.</summary>
+public static partial class MenuParts
 {
     /// <summary>A menu icon. Its ink inherits the item's foreground, so it follows hover and
     /// disabled like the label does.</summary>
     public static Control Icon(GlyphKind kind) => new Glyph(kind, 11);
 
+    /// <summary>A command with its icon and shortcut. The shortcut is only shown: the app handles the key itself.</summary>
     public static MenuItem Item(string header, GlyphKind? icon = null, Action? click = null,
                                 KeyGesture? gesture = null, bool enabled = true)
     {
@@ -34,6 +38,29 @@ internal static class MenuParts
         var mi = Item(header, icon, click, gesture, enabled);
         mi.Classes.Add("danger");
         return mi;
+    }
+
+    /// <summary>A submenu item that shows its current choice in muted ink before the caret
+    /// ("Record input   In 1–2 ›"); the caller adds the choices to <c>Items</c>.</summary>
+    public static MenuItem ValueItem(string header, GlyphKind? icon, string value)
+    {
+        var mi = Item(header, icon);
+        MenuTrailing.SetContent(mi, value);
+        return mi;
+    }
+
+    /// <summary>Adds groups to a menu with a rule between non-empty ones, so callers can pass
+    /// groups that may come out empty without leaving doubled or trailing separators.</summary>
+    public static void AddGroups(ItemCollection items, params IEnumerable<Control>?[] groups)
+    {
+        foreach (var g in groups)
+        {
+            if (g is null) continue;
+            var list = g.ToList();
+            if (list.Count == 0) continue;
+            if (items.Count > 0 && items[^1] is not Separator) items.Add(new Separator());
+            foreach (var c in list) items.Add(c);
+        }
     }
 
     /// <summary>The object a menu acts on, named at its top: colour chip (when it has one),

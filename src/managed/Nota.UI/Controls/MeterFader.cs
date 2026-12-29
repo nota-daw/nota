@@ -15,57 +15,65 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using Nota.Application;
-using Nota.Application.Localization;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-internal sealed class MeterFader : Control
+/// <summary>A wide level meter that is also the volume fader, for a narrow mixer strip. The value is a gain from
+/// 0 to 1.5, and its mark stands at its decibels on the meter's own scale. A click clears the peak marks.</summary>
+public sealed class MeterFader : ValueControl
 {
-    public const double Max = 1.5;
+    /// <summary>The left peak.</summary>
+    public static readonly DirectProperty<MeterFader, double> LeftProperty = AvaloniaProperty.RegisterDirect<MeterFader, double>(
+        nameof(Left), m => m.Left, (m, v) => m.Left = v);
+
+    /// <summary>The right peak.</summary>
+    public static readonly DirectProperty<MeterFader, double> RightProperty = AvaloniaProperty.RegisterDirect<MeterFader, double>(
+        nameof(Right), m => m.Right, (m, v) => m.Right = v);
+
+    internal const double Max = 1.5;
     private const double ScaleW = 14, ChannelW = 18, ChannelGap = 3, GutterW = 11, HandleW = 9, HandleH = 10;
     /// <summary>The control's natural width: scale · two channels · handle gutter.</summary>
-    public const double NaturalWidth = ScaleW + 1 + ChannelW * 2 + ChannelGap + GutterW;
+    internal const double NaturalWidth = ScaleW + 1 + ChannelW * 2 + ChannelGap + GutterW;
     private static readonly double[] Marks = { 6, 0, -12, -48 };
     private static readonly string[] MarkText = { "+6", "0", "−12", "−48" };
 
-    private double _value;
+    private double _left, _right;   // the reading, 1 at 0 dBFS
     private double _levelL, _levelR, _holdL, _holdR;
-    private readonly ValueGrab _grab;
-    private bool _moved, _hover;
+    private bool _moved;
     private double _startY, _startDb;
 
-    public event Action<double>? ValueChanged;
-    public event Action? GestureBegin;   // automation write + undo step
-    public event Action? GestureEnd;
-    public bool Dragging => _grab.Held;
-    public double Value => _value;
+    /// <summary>A fader at silence.</summary>
+    public MeterFader() : this(0) { }
 
-    public MeterFader(double value)
+    internal MeterFader(double value)
     {
-        _grab = new ValueGrab(this, () => { InvalidateVisual(); if (_moved) GestureEnd?.Invoke(); });
-        _value = Math.Clamp(value, 0, Max);
+        _max = Max;
+        Value = value;
         Width = NaturalWidth;
         MinHeight = 40;
         Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
-        ToolTip.SetTip(this, Loc.T("control.meter_fader.drag_to_set_the_volume"));
+        ToolTip.SetTip(this, UiText.Get("control.meter_fader.drag_to_set_the_volume"));
     }
 
     /// <summary>Sets the value without raising ValueChanged (external sync, the dB field).</summary>
-    public void SetValueExternal(double v) { _value = Math.Clamp(v, 0, Max); InvalidateVisual(); }
+    internal void SetValueExternal(double v) => Value = v;
 
     /// <summary>The fader as a typeable value, as <see cref="VFader.EntryField"/>.</summary>
     internal ValueField EntryField(string name, Func<double, string> fmt, double? def)
         => new(name, () => _value / Max, n => fmt(n * Max), n => Set(n * Max),
-            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), def is { } d ? Math.Clamp(d, 0, Max) / Max : null);
+            Begin, End, def is { } d ? Math.Clamp(d, 0, Max) / Max : null);
 
-    /// <summary>Feed a fresh reading; repaints only when something moved (#55).</summary>
-    public void Push(Nota.Engine.StereoMeter m) => Push(m.PeakLeft, m.PeakRight);
+    /// <summary>The left peak as a gain, 1 at 0 dBFS.</summary>
+    public double Left { get => _left; set => Push((float)value, (float)_right); }
 
-    /// <summary>Feed a fresh reading; repaints only when something moved (#55).</summary>
+    /// <summary>The right peak as a gain, 1 at 0 dBFS.</summary>
+    public double Right { get => _right; set => Push((float)_left, (float)value); }
 
-    private void Push(float peakL, float peakR)
+    /// <summary>Show a new reading, both peaks as gains, 1 at 0 dBFS; repaints only when something moved (#55).</summary>
+    public void Push(float peakL, float peakR)
     {
+        SetAndRaise(LeftProperty, ref _left, peakL);
+        SetAndRaise(RightProperty, ref _right, peakR);
         double l = MeterScale.Norm(peakL), r = MeterScale.Norm(peakR);
         double hl = Math.Max(_holdL, l), hr = Math.Max(_holdR, r);
         if (l == _levelL && r == _levelR && hl == _holdL && hr == _holdR) return;
@@ -73,30 +81,44 @@ internal sealed class MeterFader : Control
         InvalidateVisual();
     }
 
-    public void Reset() { _levelL = _levelR = _holdL = _holdR = 0; InvalidateVisual(); }
+    /// <summary>Clears the meter and its peak marks.</summary>
+    public void Reset()
+    {
+        SetAndRaise(LeftProperty, ref _left, 0);
+        SetAndRaise(RightProperty, ref _right, 0);
+        _levelL = _levelR = _holdL = _holdR = 0;
+        InvalidateVisual();
+    }
+
+    private protected override void SetByHand(double value) => Set(value);
+
+    private protected override void LetGone()
+    {
+        InvalidateVisual();
+        if (_moved) End();   // a click that moved nothing began nothing
+    }
 
     private void Set(double v)
     {
         v = Math.Clamp(v, 0, Max);
         if (Math.Abs(v - _value) < 1e-9) return;
-        _value = v; InvalidateVisual(); ValueChanged?.Invoke(v);
+        Move(v);
     }
 
     // The volume in dB on the meter's scale (−60…+6); silence sits at the floor.
     private static double ToDb(double v) => v <= 1e-4 ? MeterScale.FloorDb : Math.Max(MeterScale.FloorDb, AudioMath.LinToDb(v));
     private static double FromDb(double db) => db <= MeterScale.FloorDb + 1e-6 ? 0 : Math.Min(Max, AudioMath.DbToLin(db));
 
-    protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
-    protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
-
+    /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         double start = _value;
-        if (!_grab.Take(e, () => Set(start))) return;   // right-click bubbles to MIDI Learn
+        if (ResetBy(e) || !_grab.Take(e, () => Set(start))) return;   // right-click bubbles to MIDI Learn
         _moved = false;
         _startY = e.GetPosition(this).Y; _startDb = ToDb(_value);
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (!_grab.Held) return;
@@ -105,22 +127,24 @@ internal sealed class MeterFader : Control
         if (!_moved)
         {
             if (Math.Abs(dy) < 2) return;   // below this it is still a click
-            _moved = true; GestureBegin?.Invoke();
+            _moved = true; Begin();
         }
-        bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        bool fine = ValueDrag.IsFine(e.KeyModifiers);
         double span = MeterScale.CeilDb - MeterScale.FloorDb;
         Set(FromDb(Math.Clamp(_startDb + dy / h * span / (fine ? 10 : 1), MeterScale.FloorDb, MeterScale.CeilDb)));
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         if (_grab.Held && !_moved) { _holdL = _levelL; _holdR = _levelR; }   // a click clears the peak hold
         _grab.LetGo();
     }
 
+    /// <inheritdoc/>
     public override void Render(DrawingContext ctx)
     {
-        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
+        ControlMark.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         // Centre the natural layout if the host is wider.

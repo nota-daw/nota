@@ -11,7 +11,7 @@ using System;
 using Avalonia;
 using Avalonia.Media;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 internal static class SpectrumFill
 {
