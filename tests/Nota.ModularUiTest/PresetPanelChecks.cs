@@ -167,9 +167,10 @@ internal static class PresetPanelChecks
         devices.SetPluginParameter(-1, 2, 0.77f);
         check(user.Store.Save(track, PresetSurfaceKind.Instrument, -1, "My tine", folder), "P5 a preset is saved");
         Click(Field());
-        // The field looks for a change every few ticks of its timer, however slow the machine.
+        // The window's clock only runs while input is simulated, for a different number of ticks on each
+        // machine. The field looks for a change on every sixth, so the check makes six of its own.
         bool Starred() => Field().GetVisualDescendants().OfType<TextBlock>().First().Text == second + " *";
-        for (var wait = System.Diagnostics.Stopwatch.StartNew(); !Starred() && wait.ElapsedMilliseconds < 5000;) pump();
+        for (int i = 0; i < 6; i++) chain.RefreshSynthLive();
         check(Starred(), "P5 a changed sound is starred in the field");
         Click(Row(second));
         check(Button("Back")?.Text == Loc.F("device.presets.back_to", second + " *"), $"P5 loading the same preset again offers the changes back ({Button("Back")?.Text})");
