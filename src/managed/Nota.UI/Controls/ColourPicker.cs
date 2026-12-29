@@ -25,7 +25,7 @@ public sealed class ColourPicker : StackPanel
 {
     /// <summary>The picked colour.</summary>
     public static readonly DirectProperty<ColourPicker, Color> ColourProperty = AvaloniaProperty.RegisterDirect<ColourPicker, Color>(
-        nameof(Colour), c => c.Colour, (c, v) => c.Colour = v, Colors.Red, BindingMode.TwoWay);
+        nameof(Colour), c => c.Colour, (c, v) => c.Colour = v, Color.FromUInt32(0xFF000000 | HsvToRgb(0, 1, 1)), BindingMode.TwoWay);
 
     internal const double W = 216, AreaH = 132, StripH = 10;
 
