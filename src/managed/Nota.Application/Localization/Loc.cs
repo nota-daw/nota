@@ -90,6 +90,9 @@ public static class Loc
         return Format(pattern, english, args);
     }
 
+    /// <summary>A text of the shared control library (specs/157), whose keys are Nota's own.</summary>
+    public static string ForLibrary(string key, object?[] args) => args.Length == 0 ? T(key) : F(key, args);
+
     /// <summary>A counted text: <paramref name="n"/> is {0} and picks the form by the running
     /// language's rule (French counts 0 and 1 as one).</summary>
     public static string Plural(string key, long n)

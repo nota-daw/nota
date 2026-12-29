@@ -439,7 +439,9 @@ if (args.Contains("--dialogs"))
 
 if (args.Contains("--skins"))
 {
-    SkinPreviewChecks.Run(Check, Pump);
+    int at = Array.IndexOf(args, "--shots");
+    if (at >= 0) SkinPreviewChecks.Shots(args[at + 1]);
+    else SkinPreviewChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 

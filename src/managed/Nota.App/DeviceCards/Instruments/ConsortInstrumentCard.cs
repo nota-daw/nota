@@ -643,7 +643,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             tabReadouts[4].Add(() => { clkDot.Set(PatchedAt(true, 12)); gateDot.Set(PatchedAt(true, 11, 10)); });
             var swingSl = HSlider("seqswing", v => $"{50 + v * 25:0}\u2009%", 28); swingSl.Width = 84;
             var rateTxt = MonoText("", 9, TxtC);
-            var rateBox = new Border { Background = Brushes.Transparent, Padding = new Thickness(2, 0), Cursor = new Cursor(StandardCursorType.Hand), Child = Glyph.WithChevron(rateTxt, 7) };
+            var rateBox = new Border { Background = Brushes.Transparent, Padding = new Thickness(2, 0), Cursor = new Cursor(StandardCursorType.Hand), Child = Nota.UI.Glyph.WithChevron(rateTxt, 7) };
             ToolTip.SetTip(rateBox, Loc.T("device.consort.step_rate_synced_to_the"));
             tabReadouts[4].Add(() => rateTxt.Text = SeqRates[Sel("seqrate", SeqRates.Length)]);
             rateBox.PointerPressed += (_, e) =>

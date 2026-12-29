@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />
+    <ProjectReference Include="..\Nota.UI.Core\Nota.UI.Core.csproj" />
+    <Using Include="Nota.UI" />
   </ItemGroup>
 
 </Project>

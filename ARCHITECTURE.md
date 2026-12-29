@@ -16,6 +16,8 @@ engine embeddable and the UI replaceable.
 ```
 +--------------------- managed (.NET 10, C#) -------------------------+
 |  Nota.App             Avalonia views, windows, input, device cards  |
+|  Nota.UI              colour themes, styles, shared controls        |
+|  Nota.UI.Core         theme files, accent, text size (no Avalonia)  |
 |  Nota.Presentation    view-models                                   |
 |  Nota.Mcp             MCP server (AI drives the app)                |
 |  Nota.Infrastructure  app adapters, .nota persistence, services    |
@@ -39,6 +41,8 @@ engine embeddable and the UI replaceable.
 | `src/managed/Nota.Infrastructure` | App adapters, `.nota` project persistence, device services. |
 | `src/managed/Nota.Engine` | Standalone C# engine API, handle ownership and C ABI bindings. |
 | `src/managed/Nota.Presentation` | View-models. |
+| `src/managed/Nota.UI.Core` | Theme files, accent and text-size rules. No Avalonia and no Nota dependencies. |
+| `src/managed/Nota.UI` | Colour themes, styles and shared Avalonia controls that any app can use. Depends on `Nota.UI.Core` only. |
 | `src/managed/Nota.App` | Avalonia views, windows, device cards, input handling. Composition root. |
 | `src/managed/Nota.Mcp` | MCP server so an AI agent can drive the app. Off unless enabled in Preferences. |
 | `src/native/nota.engine/modules/core` | Process-wide non-DSP runtime support (config file I/O, data directory resolution, editor key forwarding queue) (`nota_core`). |
@@ -54,6 +58,7 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/c_abi` | Optional `nota_*` C ABI wrapper (`nota_engine`) and its public interop header (`include/nota/nota_engine.h`). |
 | `src/native/nota.engine/vendor` | Vendored third-party sources (see `LICENSES/third-party.md`). |
 | `tests/Nota.SmokeTest` | End-to-end smoke test driven through the C ABI. |
+| `showcase` | `Nota.UI.Showcase.sln`: the gallery app of Nota.UI and its checks. Not part of `Nota.sln`. |
 | `scripts` | Per-platform build and packaging scripts. |
 
 `Nota.App` composes Application, Presentation, Infrastructure, MCP, Remote and Engine.
@@ -61,6 +66,12 @@ Presentation, Infrastructure, MCP and Remote each reference Application and Engi
 Application references Engine for engine-driven use cases. Infrastructure implements the
 application ports for persistence and desktop services. The standalone Engine library has no
 managed Nota project dependencies.
+
+`Nota.UI` and `Nota.UI.Core` know nothing of the engine, projects or devices, so they can be
+used outside Nota. Application references `Nota.UI.Core` for its theme rules, and `Nota.App`
+references `Nota.UI`. The classic look, the online theme catalogue and every device-specific
+control stay in `Nota.App`. The library speaks English by itself; Nota gives it its own
+translations through `UiText.Lookup`.
 
 ## Architecture rules (AR-*)
 
@@ -321,7 +332,7 @@ keeps the audio thread free of UI concerns.
 
 ### Desktop architecture checks
 
-Keep interaction and rendering in Nota.App, presentation state in Nota.Presentation,
+Keep controls that any app could use in Nota.UI, interaction and rendering in Nota.App, presentation state in Nota.Presentation,
 application rules and ports in Nota.Application, and concrete adapters in
 Nota.Infrastructure. Wire services in the composition root. Use explicit inputs for new
 features. The [quality contract](specs/128-avalonia-ui-refactor/contracts/quality.md)

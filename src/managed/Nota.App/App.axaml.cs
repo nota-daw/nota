@@ -31,6 +31,8 @@ public partial class App : Avalonia.Application
         NotaNum.Install();
         // One typeface with tabular figures, so digits keep their width everywhere.
         NotaFonts.InstallTabular();
+        ControlMark.Painter = AutomationMarker.Draw;   // the library's controls wear the automation dot
+        UiText.Lookup = Nota.Application.Localization.Loc.ForLibrary;   // and speak the app's language
         NotaTextSize.Install();
         // A skin's typeface and corner radii (spec 087), by the same kind of coercion.
         NotaSkin.Install();
@@ -263,9 +265,9 @@ public partial class App : Avalonia.Application
         // Colour theme (Preferences → Appearance), applied before the first window paints so
         // nothing flashes one theme on the way to another. Old Dark / Light / System
         // settings resolve onto the Studio themes (Appearance.Resolve).
-        foreach (var err in NotaThemes.LoadErrors) log.Error($"Colour theme skipped — {err}", null);
+        foreach (var err in System.Linq.Enumerable.Concat(NotaThemes.LoadErrors, ClassicThemes.LoadErrors)) log.Error($"Colour theme skipped — {err}", null);
         // User themes (spec 087) load first, so a stored user theme id resolves to itself.
-        NotaThemes.ReloadUser();
+        UserThemes.Reload();
         foreach (var (file, reason) in NotaThemes.UserLoadProblems) log.Info($"User theme skipped — {file}: {reason}");
         // The accent (spec 084) is resolved with it, so the first frame already wears it too.
         var startSettings = Services.GetRequiredService<ISettingsService>().Current;
@@ -273,7 +275,7 @@ public partial class App : Avalonia.Application
             Services.GetRequiredService<ISettingsService>().Current, NotaThemeService.KnownThemes);
         // The look (spec 091) too: a classic first frame, not a new one that switches.
         NotaThemeService.Start(Appearance.Resolve(startSettings, NotaThemeService.KnownThemes), Looks.Resolve(startSettings));
-        NotaThemeService.SetAccent(Accent.Resolve(startSettings));
+        NotaThemeService.SetAccent(AccentSettings.Resolve(startSettings));
         // Interface scale (spec 027), likewise before the first window: windows and every
         // popup they open take it from here.
         NotaUiScale.InitPopups();

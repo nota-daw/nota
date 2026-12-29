@@ -24,6 +24,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Nota.UI** (#1557). Nota's colour themes, styles, icons and basic controls are now a library of
+  their own that other Avalonia apps can build on. A new gallery app, **Nota.UI Showcase**, shows the
+  palettes, type, text states, icons and each control in every state, with its code. Nota looks and
+  works as before.
 - **Solo and Mute show what you hear** (#370). In the Arrangement, the Mixer and Session:
   - While something is soloed, **M** is tinted on every track the solo silences. Click a tinted M to clear
     every solo. A track's own mute keeps its solid colour and is not touched.
