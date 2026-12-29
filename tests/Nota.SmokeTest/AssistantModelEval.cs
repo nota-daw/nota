@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AIFunctionArguments = Microsoft.Extensions.AI.AIFunctionArguments;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Assistant;
 using Nota.Application.Assistant.Model;

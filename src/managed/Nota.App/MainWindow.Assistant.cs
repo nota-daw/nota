@@ -372,8 +372,7 @@ public partial class MainWindow
             () => Loc.Language);
         // A connected model answers (specs/124); Search only, a failure or a recording → the manual.
         // …and acts in the project through the MCP tools, in process (US3).
-        var tools = new AssistantTools(App.Services.GetRequiredService<McpService>(), engine.Tracks, engine.History, engine.Recorder,
-            App.Services.GetRequiredService<Nota.Mcp.IEngineDispatch>(), App.Services.GetRequiredService<Nota.Mcp.IArrangementRefresh>());
+        var tools = App.Services.GetRequiredService<IAssistantTools>();
         IAssistantResponder responder = AssistantConnection is { } conn
             ? new ModelResponder(conn, manual, () => engine.Recorder.IsRecording, tools)
             : manual;

@@ -7,6 +7,7 @@ using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Nota.Application.Assistant;
+using Nota.Application.Tools;
 using Nota.Mcp;
 
 namespace Nota.SmokeTest;

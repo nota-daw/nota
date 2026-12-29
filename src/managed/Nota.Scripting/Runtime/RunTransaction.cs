@@ -7,6 +7,7 @@
 // group (a user tool called by the Assistant or by another tool) the cancel only closes this
 // one: the enclosing request decides.
 
+using Nota.Application.Tools;
 using Nota.Engine;
 using Nota.Mcp;
 

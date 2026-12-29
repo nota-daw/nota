@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Engine;
 using Nota.Infrastructure;
@@ -262,7 +263,7 @@ internal static class ExternalRefreshChecks
 
         // ---- off at startup: nothing runs and nothing calls back
         var remote = services.GetRequiredService<RemoteService>();
-        var mcp = services.GetRequiredService<McpService>();
+        var mcp = services.GetRequiredService<IToolServer>();
         int changed = 0;
         void Changed() => changed++;
         remote.Changed += Changed;

@@ -6,8 +6,9 @@
 // it. Only allowed, enabled tools are in Tools — a draft or an untrusted tool is never here.
 
 using System.Text.Json;
+using Nota.Application.Assistant;
 
-namespace Nota.Mcp;
+namespace Nota.Application.Tools;
 
 /// <summary>One user tool as MCP lists it: user_&lt;slug&gt;, its description (ending
 /// "(User tool)"), input schema and declared safety.</summary>
