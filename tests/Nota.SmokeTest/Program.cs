@@ -270,6 +270,11 @@ if (args.Contains("--issue-1325"))
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--session-take-safety"))   // #1024, #1026, #1052
+{
+    foreach (var (ok, label) in SessionTakeSafetyTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
 if (args.Contains("--issue-1405"))
 {
     foreach (var (ok, label) in SessionInputTests.Run()) Check(ok, label);
@@ -1605,6 +1610,12 @@ if (args.Length >= 1 && args[0] == "--external-midi-releases")
 {
     foreach (var (ok, label) in ExternalMidiReleaseTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "EXTERNAL MIDI RELEASES PASSED" : $"EXTERNAL MIDI RELEASES FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+if (args.Length >= 1 && args[0] == "--midi-feedback-suppression")
+{
+    foreach (var (ok, label) in MidiFeedbackSuppressionTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MIDI FEEDBACK SUPPRESSION PASSED" : $"MIDI FEEDBACK SUPPRESSION FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 if (args.Length >= 1 && args[0] == "--global-routing")
@@ -17451,6 +17462,8 @@ Console.WriteLine("-- take landed follow --");
 foreach (var (ok, label) in TakeLandedFollowTests.Run()) Check(ok, label);
 Console.WriteLine("-- session to arrangement --");
 foreach (var (ok, label) in SessionToArrangementTests.Run()) Check(ok, label);
+Console.WriteLine("-- session take safety --");
+foreach (var (ok, label) in SessionTakeSafetyTests.Run()) Check(ok, label);
 Console.WriteLine("-- midi controllers --");
 foreach (var (ok, label) in MidiControllerTests.Run()) Check(ok, label);
 Console.WriteLine("-- sustain pedal --");
@@ -17466,6 +17479,7 @@ foreach (var (ok, label) in SessionInputTests.Run()) Check(ok, label);
 Console.WriteLine("-- multi-channel input --");
 foreach (var (ok, label) in MultiInputRecordTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MultiInputSessionTests.Run()) Check(ok, label);
+foreach (var (ok, label) in MidiFeedbackSuppressionTests.Run()) Check(ok, label);
 foreach (var (ok, label) in MidiInputFilterTests.Run()) Check(ok, label);
 Console.WriteLine("-- MIDI In switch --");
 foreach (var (ok, label) in GlobalRoutingTests.Run()) Check(ok, label);

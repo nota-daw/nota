@@ -449,7 +449,7 @@ public sealed partial class SessionView
         var actions = new List<(string, string, Action)>();
         if (c.IsInstrument) actions.Add((Loc.T("session.insert_midi_clip"), "", () => InsertMidiClip(c.TrackId, scene)));
         actions.Add(rec ? (Loc.T("session.inspector.stop_recording"), "", () => { if (!track.IsAvailable) return; session.StopRecordingSlot(track); Refresh(); })
-                        : (Loc.T("session.record_here"), "", () => { if (!track.IsAvailable) return; _engine.Recorder.RecordSlot(track, scene); Refresh(); }));
+                        : (Loc.T("session.record_here"), "", () => { if (!track.IsAvailable) return; SessionSlotRecording.Start(_engine.Recorder, track, scene, Say); Refresh(); }));
         if (CanPaste) actions.Add((Loc.T("common.paste"), K("edit.paste"), () => PasteSelection()));
         s.Children.Add(Actions(actions.ToArray()));
     }

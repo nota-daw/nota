@@ -6,6 +6,7 @@ nota_add_catch2_test(catch2_test_engine_cpp
     SOURCE
         test_engine_cpp.cpp
         test_track_activity.cpp
+        test_undo_group.cpp
     LIBRARIES
         nota::engine
         nota::pluginhost

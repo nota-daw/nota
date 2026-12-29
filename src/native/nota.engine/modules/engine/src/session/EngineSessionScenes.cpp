@@ -133,6 +133,7 @@ int32_t SessionOps::landBlockInSession(const std::vector<BlockClip>& items, int3
     for (const auto& [tid, v] : byTrack) {
         auto old = rt_.findTrackAuthoring(tid);
         if (!old) continue;
+        for (int32_t i = 0; i < static_cast<int32_t>(v.size()); ++i) keepPassSlot(tid, first + i);
         auto nt = rt_.cloneTrack(*old);
         auto& slots = nt->sessionSlots.write();
         if (static_cast<int32_t>(slots.size()) < rt_.authoring_->sceneCount)
@@ -196,7 +197,17 @@ bool SessionOps::setSceneName(int32_t scene, const std::string& name) {
 // Shift every player (and the recording / follow targets) after a row insert or removal.
 // map(x) returns the row's new index, or -1 when it is gone. Players are atomics shared with
 // the audio thread, so each is moved with a CAS: a launch racing the edit wins.
+// Publishes rows that were inserted, removed or moved, and takes everything that names a row along.
+// The pass reads its queued reports first: they name the rows from before the edit, and the map
+// below moves them. One that arrives later finds its clip's new row by itself (onReport).
+void SessionOps::publishRows(std::shared_ptr<Graph> g, const std::function<int32_t(int32_t)>& map) {
+    if (rt_.sessionPass_.active) drainSessionPass();
+    rt_.publish(std::move(g));
+    remapPlayers(map);
+}
+
 void SessionOps::remapPlayers(const std::function<int32_t(int32_t)>& map) {
+    if (rt_.sessionPass_.active) rt_.sessionPass_.moveRows(map); // what the pass played follows too (#1024)
     for (auto& t : rt_.authoring_->tracks) {
         if (!t->sessionPlayer) continue;
         auto& sp = *t->sessionPlayer;
@@ -277,12 +288,12 @@ int32_t SessionOps::insertSceneRow(int32_t at, int32_t copyFrom, bool capturePla
             const int32_t p = t->sessionPlayer->playing.load(std::memory_order_relaxed);
             if (p >= 0 && p < count) row = slots[static_cast<size_t>(p)];
         }
+        if (row.hasClip) row.contentId = nextSlotContentId(); // a copy is a clip of its own
         slots.insert(slots.begin() + at, row);
         g->tracks.push_back(nt);
     }
     remapSceneTargets(*g, [at](int32_t x) { return x >= at ? x + 1 : x; });
-    rt_.publish(std::move(g));
-    remapPlayers([at](int32_t x) { return x >= at ? x + 1 : x; });
+    publishRows(std::move(g), [at](int32_t x) { return x >= at ? x + 1 : x; });
     return at;
 }
 
@@ -320,21 +331,21 @@ bool SessionOps::moveScene(int32_t from, int32_t to) {
         return x;
     };
     remapSceneTargets(*g, rowMap);
-    rt_.publish(std::move(g));
-    remapPlayers(rowMap);
+    publishRows(std::move(g), rowMap);
     return true;
 }
 
 // --- Session P0: recording ---------------------------------------------------------
 
 int32_t SessionOps::recordSessionScene(int32_t scene) {
+    rt_.recordStartStatus_ = 0; // of this attempt, also when no track has room
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return 0;
     for (auto& t : rt_.authoring_->tracks) {
         if (!t->armActs() || !sessionLaunchable(*t)) continue;
         const SessionSlot* s = slotAt(*t, scene);
         if (s && s->hasClip) continue;
         recordSessionSlot(t->id(), scene);
-        return t->id();
+        return rt_.recordStartStatus_ == 4 ? 0 : t->id(); // refused: an Arrangement audio take runs (#1026)
     }
     return 0;
 }
@@ -432,6 +443,10 @@ void SessionOps::serviceSessionFollow() {
 
 // Peaks of an audio slot's take (whole sample) for the grid / inspector preview.
 int32_t SessionOps::sessionSlotPeaks(int32_t trackId, int32_t scene, float* outMinMax, int32_t maxPoints) const {
+    if (scene <= kPassClipBase) { // a clip the running pass keeps
+        const SessionSlot* s = readableSlot(trackId, scene);
+        return s ? rt_.clips().clipPeaks(s->audio, outMinMax, maxPoints, nullptr, true) : 0;
+    }
     return rt_.clips().getClipPeaks(trackId, sessionClipIndex(scene), outMinMax, maxPoints, nullptr, true);
 }
 
