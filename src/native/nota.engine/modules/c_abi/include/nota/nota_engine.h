@@ -1475,7 +1475,9 @@ NOTA_API int32_t nota_engine_record_start_status(const NotaEngine* engine);
  * spans and returns how many there are (0 when no take runs). Message thread. */
 typedef struct NotaPassSpan {
     int32_t trackId;
-    int32_t slot; /* the Session slot (scene index) that played; -1 = its clip has left the slot */
+    int32_t slot; /* the Session slot (scene index) that played; <= -2 = a clip that has left its slot,
+                   * kept by the take: while it runs, the slot getters (length, gain, notes, clip props,
+                   * clip name, peaks) read it by this number */
     double startBeat;
     double endBeat;
     double slotPos; /* the slot's loop position at startBeat */

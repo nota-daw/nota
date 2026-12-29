@@ -184,6 +184,11 @@ internal static class SessionGridChecks
         check(said == Loc.T("session.record_refused_arrangement_take") && engine.Recorder.GetRecordingTrackIds() is [var id] && id == first.Id,
             $"recording into a slot during an Arrangement audio take is refused with a reason ({said})");
         engine.Recorder.Stop();
+        first.SetArmed(false);
+        second.SetArmed(false);
+        said = "";
+        EnvelopeEditingChecks.Invoke(view, "SessionRec");
+        check(said == Loc.T("session.toolbar.arm_a_track_with_an"), $"with the take over, Session rec asks for an armed track ({said})");
     }
 
     private sealed class Rig : IDisposable

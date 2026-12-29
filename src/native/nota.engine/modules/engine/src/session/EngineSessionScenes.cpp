@@ -282,10 +282,10 @@ int32_t SessionOps::insertSceneRow(int32_t at, int32_t copyFrom, bool capturePla
             const int32_t p = t->sessionPlayer->playing.load(std::memory_order_relaxed);
             if (p >= 0 && p < count) row = slots[static_cast<size_t>(p)];
         }
+        if (row.hasClip) row.contentId = nextSlotContentId(); // a copy is a clip of its own
         slots.insert(slots.begin() + at, row);
         g->tracks.push_back(nt);
     }
-    g->sceneLayout = ++sceneLayoutNext_;
     remapSceneTargets(*g, [at](int32_t x) { return x >= at ? x + 1 : x; });
     rt_.publish(std::move(g));
     remapPlayers([at](int32_t x) { return x >= at ? x + 1 : x; });
@@ -325,7 +325,6 @@ bool SessionOps::moveScene(int32_t from, int32_t to) {
         if (to < from && x >= to && x < from) return x + 1;
         return x;
     };
-    g->sceneLayout = ++sceneLayoutNext_;
     remapSceneTargets(*g, rowMap);
     rt_.publish(std::move(g));
     remapPlayers(rowMap);
@@ -335,6 +334,7 @@ bool SessionOps::moveScene(int32_t from, int32_t to) {
 // --- Session P0: recording ---------------------------------------------------------
 
 int32_t SessionOps::recordSessionScene(int32_t scene) {
+    rt_.recordStartStatus_ = 0; // of this attempt, also when no track has room
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return 0;
     for (auto& t : rt_.authoring_->tracks) {
         if (!t->armActs() || !sessionLaunchable(*t)) continue;
@@ -439,6 +439,10 @@ void SessionOps::serviceSessionFollow() {
 
 // Peaks of an audio slot's take (whole sample) for the grid / inspector preview.
 int32_t SessionOps::sessionSlotPeaks(int32_t trackId, int32_t scene, float* outMinMax, int32_t maxPoints) const {
+    if (scene <= kPassClipBase) { // a clip the running pass keeps
+        const SessionSlot* s = readableSlot(trackId, scene);
+        return s ? rt_.clips().clipPeaks(s->audio, outMinMax, maxPoints, nullptr, true) : 0;
+    }
     return rt_.clips().getClipPeaks(trackId, sessionClipIndex(scene), outMinMax, maxPoints, nullptr, true);
 }
 

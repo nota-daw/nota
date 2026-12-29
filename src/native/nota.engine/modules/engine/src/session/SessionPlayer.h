@@ -88,6 +88,7 @@ class SessionPlayer {
     double appliedBeat = 0.0, appliedPos = 0.0;
     uint32_t applyCount = 0, reportedCount = 0;
     int32_t reportedPlaying = -1;
+    int32_t appliedSlot = -1; // the slot of the last applied launch, by the rows of its block (#1024)
     ArticulationReleaseState articulationReleases; // pending latching keys, timed by rendered frames
     float gain = 1.0f;                             // launch-velocity gain of the playing slot
     // Follow bypass (#499): the follow check counts playedBeats - followBase. followHeld is set

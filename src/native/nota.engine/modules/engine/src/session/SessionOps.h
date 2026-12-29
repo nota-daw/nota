@@ -142,6 +142,8 @@ class SessionOps {
     void noteMidiLaneLanded(const MidiTakeLane& l);
     void beginSessionPass(bool performanceOnly);
     void drainSessionPass();
+    // A slot to read: a row of the track, or (<= kPassClipBase) a clip the running pass keeps.
+    const SessionSlot* readableSlot(int32_t trackId, int32_t scene) const;
     // The running pass keeps what this slot played before an edit clears or replaces it (#1024).
     // Call before the edit is published.
     void keepPassSlot(int32_t trackId, int32_t scene);
@@ -200,7 +202,6 @@ class SessionOps {
     SpscRingBuffer<LaunchEvent, 1024> launchEvents_;
     std::atomic<int32_t> passDropped_{0};
     uint32_t passSerialNext_ = 0;
-    uint32_t sceneLayoutNext_ = 0;
     std::vector<std::shared_ptr<Track>> passBase_;
     std::shared_ptr<Graph> passGraph_;
     std::vector<int32_t> passArmed_;

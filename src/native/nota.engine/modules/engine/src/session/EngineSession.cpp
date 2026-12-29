@@ -62,6 +62,7 @@ bool SessionOps::addSessionAudioClip(int32_t trackId, int32_t scene, const std::
     }
     SessionSlot& sl = nt->sessionSlots.write()[static_cast<size_t>(scene)];
     sl.hasClip = true;
+    sl.contentId = nextSlotContentId();
     sl.lengthBeats = lengthBeats;
     sl.audio = AudioClip{};
     sl.audio.sample = sample;
@@ -96,6 +97,7 @@ bool SessionOps::addSessionAudioFile(int32_t trackId, int32_t scene, const std::
     }
     SessionSlot& sl = nt->sessionSlots.write()[static_cast<size_t>(scene)];
     sl.hasClip = true;
+    sl.contentId = nextSlotContentId();
     sl.lengthBeats = beats;
     sl.audio = AudioClip{};
     sl.audio.sample = sample;
@@ -178,7 +180,6 @@ bool SessionOps::removeScene(int32_t scene) {
         if (scene < static_cast<int32_t>(slots.size())) slots.erase(slots.begin() + scene);
     });
     if (scene < static_cast<int32_t>(g->scenes.size())) g->scenes.erase(g->scenes.begin() + scene);
-    g->sceneLayout = ++sceneLayoutNext_;
     remapSceneTargets(*g, [scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
     rt_.publish(std::move(g));
     remapPlayers([scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });

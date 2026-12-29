@@ -258,6 +258,7 @@ void RecordingOps::materialiseCaptureLane(CaptureLane& lane, const TakeGeometry&
         if (scene < static_cast<int32_t>(slots.size())) {
             SessionSlot& s = slots[static_cast<size_t>(scene)];
             s.hasClip = true;
+            s.contentId = nextSlotContentId();
             s.audio = AudioClip{};
             s.audio.sample = sample;
             const double sr = rt_.transport_.sampleRate();

@@ -101,9 +101,6 @@ struct Graph {
     // Scene names / colours / tempo / follow (Session P0). May be shorter than sceneCount
     // (missing rows read as defaults). Carried forward wherever sceneCount is.
     std::vector<SceneInfo> scenes;
-    // Changes with every row inserted, removed or moved, so a step in the history that renumbers
-    // the rows can be told apart from one that does not (#1024). Never serialized.
-    uint32_t sceneLayout = 0;
     // Master-volume automation (M9 follow-up): a graph-level lane (not tied to a
     // track), applied to the master gain in applyAutomation. Undo-free via the
     // snapshot, like track lanes.

@@ -15,8 +15,8 @@ hardware input and a Session slot at the same time (#1026) is still not possible
 
 | Check | Command / Action | Result | Notes |
 |-------|------------------|--------|-------|
-| Reproduction (pre-fix) | `Nota.SmokeTest --session-take-safety` on the old engine | fail, as expected | 22 of 30 fail, the 8 controls pass |
-| Reproduction (post-fix) | the same | pass | 30 of 30 |
+| Reproduction (pre-fix) | `Nota.SmokeTest --session-take-safety` on the old engine | fail, as expected | 22 of 30 fail, the 8 controls pass (6 more checks came with the review) |
+| Reproduction (post-fix) | the same | pass | 36 of 36 |
 | Interface | `Nota.ModularUiTest --session-grid` | pass | the refusal is said in the status line |
 | Regression suite | the checks of `scripts/build-win.ps1` on Windows | pass except timing | see Residual Risks |
 | Architecture | `Nota.ArchitectureTests --changed origin/develop` | pass | 0 above candidate limits |

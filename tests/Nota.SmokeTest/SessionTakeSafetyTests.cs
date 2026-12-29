@@ -31,6 +31,8 @@ internal static class SessionTakeSafetyTests
         foreach (var r in PlayedClipSurvivesEdits()) yield return r;
         foreach (var r in EditedWhilePlaying()) yield return r;
         foreach (var r in PlayedAudioClipCleared()) yield return r;
+        foreach (var r in UndoBringsAnotherClip()) yield return r;
+        foreach (var r in KeptClipIsReadable()) yield return r;
     }
 
     // ---- helpers -----------------------------------------------------------------------------
@@ -155,6 +157,16 @@ internal static class SessionTakeSafetyTests
         e.Recorder.RecordSlot(b, 0);
         yield return (Recording(e, b) && e.Recorder.StartStatus == RecordingStartStatus.Started, "#1026 with the take over the slot records");
         e.Recorder.StopSessionRecording();
+
+        // Refused once more, then asked for with nothing armed: the old reason must not stay.
+        a.SetArmed(true);
+        e.Recorder.Start();
+        e.Recorder.RecordSlot(b, 1);
+        bool refused = (int)e.Recorder.StartStatus == ArrangementTakeRunning;
+        e.Recorder.Stop();
+        a.SetArmed(false); b.SetArmed(false);
+        yield return (refused && e.Session.RecordScene(1) == 0 && (int)e.Recorder.StartStatus != ArrangementTakeRunning,
+            $"#1026 a scene with no armed track doesn't repeat an earlier refusal ({(int)e.Recorder.StartStatus})");
     }
 
     // The issue's own case: tracks recording another track's output, where one take has one source.
@@ -278,6 +290,70 @@ internal static class SessionTakeSafetyTests
                 : c.Count == 2 && Near(c[0].End, 9, 0.05) && Near(c[1].Start, c[0].End) && Near(end, 16) && c[1].Pitches is [72];
             yield return (head && tail, $"#1024 {name} while it plays: kept as heard ({Show(c)})");
         }
+    }
+
+    // The slot is never empty and no row moves, but Undo puts another clip in it.
+    private static IEnumerable<(bool, string)> UndoBringsAnotherClip()
+    {
+        foreach (bool redo in new[] { false, true })
+        {
+            using var e = TwoClips(out var t);
+            e.Session.CopySlot(t, 1, t, 0);             // note 72 over note 60
+            if (redo) e.History.Undo();
+            e.Recorder.Start();
+            Render(e, 1); e.Session.LaunchSlot(t, 0);   // → beat 4
+            Render(e, 5); e.Session.StopSlot(t);        // → beat 8
+            Render(e, 4);
+            if (redo) e.History.Redo(); else e.History.Undo();
+            Render(e, 1);
+            e.Recorder.Stop();
+            e.Transport.Stop();
+            var c = Clips(t);
+            int want = redo ? 60 : 72;
+            yield return (c.Count == 1 && Near(c[0].Start, 4) && Near(c[0].End, 8) && c[0].Pitches is [var p] && p == want,
+                $"#1024 played, then {(redo ? "Redo" : "Undo")} puts another clip in its slot: beats 4..8 hold note {want} ({Show(c)})");
+        }
+    }
+
+    // The Arrangement draws the running take: a clip that left its slot is still read whole.
+    private static IEnumerable<(bool, string)> KeptClipIsReadable()
+    {
+        using (var e = TwoClips(out var t))
+        {
+            e.Session.SetClipName(t, 0, "Riff");
+            e.Recorder.Start();
+            Render(e, 1); e.Session.LaunchSlot(t, 0);
+            Render(e, 5); e.Session.StopSlot(t);
+            Render(e, 4);
+            e.Session.ClearSlot(t, 0);
+            var spans = new SessionPassSpan[4];
+            int n = e.Session.ReadPassSpans(spans);
+            int slot = n > 0 ? spans[0].Slot : 0;
+            var notes = e.Session.GetNotes(t, slot);
+            yield return (n == 1 && slot <= -2 && e.Session.GetSlotLength(t, slot) == 4.0 && e.Session.GetClipName(t, slot) == "Riff"
+                && notes.Length == 2 && notes[0].Pitch == 60, $"#1024 a cleared clip is still read for the preview (slot {slot}, {notes.Length} notes)");
+            e.Recorder.Stop();
+            yield return (e.Session.GetNotes(t, slot).Length == 0, "#1024 after the take nothing is kept");
+        }
+        using var a = NewEngine(4.0);
+        var audio = a.Tracks.AddAudio();
+        a.Tracks.AddInstrument().SetArmed(true);
+        var pcm = new float[4 * Beat * 2];
+        Array.Fill(pcm, 0.25f);
+        int ci = audio.PasteAudioFrames(pcm, 4 * Beat, 200.0, "Tone");
+        a.Session.CopyAudioFromArrangement(audio, ci, 0);
+        a.Transport.Stop(); Render(a, 0.02);
+        a.Recorder.Start();
+        Render(a, 1); a.Session.LaunchSlot(audio, 0);
+        Render(a, 5); a.Session.StopSlot(audio);
+        Render(a, 4);
+        a.Session.ClearSlot(audio, 0);
+        var heard = new SessionPassSpan[4];
+        int count = a.Session.ReadPassSpans(heard);
+        var peaks = new float[64];
+        int got = count > 0 ? a.Session.ReadSlotPeaks(audio, heard[0].Slot, peaks, 32) : 0;
+        yield return (got == 32 && Near(peaks[31], 0.25, 1e-3), $"#1024 a cleared audio clip keeps its waveform in the preview ({got} points)");
+        a.Recorder.Stop();
     }
 
     private static IEnumerable<(bool, string)> PlayedAudioClipCleared()
