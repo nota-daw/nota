@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Application.Tools;
 using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Mcp;

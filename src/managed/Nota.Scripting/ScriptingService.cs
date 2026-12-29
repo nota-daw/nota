@@ -6,6 +6,7 @@
 // the panel (FR-004) and AI drafts (FR-011a). Changes raise Changed so the palette, keys, MIDI,
 // MCP and the Assistant follow (UserToolRegistry). Message thread, except runs.
 
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Engine;
 using Nota.Mcp;

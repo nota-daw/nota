@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application.Samples;
+using Nota.Application.Tools;
 using Nota.Engine;
 using System;
 using System.Linq;
@@ -139,23 +140,34 @@ public partial class App : Avalonia.Application
             sp.GetRequiredService<Nota.App.Controllers.ControlApplier>(),
             sp.GetRequiredService<ISettingsService>(), NotaPaths.SubDir("controllers"), sp.GetService<ILogSink>()));
         // MCP server (AI drives the app) — off unless enabled in Preferences.
-        services.AddSingleton<Nota.Mcp.IEngineDispatch, AvaloniaEngineDispatch>();
+        services.AddSingleton<IEngineDispatch, AvaloniaEngineDispatch>();
         services.AddSingleton<ArrangementRefresh>();
-        services.AddSingleton<Nota.Mcp.IArrangementRefresh>(sp => sp.GetRequiredService<ArrangementRefresh>());
+        services.AddSingleton<IArrangementRefresh>(sp => sp.GetRequiredService<ArrangementRefresh>());
         services.AddSingleton<ProjectVersionsBridge>();
-        services.AddSingleton<McpService>();
+        services.AddSingleton<McpToolServices>();
+        services.AddSingleton<Func<ICustomDeviceAuthoring>>(sp => () => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
+        services.AddSingleton(sp => new Nota.Mcp.ToolHost(sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogSink>(),
+            sp.GetRequiredService<McpToolServices>().RegisterToolServices));
+        services.AddSingleton<IToolServer>(sp => sp.GetRequiredService<Nota.Mcp.ToolHost>());
+        // The Assistant acts in the project through the same tools, in process (specs/124 US3).
+        services.AddSingleton<Nota.Application.Assistant.Model.IAssistantTools>(sp => new Nota.Mcp.Assistant.AssistantTools(
+            () => sp.GetRequiredService<Nota.Mcp.ToolHost>().Catalog, sp.GetRequiredService<Nota.Engine.TrackCollection>(),
+            sp.GetRequiredService<Nota.Engine.EditHistory>(), sp.GetRequiredService<Nota.Engine.Recorder>(),
+            sp.GetRequiredService<IEngineDispatch>(), sp.GetRequiredService<IArrangementRefresh>(),
+            () => AssistantFocus.PinnedTools, AssistantFocus.Describe));
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().CustomDevices);
         // Scripts and user tools (specs/127): the library, trust and the runtime; the MCP server
         // publishes the tools and the project store embeds the project's.
         services.AddSingleton(sp =>
         {
-            var mcp = sp.GetRequiredService<McpService>();
+            var mcp = sp.GetRequiredService<Nota.Mcp.ToolHost>();
             var resolved = sp.GetRequiredService<Nota.Engine.Engine>();
             var scripting = new Nota.Scripting.ScriptingService(NotaPaths.SubDir("scripting"), () => mcp.Catalog,
                 resolved.Tracks, resolved.Transport, resolved.Mixer, resolved.History,
-                sp.GetRequiredService<Nota.Mcp.IEngineDispatch>(),
-                sp.GetRequiredService<Nota.Mcp.IArrangementRefresh>());
-            mcp.Scripting = scripting.Tools;
+                sp.GetRequiredService<IEngineDispatch>(),
+                sp.GetRequiredService<IArrangementRefresh>());
+            mcp.UserTools = scripting.Tools;
+            sp.GetRequiredService<McpToolServices>().Drafts = scripting.Tools;
             if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.Scripts = scripting;
             return scripting;
         });

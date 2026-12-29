@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Themes;
-using Nota.Mcp;
+using Nota.Application.Tools;
 
 namespace Nota.App;
 

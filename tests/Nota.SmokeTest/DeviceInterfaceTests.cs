@@ -7,6 +7,7 @@
 
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Application.Tools;
 using Nota.Engine;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;

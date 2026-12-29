@@ -3,18 +3,18 @@
 //
 // App-side glue for the MCP server (Nota.Mcp is Avalonia-free). AvaloniaEngineDispatch marshals
 // tool calls onto the UI thread that owns the engine; ArrangementRefresh lets MCP edits redraw the
-// arrangement/device panel; McpService owns the server's start/stop from the settings toggle.
+// arrangement/device panel; McpToolServices hands the tool classes the app's services. The server's
+// start and stop live in Nota.Mcp (ToolHost).
 
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Generation;
-using Nota.Mcp;
+using Nota.Application.Tools;
 
 namespace Nota.App;
 
@@ -89,58 +89,25 @@ public sealed class ProjectVersionsBridge : IProjectVersionsAccess
     public void NotifyHistoryChanged() => Target?.NotifyHistoryChanged();
 }
 
-/// <summary>Starts/stops the loopback MCP HTTP server to match the current settings.</summary>
-public sealed class McpService(
+/// <summary>What the app gives the tool classes. Nota.Mcp's ToolHost builds the MCP server and the
+/// Assistant's catalogue from it.</summary>
+public sealed class McpToolServices(
     Nota.Engine.TrackCollection tracks, Nota.Engine.EditHistory history, Nota.Engine.Transport engineTransport,
     Nota.Engine.Recorder recorder, Nota.Engine.Session session, Nota.Engine.AudioIo audio,
     Nota.Engine.MidiIo midi, Nota.Engine.EngineDiagnostics diagnostics, Nota.Engine.Preview preview, Nota.Engine.Mixer mixer,
-    IEngineDispatch dispatch, IArrangementRefresh refresh, ISettingsService settings, ILogSink log,
+    IEngineDispatch dispatch, IArrangementRefresh refresh, ISettingsService settings,
     IPluginCatalog pluginCatalog, PluginAvailability pluginAvailability, IFactoryPresets factoryPresets, IPresetStore presetStore, IPresetLibrary presetLibrary,
     IAudioExporter exporter, MidiLearnService midiLearn, IDrumKits drumKits, Nota.Application.Samples.SampleProvenance samples,
     ProjectVersionsBridge projectVersions, IProjectHistory projectHistory, IModelStore models, IClipAi clipAi,
     ISampleIndex sampleIndex, Nota.Presentation.TransportViewModel transport, IMosaicPacks mosaicPacks,
     IProcessCpu processCpu, Nota.App.Controllers.ControllerService controllers, Nota.App.Controllers.ControlApplier applier,
     ISkillStore skillStore, IPluginStore pluginStore, ISampleStore sampleStore, IInstallApproval installApproval, IPluginRescan pluginRescan,
-    IAudioGenerator generator, GeneratorChoice generatorChoice, GeneratedClips generatedClips)
+    IAudioGenerator generator, GeneratorChoice generatorChoice, GeneratedClips generatedClips,
+    Func<ICustomDeviceAuthoring> customDevices)
 {
-    private readonly NotaMcpServer _server = new();
-    private readonly SemaphoreSlim _serverChanges = new(1, 1);
-    private bool _shuttingDown;
-    private readonly object _catalogGate = new();
-    private Nota.Mcp.Assistant.ToolCatalog? _catalog;
-    private Nota.Scripting.Tools.UserToolRegistry? _scripting;
-
-    /// <summary>The user tools (specs/127): published by the server, offered by the Assistant,
-    /// and the AI's drafts go to it. Set once at startup, before the server starts.</summary>
-    public Nota.Scripting.Tools.UserToolRegistry? Scripting
-    {
-        get => _scripting;
-        set
-        {
-            _scripting = value;
-            lock (_catalogGate)
-                if (_catalog is not null) _catalog.UserTools = value;
-        }
-    }
-
-    /// <summary>The built-in operations over <see cref="BuildToolServices"/>, shared by the
-    /// Assistant and scripts. Built on first use (reflecting ~400 tools takes a moment).</summary>
-    public Nota.Mcp.Assistant.ToolCatalog Catalog
-    {
-        get
-        {
-            lock (_catalogGate)
-                return _catalog ??= new Func<Nota.Mcp.Assistant.ToolCatalog>(() =>
-                {
-                    var c = Nota.Mcp.Assistant.ToolCatalog.Build(BuildToolServices());
-                    c.UserTools = _scripting;
-                    return c;
-                })();
-        }
-    }
-
-    public bool Running => _server.Running;
-    public string? Url => _server.Url;
+    /// <summary>Where the AI's drafts of user tools go (specs/127). Set once at startup, before the
+    /// server starts.</summary>
+    public IScriptDrafts? Drafts { get; set; }
 
     /// <summary>Everything the tool classes are built from: the engine, its UI-thread dispatch,
     /// the refresh hook and the app singletons. The MCP server and the Assistant's in-process
@@ -179,9 +146,9 @@ public sealed class McpService(
         s.AddSingleton(processCpu);
         s.AddSingleton<IProjectKeyAccess>(new ProjectKeyAccess(transport));
         s.AddSingleton<IThemeAccess>(new ThemeAccess());
-        if (_scripting is { } drafts) s.AddSingleton<IScriptDrafts>(drafts);
+        if (Drafts is { } drafts) s.AddSingleton(drafts);
         // Custom devices (specs/127 step 4): resolved when a tool runs, from the app's container.
-        s.AddSingleton<ICustomDeviceAuthoring>(_ => App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
+        s.AddSingleton(_ => customDevices());
         // Downloads for agents (specs/143 part C): the skill registry and the musician's prompt.
         s.AddSingleton(skillStore);
         s.AddSingleton(installApproval);
@@ -192,52 +159,6 @@ public sealed class McpService(
         s.AddSingleton(generator);
         s.AddSingleton(generatorChoice);
         s.AddSingleton(generatedClips);
-    }
-
-    /// <summary>A service provider over <see cref="RegisterToolServices"/>, for the Assistant.</summary>
-    public IServiceProvider BuildToolServices()
-    {
-        var s = new ServiceCollection();
-        RegisterToolServices(s);
-        return s.BuildServiceProvider();
-    }
-
-    /// <summary>Reconcile the server with <see cref="Settings.McpEnabled"/> / <see cref="Settings.McpPort"/>.</summary>
-    public async Task ApplyAsync()
-    {
-        await _serverChanges.WaitAsync();
-        try
-        {
-            if (_shuttingDown) return;
-            var s = settings.Current;
-            if (s.McpEnabled && !_server.Running)
-            {
-                await _server.StartAsync(s.McpPort, RegisterToolServices, _scripting);
-                log.Info($"MCP server listening on {_server.Url} (loopback)");
-            }
-            else if (!s.McpEnabled && _server.Running)
-            {
-                await _server.StopAsync();
-                log.Info("MCP server stopped");
-            }
-        }
-        catch (Exception e)
-        {
-            log.Error($"MCP server: {e.Message}");
-        }
-        finally { _serverChanges.Release(); }
-    }
-
-    public async Task ShutdownAsync()
-    {
-        await _serverChanges.WaitAsync();
-        try
-        {
-            _shuttingDown = true;
-            await _server.StopAsync();
-        }
-        catch (Exception e) { log.Error("Couldn't shut down the MCP server", e); }
-        finally { _serverChanges.Release(); }
     }
 }
 
