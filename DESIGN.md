@@ -974,6 +974,9 @@ window (`Controls/NotaGraph.cs`):
   discrete.
 - Timeline: the playhead is a 1 px orange line with a 7 × 5 flag and no glow; the loop
   range is orange.
+- The edit cursor is ink 1, never orange: a 1 px dashed line (3 on, 3 off), solid and 2 px on
+  the track a paste lands on, with a 9 × 6 flag at the foot of the ruler pointing up. Out of
+  view it is an arrow at the ruler's end, inside the playhead's own.
 - **Room for the words.** The plot starts under the title row (`NotaGraph.PlotTop`, 22) and
   stops above the bottom corner labels (`NotaGraph.PlotFloor`, 18), so no curve, node or
   peak runs through the title or a corner label. Edge labels go through

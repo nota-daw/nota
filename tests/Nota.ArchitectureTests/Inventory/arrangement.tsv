@@ -1,4 +1,6 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/ArrangementEditCursor.cs	ArrangementEditCursor	041-timeline	added	verified	ArrangementEditCursor	EditCursorChecks	specs/158-edit-cursor/plan.md	extracted
+src/managed/Nota.App/PaletteActions.cs	PaletteActions	041-timeline	added	verified	PaletteActions	EditCursorChecks	specs/158-edit-cursor/plan.md	extracted
 src/managed/Nota.App/ArrangementTrackActivity.cs	ArrangementTrackActivity	041-timeline	added	verified	ArrangementTrackActivity	TrackActivityChecks	specs/153-deactivate-tracks/plan.md	extracted
 src/managed/Nota.App/ArrangementTrackMix.cs	ArrangementTrackMix	041-timeline	added	verified	ArrangementTrackMix	TrackSoloChecks	specs/156-solo-mute/plan.md	extracted
 src/managed/Nota.App/ArrangementView.AutoEditor.cs	ArrangementView	040-automation	seed	verified	LaneHold	AutomationLaneChecks	specs/128-avalonia-ui-refactor/evidence/automation.md	extracted
