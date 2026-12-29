@@ -40,6 +40,7 @@ internal sealed class ChainPresets(string slot, IReadOnlyList<PresetEntry> liste
     /// <summary>The device's parameters, when they are all of its sound: then it can be brought back.</summary>
     public Func<IDeviceSnapshot?>? Sound { get; init; }
 
+    public string Holds => Held?.Invoke() is { Length: > 0 } held ? held : LoadedIn(slot);
     public string Title => Current(listed) is { } own ? Name(own) : Current(Saved()) is { } saved ? Name(saved) : "";
     private static string Name(PresetEntry entry) => entry.Origin == PresetOrigin.Init ? "" : entry.Title;
 
@@ -48,7 +49,7 @@ internal sealed class ChainPresets(string slot, IReadOnlyList<PresetEntry> liste
 
     public PresetEntry? Current(IReadOnlyList<PresetEntry> entries)
     {
-        string id = Held?.Invoke() is { Length: > 0 } held ? held : Loaded.GetValueOrDefault(slot, "");
+        string id = Holds;
         return entries.FirstOrDefault(e => id.Length > 0 ? e.Id == id : e.Origin == PresetOrigin.Init);
     }
 

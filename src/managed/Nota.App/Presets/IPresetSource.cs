@@ -23,6 +23,9 @@ internal interface IPresetSource
     /// <summary>The loaded preset's name; "" is Init.</summary>
     string Title { get; }
 
+    /// <summary>Tells one loaded preset from another. An open panel asks again and again: no reading of files.</summary>
+    string Holds => Title;
+
     /// <summary>The sound has changed since the preset was loaded.</summary>
     bool IsModified { get; }
 

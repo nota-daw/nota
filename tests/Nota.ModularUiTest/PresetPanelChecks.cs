@@ -167,7 +167,10 @@ internal static class PresetPanelChecks
         devices.SetPluginParameter(-1, 2, 0.77f);
         check(user.Store.Save(track, PresetSurfaceKind.Instrument, -1, "My tine", folder), "P5 a preset is saved");
         Click(Field());
-        check(Field().GetVisualDescendants().OfType<TextBlock>().First().Text == second + " *", "P5 a changed sound is starred in the field");
+        // The field looks for a change every few ticks of its timer, however slow the machine.
+        bool Starred() => Field().GetVisualDescendants().OfType<TextBlock>().First().Text == second + " *";
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); !Starred() && wait.ElapsedMilliseconds < 5000;) pump();
+        check(Starred(), "P5 a changed sound is starred in the field");
         Click(Row(second));
         check(Button("Back")?.Text == Loc.F("device.presets.back_to", second + " *"), $"P5 loading the same preset again offers the changes back ({Button("Back")?.Text})");
         Click(Button("Back")!);
@@ -271,7 +274,7 @@ internal static class PresetPanelChecks
         string kept = pick.Entry.Name;
         Click(own.View!.GetVisualDescendants().OfType<PresetRow>().Where(r => r.Entry.Origin == PresetOrigin.Factory).ElementAt(2));
         engine.History.Undo();
-        typeof(DeviceWindow).GetMethod("Tick", Flags)!.Invoke(popout, []);
+        for (int i = 0; i < 6; i++) typeof(DeviceWindow).GetMethod("Tick", Flags)!.Invoke(popout, []);
         pump();
         check(own.View!.GetVisualDescendants().OfType<PresetRow>().Single(r => r.IsCurrent).Entry.Name == kept, "P9 the mark in a device window follows an undo");
         popout.Close(); pump();
@@ -408,6 +411,15 @@ internal static class PresetPanelChecks
         var back = (PanelButton)typeof(PresetPanelView).GetField("_back", Flags)!.GetValue(again)!;
         check(back.IsVisible && !Values().SequenceEqual(values), "R loading the same preset again in a chain offers Back");
 
+        // What an open panel asks again and again reads no files.
+        var files = new CountingLibrary();
+        IPresetSource asked = new ChainPresets("check:1", entries, () => true, _ => "", _ => { }, () => { },
+            new UserPresets(files, user.Store, App.Services!.GetRequiredService<IBrowserLibrary>(), App.Services!.GetRequiredService<ISettingsService>()),
+            new PresetTarget(PresetSurfaceKind.Instrument, volt), _ => "");
+        asked.Apply(new PresetEntry("saved.notapreset", "Saved", "", PresetOrigin.User));
+        string holds = asked.Holds;
+        check(holds == "saved.notapreset" && files.Reads == 0 && asked.Title == "" && files.Reads > 0, $"R following a loaded preset reads no files ({holds}, {files.Reads})");
+
         // An effect in a chain, through the window's own presets.
         int added = rackTrack.Rack.AddChainDevice(0, 0);
         var context = new DeviceCardContext(rackTrack.Id, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { }, () => 0, _ => { },
@@ -423,5 +435,11 @@ internal static class PresetPanelChecks
         effectPresets.Restore(untouched);
         check(effect.IsAvailable && !tried.SequenceEqual(clean) && Effect().SequenceEqual(clean), $"R Back restores an effect in a chain ({added}, {effect.IsAvailable})");
         engine.Tracks.Remove(rackTrack);
+    }
+
+    private sealed class CountingLibrary : IPresetLibrary
+    {
+        public int Reads { get; private set; }
+        public IReadOnlyList<PresetInfo> List(string folder) { Reads++; return []; }
     }
 }
