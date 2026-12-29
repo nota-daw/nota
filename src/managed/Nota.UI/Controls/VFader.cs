@@ -47,7 +47,7 @@ public sealed class VFader : Fader
     /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!_grab.Take(e, () => Set(_startV))) return;
+        if (ResetBy(e) || !_grab.Take(e, () => Set(_startV))) return;
         _startY = e.GetPosition(this).Y; _startV = _value;
         Begin();
     }

@@ -321,6 +321,41 @@ Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.C
     Check(range.Low == 20 && Math.Abs(range.High - 120) < 1e-9 && string.Join(' ', bracket).EndsWith("start moved end", StringComparison.Ordinal),
         $"a range without a label goes back to its default ({range.Low}–{range.High}, {string.Join(' ', bracket)})");
 
+    var stuck = new List<string>();
+    foreach (var kind in kinds.Where(t => t != typeof(DragNumber)))
+    {
+        var bare = (ValueControl)Activator.CreateInstance(kind)!;
+        (bare.Width, bare.Height) = (60, 60);
+        (bare.Value, bare.Default) = (0.75, 0.25);
+        Place(bare);
+        var order = new List<string>();
+        bare.ChangeStarted += (_, _) => order.Add("start");
+        bare.ValueChanged += _ => order.Add("value");
+        bare.ChangeCompleted += (_, _) => order.Add("end");
+        Twice(bare, kind == typeof(PanBar) ? 8 : 30);
+        if (Math.Abs(bare.Value - 0.25) > 1e-9 || !string.Join(' ', order).EndsWith("start value end", StringComparison.Ordinal))
+            stuck.Add($"{kind.Name} ({bare.Value}, {string.Join(' ', order)})");
+    }
+    Check(stuck.Count == 0, stuck.Count == 0 ? "a value control without a label goes back to its default" : "no reset without a label: " + string.Join("; ", stuck));
+
+    var travel = new List<string>();
+    foreach (Fader fader in new Fader[] { new VFader { Width = 30, Height = 114 }, new MiniFader { Width = 100 } })
+    {
+        (fader.Volume, fader.Minimum, fader.Maximum, fader.Value) = (true, 0.1, 1, 1);
+        Place(fader);
+        // Both have 100 px of travel: half of it is still above the lowest gain, all of it is not.
+        bool tall = fader is VFader;
+        Drag(fader, tall ? 0 : -50, tall ? 50 : 0);
+        double half = fader.Value;
+        Drag(fader, tall ? 0 : -45, tall ? 45 : 0);
+        double low = fader.Value;
+        Drag(fader, tall ? 0 : -20, tall ? 20 : 0);
+        double middle = Math.Pow((1 + Math.Cbrt(0.1)) / 2, 3);
+        if (Math.Abs(half - middle) > 1e-6 || low <= 0.1 || Math.Abs(fader.Value - 0.1) > 1e-9)
+            travel.Add($"{fader.GetType().Name} ({half:0.###}, {low:0.###}, {fader.Value:0.###})");
+    }
+    Check(travel.Count == 0, travel.Count == 0 ? "a volume fader uses all of its travel, also from a gain above silence" : "travel lost: " + string.Join("; ", travel));
+
     var number = Place(new DragNumber { Label = "Depth", Value = 12, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
     double saved = double.NaN;
     number.ChangeStarted += (_, _) => saved = number.Value;

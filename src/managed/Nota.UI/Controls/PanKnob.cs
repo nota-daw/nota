@@ -46,7 +46,7 @@ public sealed class PanKnob : ValueControl
     /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!_grab.Take(e, () => Set(_startPan))) return;
+        if (ResetBy(e) || !_grab.Take(e, () => Set(_startPan))) return;
         _startY = e.GetPosition(this).Y; _startPan = _value;
         Begin();
     }

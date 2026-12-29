@@ -207,6 +207,16 @@ public abstract class ValueControl : Control
 
     // ---- the pointer ------------------------------------------------------------------------
 
+    /// <summary>Whether a press was a double-click or an Alt-click that restored the default. A ValueEntry takes
+    /// those first; this is for a control without one.</summary>
+    private protected bool ResetBy(PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || double.IsNaN(_default)
+            || (e.ClickCount != 2 && (e.KeyModifiers & KeyModifiers.Alt) == 0)) return false;
+        InOne(() => SetByHand(_default));
+        return e.Handled = true;
+    }
+
     /// <inheritdoc/>
     protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();   // ValueEntry opens the menu
 
