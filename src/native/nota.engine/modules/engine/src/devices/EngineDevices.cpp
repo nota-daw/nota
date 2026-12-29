@@ -248,7 +248,7 @@ void DeviceOps::pushInstrumentEdit(int32_t trackId, int32_t deviceIndex, int32_t
     rt_.redoStack_.clear();
     // Inside an open undo group (a whole pattern written step by step), the edits of one
     // instrument fold into the group's entry for it: the first `before`, the latest `after`.
-    // So a long run of actions is one entry and can't push the group's start out of the history.
+    // So a long run of actions keeps two states, not two for each.
     if (rt_.undoGroupDepth_ > 0 && rt_.undoStack_.size() > rt_.undoGroupBase_) {
         for (auto it = rt_.undoStack_.begin() + static_cast<std::ptrdiff_t>(rt_.undoGroupBase_);
             it != rt_.undoStack_.end(); ++it)
@@ -262,10 +262,7 @@ void DeviceOps::pushInstrumentEdit(int32_t trackId, int32_t deviceIndex, int32_t
     rt_.noteStates_.push_back(std::move(after));
     const auto at = static_cast<float>(rt_.noteStates_.size() - 2);
     rt_.undoStack_.push_back({nullptr, {MixChange{kind, trackId, at, at + 1.0f, deviceIndex, chain}}});
-    if (rt_.undoStack_.size() > EngineRuntime::kMaxUndoDepth) {
-        rt_.undoStack_.erase(rt_.undoStack_.begin());
-        if (rt_.undoGroupDepth_ > 0 && rt_.undoGroupBase_ > 0) --rt_.undoGroupBase_;
-    }
+    rt_.limitUndoHistory();
     compactNoteStates();
 }
 

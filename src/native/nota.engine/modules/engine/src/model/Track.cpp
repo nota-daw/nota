@@ -128,6 +128,12 @@ const AudioClip* audioClipRef(const Track& t, int32_t clipIndex) {
     return s.hasClip && s.audio.sample ? &s.audio : nullptr;
 }
 
+uint32_t nextSlotContentId() {
+    static uint32_t last = 0;
+    if (++last == 0) ++last; // 0 means "not numbered"
+    return last;
+}
+
 AudioClip* audioClipWrite(Track& t, int32_t clipIndex) {
     if (t.type() != TrackType::Audio) return nullptr;
     if (clipIndex >= 0) {

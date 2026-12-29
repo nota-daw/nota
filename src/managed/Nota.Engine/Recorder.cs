@@ -31,6 +31,7 @@ public sealed class Recorder
     /// next launch quantum while the other slots continue playing.</summary>
     public TakeRetryResult RetryTake() => (TakeRetryResult)NativeMethods.RetryTake(_engine.Handle);
 
+    /// <summary>Record into a Session slot. <see cref="StartStatus"/> tells whether it started.</summary>
     public void RecordSlot(Track track, int scene)
     {
         ArgumentNullException.ThrowIfNull(track);
@@ -154,6 +155,14 @@ public sealed class Recorder
 /// Its start is in timeline beats for Arrangement or slot-local beats for Session.</summary>
 public readonly record struct RecordHeldNote(int Pitch, int Source, double StartBeat, float Velocity);
 
-public enum RecordingStartStatus { Started = 0, NoArmedTrack = 1, AudioInputFailed = 2, SessionPerformance = 3 }
+public enum RecordingStartStatus
+{
+    Started = 0,
+    NoArmedTrack = 1,
+    AudioInputFailed = 2,
+    SessionPerformance = 3,
+    /// <summary>A Session audio slot can't record while an Arrangement audio take runs; that take goes on.</summary>
+    ArrangementTakeRunning = 4,
+}
 public enum RecordingSkipReason { InputUnavailable = 1, TooMany = 2, SwitchedOff = 3, MixedSources = 4 }
 public enum TakeRetryResult { Failed = -1, None = 0, Arrangement = 1, Session = 2 }

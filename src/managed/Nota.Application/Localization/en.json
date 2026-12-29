@@ -6287,6 +6287,7 @@
     "session.pasted_clip_from_the_arrangement": "Pasted clip from the arrangement",
     "session.pasted_clips_from_the_arrangement": "Pasted {0} clips from the arrangement",
     "session.record_here": "Record here",
+    "session.record_refused_arrangement_take": "Can't record into this slot while the Arrangement records audio.",
     "session.recording": "Recording",
     "session.scene": "Scene {0}",
     "session.stop_every_session_clip": "Stop every session clip",
