@@ -26,6 +26,9 @@ internal interface IPresetSource
     /// <summary>The sound has changed since the preset was loaded.</summary>
     bool IsModified { get; }
 
+    /// <summary>Whether <see cref="IsModified"/> can tell. A device in a rack chain does not know.</summary>
+    bool TracksChanges => true;
+
     /// <summary>The device's own presets, Init included: what the ‹ › arrows walk.</summary>
     IReadOnlyList<PresetEntry> Listed { get; }
 

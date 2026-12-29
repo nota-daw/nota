@@ -193,6 +193,7 @@ public static class ShortcutLayout
         [
             F("↑   ↓", Loc.T("keys.fixed.preset_step_action")),
             F("Return", Loc.T("keys.fixed.preset_return_action")),
+            F(Loc.T("keys.fixed.preset_star"), Loc.T("keys.fixed.preset_star_action")),
             F("Esc", Loc.T("keys.fixed.preset_esc_action")),
             F(Loc.T("keys.fixed.preset_double_click"), Loc.T("keys.fixed.preset_double_click_action")),
         ]));

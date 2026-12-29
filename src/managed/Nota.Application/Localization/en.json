@@ -3792,6 +3792,8 @@
     "keys.fixed.preset_double_click_action": "Load it and close",
     "keys.fixed.preset_esc_action": "Clear the search, then close",
     "keys.fixed.preset_return_action": "Load the first match of a search and close",
+    "keys.fixed.preset_star": "Tab to a star, then ↑   ↓",
+    "keys.fixed.preset_star_action": "Move between stars without loading · Space adds or removes a favorite",
     "keys.fixed.preset_step_action": "Load the next or previous preset",
     "keys.group.pattern": "Pattern",
     "keys.group.preset_panel": "Preset panel",

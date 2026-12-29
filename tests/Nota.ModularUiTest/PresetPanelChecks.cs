@@ -195,6 +195,19 @@ internal static class PresetPanelChecks
         check(!panel.IsOpen, "P6 Esc closes");
         engine.Transport.Stop();
 
+        Click(Field());
+        var loaded = Rows().First(r => r.IsCurrent);
+        string sound = Name();
+        loaded.FocusStar();
+        Key(PhysicalKey.ArrowDown);
+        var next = Rows().Single(r => r.StarHasKeyboard);
+        bool was = user.IsFavorite(next.Entry.FavoriteKey);
+        Key(PhysicalKey.Space);
+        check(next != loaded && Name() == sound && user.IsFavorite(next.Entry.FavoriteKey) != was && next.StarHasKeyboard, $"P6 the keyboard stars another preset without loading it ({next.Entry.Name})");
+        Key(PhysicalKey.Space);
+        Key(PhysicalKey.Escape);
+        check(!panel.IsOpen, "P6 and Esc still closes");
+
         // ---- a handful of presets: the list alone, on an effect, with 100 saved ones after that
         int strata = Enumerable.Range(0, 60).First(k => PresetEntry.Factory(App.Services.GetRequiredService<IFactoryPresets>(), PresetSurfaceKind.Effect, k)
             .Count(e => e.Origin == PresetOrigin.Factory) is > 2 and <= 12);
@@ -255,6 +268,12 @@ internal static class PresetPanelChecks
         var pick = own.View!.GetVisualDescendants().OfType<PresetRow>().Where(r => r.Entry.Origin == PresetOrigin.Factory).ElementAt(1);
         Click(pick);
         check(own.IsOpen && PresetEdit.Name(track, PresetSurfaceKind.Effect, 0) == pick.Entry.Name && pick.IsCurrent, "P9 and it stays there over the rebuilt window");
+        string kept = pick.Entry.Name;
+        Click(own.View!.GetVisualDescendants().OfType<PresetRow>().Where(r => r.Entry.Origin == PresetOrigin.Factory).ElementAt(2));
+        engine.History.Undo();
+        typeof(DeviceWindow).GetMethod("Tick", Flags)!.Invoke(popout, []);
+        pump();
+        check(own.View!.GetVisualDescendants().OfType<PresetRow>().Single(r => r.IsCurrent).Entry.Name == kept, "P9 the mark in a device window follows an undo");
         popout.Close(); pump();
         devices.RemoveAudioEffect(0);
 
@@ -368,7 +387,7 @@ internal static class PresetPanelChecks
         string slot = "check:0";
         IPresetSource inChain = new ChainPresets(slot, entries, () => target.IsAvailable,
             id => services.Factory.ApplyRackInstrumentInPlace(instrument, engine.History, services.Samples, id), _ => { }, () => { }, user)
-        { Sound = () => new ParameterSnapshot(target, engine.History, ChainPresets.LoadedIn(slot), i => !InstrumentView.IsViewParam(instrument.GetParameterId(i))) };
+        { Sound = () => new ParameterSnapshot(target, ChainPresets.LoadedIn(slot), i => !InstrumentView.IsViewParam(instrument.GetParameterId(i)), values => instrument.Edit().WriteParameters(values)) };
         float[] Values() => [.. Enumerable.Range(0, target.ParameterCount).Select(i => target.TryGetParameter(i, out float v) ? v : -1)];
         target.TrySetParameter(1, 0.42f);
         var values = Values();
@@ -377,6 +396,32 @@ internal static class PresetPanelChecks
         bool moved = !Values().SequenceEqual(values);
         inChain.Restore(sound);
         check(moved && Values().SequenceEqual(values) && inChain.Title == "", $"R Back in a rack chain restores every parameter ({inChain.Title})");
+        engine.History.Undo();
+        check(target.IsAvailable && !Values().SequenceEqual(values), "R and is one undo step");
+
+        // A preset loaded again over changes a chain cannot report: Back has to offer them.
+        inChain.Apply(entries.Last(e => e.Origin == PresetOrigin.Factory));
+        target.TrySetParameter(1, 0.31f);
+        values = Values();
+        var again = new PresetPanelView(inChain, () => { }, _ => { });
+        typeof(PresetPanelView).GetMethod("Pick", Flags)!.Invoke(again, [entries.Last(e => e.Origin == PresetOrigin.Factory)]);
+        var back = (PanelButton)typeof(PresetPanelView).GetField("_back", Flags)!.GetValue(again)!;
+        check(back.IsVisible && !Values().SequenceEqual(values), "R loading the same preset again in a chain offers Back");
+
+        // An effect in a chain, through the window's own presets.
+        int added = rackTrack.Rack.AddChainDevice(0, 0);
+        var context = new DeviceCardContext(rackTrack.Id, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { }, () => 0, _ => { },
+            _ => { }, () => { }, () => { }, _ => { }, () => { }, services.Factory, targetTrack: rackTrack, tracks: engine.Tracks, mixer: engine.Mixer, history: engine.History, samples: services.Samples, userPresets: user);
+        var effect = rackTrack.Rack.GetChainDeviceTarget(0, 0)!;
+        var effectPresets = (IPresetSource)typeof(RackCardView).GetMethod("DevicePresets", Flags)!.Invoke(new RackCardView(context),
+            [new InstrumentRackAccess(rackTrack.Rack), 0, 0, 0, effect])!;
+        float[] Effect() { var t = rackTrack.Rack.GetChainDeviceTarget(0, 0)!; return [.. Enumerable.Range(0, t.ParameterCount).Select(i => t.TryGetParameter(i, out float v) ? v : -1)]; }
+        var clean = Effect();
+        var untouched = effectPresets.Snapshot()!;
+        effectPresets.Apply(effectPresets.Listed.Last());
+        var tried = Effect();
+        effectPresets.Restore(untouched);
+        check(effect.IsAvailable && !tried.SequenceEqual(clean) && Effect().SequenceEqual(clean), $"R Back restores an effect in a chain ({added}, {effect.IsAvailable})");
         engine.Tracks.Remove(rackTrack);
     }
 }

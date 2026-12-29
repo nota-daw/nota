@@ -24,6 +24,7 @@ internal sealed class PresetPanel
     private Popup? _popup;
     private IPresetSource? _source;
     private (string Slot, Action<bool> Paint)? _field;
+    private (string Title, bool Modified) _shown;
 
     /// <param name="host">The view that stays while its headers are rebuilt.</param>
     public PresetPanel(Control host)
@@ -73,7 +74,16 @@ internal sealed class PresetPanel
         if (!IsOpen || _source is not { } source) return;
         if (!source.IsAvailable) { Close(); return; }
         source.Refresh();
+        _shown = (source.Title, source.IsModified);
         View?.Sync();
+    }
+
+    /// <summary>For a window that is not rebuilt after an undo: <see cref="Sync"/> once the preset is another.</summary>
+    public void Follow()
+    {
+        if (!IsOpen || _source is not { } source) return;
+        source.Refresh();
+        if (!source.IsAvailable || _shown != (source.Title, source.IsModified)) Sync();
     }
 
     public void Close() => _popup?.Close();

@@ -132,6 +132,7 @@ internal sealed class DeviceWindow : NotaWindow
     {
         if (!VisibleViews.Has(this)) return;   // minimized: nobody sees the graphs (#55)
         _live.Tick();
+        _presetPanel.Follow();
         SyncBypass();
         SyncStatus();
     }

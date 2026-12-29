@@ -292,6 +292,9 @@ internal sealed class PresetPanelView : Border
     {
         var current = _source.Current(_list.All);
         foreach (var row in _shown) row.IsCurrent = row.Entry == current;
+        // Tab reaches one star, not two hundred: the loaded preset's, or else the first.
+        var stop = _shown.Find(r => r is { IsCurrent: true, CanStar: true }) ?? _shown.Find(r => r.CanStar);
+        foreach (var row in _shown) row.TabsToStar = row == stop;
         if (!_tried) { _back.IsVisible = false; _footer.IsVisible = _source.Save is not null; }
     }
 
@@ -299,7 +302,8 @@ internal sealed class PresetPanelView : Border
     {
         if (!_tried) { _start = _source.Snapshot(); _tried = true; }
         // The starting preset loaded again: its name is the same, the changes made to it are gone.
-        bool again = entry == _source.Current(_list.All) && entry == _startEntry && !_startModified && _startTitle.Length == 0;
+        bool again = entry == _source.Current(_list.All) && entry == _startEntry
+            && !_startModified && (_startTitle.Length == 0 || !_source.TracksChanges);
         if (_source.Apply(entry) && again) _startReloaded = true;
         Sync();
         TakeKeyboard();
@@ -307,6 +311,7 @@ internal sealed class PresetPanelView : Border
 
     private void Star(PresetEntry entry)
     {
+        bool byKey = _shown.Exists(r => r.StarHasKeyboard);
         _source.User?.ToggleFavorite(entry.FavoriteKey);
         if (_view == PresetView.Favorites && Search.Length == 0)
         {
@@ -318,6 +323,7 @@ internal sealed class PresetPanelView : Border
         {
             foreach (var row in _shown) row.IsFavorite = _list.IsFavorite(row.Entry);
             FillCategories(Search);
+            if (byKey) return;   // on to the next star
         }
         TakeKeyboard();
     }
@@ -350,6 +356,9 @@ internal sealed class PresetPanelView : Border
         if (e.KeyModifiers != KeyModifiers.None) return;
         switch (e.Key)
         {
+            case Key.Down or Key.Up when _shown.Find(r => r.StarHasKeyboard) is { } from:
+                StepStar(from, e.Key == Key.Down ? 1 : -1);
+                break;
             case Key.Down or Key.Up:
                 var rows = _shown.Select(r => r.Entry).ToArray();
                 if (PresetList.Next(rows, _source.Current(rows), e.Key == Key.Down ? 1 : -1) is { } next) Pick(next);
@@ -371,6 +380,15 @@ internal sealed class PresetPanelView : Border
             default: return;
         }
         e.Handled = true;
+    }
+
+    // From star to star, so a preset can be kept without loading it.
+    private void StepStar(PresetRow from, int direction)
+    {
+        var rows = _shown.FindAll(r => r.CanStar);
+        var to = rows[(rows.IndexOf(from) + direction + rows.Count) % rows.Count];
+        to.BringIntoView();
+        to.FocusStar();
     }
 
     // The panel hangs off the device view, whose keys act on the selected device: Delete here must
@@ -415,6 +433,8 @@ internal sealed class PresetRow : Border
             PanelKeys.Bind(_star, "", () => Starred?.Invoke(Entry));
             _star.PointerEntered += (_, _) => Paint();
             _star.PointerExited += (_, _) => Paint();
+            _star.GotFocus += (_, _) => Paint();
+            _star.LostFocus += (_, _) => Paint();
             Grid.SetColumn(_star, 2);
             grid.Children.Add(_star);
         }
@@ -432,6 +452,10 @@ internal sealed class PresetRow : Border
     }
 
     public PresetEntry Entry { get; }
+    public bool CanStar => _star is not null;
+    public bool TabsToStar { set { if (_star is not null) _star.IsTabStop = value; } }
+    public bool StarHasKeyboard => _star is { IsFocused: true } && _star.Classes.Contains(":focus-visible");
+    public void FocusStar() => _star?.Focus(NavigationMethod.Directional);
     public event Action<PresetEntry>? Picked, Starred;
     public event Action? Closed;
 
@@ -446,9 +470,8 @@ internal sealed class PresetRow : Border
         _from.Foreground = _current ? NotaPalette.PickedInk : NotaPalette.TextTertiary;
         if (_star is null || _glyph is null) return;
         _glyph.Kind = _favorite ? GlyphKind.StarFilled : GlyphKind.Star;
-        _glyph.Foreground = _star.IsPointerOver ? NotaPalette.TextPrimary : _favorite ? NotaPalette.PickedInk
+        _glyph.Foreground = _star.IsPointerOver || StarHasKeyboard ? NotaPalette.TextPrimary : _favorite ? NotaPalette.PickedInk
             : _current || IsPointerOver ? NotaPalette.TextTertiary : Brushes.Transparent;
-        _star.IsTabStop = _current;   // Tab reaches the star of the loaded preset, not two hundred of them
         string tip = _favorite ? Loc.T("browser.remove_from_favorites") : Loc.T("browser.add_to_favorites");
         ToolTip.SetTip(_star, tip);
         AutomationProperties.SetName(_star, tip + ": " + Entry.Name);

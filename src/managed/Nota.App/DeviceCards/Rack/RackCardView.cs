@@ -379,13 +379,13 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
     // chain + device + kind) so the header remembers the last preset applied. Applying one re-fills the
     // window (so every control shows the new values) and nudges the rack's inline faders.
     private ChainPresets SlotPresets(string key, IReadOnlyList<PresetEntry> items, Func<DeviceEditTarget?> target, PresetTarget made,
-        Func<string, string> apply, Func<string, string> applyFile, Func<string>? held = null, Func<int, bool>? isSound = null)
+        Func<string, string> apply, Func<string, string> applyFile, Func<string>? held = null, Func<int, bool>? isSound = null, Action<(int Index, float Value)[]>? write = null)
         => new(key, items, () => target() is { IsAvailable: true }, apply, _ctx.Status,
             applied: _ctx.InvokeRackParamRefreshers, _ctx.UserPresets, made, applyFile)
         {
             Held = held,
-            Sound = isSound is null ? null : () => target() is { IsAvailable: true } now && _ctx.History is { } history
-                ? new ParameterSnapshot(now, history, ChainPresets.LoadedIn(key), isSound) : null,
+            Sound = isSound is null || write is null ? null : () => target() is { IsAvailable: true } now
+                ? new ParameterSnapshot(now, ChainPresets.LoadedIn(key), isSound, write) : null,
         };
 
     // Instruments whose presets carry more than parameters: a sample, a program, a pattern.
@@ -410,7 +410,8 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         {
             var items = PresetEntry.Factory(factory, PresetSurfaceKind.Instrument, ik).ToList();
             return items.Count == 0 ? null : SlotPresets(key, items, () => Now().Target, made, ApplyFactory, ApplyFile,
-                isSound: IsParameterOnly(ik) ? i => !InstrumentView.IsViewParam(Now().GetParameterId(i)) : null);
+                isSound: IsParameterOnly(ik) ? i => !InstrumentView.IsViewParam(Now().GetParameterId(i)) : null,
+                write: values => Now().Edit().WriteParameters(values));
         }
 
         string Init()
@@ -436,7 +437,9 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         return items.Count == 0 ? null : SlotPresets($"{a.GetType().Name}:{T}:{a.AutomationDeviceIndex}:{sc}:{d}:d{kind}", items, () => target,
             new PresetTarget(PresetSurfaceKind.Effect, kind), id => factory.ApplyRackEffectInPlace(target, id),
             path => _ctx.UserPresets?.Store.ApplyRackEffectFileInPlace(target, path) ?? "",
-            isSound: kind == FusionKind ? null : i => ((DeviceParamFlags)effect.GetParameterFlags(i) & notSound) == 0);
+            isSound: kind == FusionKind ? null : i => ((DeviceParamFlags)effect.GetParameterFlags(i) & notSound) == 0,
+            // No undo step: the engine keeps no history of an effect inside a chain, its knobs included.
+            write: values => { foreach (var (index, value) in values) target.TrySetParameter(index, value); });
     }
 
     // The local tick drives the editor's graphs and parameter controls. RequestRebuild

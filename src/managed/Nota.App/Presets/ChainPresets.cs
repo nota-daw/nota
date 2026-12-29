@@ -29,6 +29,7 @@ internal sealed class ChainPresets(string slot, IReadOnlyList<PresetEntry> liste
     public UserPresets? User => user;
     public Action? Save => null;
     public bool IsModified => false;
+    public bool TracksChanges => false;
 
     /// <summary>Shows the new values in the window that has these presets.</summary>
     public Action? Refill { get; set; }
@@ -81,12 +82,13 @@ internal sealed class ChainPresets(string slot, IReadOnlyList<PresetEntry> liste
 internal sealed class ParameterSnapshot : IDeviceSnapshot
 {
     private readonly DeviceEditTarget _target;
-    private readonly EditHistory _history;
+    private readonly Action<(int Index, float Value)[]> _write;
     private readonly (int Index, float Value)[] _values;
 
-    public ParameterSnapshot(DeviceEditTarget target, EditHistory history, string presetId, Func<int, bool> isSound)
+    /// <param name="write">Sets the values, as one undo step where the device has a history.</param>
+    public ParameterSnapshot(DeviceEditTarget target, string presetId, Func<int, bool> isSound, Action<(int Index, float Value)[]> write)
     {
-        (_target, _history, PresetId) = (target, history, presetId);
+        (_target, _write, PresetId) = (target, write, presetId);
         _values = Enumerable.Range(0, target.ParameterCount).Where(isSound)
             .Select(i => (i, target.TryGetParameter(i, out float value) ? value : 0f)).ToArray();
     }
@@ -98,9 +100,7 @@ internal sealed class ParameterSnapshot : IDeviceSnapshot
 
     public string Restore()
     {
-        _history.BeginGroup();
-        try { foreach (var (index, value) in _values) _target.TrySetParameter(index, value); }
-        finally { _history.EndGroup(); }
+        _write(_values);
         return "";
     }
 }
