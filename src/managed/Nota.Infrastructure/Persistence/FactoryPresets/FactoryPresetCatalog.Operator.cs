@@ -80,7 +80,7 @@ public sealed partial class FactoryPresetCatalog
 
         Section("Percussion");
         Pre("Amapiano Log Drum",  perc + "mono 1 algo .2 acoarse .0667 alevel .5 adec .12 bcoarse .1333 blevel .25 bdec .15 ccoarse 0 clevel .55 cdec .25 dcoarse 0 dlevel 1 ddec .48 drel .3 glide .25 volume .95");
-        Pre("FM Snap",            perc + "algo .4 acoarse .9333 alevel .8 adec .1 bcoarse .7333 bfine .7 blevel .7 bdec .12 ccoarse .4667 clevel .7 cdec .1 dcoarse .2 dlevel 1 ddec .16 drel .1 feedback .9 volume .75");
+        Pre("Rubber Snap",            perc + "algo .4 acoarse .9333 alevel .8 adec .1 bcoarse .7333 bfine .7 blevel .7 bdec .12 ccoarse .4667 clevel .7 cdec .1 dcoarse .2 dlevel 1 ddec .16 drel .1 feedback .9 volume .75");
         Pre("Tuned Tom Rack",     perc + "algo .4 acoarse 0 alevel .3 adec .1 bcoarse .1333 bfine .7 blevel .2 bdec .1 ccoarse 0 clevel .45 cdec .15 dcoarse 0 dlevel 1 ddec .38 drel .25 volume .95");
         Pre("Metal Hat",          perc + "algo .1 acoarse 1 afine .8 alevel .9 adec .3 bcoarse .7333 bfine .3 blevel .8 bdec .3 ccoarse .8 cfine .7 clevel .9 cdec .3 dcoarse .4667 dlevel .7 ddec .18 drel .12 feedback 1 filtype 1 filfreq .8 volume .8");
         Pre("Clave Code",         perc + "algo .5 acoarse .1333 alevel .2 adec .05 bcoarse .2667 blevel .5 bdec .12 ccoarse .3333 clevel .3 cdec .06 dcoarse .1333 dlevel .8 ddec .14 drel .1");

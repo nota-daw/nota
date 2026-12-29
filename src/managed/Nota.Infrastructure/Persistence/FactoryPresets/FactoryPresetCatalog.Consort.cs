@@ -72,7 +72,7 @@ public sealed partial class FactoryPresetCatalog
         Pre("Sleepwalk Sequence",  Seq(seq + pad + echo + "seqrate .2 cutoff .45 fenvamt .6 volume .56", "ntn.nttn.nt.nnt.", 0, 0, 7, 0, 3, 3, 3, 10, 0, 12, 12, 0, 5, 3, 3, 0));
         Pre("Minimal Pulse Code",  Seq(mono + seq + pluck + solo + "o1wave 0 o1oct .5 mix1 1 cutoff .4 reso .7 kbdtrk 1 fenvamt .6 fdecay .15 adecay .3 dlymix .3 volume 1", "n..n..n...n.n...", 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 19, 0, 7, 0, 0, 0));
         Pre("Berlin Ostinato",     Seq(mono + seq + echo + "o2oct .25 mix3 0 mix4 0 cutoff .42 reso .4 fenvamt .65 fdecay .35 adecay .4 asustain .1 lforate .1 lfocut .7 volume .62", "nnnnnnnnnnnnnnnn", 0, 0, 12, 0, 7, 0, 12, 10, 0, 0, 12, 0, 7, 0, 3, 5));
-        Pre("Random Voltage Garden", Cable(arp + echo + poly + pluck + "seqorder 1 arpoct .5 lfowave .8 lfosync 1 lforate .846 cutoff .5 reso .5 fenvamt .6 fdecay .3 adecay .4 volume .68", 1, 1, 10, .5f, 2, 1, 18, .5f));
+        Pre("Untended Patch Garden", Cable(arp + echo + poly + pluck + "seqorder 1 arpoct .5 lfowave .8 lfosync 1 lforate .846 cutoff .5 reso .5 fenvamt .6 fdecay .3 adecay .4 volume .68", 1, 1, 10, .5f, 2, 1, 18, .5f));
         Pre("Drill Slide Line",    Seq(mono + "seqmode .5 seqrate .4 " + solo + "o1oct 0 o1wave 0 mix1 1 mixdrive 1 glide .55 cutoff .5 fenvamt .55 adecay .6 asustain .6 volume .85", "nt.nn.tt.nr.nt.n", 0, 0, 0, 0, 7, 0, 12, 12, 0, -2, 0, 0, 3, 3, 0, 1));
         Pre("Jungle Bass Roll",    Seq(mono + seq + "o1oct .25 o2oct 0 o2freq .54 mix3 0 mix4 0 cutoff .38 reso .3 fenvamt .6 fdecay .45 fsustain .3 adecay .5 asustain .6 arelease .15 volume .64", "ntn..nntnr.nntt.", 0, 0, 0, 0, 0, 3, 5, 5, 0, 0, 0, -2, 7, 7, 7, 0));
 

@@ -95,13 +95,13 @@ public sealed partial class FactoryPresetCatalog
         Vel("Break Exaggerator",     mode: 1, drive: 3.2f, lo: 5);
         Vel("Whisper Compand",       mode: 1, drive: 1.4f, lo: 5, hi: 55);
         Section("Fixed");
-        Vel("Acid Flat 80",          mode: 2, value: 80);
+        Vel("Squelch Flat 80",          mode: 2, value: 80);
         Vel("Minimal 72 ±3",         mode: 2, value: 72, rnd: 3);
         Vel("909 Hats Loose",        mode: 2, value: 88, rnd: 24, dir: 2);
         Section("Ranges & Layers");
         Vel("Middle Layer",          lo: 61, hi: 89);
         Vel("Behind The Curtain",    drive: 0.5f, lo: 5, hi: 48, rnd: 4);
-        Vel("Texture Under 40",      drive: 0.7f, lo: 3, hi: 40, rnd: 5);
+        Vel("Texture Below 40",      drive: 0.7f, lo: 3, hi: 40, rnd: 5);
 
         Section("Drums & Groove");
         Rnd("Broken Beat Hands",     chance: 0.7f, vel: 0.45f, time: 0.35f, skip: 0.08f, dist: 1);

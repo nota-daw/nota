@@ -28,6 +28,7 @@ internal static class FactoryPresetTests
         var refused = new List<string>();
         var unknown = new List<string>();
         var outside = new List<string>();
+        var block = new float[128];
         foreach (var device in all.GroupBy(p => (p.IsInstrument, p.IsMidiEffect, p.BuiltinKind)))
         {
             using var engine = new Nota.Engine.Engine();
@@ -51,6 +52,8 @@ internal static class FactoryPresetTests
                 while (host.Devices.AudioEffectCount > 0 && host.Devices.RemoveAudioEffect(0)) { }
                 while (host.Devices.MidiEffectCount > 0 && host.Devices.RemoveMidiEffect(0)) { }
                 engine.History.Clear();   // the undo steps keep what was removed
+                engine.RenderOffline(block, 64, sampleRate: null);   // the engine lets go of replaced graphs only
+                engine.RenderOffline(block, 64, sampleRate: null);   // after renders have moved past them
             }
         }
         yield return (refused.Count == 0, $"every factory preset applies cleanly ({instruments} instrument, {effects} effect{List(refused)})");

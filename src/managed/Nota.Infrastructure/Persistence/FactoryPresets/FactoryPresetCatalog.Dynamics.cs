@@ -27,7 +27,7 @@ public sealed partial class FactoryPresetCatalog
         Section("Instruments");
         Eq8("Reese Split",          B(1, HP, 32, 0, 0.71f, S24), B(2, HP, 140, 0, 0.71f, S24, SD), B(4, BL, 320, -3, 1.2f), B(5, BL, 1400, 3, 1, ch: SD));
         Eq8("Supersaw Seat",        B(1, HP, 180, 0, 0.71f, S24), B(3, BL, 420, -3, 1), B(5, BL, 2800, -2, 1.4f, ch: M), B(7, HS, 8500, 3, 0.71f, ch: SD));
-        Eq8("Rhodes Under Vocal",   B(1, HP, 110, 0, 0.71f), B(3, BL, 260, -2.5f, 1), B(5, BL, 2400, -4, 1, ch: M), B(6, BL, 2400, 1.5f, 1, ch: SD));
+        Eq8("Keys Behind Vocal",   B(1, HP, 110, 0, 0.71f), B(3, BL, 260, -2.5f, 1), B(5, BL, 2400, -4, 1, ch: M), B(6, BL, 2400, 1.5f, 1, ch: SD));
         Eq8("Resampled Bass Comb",  B(2, BL, 210, 7, 6), B(3, BL, 470, -9, 5), B(4, BL, 840, 8, 7), B(5, BL, 1500, -9, 6), B(6, BL, 2700, 7, 7));
         Section("Mix & Bus");
         Eq8("Dub Send Shaper",      B(1, HP, 380, 0, 0.9f, S24), B(4, BL, 1100, 3, 0.8f), B(8, LP, 3800, 0, 0.8f, S24));

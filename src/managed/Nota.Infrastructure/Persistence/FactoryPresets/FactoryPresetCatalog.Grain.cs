@@ -31,7 +31,7 @@ public sealed partial class FactoryPresetCatalog
         Section("Bass");
         Pre("Talking Growl",    "fm-growl",     scan + "scan .7 grainsize .35 density .5 grainshape .667 posrand 0 spray 0 attack .02 release .2 filfreq .7 filreso .4 spread .2 volume .6");
         Pre("Growl Freeze",     "fm-growl",     key + "position .4 grainsize .55 density .7 posrand .01 spray .02 spread .2 attack .02 release .2 filfreq .6 volume .85");
-        Pre("Reese Grinder",    "saw-ensemble", frz + "position .5 coarse 0 grainsize .8 density .7 fine .51 posrand .15 spray .1 spread .5 attack .03 release .25 filfreq .42 filreso .3 volume 1");
+        Pre("Reese Pulveriser",    "saw-ensemble", frz + "position .5 coarse 0 grainsize .8 density .7 fine .51 posrand .15 spray .1 spread .5 attack .03 release .25 filfreq .42 filreso .3 volume 1");
         Pre("Rumble Particles", "sub",          frz + "position .4 grainsize .6 density .1 grainshape .333 spray .3 posrand .3 pitchrand .04 attack .1 release .4 filfreq .3 volume 1");
         Pre("Dub Plate Bass",   "organ",        frz + "position .3 coarse 0 grainsize .7 density .8 posrand .02 spray .02 spread .1 attack .02 decay .6 sustain .5 release .25 filfreq .35 filreso .2 volume 1");
 

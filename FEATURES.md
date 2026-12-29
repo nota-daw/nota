@@ -1509,7 +1509,7 @@ audio effects after it keep running and keep their settings; saved with the proj
   Complexity-weighted dice, Smooth and Swing on the gain curve, Rate (1/4 … 4 bars in Sync,
   4 … 0.25 Hz in Free), Depth, Copy / Paste / Clear, MIDI-note retrigger, Gated (pattern × gate)
   and a Volume or Map target (Map drives the Pattern Out CV source instead of the audio), every
-  step automatable; 61 factory presets (15 pattern); MCP `get_device_state`.
+  step automatable; 61 factory presets (29 pattern); MCP `get_device_state`.
 - **Nota Chamber** (20) — in two sizes (L 700 / S 260, S·L toggle) — hybrid reverb: a zero-latency convolution engine (16 synthesised
   IRs — halls, rooms, plates, spring, spaces, FX — or your own WAV/FLAC/MP3, mono / stereo /
   4-ch true stereo, dropped on the IR view) with Start/End trims, Attack, Size, Reverse,
