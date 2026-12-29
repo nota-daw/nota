@@ -96,6 +96,7 @@ if [ "$part" != 2 ]; then
   echo "==> Headless MiniFader drag (#1311)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-activity
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-solo
   echo "==> Headless Mixer Devices section (#478)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
   echo "==> Headless Arrangement and clip editor regressions"
@@ -131,6 +132,7 @@ if [ "$part" != 1 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --generic-feedback
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assistant-turn
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh

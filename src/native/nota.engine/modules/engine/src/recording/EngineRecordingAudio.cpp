@@ -251,12 +251,14 @@ void RecordingOps::materialiseCaptureLane(CaptureLane& lane, const TakeGeometry&
     if (lane.scene >= 0) {
         const int32_t scene = lane.scene;
         rt_.recordSessionAudio_ = false;
+        rt_.session().keepPassSlot(trackId, scene); // a take over a clip the pass played (#1024)
         auto& slots = nt->sessionSlots.write();
         if (static_cast<int32_t>(slots.size()) < rt_.authoring_->sceneCount)
             slots.resize(static_cast<size_t>(rt_.authoring_->sceneCount));
         if (scene < static_cast<int32_t>(slots.size())) {
             SessionSlot& s = slots[static_cast<size_t>(scene)];
             s.hasClip = true;
+            s.contentId = nextSlotContentId();
             s.audio = AudioClip{};
             s.audio.sample = sample;
             const double sr = rt_.transport_.sampleRate();

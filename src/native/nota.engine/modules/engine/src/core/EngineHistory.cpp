@@ -56,7 +56,7 @@ void EngineRuntime::pushUndo() {
     if (historySuspended()) return; // a listener's edit: performance, not history (specs/127 R5)
     // Inside an undo group only the first snapshot counts (endUndoGroup keeps the pre-group
     // graph), so later ones aren't stacked: a gesture of many edits (a kit filling a Drum
-    // Rack's pads) would otherwise push the older history off the depth limit.
+    // Rack's pads) would otherwise hold a graph for each.
     if (undoGroupDepth_ > 0) {
         for (size_t i = undoGroupBase_; i < undoStack_.size(); ++i)
             if (undoStack_[i].graph) {
@@ -76,13 +76,24 @@ void EngineRuntime::pushUndo() {
     undoStack_.push_back({authoring_, {}, takePushing_ && takeAttempt_.active});
     captureRoutingSendSnapshot(undoStack_.back());
     ++undoPushCount_;
-    if (undoStack_.size() > kMaxUndoDepth) {
-        undoStack_.erase(undoStack_.begin());
-        if (undoGroupDepth_ > 0 && undoGroupBase_ > 0) --undoGroupBase_;               // keep the group's anchor
-        if (takeAttempt_.active && takeAttempt_.undoBase > 0) --takeAttempt_.undoBase; // specs/078
-        if (sessionPass_.active && passUndoBase_ > 0) --passUndoBase_;                 // #971: the pass's anchor
-    }
+    limitUndoHistory();
     redoStack_.clear(); // a new edit invalidates the redo branch
+}
+
+// Drop the oldest steps over the limit. Not in an open group: its entries are one user action, so
+// they count once endUndoGroup has combined them (#1551). An open gesture's entries wait for
+// endMixGesture the same way, but only up to twice the limit: a gesture whose end never comes (a
+// plug-in's window) must not let the history grow for good. Whatever marks a place in the history
+// moves with it: the take (specs/078), the Session pass (#971), the open gestures.
+void EngineRuntime::limitUndoHistory() {
+    const size_t most = mixGestures_.empty() ? kMaxUndoDepth : 2 * kMaxUndoDepth;
+    if (undoGroupDepth_ > 0 || undoStack_.size() <= most) return;
+    const size_t over = undoStack_.size() - most;
+    undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(over));
+    const auto shift = [over](size_t& mark) { mark -= std::min(mark, over); };
+    shift(takeAttempt_.undoBase);
+    shift(passUndoBase_);
+    for (auto& g : mixGestures_) shift(g.stackSizeAtBegin);
 }
 
 // A device that leaves the project closes its plug-in's window, as deleting it does. One that goes
@@ -125,7 +136,7 @@ bool EngineRuntime::undo() {
         if (e.graph) {
             const auto originalGraph = e.graph;
             if (!e.routingSends.empty()) e.graph = std::make_shared<Graph>(*e.graph);
-            if (authoring_) keepLiveSends(*e.graph, *authoring_);
+            if (authoring_) keepLiveMix(*e.graph, *authoring_);
             if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, false);
             if (needsMainAudioPlan(*e.graph) && e.graph == originalGraph) e.graph = std::make_shared<Graph>(*e.graph);
             if (!repairRoutingFeedback(*e.graph, e, redoStack_.back(), false)) {
@@ -135,6 +146,7 @@ bool EngineRuntime::undo() {
                 return false;
             }
             const Graph* before = editorsUsed_ ? authoring_.get() : nullptr; // the other stack keeps it
+            session().keepPassOverHistory(*e.graph);                         // #1024
             publishRaw(std::move(e.graph), true);
             if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();
@@ -150,9 +162,10 @@ bool EngineRuntime::undo() {
     return false;
 }
 
-// specs/069. Message thread, before the restored graph is published. A shared track object
+// Solo safe (specs/156) and send levels (specs/069) are in no undo step, so both stay as they are.
+// Message thread, before the restored graph is published. A shared track object
 // already holds the live levels, so it is left alone (the audio thread may be reading it).
-void EngineRuntime::keepLiveSends(Graph& restored, const Graph& live) const {
+void EngineRuntime::keepLiveMix(Graph& restored, const Graph& live) const {
     // No allocations: this runs on every undo/redo (perf-gate edit-warp-split).
     const auto busOf = [](const std::shared_ptr<Track>& t) {
         return t && t->type() == TrackType::Return && t->returnIndex() >= 0 && t->returnIndex() < kMaxReturns
@@ -166,6 +179,12 @@ void EngineRuntime::keepLiveSends(Graph& restored, const Graph& live) const {
             if (t && t->id() == id) return t.get();
         return nullptr;
     };
+
+    for (size_t i = 0; i < restored.tracks.size(); ++i) {
+        const auto& t = restored.tracks[i];
+        const Track* src = t ? findById(live, i, t->id()) : nullptr;
+        if (src && src != t.get()) t->setSoloSafe(src->soloSafe());
+    }
 
     // A return edit remaps buses. Copying a live slot onto the restored graph would put
     // that level on a different return. The snapshot already has the levels for its buses.
@@ -227,7 +246,7 @@ bool EngineRuntime::redo() {
         if (e.graph) {
             const auto originalGraph = e.graph;
             if (!e.routingSends.empty()) e.graph = std::make_shared<Graph>(*e.graph);
-            if (authoring_) keepLiveSends(*e.graph, *authoring_);
+            if (authoring_) keepLiveMix(*e.graph, *authoring_);
             if (!e.routingSends.empty()) restoreRoutingSends(*e.graph, e.routingSends, true);
             if (needsMainAudioPlan(*e.graph) && e.graph == originalGraph) e.graph = std::make_shared<Graph>(*e.graph);
             if (!repairRoutingFeedback(*e.graph, e, undoStack_.back(), true)) {
@@ -237,6 +256,7 @@ bool EngineRuntime::redo() {
                 return false;
             }
             const Graph* before = editorsUsed_ ? authoring_.get() : nullptr; // the other stack keeps it
+            session().keepPassOverHistory(*e.graph);                         // #1024
             publishRaw(std::move(e.graph), true);
             if (before) closeDroppedEditors(*before);
             restoreAutomationOverrides();
@@ -459,6 +479,11 @@ void EngineRuntime::endMixGesture(int32_t handle) {
     if (it == mixGestures_.end()) return;
     OpenMixGesture g = std::move(*it);
     mixGestures_.erase(it);
+    recordMixGesture(g);
+    limitUndoHistory(); // also when the gesture itself adds no step: it held the limit back
+}
+
+void EngineRuntime::recordMixGesture(OpenMixGesture& g) {
     if (historySuspended()) return; // specs/127 R5
     std::vector<MixChange> changes;
     for (auto& c : g.targets) {
@@ -494,10 +519,6 @@ void EngineRuntime::endMixGesture(int32_t handle) {
         return;
     }
     undoStack_.push_back({nullptr, std::move(changes)});
-    if (undoStack_.size() > kMaxUndoDepth) {
-        undoStack_.erase(undoStack_.begin());
-        if (undoGroupDepth_ > 0 && undoGroupBase_ > 0) --undoGroupBase_;
-    }
     redoStack_.clear();
 }
 

@@ -202,8 +202,8 @@ public sealed partial class MixerView
     {
         var stack = new StackPanel { Spacing = 2, Margin = new Thickness(CompactInset) };
         var sync = SyncOf(id);
-        var mute = Toggle("M", false, ti.IsMuted, v => { _tracks.FindById(id)?.SetMute(v); FollowStrips(); }, out sync.Mute);
-        var solo = Toggle("S", false, ti.IsSoloed, v => { _tracks.FindById(id)?.SetSolo(v); FollowStrips(); }, out sync.Solo);
+        var mute = sync.Mute = MixKey(solo: false, id);
+        var solo = sync.Solo = MixKey(solo: true, id);
         MidiLearn.Bind(mute, MidiTarget.TrackMute(id), "Mute");
         MidiLearn.Bind(solo, MidiTarget.TrackSolo(id), "Solo");
         stack.Children.Add(Wide(mute));

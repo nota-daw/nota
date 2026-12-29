@@ -278,6 +278,10 @@ struct LandingRule {
 
 struct SessionSlot {
     bool hasClip = false;
+    // Which clip this is: new for every clip that lands in a slot, kept through edits of it and by
+    // Undo. The audio thread reports it, so a pass knows what a slot held when it played (#1024).
+    // 0 = not numbered. Never serialized.
+    uint32_t contentId = 0;
     MidiClip midi;            // instrument tracks: notes relative to slot start
     AudioClip audio;          // audio tracks: captured sample, looped over lengthBeats (M5-4)
     double lengthBeats = 4.0; // loop length
@@ -339,6 +343,8 @@ class Track {
     void setPan(float p) { pan_.store(p, std::memory_order_relaxed); }
     void setMute(bool m) { mute_.store(m, std::memory_order_relaxed); }
     void setSolo(bool s) { solo_.store(s, std::memory_order_relaxed); }
+    // Solo safe (specs/156): heard while other tracks are soloed; silences nothing by itself.
+    void setSoloSafe(bool s) { soloSafe_.store(s, std::memory_order_relaxed); }
     void setMuteBeforeSolo(bool m) { muteBeforeSolo_.store(m, std::memory_order_relaxed); }
     void setArmed(bool a) { armed_.store(a, std::memory_order_relaxed); }
     // In Cue (specs/089): the track's post-device, pre-fader signal also goes to the Cue bus.
@@ -348,6 +354,7 @@ class Track {
     float pan() const { return pan_.load(std::memory_order_relaxed); }
     bool mute() const { return mute_.load(std::memory_order_relaxed); }
     bool solo() const { return solo_.load(std::memory_order_relaxed); }
+    bool soloSafe() const { return soloSafe_.load(std::memory_order_relaxed); }
     bool muteBeforeSolo() const { return muteBeforeSolo_.load(std::memory_order_relaxed); }
     bool armed() const { return armed_.load(std::memory_order_relaxed); }
     bool cue() const { return cue_.load(std::memory_order_relaxed); }
@@ -355,6 +362,8 @@ class Track {
     // specs/153: what a mix, a take or live input sees. A track that is off keeps its solo, arm
     // and monitor settings, and none of them acts until it is on again.
     bool soloActs() const { return !off && solo(); }
+    // While something is soloed: this track stays in the mix by its own solo or solo safe.
+    bool heardInSolo() const { return !off && (solo() || soloSafe()); }
     bool armActs() const { return !off && armed(); }
     bool monitorActs() const { return !off && monitor(); }
     // Whether the track's own notes go out as MIDI: not while it is off or plays a frozen print.
@@ -814,6 +823,7 @@ class Track {
     std::atomic<float> pan_{0.0f}; // -1 (L) .. +1 (R)
     std::atomic<bool> mute_{false};
     std::atomic<bool> solo_{false};
+    std::atomic<bool> soloSafe_{false};
     std::atomic<bool> muteBeforeSolo_{false}; // Mute temporarily overridden by Solo (issue #419)
     std::atomic<bool> armed_{false};
     std::atomic<bool> cue_{false};
@@ -846,6 +856,7 @@ class Track {
 // Audio clips are addressed by index: >= 0 is an arrangement clip, <= kSessionClipBase is
 // the audio take in a Session slot (scene = kSessionClipBase - index). The clip editing API
 // (warp, region, pitch, gain, envelopes, peaks) takes either, so a slot edits like a clip.
+uint32_t nextSlotContentId(); // message thread
 inline constexpr int32_t kSessionClipBase = -2;
 inline int32_t sessionSceneOfClip(int32_t clipIndex) {
     return clipIndex <= kSessionClipBase ? kSessionClipBase - clipIndex : -1;

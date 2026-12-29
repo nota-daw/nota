@@ -1911,8 +1911,9 @@ public sealed partial class ArrangementView
                 var (fill, border, _, _) = ClipColors(m.ColorIndex);
                 var r = new Rect(x0, y + padTop + (stacked ? m.Slot * laneH : 0), Math.Max(2, x1 - x0), stacked ? Math.Max(2, laneH - 1) : innerH);
                 ctx.DrawRectangle(fill, border, r, NotaSkin.MapRadius(1.5), NotaSkin.MapRadius(1.5));
+                if (!g.Off) _o.TrackKeys.Cover(ctx, m.TrackId, true, r, 0);
             }
-            if (g.Off) ctx.FillRectangle(InactiveVeil, new Rect(0, y, w, rowH));
+            if (g.Off) _o.TrackKeys.Cover(ctx, g.Id, false, new Rect(0, y, w, rowH), 0);
         }
 
         private SessionPassSpan[] _passSpans = new SessionPassSpan[256];
@@ -2114,10 +2115,9 @@ public sealed partial class ArrangementView
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             ClipMarks.Draw(ctx, c, rect, content);
 
-            // Deactivated clip (key 0): grey it out with a dark scrim so it reads as "off"
-            // while still showing its content/geometry. Inset so the (selection) border stays.
-            if (!c.Active || _o.Activity.IsOff(trackId))
-                ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
+            // A deactivated clip (key 0) lies under a dark scrim, one that isn't heard under a
+            // lighter one (specs/156). Inset so the (selection) border stays.
+            _o.TrackKeys.Cover(ctx, trackId, c.Active && !_o.Activity.IsOff(trackId), SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius);
         }
 
         private static bool HasMultipleLoopOccurrences(ClipVM clip)
@@ -2250,8 +2250,7 @@ public sealed partial class ArrangementView
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
             ClipMarks.Draw(ctx, c, rect, content);
-            if (!c.Active || _o.Activity.IsOff(trackId))
-                ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
+            _o.TrackKeys.Cover(ctx, trackId, c.Active && !_o.Activity.IsOff(trackId), SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius);
         }
 
         private const double TitleBandH = 12;   // the Solid style's title band over the top of the content

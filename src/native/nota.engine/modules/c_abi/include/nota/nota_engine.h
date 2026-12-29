@@ -944,6 +944,25 @@ NOTA_API NotaResult nota_track_set_mute(NotaEngine* engine, int32_t track_id, in
 NOTA_API NotaResult nota_track_set_solo(NotaEngine* engine, int32_t track_id, int32_t solo);
 NOTA_API NotaResult nota_track_set_mute_before_solo(NotaEngine* engine, int32_t track_id, int32_t on);
 NOTA_API int32_t nota_track_get_mute_before_solo(const NotaEngine* engine, int32_t track_id);
+/* Solo safe (specs/156): the track is heard while others are soloed, and silences nothing by
+ * itself. Audio, instrument and group tracks (a group keeps everything in it audible). Saved by
+ * the app, not part of undo, as solo. set: NOTA_ERR_INVALID_ARG for any other track. */
+NOTA_API NotaResult nota_track_set_solo_safe(NotaEngine* engine, int32_t track_id, int32_t on);
+NOTA_API int32_t nota_track_get_solo_safe(const NotaEngine* engine, int32_t track_id);
+/* What every track's M and S keys show, in track order. SOLO_SILENCED: a solo elsewhere keeps all
+ * of it out of the mix. CLIPS_UNHEARD: its clips are silent through its own mute, a group's mute
+ * or a solo; a track that only carries a soloed track's sound has this one alone. Neither is set
+ * on a deactivated track. Returns the track count; fills at most cap entries. */
+#define NOTA_TRACK_MIX_MUTED 1u
+#define NOTA_TRACK_MIX_SOLOED 2u
+#define NOTA_TRACK_MIX_SOLO_SAFE 4u
+#define NOTA_TRACK_MIX_SOLO_SILENCED 8u
+#define NOTA_TRACK_MIX_CLIPS_UNHEARD 16u
+typedef struct NotaTrackMix {
+    int32_t track_id;
+    uint32_t flags;
+} NotaTrackMix;
+NOTA_API int32_t nota_engine_read_track_mix(const NotaEngine* engine, NotaTrackMix* out, int32_t cap);
 NOTA_API int32_t nota_engine_track_count(const NotaEngine* engine);
 /* Track lifecycle (context menu). duplicate deep-copies the track (instrument/
  * devices incl. hosted plugins, clips, session, automation, mixer) after the
@@ -1464,7 +1483,9 @@ NOTA_API int32_t nota_engine_retry_take(NotaEngine* engine);
 /* Why the last set_recording(1) did (not) start: 0 ok, 1 no armed track, 2 audio input failed,
  * 3 ok — a performance-only pass: nothing armed while a Session clip plays or waits, so the take
  * records the Session performance alone (#971). Every Arrangement take also writes the Session
- * clips that play during it onto the Arrangement when it stops. */
+ * clips that play during it onto the Arrangement when it stops.
+ * Also why the last Session slot did (not) start: 4 an Arrangement audio take is running, which a
+ * Session audio slot can't record alongside; that take goes on unchanged (#1026). */
 NOTA_API int32_t nota_engine_record_start_status(const NotaEngine* engine);
 /* What the running take has heard of the Session so far (#971): one span per Session clip that
  * played, in the order they started. A span still playing ends at the playhead (open = 1). The
@@ -1473,7 +1494,9 @@ NOTA_API int32_t nota_engine_record_start_status(const NotaEngine* engine);
  * spans and returns how many there are (0 when no take runs). Message thread. */
 typedef struct NotaPassSpan {
     int32_t trackId;
-    int32_t slot; /* the Session slot (scene index) that played */
+    int32_t slot; /* the Session slot (scene index) that played; <= -2 = a clip that has left its slot,
+                   * kept by the take: while it runs, the slot getters (length, gain, notes, clip props,
+                   * clip name, peaks) read it by this number */
     double startBeat;
     double endBeat;
     double slotPos; /* the slot's loop position at startBeat */
@@ -1956,7 +1979,8 @@ NOTA_API NotaResult nota_session_remove_scene(NotaEngine* engine, int32_t scene)
 NOTA_API NotaResult nota_session_record_slot(NotaEngine* engine, int32_t track_id, int32_t scene);
 NOTA_API NotaResult nota_session_stop_record(NotaEngine* engine);
 /* Stop recording one slot (specs/086): while other slots of the Session audio take still record,
- * only this track's lands in its slot and loops back; otherwise as nota_session_stop_record. */
+ * only this track's lands in its slot and loops back; the last one ends the take as
+ * nota_session_stop_record does. A track with no slot recording changes nothing (#1052). */
 NOTA_API NotaResult nota_session_stop_record_slot(NotaEngine* engine, int32_t track_id);
 /* Move MIDI between Session and Arrangement (M5-6). slot->arrangement returns the
  * new arrangement clip index (or -1); arrangement->slot returns 1/0. */
@@ -2073,7 +2097,8 @@ NOTA_API int32_t nota_session_get_follow(const NotaEngine* engine);
 NOTA_API NotaResult nota_session_set_record_length(NotaEngine* engine, double beats);
 NOTA_API double nota_session_get_record_length(const NotaEngine* engine);
 /* Session Rec: record into the first armed track with an empty slot in `scene`.
- * Returns that track id, or 0 if no armed track has room. */
+ * Returns that track id, or 0 if no armed track has room or an Arrangement audio take is in the
+ * way (nota_engine_record_start_status 4). */
 NOTA_API int32_t nota_session_record_scene(NotaEngine* engine, int32_t scene);
 /* The in-progress session take: 1 if recording (track, scene, beats recorded so far). */
 /* A launched scene applied its tempo / signature (on its start boundary): returns 1 once and
