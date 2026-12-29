@@ -282,6 +282,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Nota Remote: a newly added track shows in the Arrangement's place** (#932). The phone's
   Mixer, Scenes and track steps listed a new track after the return tracks. They now follow the
   Arrangement: the regular tracks first, each group with its members, then the returns.
+- **Undo with a full history** (#1551). An action made of many edits drops one old step, not one per edit: a
+  drag over the whole Arp lane while a controller moves it, for example. A cancelled one drops none. Retrying a
+  take no longer leaves an Undo step that changes nothing, and a Session performance recorded into the Arrangement
+  is one Undo again, also when the mixer was moved meanwhile.
 - **A send envelope stays with its return** (#636). It names the return itself, not its place in
   the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
   to the same return. Envelopes in older projects are matched to their returns when opened.
