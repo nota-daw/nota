@@ -44,7 +44,7 @@ internal sealed class AccentPopover
         _session = new AccentPreview(_before, NotaThemeService.SetAccent);
         var worn = NotaAccent.AccentIn(NotaPalette.Theme ?? NotaThemes.Default, _before);
         // The last custom colour is offered again (US2-5); the worn accent only when there is none.
-        _start = _before.Custom ?? Accent.RememberedCustom(settings.Current) ?? NotaAccent.ToRgb(worn);
+        _start = _before.Custom ?? AccentSettings.RememberedCustom(settings.Current) ?? NotaAccent.ToRgb(worn);
         _shown = Accent.Hex(_start);
         _oldHalf = new Border { Width = 18, Background = new ImmutableSolidColorBrush(worn) };
         ToolTip.SetTip(_oldHalf, Loc.T("preferences.accent_before"));
@@ -119,7 +119,7 @@ internal sealed class AccentPopover
         }, RoutingStrategies.Tunnel);
         _flyout.Closed += (_, _) => _session.Close(_cancelled, choice =>
         {
-            Accent.Store(_settings.Current, choice);
+            AccentSettings.Store(_settings.Current, choice);
             _settings.Save();
         });
     }

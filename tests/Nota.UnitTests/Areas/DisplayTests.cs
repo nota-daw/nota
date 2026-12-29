@@ -28,7 +28,7 @@ public class DisplayTests
         var settings = new Settings { ColourTheme = "studio-dark" };
         preview.Close(cancel, choice =>
         {
-            Accent.Store(settings, choice);
+            AccentSettings.Store(settings, choice);
             saved.Add(choice);
         });
         Assert.Equal("studio-dark", settings.ColourTheme);

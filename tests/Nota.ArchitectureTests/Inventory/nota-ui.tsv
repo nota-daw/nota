@@ -1,0 +1,42 @@
+path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/Theme/ClassicThemes.cs	ClassicThemes	157-nota-ui	added	verified	ClassicThemes	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.App/Theme/UserThemes.cs	UserThemes	157-nota-ui	added	verified	UserThemes	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/ControlExtensions.cs	ControlExtensions	157-nota-ui	added	verified	ControlExtensions	--primitives	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/ControlMark.cs	ControlMark	157-nota-ui	added	verified	ControlMark	--value-controls	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/Glyph.cs	Glyph	157-nota-ui	added	verified	Glyph	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/Glyph.cs	GlyphKind	157-nota-ui	added	verified	GlyphKind	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/KeySpelling.cs	KeySpelling	157-nota-ui	added	verified	KeySpelling	--skins	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/MenuItemsPanel.cs	MenuItemsPanel	157-nota-ui	added	verified	MenuItemsPanel	--dialogs	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/MenuTrailing.cs	MenuTrailing	157-nota-ui	added	verified	MenuTrailing	--skins	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/PickedCell.cs	PickedCell	157-nota-ui	added	verified	PickedCell	--synth-views	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/SearchField.cs	SearchField	157-nota-ui	added	verified	SearchField	--primitives	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/StrokeIcon.cs	StrokeIcon	157-nota-ui	added	verified	StrokeIcon	--synth-views	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/SwitchTrack.cs	SwitchTrack	157-nota-ui	added	verified	SwitchTrack	--primitives	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/ThinScrollBar.cs	ThinScrollBar	157-nota-ui	added	verified	ThinScrollBar	PianoRollFollowChecks	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/ToggleSwitch.cs	ToggleSwitch	157-nota-ui	added	verified	ToggleSwitch	--primitives	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/NotaTheme.cs	NotaTheme	157-nota-ui	added	verified	NotaTheme	Nota.UI.Showcase.Tests	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/BorderInnerClip.cs	BorderInnerClip	157-nota-ui	added	verified	BorderInnerClip	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaAccent.cs	NotaAccent	157-nota-ui	added	verified	NotaAccent	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaAway.cs	NotaAway	157-nota-ui	added	verified	NotaAway	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaColourTheme.cs	NotaColourTheme	157-nota-ui	added	verified	NotaColourTheme	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaColourTheme.cs	NotaThemeKind	157-nota-ui	added	verified	NotaThemeKind	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaColourTheme.cs	NotaThemes	157-nota-ui	added	verified	NotaThemes	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaColourTheme.cs	ThemeSource	157-nota-ui	added	verified	ThemeSource	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaDepth.cs	NotaDepth	157-nota-ui	added	verified	NotaDepth	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaFonts.cs	NotaFonts	157-nota-ui	added	verified	NotaFonts	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaFonts.cs	NotaFormattedText	157-nota-ui	added	verified	NotaFormattedText	read, unchanged	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaFonts.cs	NotaType	157-nota-ui	added	verified	NotaType	read, unchanged	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaGeometry.cs	NotaRadius	157-nota-ui	added	verified	NotaRadius	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaGeometry.cs	NotaSize	157-nota-ui	added	verified	NotaSize	read, unchanged	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaGeometry.cs	NotaSpace	157-nota-ui	added	verified	NotaSpace	read, unchanged	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaNum.cs	NotaNum	157-nota-ui	added	verified	NotaNum	read, unchanged	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaPalette.cs	NotaPalette	157-nota-ui	added	verified	NotaPalette	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaPalette.cs	NotaPalette.InkSlot	157-nota-ui	added	verified	NotaPalette.InkSlot	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaPalette.cs	NotaPalette.Slot	157-nota-ui	added	verified	NotaPalette.Slot	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaSkin.cs	NotaSkin	157-nota-ui	added	verified	NotaSkin	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaText.cs	NotaText	157-nota-ui	added	verified	NotaText	read, unchanged	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaTextSize.cs	NotaTextSize	157-nota-ui	added	verified	NotaTextSize	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/NotaTheme.axaml	markup	157-nota-ui	added	verified	markup	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/OpenRoots.cs	OpenRoots	157-nota-ui	added	verified	OpenRoots	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/ThemeOutfit.cs	ThemeOutfit	157-nota-ui	added	verified	ThemeOutfit	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Theme/ThemeWear.cs	ThemeWear	157-nota-ui	added	verified	ThemeWear	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained

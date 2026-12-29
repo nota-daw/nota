@@ -11,7 +11,6 @@ using Avalonia.Layout;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
-using Nota.Application.Themes;
 
 namespace Nota.App;
 
@@ -106,17 +105,17 @@ public sealed partial class PreferencesWindow
         card.DetachedFromVisualTree += (_, _) => NotaThemes.ThemesChanged -= Update;
         install.Click += (_, _) =>
         {
-            string folder = NotaThemes.ThemesFolder;
+            string folder = UserThemes.Folder;
             string temp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
             try
             {
                 Directory.CreateDirectory(folder);
-                NotaThemes.ReloadUser();
+                UserThemes.Reload();
                 if (NotaThemes.Find(theme.Id) is not null) return;
                 using (var writer = new StreamWriter(new FileStream(temp, FileMode.CreateNew)))
                     writer.Write(NotaThemes.ToFile(theme));   // the validated theme, in Nota's own layout
                 File.Move(temp, Path.Combine(folder, theme.Id + ".json"));
-                NotaThemes.ReloadUser();
+                UserThemes.Reload();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

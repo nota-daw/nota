@@ -3,8 +3,6 @@
 //
 // What the theme tools see of the app's themes (spec 087).
 
-using Nota.Application.Themes;
-
 namespace Nota.Application.Tools;
 
 /// <summary>Facade over the app's colour themes for the theme tools (spec 087): list, read,

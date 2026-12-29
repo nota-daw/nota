@@ -84,21 +84,15 @@
          version's notes from here and falls back to its CHANGELOG.md section without them.
          English only, like the rest of the UI. -->
     <AvaloniaResource Include="..\..\..\release-notes\*.en.md" Link="Assets/ReleaseNotes/%(Filename)%(Extension)" />
-    <!-- Geist and Geist Mono (SIL OFL 1.1, LICENSES/OFL-1.1-Geist.txt): Geist for words and
-         numbers, served as avares://Nota.App/Assets/Fonts#Geist; Geist Mono for values under
-         the classic look (spec 091), #Geist Mono. -->
-    <AvaloniaResource Include="..\..\..\assets\fonts\*.ttf" Link="Assets/Fonts/%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- The built-in colour themes (spec 011): one JSON file per theme, the only place a
-       colour value lives. Read by NotaThemes at startup; the smoke test reads the same
-       files from disk. -->
+  <!-- The classic palettes (spec 091): 0.59's colours, worn in the built-in themes' place under
+       Look: Classic. The themes themselves are in Nota.UI. -->
   <ItemGroup>
-    <EmbeddedResource Include="Theme\Themes\*.json" LogicalName="Nota.Themes.%(Filename)%(Extension)" />
-    <!-- Their classic palettes (spec 091): 0.59's colours, worn in their place under Look: Classic. -->
     <EmbeddedResource Include="Theme\Themes\Classic\*.json" LogicalName="Nota.Themes.Classic.%(Filename)%(Extension)" />
-    <!-- What each colour token is for (spec 087): the MCP theme catalogue. -->
-    <EmbeddedResource Include="Theme\token-roles.json" LogicalName="Nota.Themes.token-roles.json" />
+    <Using Include="Nota.UI" />
+    <!-- Avalonia has a ToggleSwitch too; Nota means its own. -->
+    <Using Include="Nota.UI.ToggleSwitch" Alias="ToggleSwitch" />
   </ItemGroup>
 
   <!-- Shipped controller profiles (specs/051): one JSON file per controller. User profiles
@@ -109,6 +103,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Nota.UI\Nota.UI.csproj" />
+    <ProjectReference Include="../Nota.UI.Core/Nota.UI.Core.csproj" />
     <ProjectReference Include="../Nota.Application/Nota.Application.csproj" />
     <ProjectReference Include="..\Nota.Presentation\Nota.Presentation.csproj" />
     <ProjectReference Include="..\Nota.Infrastructure\Nota.Infrastructure.csproj" />
