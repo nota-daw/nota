@@ -124,7 +124,7 @@ public sealed partial class SessionView
                     grid._engine.Session.StopRecordingSlot(track);
                     break;
                 case SlotLaunchAction.Record:
-                    grid._engine.Recorder.RecordSlot(track, scene);
+                    SessionSlotRecording.Start(grid._engine.Recorder, track, scene, grid.Say);
                     break;
                 default:
                     grid.LaunchSlotHere(id, scene);

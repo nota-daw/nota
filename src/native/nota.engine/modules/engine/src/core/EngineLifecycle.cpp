@@ -826,8 +826,9 @@ bool EngineRuntime::cancelUndoGroup() {
     }
     const size_t base = undoGroupBase_;
     const bool changed = undoStack_.size() > base;
-    std::vector<UndoEntry> redo = std::move(groupRedo_); // endUndoGroup drops it
-    endUndoGroup();
+    std::vector<UndoEntry> redo = std::move(groupRedo_);
+    undoGroupDepth_ = 0;
+    combineUndoGroup(); // not endUndoGroup: the entry goes again, so no old step makes room for it
     if (changed) {
         const auto split = undoStack_.begin() + static_cast<std::ptrdiff_t>(std::min(base, undoStack_.size() - 1));
         std::vector<UndoEntry> older(std::make_move_iterator(undoStack_.begin()), std::make_move_iterator(split));
@@ -842,6 +843,11 @@ bool EngineRuntime::cancelUndoGroup() {
 void EngineRuntime::endUndoGroup() {
     if (undoGroupDepth_ <= 0 || --undoGroupDepth_ > 0) return;
     groupRedo_.clear();
+    combineUndoGroup();
+    limitUndoHistory();
+}
+
+void EngineRuntime::combineUndoGroup() {
     // Collapse the group into its first entry: the pre-group graph (the first snapshot any
     // entry of the group holds — a mix-only entry holds none) plus all mix changes merged.
     if (undoStack_.size() > undoGroupBase_ + 1) {
