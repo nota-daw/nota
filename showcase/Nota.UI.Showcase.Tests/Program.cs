@@ -102,6 +102,21 @@ view.TextSize.SelectedIndex = 3;
 Settle();
 Check(heading.FontSize == plain + 2 && ReferenceEquals(before, view.Scroller.Content), $"a larger text size applies at once ({plain} → {heading.FontSize})");
 view.TextSize.SelectedIndex = 1;
+view.Open(Page.All.First(p => p.Name == "Type"));
+Settle();
+string SizeOf(string sample)
+{
+    var text = view.Scroller.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == sample);
+    var cells = ((Grid)text.Parent!).Children;
+    var shown = ((TextBlock)cells[cells.IndexOf(text) - 1]).Text!;
+    return shown.StartsWith(FormattableString.Invariant($"{text.FontSize:0.#} / ")) ? shown : $"{shown}, but it is {text.FontSize}";
+}
+var small = SizeOf("Lead vocal");
+view.TextSize.SelectedIndex = 3;
+Settle();
+var large = SizeOf("Lead vocal");
+Check(small != large && !(small + large).Contains("but"), $"the Type page names the size it shows ({small} → {large})");
+view.TextSize.SelectedIndex = 1;
 
 view.Query = "togg";
 Check(view.Listed.Contains("Switches and segments") && !view.Listed.Contains("Colours"), $"search lists matching pages ({string.Join(", ", view.Listed)})");
@@ -118,7 +133,7 @@ Check(loose.Message == "Couldn’t copy Brush.Accent", $"without a clipboard it 
 
 view.Theme.SelectedIndex = 0;
 view.Open(Page.All.First(p => p.Name == "Buttons"));
-window.Width = 390;
+window.Width = 340;
 Settle();
 Check(view.IsNarrow && !view.PagesOpen, "a narrow window has one column");
 Shot("phone");
@@ -132,6 +147,9 @@ foreach (var page in Page.All)
     view.Open(page);
     Settle();
     if (view.Scroller.Extent.Width > view.Scroller.Viewport.Width + .5) wide.Add(page.Name);
+    // A cell of a table has its full width: the table scrolls sideways when the window is too narrow.
+    foreach (var text in view.Scroller.GetVisualDescendants().OfType<TextBlock>())
+        if (text.Parent is Grid && !string.IsNullOrEmpty(text.Text) && (text.Bounds.Width < 1 || text.TextLayout.Width > text.Bounds.Width + 1)) wide.Add($"{page.Name}: “{text.Text}” is cut off");
 }
 Check(wide.Count == 0, wide.Count == 0 ? "nothing is wider than a phone" : "wider than a phone: " + string.Join(", ", wide));
 window.Width = 1180;
@@ -142,6 +160,16 @@ Check(!view.IsNarrow && view.PagesOpen, "a wide window has the page list again")
 view.Open(Page.All.First(p => p.Name == "Switches and segments"));
 Settle();
 var pages = view.GetVisualDescendants().OfType<ListBox>().First();
+var live = view.Scroller.GetVisualDescendants().OfType<Nota.UI.ToggleSwitch>().Where(s => s.Focusable).ToList();
+bool flipped = live.Count == 3;
+foreach (var s in live)
+{
+    bool was = s.IsOn;
+    s.Focus(NavigationMethod.Tab);
+    window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+    flipped &= s.IsFocused && s.IsOn != was;
+}
+Check(flipped, $"the keyboard reaches and flips the live switches ({live.Count})");
 ((ListBoxItem)pages.SelectedItem!).Focus();
 window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
 Settle();

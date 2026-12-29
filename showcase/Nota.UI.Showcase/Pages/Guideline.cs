@@ -113,7 +113,9 @@ internal static class TypeScale
         {
             var sample = new TextBlock { Text = s.Sample, VerticalAlignment = VerticalAlignment.Center }.Class(s.Class);
             var size = Kit.Text("", "TextSecondary");
-            sample.AttachedToVisualTree += (_, _) => size.Text = FormattableString.Invariant($"{sample.FontSize:0.#} / {(int)sample.FontWeight}");
+            void Read() => size.Text = FormattableString.Invariant($"{sample.FontSize:0.#} / {(int)sample.FontWeight}");
+            sample.AttachedToVisualTree += (_, _) => Read();
+            sample.PropertyChanged += (_, e) => { if (e.Property == TextBlock.FontSizeProperty || e.Property == TextBlock.FontWeightProperty) Read(); };
             return new Control[] { Kit.Text(s.Role, "TextSecondary"), Kit.Text(s.Class, "TextTertiary"), size, sample };
         }));
         yield return Common.Heading("Weights");

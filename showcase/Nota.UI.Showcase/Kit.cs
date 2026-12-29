@@ -86,7 +86,8 @@ internal static class Kit
         var all = rows.ToList();
         Add(heading.Select(h => (Control)Text(h, "TextDisabled", 9.5)), false);
         for (int i = 0; i < all.Count; i++) Add(all[i], i == all.Count - 1);
-        return Panel(table);
+        // A narrow window scrolls the table sideways; no column is cut off.
+        return Panel(new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = table });
     }
 
     private static StackPanel Stack(Orientation orientation, double gap, Control[] children)

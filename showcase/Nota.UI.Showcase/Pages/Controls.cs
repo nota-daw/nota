@@ -55,6 +55,7 @@ internal static class Switches
         static Control Labelled(ToggleSwitch s, string label)
         {
             Avalonia.Automation.AutomationProperties.SetName(s, label);
+            s.TakeKeyboard();
             return Kit.Row(6, s, Kit.Text(label, "TextSecondary", 10));
         }
         static Control Device(Control child) => new Border { Child = child, Padding = new Thickness(12, 10) }
