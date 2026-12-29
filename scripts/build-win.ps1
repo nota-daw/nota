@@ -114,6 +114,7 @@ if ($Part -ne '1') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --generic-feedback
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assistant-turn
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh
@@ -123,6 +124,8 @@ if ($Part -ne '1') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skins
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --dialogs
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --primitives
   Write-Host "==> Headless Mute/Solo exclusion (#419)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
   Write-Host "==> Headless menu and palette commands"

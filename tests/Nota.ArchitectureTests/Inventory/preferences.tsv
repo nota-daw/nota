@@ -3,6 +3,7 @@ src/managed/Nota.App/DownloadJobs.cs	DownloadJobs	023-downloads	seed	verified	Do
 src/managed/Nota.App/DownloadLabels.cs	DownloadLabels	023-downloads	added	unreviewed	-	-	-	-
 src/managed/Nota.App/Features/Preferences/AppearanceSection.cs	AppearanceSection	007-appearance	added	verified	AppearanceSection	A2	specs/128-avalonia-ui-refactor/evidence/preferences.md	extracted
 src/managed/Nota.App/Features/Preferences/ChoiceCards.cs	ChoiceCards	007-appearance	added	unreviewed	ChoiceCards	LayoutChecks.L1	-	-
+src/managed/Nota.App/Features/Preferences/AccentPopover.cs	AccentPopover	063-primitives	added	verified	AccentPopover	--primitives	specs/128-avalonia-ui-refactor/evidence/primitives.md	extracted
 src/managed/Nota.App/Features/Preferences/LayoutPreview.cs	LayoutPreview	007-appearance	added	unreviewed	LayoutPreview	LayoutChecks.layout-page.png	-	-
 src/managed/Nota.App/Features/Preferences/LayoutSection.cs	LayoutSection	007-appearance	added	unreviewed	LayoutSection	LayoutChecks.L1-L3	-	-
 src/managed/Nota.App/GraphicsAdapters.cs	GraphicsAdapters	025-display	seed	unreviewed	-	-	-	-

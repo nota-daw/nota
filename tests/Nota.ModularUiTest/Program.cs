@@ -166,6 +166,86 @@ if (args.Contains("--piano-roll-bend-draw"))
     return failures == 0 && ran > 0 ? 0 : 1;
 }
 
+if (args.Contains("--generic-feedback"))
+{
+    foreach (string template in new[] { "B0 10 vv", "E0 ll hh" })
+    {
+        string dir = Path.Combine(scratch, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try { CheckFeedback(template, dir); }
+        finally { Directory.Delete(dir, true); }
+    }
+    return failures == 0 ? 0 : 1;
+
+    void CheckFeedback(string template, string dir)
+    {
+        const string name = "nota-issue-1021";
+        using var live = new Engine();
+        live.Midi.AddTestPort(name);
+        var target = MidiTarget.TrackVolume(live.Tracks.AddAudio().Id);
+        var applier = new Nota.App.Controllers.ControlApplier(live);
+        var settings = new Nota.Infrastructure.SettingsService(Path.Combine(dir, "settings.json"));
+        File.WriteAllText(Path.Combine(dir, "ring.json"), $$"""
+        {
+          "format": 1, "id": "test-generic-ring", "name": "Test Generic", "protocol": "generic",
+          "match": { "portNames": ["^nota-issue-1021$"] },
+          "controls": [
+            { "role": "fader", "index": 1, "message": "cc", "channel": 1, "number": 20,
+              "feedback": { "value": "{{template}}" } }
+          ]
+        }
+        """);
+        var controllers = new Nota.App.Controllers.ControllerService(
+            live.Tracks, live.Midi, live.Transport, live.Recorder, live.Mixer, applier, settings, dir);
+        applier.SetNormalized(target, 0);
+        var timer = Stopwatch.StartNew();
+        controllers.Tick();
+        var controller = controllers.Controllers.SingleOrDefault(c => c.Name == name);
+        while (controller?.Stage == Nota.App.Controllers.ControllerStage.Identifying && timer.ElapsedMilliseconds < 5000)
+        {
+            Thread.Sleep(10);
+            live.Poll();
+            controllers.Tick();
+        }
+        bool active = controller is { Stage: Nota.App.Controllers.ControllerStage.Active, Profile.Id: "test-generic-ring" };
+        Check(active, $"{template} profile active ({controller?.Stage})");
+        if (!active || controller is null) return;
+        live.Midi.ReadTestOutput(name); // Only discard discovery and initial feedback.
+
+        // Test-port control sends are synchronous. Read every packet once after each tick.
+        void Expect(int value, string expected)
+        {
+            applier.SetNormalized(target, value / 16383.0);
+            controllers.Tick();
+            string actual = string.Join(" | ", live.Midi.ReadTestOutput(name).Select(m => Convert.ToHexString(m.Bytes)));
+            Check(actual == expected, $"{template} at {value}: expected [{expected}], got [{actual}]");
+        }
+
+        bool coarse = template == "B0 10 vv";
+        Expect(8192, coarse ? "B01040" : "E00040");
+        Expect(8193, coarse ? "" : "E00140");
+        Expect(8319, coarse ? "" : "E07F40");
+        Expect(8319, "");
+        Expect(8320, coarse ? "B01041" : "E00041");
+        Expect(8319, coarse ? "B01040" : "E07F40");
+        controllers.ResetSessionState();
+        Expect(8319, coarse ? "B01040" : "E07F40");
+
+        var ports = live.Midi.GetPorts();
+        var port = ports.Single(p => p.Name == name);
+        controller.UpdatePort(port with { OutputUid = "" }, ports, live.Midi);
+        controller.UpdatePort(port, ports, live.Midi);
+        Expect(8319, coarse ? "B01040" : "E07F40");
+
+        // Simulate a failed send without a rescan resetting the cache before retry.
+        string output = controller.OutputUid;
+        controller.OutputUid = "test:missing";
+        Expect(16383, "");
+        controller.OutputUid = output;
+        Expect(16383, coarse ? "B0107F" : "E07F7F");
+    }
+}
+
 if (args.Contains("--minilab"))
 {
     using var live = new Engine();
@@ -342,6 +422,18 @@ if (args.Contains("--recovery"))
 if (args.Contains("--themes"))
 {
     ThemeChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--primitives"))
+{
+    PrimitiveChecks.Run(Check, Pump);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--dialogs"))
+{
+    DialogChecks.Run(Check, Pump);
     return failures == 0 ? 0 : 1;
 }
 

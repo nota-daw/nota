@@ -10,11 +10,20 @@ public sealed class AccentPreview(AccentChoice before, Action<AccentChoice> appl
 {
     private AccentChoice? _accepted;
     public uint? Accepted => _accepted?.Custom;
+    /// <summary>The choice closing would keep, or null when nothing was accepted yet.</summary>
+    public AccentChoice? Current => _accepted;
 
     public void Accept(AccentChoice choice)
     {
         _accepted = choice;
         apply(choice);
+    }
+
+    /// <summary>Go back to an earlier <see cref="Current"/>.</summary>
+    public void Return(AccentChoice? choice)
+    {
+        _accepted = choice;
+        apply(choice ?? before);
     }
 
     public void Close(bool cancelled, Action<AccentChoice> save)

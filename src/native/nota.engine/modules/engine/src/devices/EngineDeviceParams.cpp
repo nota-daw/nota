@@ -182,10 +182,7 @@ void DeviceOps::pushDeviceStateStep(
     const auto at = static_cast<float>(rt_.noteStates_.size() - 2);
     rt_.undoStack_.push_back(
         {nullptr, {MixChange{MixKind::DeviceNotes, trackId, at, at + 1.0f, deviceIndex, midi ? 1 : -1}}});
-    if (rt_.undoStack_.size() > EngineRuntime::kMaxUndoDepth) {
-        rt_.undoStack_.erase(rt_.undoStack_.begin());
-        if (rt_.undoGroupDepth_ > 0 && rt_.undoGroupBase_ > 0) --rt_.undoGroupBase_;
-    }
+    rt_.limitUndoHistory();
     rt_.redoStack_.clear();
     compactNoteStates();
 }
