@@ -248,6 +248,7 @@ public static class ShortcutLayout
         F(Loc.T("preferences.alt_click_solo"), Loc.T("preferences.solo_that_track_alone")),
         F(Loc.T("preferences.shift_click_solo"), Loc.T("preferences.turn_solo_safe_on")),
         F(Loc.T("preferences.click_tinted_mute"), Loc.T("preferences.clear_every_solo")),
+        F(Loc.T("preferences.click_a_lane_while_playing"), Loc.T("preferences.place_the_edit_cursor")),
         F(Loc.T("preferences.right_click_track_headers"), Loc.T("preferences.a_multi_selection_gets_its")),
         F(Loc.T("preferences.drag_a_tracks_bottom_edge"), Loc.T("preferences.resize_the_track_header_or")),
         F(Loc.T("preferences.drag_a_tracks_bottom_edge_2"), Loc.T("preferences.resize_every_track_at_once")),

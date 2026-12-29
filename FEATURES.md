@@ -127,6 +127,11 @@ plug-ins, groups and returns sleep until they have something to play.
     button or the next Play.
   - **Show playhead** (P, View menu, or the arrow the ruler shows when it is off screen) —
     scrolls the arrangement to the playhead without moving it.
+  - **Edit cursor** — during playback, a click on a lane or a clip places a second, still line
+    (snapped to the grid) instead of moving the playhead. Split, Paste, automation paste, Paste
+    bounced audio and the section commands use it; without one they use the playhead. Placing it
+    pauses Follow, and an arrow on the ruler brings it back into view. It stays after Stop until
+    the next lane click; Esc removes it.
   - **Launch quantize** (Q): None … 1/16 … 4 Bars — applied when launching slots and
     scenes in Session, and when a Session audio take starts recording.
   - **Position**: clicking the readout toggles bars ↔ time (mm:ss.ms).
@@ -189,7 +194,7 @@ own window — see
   The clip menu selects or unlinks all instances of the same source. **Consolidate loops** turns MIDI repeats into notes.
   A selected time range (⇧-drag) copies, cuts, duplicates and deletes with ⌘C / ⌘X / ⌘D /
   Delete — just the covered part of each track, cut at the range edges; ⌘V pastes clips or a
-  range at the playhead onto the track clicked last (a range replaces what it lands on).
+  range at the edit cursor or playhead onto the track clicked last (a range replaces what it lands on).
   **Duplicate time** (⌘⇧D) copies a selected time range right after itself and **Insert
   silence** (⌘⇧I) opens a gap of its length, across the whole song — clips and automation
   after it move right, clips crossing it are cut (Edit menu and the range's right-click menu).

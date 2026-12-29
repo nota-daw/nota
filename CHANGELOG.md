@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Edit cursor** (#1560). Cut and paste in the Arrangement while the song plays: click a lane or a clip
+  during playback to place a second, still line there. Split and Paste use it instead of the moving playhead.
+  - Placing it pauses Follow, so the place stays in view. When it is out of view, its arrow on the ruler
+    brings it back.
+  - It stays after Stop, until the next click on a lane. **Esc** removes it. Without it, edits go to the
+    playhead as before.
 - **Solo and Mute show what you hear** (#370). In the Arrangement, the Mixer and Session:
   - While something is soloed, **M** is tinted on every track the solo silences. Click a tinted M to clear
     every solo. A track's own mute keeps its solid colour and is not touched.

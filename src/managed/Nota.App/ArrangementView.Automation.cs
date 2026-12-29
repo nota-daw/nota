@@ -348,11 +348,11 @@ public sealed partial class ArrangementView
         }
     }
 
-    /// <summary>Keyboard paste: onto the selected track's lane (fallback: first visible automation lane) at the playhead.</summary>
+    /// <summary>Keyboard paste: onto the selected track's lane (fallback: first visible automation lane) at the edit cursor or playhead.</summary>
     public bool PasteAuto()
     {
         var t = HasAutoSelection ? _autoSelTrack : _tracks.FirstOrDefault(row => AutoShown.Shows(row.Id));
-        return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, Snap(Math.Max(0.0, _playheadBeats)));
+        return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, Snap(EditCursor.At));
     }
 
     /// <summary>Cmd/Ctrl+D: duplicate the selected automation range immediately after itself
