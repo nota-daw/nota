@@ -33,6 +33,7 @@ internal static class SessionTakeSafetyTests
         foreach (var r in PlayedAudioClipCleared()) yield return r;
         foreach (var r in UndoBringsAnotherClip()) yield return r;
         foreach (var r in KeptClipIsReadable()) yield return r;
+        foreach (var r in EditedBeforeThePoll()) yield return r;
     }
 
     // ---- helpers -----------------------------------------------------------------------------
@@ -312,6 +313,36 @@ internal static class SessionTakeSafetyTests
             int want = redo ? 60 : 72;
             yield return (c.Count == 1 && Near(c[0].Start, 4) && Near(c[0].End, 8) && c[0].Pitches is [var p] && p == want,
                 $"#1024 played, then {(redo ? "Redo" : "Undo")} puts another clip in its slot: beats 4..8 hold note {want} ({Show(c)})");
+        }
+    }
+
+    // The launch is still queued, not read by a poll, when the rows change: it is mapped once.
+    private static IEnumerable<(bool, string)> EditedBeforeThePoll()
+    {
+        (string Name, bool Ends, Action<Nota.Engine.Engine, Track> Edit)[] cases =
+        [
+            ("its scene moves down", false, (e, _) => e.Session.MoveScene(0, 1)),
+            ("its scene moves to the end", false, (e, _) => e.Session.MoveScene(0, 2)),
+            ("a scene is inserted above", false, (e, _) => e.Session.InsertScene(0)),
+            ("its scene is removed", true, (e, _) => e.Session.RemoveScene(0)),
+            ("its slot is cleared", true, (e, t) => e.Session.ClearSlot(t, 0)),
+        ];
+        foreach (var (name, ends, edit) in cases)
+        {
+            using var e = TwoClips(out var t);
+            e.Recorder.Start();
+            Render(e, 1); e.Session.LaunchSlot(t, 0);   // → beat 4
+            Render(e, 2.9);
+            var b = new float[Chunk * 2];
+            for (int done = 0; done < Beat; done += Chunk) e.RenderOffline(b, Chunk, Sr);   // past beat 4, no poll
+            edit(e, t);
+            Render(e, 2); e.Session.StopSlot(t);        // → beat 8
+            Render(e, 4);
+            e.Recorder.Stop();
+            e.Transport.Stop();
+            var c = Clips(t);
+            yield return (c.Count == 1 && Near(c[0].Start, 4) && Near(c[0].End, ends ? 4.9 : 8, 0.05) && c[0].Pitches is [60],
+                $"#1024 launched, then {name} before the next poll: note 60 as heard ({Show(c)})");
         }
     }
 

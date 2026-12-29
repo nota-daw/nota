@@ -25,7 +25,7 @@ that clip leaves its slot, and follows rows that move (#1024).
 
 ## Tests Added or Updated
 
-- `tests/Nota.SmokeTest/SessionTakeSafetyTests.cs` (`--session-take-safety`, part of the full run) — 36 checks for the three issues with their controls
+- `tests/Nota.SmokeTest/SessionTakeSafetyTests.cs` (`--session-take-safety`, part of the full run) — 41 checks for the three issues with their controls
 - `tests/Nota.ModularUiTest/SessionGridChecks.cs` — the refusal is said in the status line
 - `sessionPassSelfTest` — kept, split and moved spans, and reports that arrive after an edit
 

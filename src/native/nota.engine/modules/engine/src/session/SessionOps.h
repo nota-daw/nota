@@ -172,6 +172,7 @@ class SessionOps {
     void serviceLandingRules();
     void remapSceneTargets(Graph& g, const std::function<int32_t(int32_t)>& map);
     int32_t landBlockInSession(const std::vector<BlockClip>& items, int32_t startScene);
+    void publishRows(std::shared_ptr<Graph> g, const std::function<int32_t(int32_t)>& map);
     void remapPlayers(const std::function<int32_t(int32_t)>& map);
     int32_t insertSceneRow(int32_t at, int32_t copyFrom, bool capturePlaying);
     void applySceneTempo();

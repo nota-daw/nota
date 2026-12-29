@@ -197,11 +197,17 @@ bool SessionOps::setSceneName(int32_t scene, const std::string& name) {
 // Shift every player (and the recording / follow targets) after a row insert or removal.
 // map(x) returns the row's new index, or -1 when it is gone. Players are atomics shared with
 // the audio thread, so each is moved with a CAS: a launch racing the edit wins.
+// Publishes rows that were inserted, removed or moved, and takes everything that names a row along.
+// The pass reads its queued reports first: they name the rows from before the edit, and the map
+// below moves them. One that arrives later finds its clip's new row by itself (onReport).
+void SessionOps::publishRows(std::shared_ptr<Graph> g, const std::function<int32_t(int32_t)>& map) {
+    if (rt_.sessionPass_.active) drainSessionPass();
+    rt_.publish(std::move(g));
+    remapPlayers(map);
+}
+
 void SessionOps::remapPlayers(const std::function<int32_t(int32_t)>& map) {
-    if (rt_.sessionPass_.active) { // what the pass played follows its row too (#1024)
-        drainSessionPass();        // reported with the row numbers from before the edit
-        rt_.sessionPass_.moveRows(map);
-    }
+    if (rt_.sessionPass_.active) rt_.sessionPass_.moveRows(map); // what the pass played follows too (#1024)
     for (auto& t : rt_.authoring_->tracks) {
         if (!t->sessionPlayer) continue;
         auto& sp = *t->sessionPlayer;
@@ -287,8 +293,7 @@ int32_t SessionOps::insertSceneRow(int32_t at, int32_t copyFrom, bool capturePla
         g->tracks.push_back(nt);
     }
     remapSceneTargets(*g, [at](int32_t x) { return x >= at ? x + 1 : x; });
-    rt_.publish(std::move(g));
-    remapPlayers([at](int32_t x) { return x >= at ? x + 1 : x; });
+    publishRows(std::move(g), [at](int32_t x) { return x >= at ? x + 1 : x; });
     return at;
 }
 
@@ -326,8 +331,7 @@ bool SessionOps::moveScene(int32_t from, int32_t to) {
         return x;
     };
     remapSceneTargets(*g, rowMap);
-    rt_.publish(std::move(g));
-    remapPlayers(rowMap);
+    publishRows(std::move(g), rowMap);
     return true;
 }
 
