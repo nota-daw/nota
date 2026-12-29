@@ -2,26 +2,18 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Owns Nota Remote's server, hub and pairing for the app, and keeps the server in step with
-// Settings → Remote (on/off, port, access). The window ticks the hub on its UI clock (its
-// IRemoteHost is PhoneHost); this class is what the top-bar button, the Connect Phone popup and the
-// Settings page talk to.
+// Settings → Remote (on/off, port, access). The app sees it as IPhoneRemote: the window sets
+// its host and ticks it on the UI clock, and the top-bar button, the Connect Phone popup and
+// the Settings page read it.
 
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
-using Nota.Application;
-using Nota.Infrastructure;
-using Nota.Application.Remote;
-using Nota.Remote;
 using System.Net.NetworkInformation;
+using Nota.Application;
 using Nota.Application.Localization;
 
-namespace Nota.App;
+namespace Nota.Remote;
 
-public sealed class RemoteService
+public sealed class RemoteService : IPhoneRemote
 {
     private readonly ISettingsService _settings;
     private readonly ILogSink _log;
@@ -31,7 +23,6 @@ public sealed class RemoteService
 
     public RemoteHub Hub { get; }
     public RemotePairing Pairing { get; }
-    /// <summary>The computer's name, as the phone shows it.</summary>
     public string HostName { get; } = ComputerName();
 
     /// <summary>Started, stopped, failed, a phone came or went, the code rotated.</summary>
@@ -43,11 +34,12 @@ public sealed class RemoteService
     /// <summary>Why the server isn't running although Remote is on (the port is taken…).</summary>
     public string? Error { get; private set; }
 
-    public RemoteService(Nota.Engine.Engine engine, ISettingsService settings, ILogSink log)
+    /// <param name="trustedPath">Where the paired phones are kept.</param>
+    public RemoteService(Nota.Engine.Engine engine, ISettingsService settings, ILogSink log, string trustedPath)
     {
         _settings = settings;
         _log = log;
-        Pairing = new RemotePairing(Path.Combine(NotaPaths.SubDir("remote"), "trusted.json"));
+        Pairing = new RemotePairing(trustedPath);
         Hub = new RemoteHub(engine, Pairing)
         {
             Access = () => _settings.Current.RemoteAccess == 0 ? RemoteAccess.PlayNotes : RemoteAccess.Control,
@@ -56,6 +48,18 @@ public sealed class RemoteService
         Pairing.Changed += RaiseChanged;
         NetworkChange.NetworkAddressChanged += OnNetworkAddress;
     }
+
+    public IRemoteHost? Host { get => Hub.Host; set => Hub.Host = value; }
+    public void Tick() => Hub.Tick();
+    public string Code => Pairing.Code;
+    public TimeSpan CodeRemaining => Pairing.CodeRemaining;
+    public TimeSpan CodeLifetime => RemotePairing.CodeLifetime;
+    public IReadOnlyList<RemoteDeviceInfo> Devices => Hub.Devices;
+    public IReadOnlyList<string> PlayersOf(int trackId) => Hub.PlayersOf(trackId);
+    public int ActivityCount => Hub.ActivityCount;
+    public void Disconnect(int connectionId) => Hub.Disconnect(connectionId);
+    public IReadOnlyList<TrustedPhone> Trusted => Pairing.Trusted.Select(d => new TrustedPhone(d.Id, d.Name, d.LastSeen)).ToList();
+    public void Forget(string deviceId) => Hub.Forget(deviceId);
 
     // A cable plugged in, Wi-Fi dropped: the addresses (and the QR) follow within a beat, while
     // phones can connect.
