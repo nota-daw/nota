@@ -100,6 +100,8 @@ internal sealed class TrackInspectorView : UserControl
         if (Snapshot() != _shown) Rebuild();
     }
 
+    private readonly TrackMixReading _mix = new();   // what Mute and Solo show (specs/156)
+
     private bool IsMaster => _trackId > 0 && _trackId == _tracks.Master.Id;
 
     private bool TryInfo(out TrackSnapshot info)
@@ -114,11 +116,12 @@ internal sealed class TrackInspectorView : UserControl
         if (IsMaster) return "master|" + _tracks.Master.Name;
         if (_trackId <= 0 || !TryInfo(out var ti)) return "none";
         int id = ti.Id;
+        _mix.Refresh(_tracks);
         var sb = new StringBuilder();
         sb.Append(ti.Kind).Append('|')
           .Append(TrackNames.Of(_tracks, ti)).Append('|')
           .Append((_tracks.FindById(id)?.ColorIndex ?? -1)).Append(',').Append(ArrangementView.EffectiveColorIndex(_tracks, id)).Append('|')
-          .Append(ti.IsMuted).Append(ti.IsSoloed).Append(ti.IsArmed).Append('|')
+          .Append(_mix[id]).Append(ti.IsArmed).Append('|')
           .Append(_timeline.TrackRowHeight(id)).Append('|');
         if (ti.Kind == TrackKind.Audio)
         {
@@ -186,11 +189,9 @@ internal sealed class TrackInspectorView : UserControl
         s.Children.Add(Section(Loc.T("track_inspector.name"), NameBox(ti)));
 
         var state = new UniformGrid { Rows = 1, Columns = 3, ColumnSpacing = 6 };
-        state.Children.Add(Toggle(Loc.T("common.mute"), ti.IsMuted, NotaPalette.Mute, Loc.T("track_inspector.mute_the_track"),
-            (on, _) => { track.SetMute(on); Edited(); }));
+        state.Children.Add(new TrackMixKey(solo: false, TrackMixLook.Inspector, _mix[id], off: false, _ => { TrackMix.PressMute(_tracks, id); Edited(); }));
         if (ti.Kind != TrackKind.Return)
-            state.Children.Add(Toggle(Loc.T("common.solo"), ti.IsSoloed, NotaPalette.Solo, Loc.T("track_inspector.solo_the_track"),
-                (on, _) => { track.SetSolo(on); Edited(); }));
+            state.Children.Add(new TrackMixKey(solo: true, TrackMixLook.Inspector, _mix[id], off: false, keys => { TrackMix.PressSolo(_tracks, id, keys); Edited(); }));
         if (audio || ti.Kind == TrackKind.Instrument)
             state.Children.Add(Toggle(Loc.T("track_inspector.arm"), ti.IsArmed, NotaPalette.Record, TrackArming.Tip,
                 (on, mods) => { TrackArming.Set(_tracks, _recorder, id, on, mods); Edited(); }));
