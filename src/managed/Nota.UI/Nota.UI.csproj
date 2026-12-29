@@ -1,0 +1,38 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Nota's theme and shared controls for any Avalonia app. Must not reference any other Nota
+     project than Nota.UI.Core (specs/157 FR-005; checked by tests/Nota.ArchitectureTests). -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- A public member without a comment is an error (specs/157 FR-011). -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nota.UI.Core\Nota.UI.Core.csproj" />
+    <!-- Helpers that are not for other apps stay internal; Nota draws its own views with them. -->
+    <InternalsVisibleTo Include="Nota.App" />
+    <InternalsVisibleTo Include="Nota.ModularUiTest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Geist and Geist Mono (SIL OFL 1.1, LICENSES/OFL-1.1-Geist.txt): Geist for words and
+         numbers, served as avares://Nota.UI/Assets/Fonts#Geist; Geist Mono for code. -->
+    <AvaloniaResource Include="..\..\..\assets\fonts\*.ttf" Link="Assets/Fonts/%(Filename)%(Extension)" />
+    <!-- The built-in colour themes (spec 011): one JSON file per theme, the only place a
+         colour value lives. Read by NotaThemes; the smoke test reads the same files from disk. -->
+    <EmbeddedResource Include="Theme\Themes\*.json" LogicalName="Nota.Themes.%(Filename)%(Extension)" />
+    <!-- What each colour token is for (spec 087). -->
+    <EmbeddedResource Include="Theme\token-roles.json" LogicalName="Nota.Themes.token-roles.json" />
+  </ItemGroup>
+
+</Project>

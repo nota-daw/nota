@@ -439,8 +439,8 @@ void CheckEngineBoundary()
     var engineAssembly = typeof(Nota.Engine.Engine).Assembly;
 
     Check(NoRef(application, "Avalonia") && application.GetReferencedAssemblies().All(reference =>
-            reference.Name is null || !reference.Name.StartsWith("Nota.", StringComparison.Ordinal) || reference.Name == "Nota.Engine"),
-        "Application only references Nota.Engine among Nota assemblies and stays Avalonia-free");
+            reference.Name is null || !reference.Name.StartsWith("Nota.", StringComparison.Ordinal) || reference.Name is "Nota.Engine" or "Nota.UI.Core"),
+        "Application only references Nota.Engine and Nota.UI.Core among Nota assemblies and stays Avalonia-free");
     Check(NoRef(presentation, "Avalonia", "Nota.Infrastructure"),
         "Presentation references neither Avalonia nor Infrastructure");
     Check(NoRef(engineAssembly, "Avalonia", "Nota."),

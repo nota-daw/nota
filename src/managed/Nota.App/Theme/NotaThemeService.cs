@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// Owns which colour theme the app is wearing (spec 011). Three layers have to agree:
+// Owns which colour theme the app is wearing (spec 011); Nota.UI's ThemeWear puts it on. Three layers have to agree:
 //
 //   • Slots — NotaPalette.Apply() re-tints the shared brush objects. The same objects are
 //             published once into Application.Resources under their Brush.* keys, so
@@ -33,20 +33,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.VisualTree;
 using Nota.Application;
-using Nota.Application.Themes;
 
 namespace Nota.App;
 
 internal static class NotaThemeService
 {
     private static bool _hooked;
-    private static bool _published;
     private static AppearanceChoice _choice = new(false, Appearance.StudioDark, Appearance.StudioDark, Appearance.StudioLight);
 
     private static AccentChoice _accent = AccentChoice.Default;
@@ -77,7 +71,7 @@ internal static class NotaThemeService
     /// <summary>A built-in theme's colours in <paramref name="look"/>: under Classic its classic
     /// palette; a user theme (and a try-on) keeps its own colours.</summary>
     public static NotaColourTheme InLook(NotaColourTheme theme, Look look) =>
-        look == Look.Classic && theme.Source == ThemeSource.BuiltIn && NotaThemes.Classic(theme.Id) is { } classic
+        look == Look.Classic && theme.Source == ThemeSource.BuiltIn && ClassicThemes.Find(theme.Id) is { } classic
             ? classic : theme;
 
     /// <summary>Wear a new look in whichever theme is active. Live; saving is the caller's.</summary>
@@ -139,18 +133,18 @@ internal static class NotaThemeService
         var liveGeometry = NotaSkin.Geometry;
         var liveValues = NotaFonts.MeasureFamily;
         var inLook = InLook(theme, look ?? _look);
-        var outfit = ThemeOutfit.Of(theme, themeAccent ? inLook : Worn(inLook), look ?? _look);
+        var outfit = Outfit(theme, themeAccent ? inLook : Worn(inLook), look ?? _look);
         InScope = true;
         try
         {
-            Colour(app, outfit.Colours);
+            ThemeWear.Colour(app, outfit.Colours);
             NotaSkin.Set(outfit.Geometry);
             NotaFonts.SetMeasure(outfit.Values);
             render();
         }
         finally
         {
-            if (live is not null) Colour(app, live);
+            if (live is not null) ThemeWear.Colour(app, live);
             // Resource changes inside the scope make live controls re-evaluate their typeface and
             // radii against the scoped skin; give every live window its own skin back.
             NotaFonts.SetMeasure(liveValues);
@@ -180,7 +174,7 @@ internal static class NotaThemeService
     {
         var app = Avalonia.Application.Current;
         if (app is null) return;
-        Publish(app);
+        ThemeWear.Publish(app);
         _choice = choice;
 
         _tryOn = null;   // a pick replaces a try-on
@@ -224,48 +218,11 @@ internal static class NotaThemeService
         if (ReferenceEquals(NotaPalette.Theme, theme) && _wornLook == _look) return;
         _wornLook = _look;
 
-        Colour(app, theme);
-        var outfit = ThemeOutfit.Of(picked, theme, _look);
-        bool reshaped = NotaSkin.Set(outfit.Geometry);
-        reshaped |= NotaFonts.SetMeasure(outfit.Values);
-        if (reshaped) NotaSkin.Reapply();
-        RepaintEverything();
+        ThemeWear.Wear(app, Outfit(picked, theme, _look));
         Changed?.Invoke();
     }
 
-    // Put the slot brushes into the application resources once. They are re-tinted in
-    // place afterwards, so the resource entries never need replacing.
-    private static void Publish(Avalonia.Application app)
-    {
-        if (_published) return;
-        foreach (var (key, brush) in NotaPalette.AllKeys) app.Resources[key] = brush;
-        // The glyphs of the caption buttons Avalonia draws on Windows read this Fluent key;
-        // point it at the secondary-text brush so they follow the theme like our own icons.
-        app.Resources["CaptionButtonForeground"] = app.Resources["Brush.TextSecondary"];
-        _published = true;
-    }
-
-    // The slot brushes take the colours in place; the values built from them are set anew.
-    private static void Colour(Avalonia.Application app, NotaColourTheme theme)
-    {
-        NotaPalette.Apply(theme);
-        foreach (var (key, value) in ThemeOutfit.Resources(theme)) app.Resources[key] = value;
-    }
-
-    // Custom-drawn views read palette brushes inside Render() without ever binding to
-    // them, so a colour change is invisible until the visual is asked to draw again.
-    private static void RepaintEverything()
-    {
-        if (Avalonia.Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
-        foreach (var w in desktop.Windows) Invalidate(w);
-    }
-
-    private static void Invalidate(Visual v)
-    {
-        v.InvalidateVisual();
-        // An open popup's content lives in its own popup root, outside the window's visual
-        // tree — reach it through the popup, or an open ComboBox list stays in the old colours.
-        if (v is Avalonia.Controls.Primitives.Popup { IsOpen: true, Child: { } content }) Invalidate(content);
-        foreach (var child in v.GetVisualChildren()) Invalidate(child);
-    }
+    // The theme with the corners and values typeface it has in a look.
+    private static ThemeOutfit Outfit(NotaColourTheme theme, NotaColourTheme colours, Look look) =>
+        ThemeOutfit.Of(colours, Looks.Compose(theme.Geometry, look), look == Look.Classic ? NotaFonts.MonoFamily : NotaFonts.UiFamily);
 }

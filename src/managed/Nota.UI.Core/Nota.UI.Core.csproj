@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- The part of Nota.UI that needs no Avalonia: theme files, corner scale, accent colours and
+     the library's texts. Must not reference any other Nota project. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Nota.UI</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- A public member without a comment is an error (specs/157 FR-011). -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="texts.en.json" LogicalName="Nota.UI.texts.en.json" WithCulture="false" />
+  </ItemGroup>
+
+</Project>

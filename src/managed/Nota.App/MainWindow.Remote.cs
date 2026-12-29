@@ -17,7 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Remote;
 using Nota.Application.Localization;
-using Nota.Application.Themes;
 
 namespace Nota.App;
 

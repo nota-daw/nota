@@ -11,6 +11,9 @@
     <RunSettingsFilePath>$(MSBuildThisFileDirectory)UnitTests.runsettings</RunSettingsFilePath>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="Nota.UI" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" PrivateAssets="all" />
     <PackageReference Include="xunit.v3.mtp-off" Version="4.0.4" PrivateAssets="all" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />

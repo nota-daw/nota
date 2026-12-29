@@ -11,11 +11,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Nota.Application.Input;
 using Nota.Application.Localization;
@@ -91,11 +88,8 @@ internal static partial class MenuKit
     // submenu caret: the item's Trailing content (a current value such as "In 1–2", or a
     // switch) followed by its shortcut. Trailing is attached so call sites keep plain items.
 
-    public static readonly AttachedProperty<object?> TrailingProperty =
-        AvaloniaProperty.RegisterAttached<MenuItem, object?>("Trailing", typeof(MenuKit));
-
-    public static object? GetTrailing(MenuItem mi) => mi.GetValue(TrailingProperty);
-    public static void SetTrailing(MenuItem mi, object? value) => mi.SetValue(TrailingProperty, value);
+    public static object? GetTrailing(MenuItem mi) => MenuTrailing.GetContent(mi);
+    public static void SetTrailing(MenuItem mi, object? value) => MenuTrailing.SetContent(mi, value);
 
     /// <summary>A submenu item that shows its current choice in muted ink before the caret
     /// ("Record input   In 1–2 ›"); the caller adds the choices to <c>Items</c>.</summary>
@@ -142,54 +136,8 @@ internal static partial class MenuKit
         }
     }
 
-    // ---- Shortcut spelling --------------------------------------------------------------
+    /// <summary>A menu shortcut as this platform writes it: "⌘G" on macOS, "Ctrl+G" elsewhere.</summary>
+    public static string Spell(KeyGesture? gesture) => KeySpelling.Spell(gesture);
 
-    /// <summary>A menu shortcut as this platform writes it: "⌘G", "⌘⇧G", "⌫" on macOS (no
-    /// separators), "Ctrl+G", "Ctrl+Shift+G", "Del" elsewhere.</summary>
-    public static string Spell(KeyGesture? gesture) => Spell(gesture, OperatingSystem.IsMacOS());
-
-    internal static string Spell(KeyGesture? gesture, bool mac)
-    {
-        if (gesture is null) return "";
-        var mods = ShortcutModifiers.None;
-        var km = gesture.KeyModifiers;
-        if (km.HasFlag(KeyModifiers.Meta)) mods |= ShortcutModifiers.Primary;
-        if (km.HasFlag(KeyModifiers.Control)) mods |= mac ? ShortcutModifiers.Ctrl : ShortcutModifiers.Primary;
-        if (km.HasFlag(KeyModifiers.Alt)) mods |= ShortcutModifiers.Alt;
-        if (km.HasFlag(KeyModifiers.Shift)) mods |= ShortcutModifiers.Shift;
-        return new Shortcut(mods, KeyName(gesture.Key, mac)).ToPlatformString(mac);
-    }
-
-    private static string KeyName(Key key, bool mac) => key switch
-    {
-        >= Key.A and <= Key.Z => key.ToString(),
-        >= Key.D0 and <= Key.D9 => ((char)('0' + (key - Key.D0))).ToString(),
-        >= Key.NumPad0 and <= Key.NumPad9 => ((char)('0' + (key - Key.NumPad0))).ToString(),
-        >= Key.F1 and <= Key.F24 => key.ToString(),
-        Key.Back => KeyGlyphs.Backspace.ToString(),
-        Key.Delete => mac ? "⌦" : "Del",          // ⌦ forward delete
-        Key.Enter => KeyGlyphs.Return.ToString(),
-        Key.Escape => "Esc",
-        Key.Space => "Space",
-        Key.Tab => "Tab",
-        Key.Left => "←", Key.Right => "→", Key.Up => "↑", Key.Down => "↓",
-        Key.OemPlus or Key.Add => "+",
-        Key.OemMinus or Key.Subtract => "−",
-        Key.OemComma => ",", Key.OemPeriod => ".",
-        Key.OemOpenBrackets => "[", Key.OemCloseBrackets => "]",
-        _ => key.ToString(),
-    };
-}
-
-/// <summary>Turns a MenuItem's InputGesture into the platform spelling for the Nota menu
-/// theme (Avalonia's own converter writes "⌘+G").</summary>
-internal sealed class MenuGestureConverter : IValueConverter
-{
-    public static readonly MenuGestureConverter Instance = new();
-
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => MenuKit.Spell(value as KeyGesture);
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => throw new NotSupportedException();
+    internal static string Spell(KeyGesture? gesture, bool mac) => KeySpelling.Spell(gesture, mac);
 }

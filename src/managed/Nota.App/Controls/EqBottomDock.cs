@@ -148,7 +148,7 @@ internal sealed class EqBottomDock
                 int ch = Math.Clamp((int)Math.Round(P(paramChannel(bb))), 0, EqMath.NumChannels - 1);
                 var chInk = EqMath.ChannelInk(ch, isSel);
 
-                glyphPath.Data = Glyph.FilterShapes[ty];
+                glyphPath.Data = Nota.UI.Glyph.FilterShapes[ty];
                 glyphPath.Stroke = !on ? TextDisabled : isSel ? AccentBright : TextSecondary;
                 num.Foreground = !on ? TextDisabled : isSel ? AccentBright : isMulti ? NotaPalette.VizInk : TextSecondary;
                 hz.Text = EqMath.HzShort(P(paramFreq(bb)));
@@ -392,7 +392,7 @@ internal static class EqBodyChrome
                     int tt = t;
                     var icon = new Path
                     {
-                        Data = Glyph.FilterShapes[tt], Width = 15, Height = 9, Stretch = Stretch.Uniform,
+                        Data = Nota.UI.Glyph.FilterShapes[tt], Width = 15, Height = 9, Stretch = Stretch.Uniform,
                         StrokeThickness = 1.4, Stroke = tt == curTy ? AccentBright : TextSecondary, VerticalAlignment = VerticalAlignment.Center,
                     };
                     var hdr = new StackPanel
@@ -416,7 +416,7 @@ internal static class EqBodyChrome
             {
                 int ty = getType();
                 bool on = getBandOn();
-                typePath.Data = Glyph.FilterShapes[ty];
+                typePath.Data = Nota.UI.Glyph.FilterShapes[ty];
                 typePath.Stroke = on ? AccentBright : TextTertiary;
                 txt.Foreground = on ? TextPrimary : TextTertiary;
             });

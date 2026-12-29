@@ -15,7 +15,7 @@ using Nota.App.Features.Preferences;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Application.Samples;
-using ToggleSwitch = Nota.App.ToggleSwitch;
+using ToggleSwitch = Nota.UI.ToggleSwitch;
 
 /// <summary>--primitives: the small shared controls take one pick for one press, and keep it when the theme changes.</summary>
 internal static class PrimitiveChecks

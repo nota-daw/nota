@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Nota.UI;
+using Nota.UI.Showcase;
+using Page = Nota.UI.Showcase.Page;
+
+int failures = 0;
+void Check(bool ok, string label)
+{
+    if (!ok) failures++;
+    Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] {label}");
+}
+
+string? shots = args.FirstOrDefault();
+var desktop = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+    .WithNotaFonts().SetupWithLifetime(desktop);
+
+// -- the library alone (FR-005, FR-012, FR-015) --
+var library = typeof(NotaTheme).Assembly;
+string[] Nota(System.Reflection.Assembly a) => a.GetReferencedAssemblies().Select(r => r.Name!).Where(n => n.StartsWith("Nota", StringComparison.Ordinal)).Order().ToArray();
+Check(Nota(typeof(App).Assembly).All(n => n is "Nota.UI" or "Nota.UI.Core"), "the Showcase uses only the library");
+Check(Nota(library).SequenceEqual(["Nota.UI.Core"]) && Nota(typeof(UiText).Assembly).Length == 0, "the library uses no other part of Nota");
+
+// -- every public control has an example (FR-014) --
+var controls = library.GetExportedTypes().Where(t => typeof(Control).IsAssignableFrom(t) && !t.IsAbstract).ToList();
+var shown = Page.All.SelectMany(p => p.Controls).ToHashSet();
+var missing = controls.Where(c => !shown.Contains(c)).Select(c => c.Name).ToList();
+Check(controls.Count > 0 && missing.Count == 0, missing.Count == 0 ? $"every public control has a page ({controls.Count})" : "no example for: " + string.Join(", ", missing));
+Check(controls.All(c => c.GetConstructor(Type.EmptyTypes) is not null), "every public control can be made from XAML");
+
+var window = desktop.MainWindow!;   // as the app itself makes it
+var view = (MainView)window.Content!;
+window.Show();
+void Settle() { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(2); Dispatcher.UIThread.RunJobs(); }
+void Shot(string name)
+{
+    if (shots is null) return;
+    Directory.CreateDirectory(shots);
+    using var frame = window.CaptureRenderedFrame();
+    using var file = File.Create(Path.Combine(shots, name + ".png"));
+    frame?.Save(file, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+}
+
+// -- every page in every theme --
+foreach (var theme in NotaThemes.BuiltIn)
+{
+    App.Look.Theme = theme.Id;
+    var empty = new List<string>();
+    foreach (var page in Page.All)
+    {
+        view.Open(page);
+        Settle();
+        var examples = view.GetVisualDescendants().OfType<Example>().ToList();
+        if (page.IsFamily && examples.Count == 0) empty.Add(page.Name);
+        foreach (var type in page.Controls)
+            if (!view.Scroller.GetVisualDescendants().Any(v => v.GetType() == type)) empty.Add($"{page.Name}: {type.Name}");
+        if (view.Scroller.GetVisualDescendants().OfType<TextBlock>().Any(t => t is { IsEffectivelyVisible: true, Foreground: null })) empty.Add($"{page.Name}: text without a colour");
+        Shot($"{theme.Id}-{page.Name.ToLowerInvariant().Replace(' ', '-')}");
+    }
+    Check(empty.Count == 0, empty.Count == 0 ? $"{theme.Name}: all {Page.All.Count} pages open" : $"{theme.Name}: {string.Join(", ", empty)}");
+}
+
+// -- the code on the pages works (US2) --
+var broken = new List<string>();
+int codes = 0;
+foreach (var example in Page.All.SelectMany(p => p.Build()).OfType<Example>())
+{
+    codes++;
+    try
+    {
+        AvaloniaRuntimeXamlLoader.Load($"""<Panel xmlns="https://github.com/avaloniaui" xmlns:nota="using:Nota.UI">{(example.Code.StartsWith("<ContextMenu") ? "<Panel.ContextMenu>" + example.Code + "</Panel.ContextMenu>" : example.Code)}</Panel>""", library);
+    }
+    catch (Exception e) { broken.Add($"{example.Title}: {e.Message}"); }
+}
+Check(codes > 0 && broken.Count == 0, broken.Count == 0 ? $"the code of all {codes} examples loads" : "code that does not load: " + string.Join("; ", broken));
+var known = Page.All.First(p => p.Name == "Colours").Build().SelectMany(c => c is Panel p ? p.Children : []).OfType<Button>().Count();
+Check(known > 40, $"the Colours page has its swatches ({known})");
+
+// -- the shell --
+view.Open(Page.All.First(p => p.Name == "Colours"));
+Settle();
+view.Scroller.Offset = new Vector(0, 200);
+Settle();
+var before = view.Scroller.Content;
+view.Theme.SelectedIndex = 1;
+Settle();
+Check(App.Look.Theme == NotaThemes.BuiltIn[1].Id && ReferenceEquals(before, view.Scroller.Content) && view.Scroller.Offset.Y == 200, "another theme keeps the page where it was");
+var heading = view.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Colours" && t.FontSize > 14);
+double plain = heading.FontSize;
+view.TextSize.SelectedIndex = 3;
+Settle();
+Check(heading.FontSize == plain + 2 && ReferenceEquals(before, view.Scroller.Content), $"a larger text size applies at once ({plain} → {heading.FontSize})");
+view.TextSize.SelectedIndex = 1;
+
+view.Query = "togg";
+Check(view.Listed.Contains("Switches and segments") && !view.Listed.Contains("Colours"), $"search lists matching pages ({string.Join(", ", view.Listed)})");
+view.Query = "qqq";
+Check(view.Listed.Count == 0 && view.NothingFound == "Nothing matches “qqq”", "a search without a match says so");
+view.Query = "";
+Check(view.Listed.Count == Page.All.Count, "an empty search lists every page");
+
+view.Copy("Brush.Accent").GetAwaiter().GetResult();
+Check(view.Message == "Copied Brush.Accent", $"a copied key is confirmed ({view.Message})");
+var loose = new MainView();
+loose.Copy("Brush.Accent").GetAwaiter().GetResult();
+Check(loose.Message == "Couldn’t copy Brush.Accent", $"without a clipboard it says that nothing was copied ({loose.Message})");
+
+view.Theme.SelectedIndex = 0;
+view.Open(Page.All.First(p => p.Name == "Buttons"));
+window.Width = 390;
+Settle();
+Check(view.IsNarrow && !view.PagesOpen, "a narrow window has one column");
+Shot("phone");
+view.PagesOpen = true;
+Settle();
+Shot("phone-pages");
+var wide = new List<string>();
+view.PagesOpen = false;
+foreach (var page in Page.All)
+{
+    view.Open(page);
+    Settle();
+    if (view.Scroller.Extent.Width > view.Scroller.Viewport.Width + .5) wide.Add(page.Name);
+}
+Check(wide.Count == 0, wide.Count == 0 ? "nothing is wider than a phone" : "wider than a phone: " + string.Join(", ", wide));
+window.Width = 1180;
+Settle();
+Check(!view.IsNarrow && view.PagesOpen, "a wide window has the page list again");
+
+// -- the keyboard (FR-020) --
+view.Open(Page.All.First(p => p.Name == "Switches and segments"));
+Settle();
+var pages = view.GetVisualDescendants().OfType<ListBox>().First();
+((ListBoxItem)pages.SelectedItem!).Focus();
+window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+Settle();
+Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.Current.Name})");
+
+// -- the theme as another app uses it (FR-027) --
+var look = App.Look;
+Color Worn(string key) => ((ISolidColorBrush)Application.Current!.FindResource(key)!).Color;
+look.Theme = "studio-dark";
+var own = Worn("Brush.Accent");
+look.Accent = Color.Parse("#3D8BFF");
+Check(look.AccentRefusal is null && Worn("Brush.Accent") != own, "an app's own accent is worn");
+look.Accent = Color.Parse("#808080");
+Check(look.AccentRefusal is not null, "an accent that cannot stand out is refused with a reason");
+look.Accent = null;
+Check(Worn("Brush.Accent") == own, "without an accent of its own the app has the theme's");
+Check(!look.TryLoad("{ \"id\": \"mine\" }", out var problems) && problems.Count > 0 && look.Theme == "studio-dark",
+    $"a theme file with mistakes is refused and named ({problems.FirstOrDefault()?.Message})");
+using (var stream = library.GetManifestResourceStream("Nota.Themes.ember-paper.json")!)
+{
+    var file = new StreamReader(stream).ReadToEnd();
+    Check(!look.TryLoad(file, out problems) && problems.Count == 1, "a theme file cannot take a built-in's id");
+    bool worn = look.TryLoad(file.Replace("\"ember-paper\"", "\"my-paper\""), out problems);
+    Check(worn && look.Theme == "my-paper" && Worn("Brush.Accent") == NotaThemes.BuiltIn.First(t => t.Id == "ember-paper")["Accent"],
+        $"an app's own theme file is worn{(worn ? "" : ": " + problems[0].Message)}");
+}
+bool named = false;
+try { look.Theme = "nope"; } catch (ArgumentException e) { named = e.Message.Contains("studio-light"); }
+Check(named, "an unknown theme is an error that names the ones there are");
+
+Console.WriteLine(failures == 0 ? "SHOWCASE OK" : $"SHOWCASE: {failures} FAILED");
+return failures == 0 ? 0 : 1;

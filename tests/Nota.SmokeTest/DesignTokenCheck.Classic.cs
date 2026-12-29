@@ -8,7 +8,6 @@
 
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Nota.Application.Themes;
 
 namespace Nota.SmokeTest;
 
@@ -19,13 +18,13 @@ internal static partial class DesignTokenCheck
         var root = RepoRoot();
         if (root is null) { yield return (false, "repo root located"); yield break; }
         var app = Path.Combine(root, "src/managed/Nota.App");
-        var palette = File.ReadAllText(Path.Combine(app, "Theme/NotaPalette.cs"));
+        var palette = File.ReadAllText(Ui(app, "Theme/NotaPalette.cs"));
         var catalogue = Regex.Matches(palette, @"\bT\((?:nameof\((?<n>\w+)\)|""(?<n>\w+)"")\)").Select(m => m.Groups["n"].Value)
             .Concat(ExtraTokens).ToList();
         var snapshot = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(
             File.ReadAllText(Path.Combine(root, "tests/Nota.SmokeTest/Fixtures/classic-0.59.2.json")))!;
 
-        var builtIns = Directory.EnumerateFiles(Path.Combine(app, "Theme/Themes"), "*.json")
+        var builtIns = Directory.EnumerateFiles(Ui(app, "Theme/Themes"), "*.json")
             .Select(Path.GetFileNameWithoutExtension).OrderBy(n => n).ToList();
         foreach (var id in builtIns)
         {

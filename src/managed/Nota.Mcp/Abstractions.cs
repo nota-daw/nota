@@ -128,7 +128,7 @@ public interface IThemeAccess
     string? GetFile(string id, string? look = null);
     ThemeCatalogue Catalogue();
     IReadOnlyList<string> SystemFonts();
-    Nota.Application.Themes.ThemeValidation Validate(string json);
+    ThemeValidation Validate(string json);
     /// <summary>Images of <paramref name="json"/> worn on the named surfaces (all when null),
     /// rendered offscreen; the live window does not change. Nothing is rendered for an invalid theme.</summary>
     Task<ThemePreviews> PreviewAsync(string json, IReadOnlyList<string>? surfaces, bool themeAccent, string? look = null);
@@ -136,7 +136,7 @@ public interface IThemeAccess
     /// <summary>Wear a listed theme and store it, as a pick in Preferences. Null, or why not.</summary>
     string? Apply(string id);
     /// <summary>Wear <paramref name="json"/> live without storing it. Whether it is worn.</summary>
-    bool TryOn(string json, out Nota.Application.Themes.ThemeValidation validation);
+    bool TryOn(string json, out ThemeValidation validation);
     /// <summary>End a try-on; the id worn afterwards.</summary>
     string RevertTryOn();
     /// <summary>Wear and store a look ("new" | "classic", spec 091), as Preferences does; the id
@@ -155,6 +155,6 @@ public sealed record ThemeRadiusStepInfo(string Name, double Design);
 public sealed record ThemeRanges(double[] Scale, double[] Step, int[] FontFamilyLength);
 public sealed record ThemeCatalogue(ThemeTokenInfo[] Tokens, ThemeRadiusStepInfo[] RadiusSteps, ThemeRanges Ranges, int[] FormatVersions);
 public sealed record ThemePreviewImage(string Name, string Description, byte[] Png);
-public sealed record ThemePreviews(Nota.Application.Themes.ThemeValidation Validation, ThemePreviewImage[] Images,
+public sealed record ThemePreviews(ThemeValidation Validation, ThemePreviewImage[] Images,
     string[] Rendered, string[] Unknown);
-public sealed record ThemeSaveResult(Nota.Application.Themes.ThemeValidation Validation, bool Saved, string? File, string? Reason);
+public sealed record ThemeSaveResult(ThemeValidation Validation, bool Saved, string? File, string? Reason);
