@@ -52,6 +52,11 @@ public static class KeySpelling
         Key.Space => "Space",
         Key.Tab => "Tab",
         Key.Left => "←", Key.Right => "→", Key.Up => "↑", Key.Down => "↓",
+        _ => Sign(key),
+    };
+
+    private static string Sign(Key key) => key switch
+    {
         Key.OemPlus or Key.Add => "+",
         Key.OemMinus or Key.Subtract => "−",
         Key.OemComma => ",", Key.OemPeriod => ".",

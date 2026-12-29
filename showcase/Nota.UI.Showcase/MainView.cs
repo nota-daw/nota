@@ -146,7 +146,7 @@ public sealed class MainView : UserControl
         var column = new StackPanel { MaxWidth = 920, Spacing = 14, Margin = IsNarrow ? new Thickness(14, 16, 14, 40) : new Thickness(24, 20, 24, 48) };
         var lead = Kit.Text(page.Lead, "TextSecondary");
         lead.TextWrapping = TextWrapping.Wrap;
-        column.Children.Add(Kit.Column(4, Kit.Text(page.Name, "TextHeading", 16, FontWeight.SemiBold), lead));
+        column.Children.Add(Kit.Column(4, Kit.Text(page.Name == "Overview" ? "Nota.UI" : page.Name, "TextHeading", 16, FontWeight.SemiBold), lead));
         column.Children.AddRange(page.Build());
         _page.Content = column;
         _page.Offset = default;

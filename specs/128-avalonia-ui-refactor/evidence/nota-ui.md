@@ -23,6 +23,20 @@ The theme layer and the first controls move from Nota.App to Nota.UI. Nota looks
 2. **The library knows nothing of Nota.** The dependency rules refuse any Nota project in Nota.UI except Nota.UI.Core.
 3. **A value set by a template is kept.** The controls' constructors set only what differs from the default.
 
+## Architecture findings to review
+
+`--changed` reports code that moved with a new full name. The names are the only difference, but a rename in
+`Baseline.json` needs a reviewer, so none is recorded yet:
+
+| Before | After |
+|---|---|
+| `MainWindow.RemoteThemeOf(Nota.App.NotaColourTheme)`, DEP 3 | `MainWindow.RemoteThemeOf(Nota.UI.NotaColourTheme)`, DEP 3 |
+| `NotaThemes.ThemesFolder`, DEP 1 + 1 | `UserThemes.Folder`, DEP 1 + 1 |
+| `Nota.App.Glyph.Draw`, FLOW 54 | `Nota.UI.Glyph.Draw`, FLOW 54 |
+
+It also reports two findings that develop already has, in files this change touches: the size of `DeviceChainView`
+(the change keeps its line count) and `App.Services` in `PreferencesWindow.FontPicker`.
+
 ## Defects
 
 One, found by the pictures and fixed before review: the carets of the menu's submenu rows turned into dots, because the new
