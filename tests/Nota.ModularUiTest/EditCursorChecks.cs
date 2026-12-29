@@ -164,6 +164,8 @@ internal static class EditCursorChecks
         PlayTo(at + 1);
         check(cursor.Beat == 20, "and through the next Play");
         Stop();
+        Lane(bass, 17, RawInputModifiers.Shift);
+        check(cursor.Beat == 20, "stopped, a Shift-click on an empty lane leaves it");
         Lane(drums, 3);
         check(cursor.Beat is null && timeline.PlayheadBeats == 3 && SplitName() == Loc.T("commands.split_at_playhead"), "stopped, the next lane click moves the playhead and removes it");
         Key(PhysicalKey.E, command);
@@ -197,10 +199,18 @@ internal static class EditCursorChecks
         Key(PhysicalKey.C, command);
         Lane(voice, 8);
         check(!timeline.HasAutoSelection && cursor.Beat == 8, $"a click inside the range clears it and places the cursor ({cursor.Beat})");
-        Lane(voice, 14);
+        double before = timeline.PixelsPerBeat;
+        timeline.ApplyOverviewView(80, 10);
+        pump();
+        Lane(voice, 14.5);
+        timeline.ApplyOverviewView(12, 0);   // a grid coarser than the cursor's place
+        pump();
+        check(cursor.Beat == 14.5 && timeline.Snap(14.5) != 14.5, $"zooming out leaves it between the coarser grid's lines ({cursor.Beat}, {timeline.Snap(14.5)})");
         Key(PhysicalKey.V, command);
         double[] beats = [.. envelope.GetPoints(volume).Select(p => p.Beat)];
-        check(beats.Contains(15) && beats.Contains(17), $"automation pastes at the cursor ({string.Join(" ", beats)})");
+        check(beats.Contains(15.5) && beats.Contains(17.5), $"automation pastes at the cursor ({string.Join(" ", beats)})");
+        timeline.ApplyOverviewView(before, 0);
+        pump();
         timeline.AutoShown.Toggle(voice.Id);
         timeline.Refresh();
         pump();
@@ -226,6 +236,21 @@ internal static class EditCursorChecks
         head = timeline.PlayheadBeats;
         Press(ruler, ArrangementEditCursor.ArrowZone * 1.5, ruler.Bounds.Height / 2);
         check(cursor.Beat == 7 && timeline.BeatToX(7) is >= 0 and < 800 && timeline.PlayheadBeats - head is > 0 and < 0.1, "its arrow brings it into view and moves neither");
+        // Fast bars at the start, slow ones at the cursor: a beat is six times wider there.
+        var master = engine.Tracks.FindById(engine.MasterTrackId)!.Automation;
+        int tempo = master.Add(Nota.Engine.AutomationTarget.Tempo);
+        master.SetPoints(tempo, [new(0, 240), new(20, 240), new(20.01, 40)]);
+        timeline.Refresh();
+        timeline.ApplyOverviewView(100, 28);
+        pump();
+        Lane(drums, 30);
+        timeline.ApplyOverviewView(100, 0);
+        pump();
+        double wide = ruler.Bounds.Width;
+        check(cursor.Beat == 30 && timeline.BeatToX(30) > wide, $"with a tempo change it is out of view on the right ({cursor.Beat})");
+        double end = timeline.PlayheadOffscreen() > 0 ? 1.5 : 0.5;
+        Press(ruler, wide - ArrangementEditCursor.ArrowZone * end, ruler.Bounds.Height / 2);
+        check(timeline.BeatToX(30) is var x && x > 0 && x < wide, $"and the arrow still brings it into view ({x:0} of {wide:0})");
         timeline.ApplyOverviewView(zoom, 0);
 
         // ---- another project

@@ -352,7 +352,7 @@ public sealed partial class ArrangementView
     public bool PasteAuto()
     {
         var t = HasAutoSelection ? _autoSelTrack : _tracks.FirstOrDefault(row => AutoShown.Shows(row.Id));
-        return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, Snap(EditCursor.At));
+        return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, EditCursor.Beat ?? Snap(EditCursor.At));
     }
 
     /// <summary>Cmd/Ctrl+D: duplicate the selected automation range immediately after itself

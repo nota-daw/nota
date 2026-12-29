@@ -50,17 +50,18 @@ internal sealed class ArrangementEditCursor(ArrangementView view, Func<bool> pla
     }
 
     /// <summary>A click on a lane or a clip. Stopped, it moves the playhead and the cursor goes.
-    /// Playing, it places the cursor and pauses Follow, so the place stays in view; a Ctrl, Cmd
-    /// or Shift click only selects.</summary>
+    /// Playing, it places the cursor and pauses Follow, so the place stays in view. A Ctrl, Cmd
+    /// or Shift click selects and leaves the cursor as it is.</summary>
     public void Click(double beat, KeyModifiers keys)
     {
+        bool plain = (keys & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) == 0;
         if (!playing())
         {
-            Clear();
+            if (plain) Clear();
             view.SeekTo(beat);
             return;
         }
-        if ((keys & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0) return;
+        if (!plain) return;
         Set(Math.Max(0, view.Snap(beat)));
         view.NoteManualScroll();
     }
@@ -97,7 +98,7 @@ internal sealed class ArrangementEditCursor(ArrangementView view, Func<bool> pla
     {
         int side = Side(width);
         if (side == 0 || x < ArrowLeft(side, width) || x > ArrowLeft(side, width) + ArrowZone) return false;
-        view.ApplyOverviewView(view.PixelsPerBeat, Beat!.Value - view.ViewportBeats * 0.25);
+        view.ApplyOverviewView(view.PixelsPerBeat, view.ScrollBeatForX(Beat!.Value, width * 0.25));
         return true;
     }
 
