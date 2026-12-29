@@ -37,6 +37,7 @@ internal enum GlyphKind
     // Path kinds (24-unit grid, see Paths)
     Arrangement, Session, Modular, Keyboard, Sliders, Downloads, Star, StarFilled, Bookmark, Doc, Midi, Map, History, Sidebar, Options, Search, CaretRight, CaretDown, Levels, Gamepad, Phone, Plug, Library, Appearance, Shortcuts, MidiPort, Action, Track, Device, Preset, Patch, PatchCable, Loop, Overdub, Replace, Speaker, SpeakerMute, SpeakerLow, SpeakerHigh, Metronome, Follow, Snap, Automation, Mixer, Apple, Windows, Linux, ChainLink, Update,
     Power,                         // a track that is switched off (specs/153)
+    Shield,                        // a solo-safe track (specs/156)
     Ara,                           // a clip an ARA plug-in plays: three pitches and the steps between them (specs/155)
     Output, Globe,                 // Settings → Outputs and Language
     Lock, LockOpen,                // a reference (read-only) clip in the multi-clip editor, and the unlocked toggle
@@ -616,6 +617,8 @@ internal sealed class Glyph : Control
         [GlyphKind.Output] = ("M4 9 h4 l5 -4 v14 l-5 -4 h-4 z M16 9.5 a3.5 3.5 0 0 1 0 5 M18.5 7 a7 7 0 0 1 0 10", null),
         // The power mark: a stem in an open ring (a deactivated track).
         [GlyphKind.Power] = ("M12 3 v8 M6.8 6.8 a8 8 0 1 0 10.4 0", null),
+        // A shield (a solo-safe track).
+        [GlyphKind.Shield] = ("M12 3 L19 6 V11 C19 16 16 19 12 21 C8 19 5 16 5 11 V6 Z", null),
         // A globe: its outline, the equator and one meridian (Settings → Language).
         [GlyphKind.Globe] = ("M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 Z M3 12 H21 M12 3 A13.5 13.5 0 0 1 12 21 A13.5 13.5 0 0 1 12 3", null),
         // A cross beside the speaker (muted).

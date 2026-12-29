@@ -34,8 +34,6 @@ public sealed partial class ArrangementView
         public bool EditLink;    // a group's Link (specs/076): its tracks arm and edit together
         public int Depth;        // hierarchy indent level (0 = top-level) for the header/lane row
         public int ColorIndex;   // index into the track palette (returns → 8/9)
-        public bool Muted;
-        public bool Soloed;
         public bool Armed;
         public bool Off;         // it, or a group above it, is deactivated (specs/153)
         public bool Frozen;      // M7: playing a captured buffer instead of the live chain
@@ -72,6 +70,7 @@ public sealed partial class ArrangementView
     {
         public double Start;
         public double Length;
+        public int TrackId;
         public int ColorIndex;
         public int Slot;
     }

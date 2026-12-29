@@ -792,6 +792,12 @@ Mute, solo and record-arm on each track, and the numbered voice buttons in devic
 - 18 × 18, corner 5, Key letter 10 / 650.
 - **Rest:** the well, ink 3; arm shows a red dot.
 - **On:** solid `Mute` amber, `Solo` blue, `Record` red, with `InkOn` ink.
+- **Tinted** (specs/156): a still wash of the same colour (alpha 0x3D) with its ink moved until it reads
+  at 4.5 : 1. On M: a solo elsewhere silences the track. On S: the track is solo safe, and a shield
+  (`GlyphKind.Shield`) takes the letter's place; soloed itself, S is solid and keeps the shield. Never
+  a pulse.
+- M and S are one control in every view, `TrackMixKey`; a view gives only the size and the resting look.
+- **Clips not heard** in the Arrangement lie under the `Veil` at 0x6B, a deactivated clip or track at 0xB0.
 - **Device number buttons** (Voices 1 to 5): 14 × 16, raised (`SurfaceHover` with the
   bevel), 9.5 / 550 in ink 2.
 - The same rule arms tracks in the arrangement, mixer and Session.

@@ -75,6 +75,7 @@ if ($Part -ne '2') {
   Write-Host "==> Headless MiniFader drag (#1311)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-activity
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-solo
   Write-Host "==> Headless Mixer Devices section (#478)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
   Write-Host "==> Headless Arrangement and clip editor regressions"

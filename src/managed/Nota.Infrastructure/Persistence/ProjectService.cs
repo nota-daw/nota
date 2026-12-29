@@ -179,6 +179,7 @@ public sealed class ProjectService
                 Mute = muteSolo.IsMuted,
                 Solo = muteSolo.IsSoloed,
                 MuteBeforeSolo = muteSolo.MuteBeforeSolo ? true : null,
+                SoloSafe = track.IsSoloSafe ? true : null,
                 Armed = ti.IsArmed,
                 Cue = track.IsCued ? true : null,
                 ReturnIndex = tracks.GetReturnIndex(ti.Id),
@@ -1051,6 +1052,7 @@ public sealed class ProjectService
             // Legacy projects could save both on: Solo wins and keeps that Mute saved.
             bool savedMute = t.Solo && (t.MuteBeforeSolo == true || t.Mute);
             track.ApplyMuteSolo(new TrackMuteSolo(t.Mute && !t.Solo, t.Solo, savedMute));
+            if (t.SoloSafe == true) track.SetSoloSafe(true);
             track.SetCue(t.Cue == true);
             track.SetArmed(t.Armed);
             if (t.Name is { Length: > 0 } trackName) track.Name = trackName;
