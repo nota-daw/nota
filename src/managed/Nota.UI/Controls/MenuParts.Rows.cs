@@ -22,13 +22,16 @@ public static partial class MenuParts
 {
     /// <summary>A palette in one click, with Auto at its end and the current colour ringed. Click or Enter picks
     /// (index, or −1 for Auto) and closes the menu; arrow keys move the cursor ring.</summary>
-    /// <param name="colours">The colours, column by column.</param>
-    /// <param name="shades">How many of them are in a column.</param>
+    /// <param name="colours">The colours, column by column. The last column may be shorter.</param>
+    /// <param name="shades">How many of them are in a column, at least one.</param>
     /// <param name="current">The index of the current one, or −1 for Auto.</param>
     /// <param name="pick">Takes the picked index.</param>
     public static MenuItem ColourGrid(IReadOnlyList<IBrush> colours, int shades, int current, Action<int> pick)
     {
-        int bases = colours.Count / shades;
+        ArgumentOutOfRangeException.ThrowIfLessThan(shades, 1);
+        // How many columns reach down to a row: all of them, or all but a shorter last one.
+        int Across(int shade) => (colours.Count - shade + shades - 1) / shades;
+        int bases = Across(0);
         var row = new PickRow();
         var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4) };
         for (int c = 0; c < bases; c++) grid.ColumnDefinitions.Add(new ColumnDefinition(18, GridUnitType.Pixel));
@@ -37,7 +40,7 @@ public static partial class MenuParts
 
         // Cursor order: row by row (base, light, dark), Auto last.
         for (int s = 0; s < shades; s++)
-            for (int b = 0; b < bases; b++)
+            for (int b = 0; b < Across(s); b++)
             {
                 int ci = b * shades + s;
                 var swatch = new Border { Width = 12, Height = 12, CornerRadius = NotaRadius.Cell, Background = colours[ci] };
@@ -54,7 +57,7 @@ public static partial class MenuParts
                     cell.BorderBrush = chosen && cursor ? NotaPalette.Accent : chosen ? NotaPalette.TextPrimary
                         : cursor ? NotaPalette.TextMuted : Brushes.Transparent;
                 },
-                    up: s > 0 ? row.Count - bases : -1, down: s < shades - 1 ? row.Count + bases : -1);
+                    up: s > 0 ? row.Count - Across(s - 1) : -1, down: s < shades - 1 && b < Across(s + 1) ? row.Count + Across(s) : -1);
             }
 
         var auto = new Border

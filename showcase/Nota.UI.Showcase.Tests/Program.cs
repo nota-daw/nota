@@ -449,6 +449,20 @@ Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.C
     palette.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right, Source = palette });
     palette.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
     Check(chosen == 2, $"a palette in a menu picks with the keyboard ({chosen})");
+    // Five colours, two in a column: red lime / blue grey / gold. Down from gold there is nothing.
+    var reached = new List<int>();
+    foreach (Key[] keys in new Key[][] { [], [Key.Down], [Key.Right], [Key.Right, Key.Down], [Key.Right, Key.Down, Key.Up], [Key.Right, Key.Right], [Key.Right, Key.Right, Key.Down] })
+    {
+        var uneven = MenuParts.ColourGrid([Brushes.Red, Brushes.Lime, Brushes.Blue, Brushes.Gray, Brushes.Gold], 2, 0, reached.Add);
+        Place(new Menu { Items = { uneven } });
+        // Left from the first colour stays there and gives the row its cursor.
+        foreach (var k in keys.Prepend(Key.Left)) uneven.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = k, Source = uneven });
+        uneven.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+    }
+    Check(reached.SequenceEqual([0, 1, 2, 3, 2, 4, 4]), $"a palette with a shorter last column keeps all its colours ({string.Join(' ', reached)})");
+    bool refused = false;
+    try { MenuParts.ColourGrid([Brushes.Red], 0, 0, _ => { }); } catch (ArgumentOutOfRangeException) { refused = true; }
+    Check(refused, "a palette without rows is refused");
     var groups = new ContextMenu();
     MenuParts.AddGroups(groups.Items, [], [MenuParts.Item("Copy")], null, [MenuParts.Item("Delete")]);
     Check(groups.Items.Count == 3 && groups.Items[1] is Separator, "groups of a menu have one rule between them");
