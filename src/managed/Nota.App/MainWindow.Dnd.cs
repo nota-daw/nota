@@ -159,7 +159,7 @@ public partial class MainWindow
 
     private DeviceInsertService NewInsertion()
     {
-        var s = new DeviceInsertService(Engine.Tracks, Engine.Mixer, Engine.History, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>(),
+        var s = new DeviceInsertService(Engine.Tracks, Engine.Mixer, Engine.History, _factory, _presets.Store, _kits, App.Services.GetService<PluginAvailability>(),
             App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), CustomDevices.CustomDeviceUi.Saved);
         s.InstrumentAdded += OnInstrumentAdded;   // "Add track ▸ Recent" (MainWindow.Recent.cs)
         s.InstrumentPresetApplied += RecordTrackInstrument; s.SoundFonts.Imported += (track, report) => MosaicInstrumentCard.SetImportReport(Engine.ProjectGeneration, track, report);

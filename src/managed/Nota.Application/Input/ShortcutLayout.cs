@@ -189,6 +189,13 @@ public static class ShortcutLayout
             F(Loc.T("preferences.drag_a_devices_header"), Loc.T("preferences.move_it_within_its_chain")),
             F(Loc.T("preferences.click_a_device"), Loc.T("preferences.select_it_for_c_x")),
         ]));
+        groups.Add(new(Loc.T("keys.group.preset_panel"),
+        [
+            F("↑   ↓", Loc.T("keys.fixed.preset_step_action")),
+            F("Return", Loc.T("keys.fixed.preset_return_action")),
+            F("Esc", Loc.T("keys.fixed.preset_esc_action")),
+            F(Loc.T("keys.fixed.preset_double_click"), Loc.T("keys.fixed.preset_double_click_action")),
+        ]));
         groups.Add(new(Loc.T("keys.group.pattern"),
         [
             F(Loc.T("keys.fixed.pattern_click_step"), Loc.T("keys.fixed.pattern_click_step_action")),

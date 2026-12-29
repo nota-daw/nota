@@ -24,6 +24,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
+  search, categories and your own presets, in place of the long menu.
+  - A click or **↑** / **↓** loads a preset and the panel stays open, so you can try one after another while
+    the song plays. **Back to …** restores the sound you had when you opened it, with your changes.
+  - **Favorites** keeps the presets you star, in every project. **My presets** lists the ones you saved for
+    this device and loads them in place. **Save as…** is in the panel too.
+  - A device with 16 presets or fewer shows a small list without search or categories.
 - **Edit cursor** (#1560). Cut and paste in the Arrangement while the song plays: click a lane or a clip
   during playback to place a second, still line there. Split and Paste use it instead of the moving playhead.
   - Placing it pauses Follow, so the place stays in view. When it is out of view, its arrow on the ruler

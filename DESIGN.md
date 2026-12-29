@@ -1407,11 +1407,16 @@ What the guide changes inside a card:
   Instrument Rack's "Rack · N chains" is its type tag), the generic instrument card,
   hosted plug-ins, and the Sends card (a `Utility` card with no device menu, selection or
   presets). Never build a header of your own.
-- The preset menu (‹ Name ⌄ ›) opens the factory presets and its arrows step through them,
-  wrapping. An S (260) card has no room for it beside the name: there the presets sit behind
-  an 18 × 18 `List` key at the start of the header's right side (`PresetKey`), whose menu holds
-  Previous / Next, Init and the list, and whose tooltip names the current preset. A/B, move and delete live in the header's right-click menu; drag the card by
+- The preset menu (‹ Name ⌄ ›) opens the **preset panel** (`Presets/PresetPanel.cs`) and its
+  arrows step through the presets, wrapping. An S (260) card has no room for it beside the
+  name: there an 18 × 18 `List` key at the start of the header's right side (`PresetKey`)
+  opens the same panel, and its tooltip names the current preset. A/B, move and delete live in the header's right-click menu; drag the card by
   its whole header; Delete removes it.
+- **Preset panel** (specs/159): 440 × 380, a popup with a seam ring. Search on top, 140 of
+  categories (All, Favorites, My presets, a rule, the device's own, each with its count), the
+  list with column-head group names that pin while scrolling, and a footer with *Save as…* and
+  *Back to …*. Rows are 24 high; the current preset and the picked category take the soft tint
+  with `NotaPalette.PickedInk`. 16 presets or fewer: the list and footer alone, 240 wide.
 - A **bypassed** card keeps its layout and takes the unavailable look via `Inactive`.
 - A **selected** card carries a 1.5 px orange ring outside its outline.
 - **Add device:** the end of a chain is a 28 px-wide key with a `Plus` glyph and a
@@ -1645,10 +1650,9 @@ Places where a screen's needs override a general rule, kept on purpose:
 
 True today, not yet fixed:
 
-- **No single brush for orange text on the soft tint.** The guide uses `AccentBright` in
-  Studio Dark and `AccentPale` in Studio Light; `AccentPale` has no `Brush.*` key yet, and
-  neither has `SurfaceDeep`. Add the keys (or one derived "on soft tint" brush) when the
-  first view needs them.
+- **No XAML brush for orange text on the soft tint.** C# has `NotaPalette.PickedInk`
+  (`AccentBright` in dark themes, `AccentPale` in light ones); `AccentPale` and `SurfaceDeep`
+  have no `Brush.*` key yet. Add the keys when the first XAML view needs them.
 - **The guide's colour table names `Brush.Panel` for both "panel" and "card".** The theme
   files keep two tokens: `Panel` `#26282C` and `SurfaceCard` `#2B2D31` in Studio Dark (the
   same `#E4E5E7` in Studio Light); this file uses `SurfaceCard` for cards.

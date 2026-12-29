@@ -14,9 +14,10 @@ public static class PresetEdit
     /// <summary>Runs <paramref name="apply"/> (it sets the device's parameters) and tags the
     /// device with the preset, as one undo step. <paramref name="presetId"/> "" = Init (no tag).
     /// A preset that didn't apply (a warning back) leaves the tag as it was.
+    /// <paramref name="loaded"/>: the preset's own values when the sound applied has changed since; else the sound as applied.
     /// Returns what <paramref name="apply"/> returned (a warning, "" when fine).</summary>
     public static string Apply(Track track, Mixer mixer, EditHistory history, PresetSurfaceKind surface, int index,
-        string presetId, string name, Func<string> apply)
+        string presetId, string name, Func<string> apply, float[]? loaded = null)
     {
         var devices = track.Devices;
         int trackId = track.Id;
@@ -44,7 +45,7 @@ public static class PresetEdit
             MixEdit.Step(mixer, history, () =>
             {
                 warn = apply();
-                if (warn.Length == 0) devices.SetPresetTag(surface, index, presetId, name);
+                if (warn.Length == 0) devices.SetPresetTag(surface, index, presetId, name, loaded);
             }, targets);
         }
         finally { history.EndGroup(); }

@@ -1150,7 +1150,9 @@ own window — see
 ## Built-in devices
 
 Every built-in device uses the same 700×260 shell with a shared header: on/bypass dot,
-name, subtitle, preset picker (with **Init** to return to every default; the loaded preset's name
+name, subtitle, preset picker (its panel has search, categories, starred favorites and your own
+presets, tries presets while it stays open and goes **Back to** the sound you started from; a device
+with 16 presets or fewer gets a small list; **Init** returns to every default; the loaded preset's name
 stays with the device, saved with the project, and shows " *" once a sound parameter changes),
 **A/B comparison** (parameter snapshots), stereo meter,
 voice count (on synths), move arrows, delete, and the ⠿ drag handle. All support factory

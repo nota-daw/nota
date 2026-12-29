@@ -51,7 +51,8 @@ internal sealed class DeviceCardContext(
     Nota.Engine.Mixer? mixer = null,
     Nota.Engine.EditHistory? history = null,
     Action? servicePluginLoads = null,
-    Action<Nota.Engine.ChainInstrument>? onChainInstrumentReplaced = null)
+    Action<Nota.Engine.ChainInstrument>? onChainInstrumentReplaced = null,
+    Nota.Application.Presets.UserPresets? userPresets = null)
 {
     // The card body and header share the editor so both follow replacements made by the card.
     private InstrumentCardEditing? _instrumentEdit;
@@ -73,6 +74,7 @@ internal sealed class DeviceCardContext(
     public Nota.Engine.AudioIo? Audio => audio;
     public Nota.Engine.Mixer? Mixer => mixer;
     public Nota.Engine.EditHistory? History => history;
+    public Nota.Application.Presets.UserPresets? UserPresets => userPresets;
     public Nota.Application.Samples.SampleProvenance? Samples => samples;
     public Nota.Engine.EffectRack? NestedDrumRack => nestedDrumRack;
     public bool IsChainEffect => chainEffect;
