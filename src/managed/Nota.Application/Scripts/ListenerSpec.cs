@@ -4,11 +4,11 @@
 // What a script listens to (specs/127 data-model.md § Listener, contracts/script-api.md § on):
 // the event, a filter on its payload and what happens to its edits when the transport stops.
 // Read from the script's on(...) calls when it is saved, for the inspector; the live handlers
-// are in the script's listener session (ScriptHost.Listeners.cs).
+// are in the script's listener session (Nota.Scripting, ScriptHost.Listeners.cs).
 
 using System.Text.Json.Nodes;
 
-namespace Nota.Scripting.Events;
+namespace Nota.Application.Scripts;
 
 /// <summary>On transport stop a listener's edits are put back (Restore, the default) or kept.</summary>
 public enum StopMode { Restore, Keep }

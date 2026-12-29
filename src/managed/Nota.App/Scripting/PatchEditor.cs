@@ -21,11 +21,8 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Nota.Application.Localization;
-using Nota.Scripting;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 using Nota.Application.Patches;
-using Nota.Scripting.Patches;
-using Nota.Scripting.Runtime;
 
 namespace Nota.App.Scripting;
 
@@ -33,11 +30,11 @@ internal sealed class PatchEditor : NotaWindow
 {
     private static readonly Dictionary<Guid, PatchEditor> Open = new();
 
-    private readonly ScriptingService _svc;
+    private readonly IScriptLibrary _svc;
     private readonly ScriptItem _item;
     private readonly Func<string, string, string, Task<bool>> _ask;
     private PatchDocument _doc;
-    private ToolBlocks _blocks;
+    private IPatchCatalog _blocks;
     private readonly PatchBoard _board;
     private readonly Stack<string> _undo = new(), _redo = new();
     private readonly TextBox _name = new() { Classes = { "field" }, Width = 220, FontSize = NotaType.Body };
@@ -58,7 +55,7 @@ internal sealed class PatchEditor : NotaWindow
     private BlockDef? _dragging;  // a box being dragged from the browser
 
     /// <summary>Open the editor for this tool patch, or bring its window forward.</summary>
-    public static void Show(ScriptingService svc, ScriptItem item, Window? owner, Func<string, string, string, Task<bool>> ask)
+    public static void Show(IScriptLibrary svc, ScriptItem item, Window? owner, Func<string, string, string, Task<bool>> ask)
     {
         if (Open.TryGetValue(item.Id, out var w)) { w.Activate(); return; }
         w = new PatchEditor(svc, item, ask);
@@ -67,13 +64,13 @@ internal sealed class PatchEditor : NotaWindow
         if (owner is not null) w.Show(owner); else w.Show();
     }
 
-    private PatchEditor(ScriptingService svc, ScriptItem item, Func<string, string, string, Task<bool>> ask)
+    private PatchEditor(IScriptLibrary svc, ScriptItem item, Func<string, string, string, Task<bool>> ask)
     {
         _svc = svc;
         _item = item;
         _ask = ask;
         _doc = PatchDocument.Parse(item.Source).Doc ?? new PatchDocument("tool", item.Name);
-        _blocks = svc.Blocks();
+        _blocks = svc.PatchBlocks();
         Title = Loc.F("patch.title", item.Name);
         Width = 1180;
         Height = 720;
@@ -160,8 +157,8 @@ internal sealed class PatchEditor : NotaWindow
 
         KeyDown += OnKey;
         _svc.Changed += OnServiceChanged;
-        _svc.Host.ListenersChanged += OnListenersChanged;
-        Closed += (_, _) => { _svc.Changed -= OnServiceChanged; _svc.Host.ListenersChanged -= OnListenersChanged; Rename(); };
+        _svc.ListenersChanged += OnListenersChanged;
+        Closed += (_, _) => { _svc.Changed -= OnServiceChanged; _svc.ListenersChanged -= OnListenersChanged; Rename(); };
         RebuildBrowser();
         Reload();
     }
@@ -233,7 +230,7 @@ internal sealed class PatchEditor : NotaWindow
         Dispatcher.UIThread.Post(() =>
         {
             if (_svc.Find(_item.Id) is null) { Close(); return; }
-            _blocks = _svc.Blocks();   // the user's tools may have changed
+            _blocks = _svc.PatchBlocks();   // the user's tools may have changed
             // Text written to the item elsewhere (the Assistant allowed, the panel) replaces what is shown.
             if (!_showingDraft && _item.Source != _doc.ToJson() && PatchDocument.Parse(_item.Source).Doc is { } d) _doc = d;
             RebuildBrowser();
@@ -290,7 +287,7 @@ internal sealed class PatchEditor : NotaWindow
         _name.IsReadOnly = _showingDraft;
         var parts = new List<string> { Loc.Plural("patch.boxes", _doc.Blocks.Count) };
         if (_item.Tool is { } t) parts.Add(t.ToolName);
-        if (_item.Listens.Count > 0) parts.Add(_svc.Host.Listening.Contains(_item.Id) ? Loc.T("patch.listening") : Loc.T("scripts.inspector.not_listening"));
+        if (_item.Listens.Count > 0) parts.Add(_svc.Listening.Contains(_item.Id) ? Loc.T("patch.listening") : Loc.T("scripts.inspector.not_listening"));
         parts.Add(_item.Origin == ScriptOrigin.Project ? Loc.T("scripts.in_this_project") : Loc.T("scripts.library"));
         _meta.Text = string.Join(" · ", parts);
         _undoBtn.IsEnabled = !_showingDraft && _undo.Count > 0;

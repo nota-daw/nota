@@ -198,6 +198,11 @@ public partial class App : Avalonia.Application
         services.AddSingleton<Nota.Application.Browser.IProjectSummaries, ProjectSummaryReader>();   // spec 092
         services.AddSingleton<BrowserViewModel>();
         services.AddSingleton<Func<IScriptRuns>>(sp => () => sp.GetRequiredService<Nota.Scripting.ScriptingService>().Host);
+        // Through a Func: the container would dispose the service once more for a second registration.
+        services.AddSingleton<Func<Nota.Application.Scripts.IScriptLibrary>>(sp => () => sp.GetRequiredService<Nota.Scripting.ScriptingService>());
+        services.AddSingleton<Func<Func<string, string, string, System.Threading.Tasks.Task<bool>>, Nota.Presentation.Scripts.ScriptsModel>>(sp => ask => new(
+            sp.GetRequiredService<Nota.Scripting.ScriptingService>(), sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>(), ask,
+            action => Avalonia.Threading.Dispatcher.UIThread.Post(action), time => NotaNum.Unit(time.TotalMilliseconds, "0", "ms")));
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
         SkillsPage.Use(() => Services.GetRequiredService<ISkillStore>(), Nota.Mcp.Skills.SkillLibrary.IsBuiltIn);

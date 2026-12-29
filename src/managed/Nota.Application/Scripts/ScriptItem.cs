@@ -6,7 +6,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace Nota.Scripting.Model;
+namespace Nota.Application.Scripts;
 
 public enum ScriptKind { Script, ToolPatch }
 
@@ -15,7 +15,7 @@ public enum ScriptOrigin { Library, Project }
 /// <summary>Untrusted → Allow → Allowed ⇄ Disabled (data-model.md § States).</summary>
 public enum ScriptTrustState { Untrusted, Allowed, Disabled }
 
-public sealed class ScriptItem : Nota.Application.ISharedTool
+public sealed class ScriptItem : ISharedTool
 {
     public const int MaxNameLength = 48;
 
@@ -34,7 +34,7 @@ public sealed class ScriptItem : Nota.Application.ISharedTool
     /// <summary>The tool this script declares, read when it was saved; null for a plain script.</summary>
     [JsonIgnore] public ToolDeclaration? Tool { get; set; }
     /// <summary>What it listens to with on(...), read when it was saved (step 2).</summary>
-    [JsonIgnore] public IReadOnlyList<Nota.Scripting.Events.ListenerSpec> Listens { get; set; } = [];
+    [JsonIgnore] public IReadOnlyList<ListenerSpec> Listens { get; set; } = [];
     /// <summary>Why the declaration could not be read, when it could not.</summary>
     [JsonIgnore] public string? DeclarationError { get; set; }
 

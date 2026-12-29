@@ -13,14 +13,13 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application.Localization;
-using Nota.Scripting;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 
 namespace Nota.App.Scripting;
 
 internal sealed class TrustReviewWindow : NotaWindow
 {
-    private readonly ScriptingService _svc;
+    private readonly IScriptLibrary _svc;
     private readonly List<ScriptItem> _items;
     private readonly HashSet<ScriptItem> _allowed = [];
     private readonly StackPanel _list = new() { Spacing = 1 };
@@ -28,7 +27,7 @@ internal sealed class TrustReviewWindow : NotaWindow
     private readonly TextBlock _what = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, TextWrapping = TextWrapping.Wrap };
     private ScriptItem? _current;
 
-    public TrustReviewWindow(ScriptingService svc, IReadOnlyList<ScriptItem> items)
+    public TrustReviewWindow(IScriptLibrary svc, IReadOnlyList<ScriptItem> items)
     {
         _svc = svc;
         _items = items.ToList();
@@ -89,7 +88,7 @@ internal sealed class TrustReviewWindow : NotaWindow
     private void Show(ScriptItem item)
     {
         _current = item;
-        string? before = _svc.Trust.LastAllowed(item.Id);
+        string? before = _svc.LastAllowed(item.Id);
         if (before is null)
         {
             _editor.Load(item.Source, readOnly: true);
