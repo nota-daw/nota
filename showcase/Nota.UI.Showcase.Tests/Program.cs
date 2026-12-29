@@ -322,9 +322,12 @@ Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.C
         $"a range without a label goes back to its default ({range.Low}–{range.High}, {string.Join(' ', bracket)})");
 
     var number = Place(new DragNumber { Label = "Depth", Value = 12, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+    double saved = double.NaN;
+    number.ChangeStarted += (_, _) => saved = number.Value;
     Twice(number, number.Bounds.Width / 2);
     Type("12.25");
     double exact = number.Value;
+    Check(saved == 12, $"a typed number still has its old value when the change starts ({saved})");
     number = Place(new DragNumber { Label = "Mix", Maximum = 1, Value = 0.2, StringFormat = "0 %", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
     Twice(number, number.Bounds.Width / 2);
     Type("50.5");

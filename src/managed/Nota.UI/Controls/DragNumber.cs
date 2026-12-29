@@ -262,8 +262,8 @@ public sealed class DragNumber : UserControl, IInlineReadout
         if (ValueText.Read(typed, out double mul, out _) is not { } read || double.IsNaN(read)) return;
         double v = Math.Clamp(read / mul / FormatScale(), _min, _max);
         if (Math.Abs(v - _value) < 1e-12) return;
+        Begin();   // before the value moves, so an app can still save the old one for undo
         Move(v);
-        Begin();
         ValueChanged?.Invoke(_value);
         End();
     }
