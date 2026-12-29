@@ -15,9 +15,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-internal sealed class PerformWheel : Control
+/// <summary>A pitch or modulation wheel.</summary>
+public sealed class PerformWheel : RangedValueControl
 {
     private const double Travel = 140;   // px of drag for the full range — the knob's feel
 
@@ -28,47 +29,44 @@ internal sealed class PerformWheel : Control
     private static readonly IBrush Bar = NotaPalette.VizInk;
     private static readonly IBrush BarOff = NotaPalette.TextTertiary;
 
-    private double _norm;
-    private readonly ValueGrab _grab;
     private double _startY, _startV;
 
-    /// <summary>Value restored on double-click, and sprung back to when <see cref="Spring"/>.</summary>
-    public double Default { get; init; } = 0;
+    /// <summary>A pitch wheel: let go, it returns to its default.</summary>
+    public bool Springs { get; set; }
 
-    /// <summary>True for a pitch wheel: it snaps back to <see cref="Default"/> on release.</summary>
-    public bool Spring { get; init; }
-
-    public bool Dragging => _grab.Held;
-
-    public event Action<double>? ValueChanged;
-    public event Action? GestureBegin;
-    public event Action? GestureEnd;
-
+    /// <summary>A wheel from 0 to 1, at 0.</summary>
     public PerformWheel()
     {
-        _grab = new ValueGrab(this, () => { InvalidateVisual(); if (Spring) Write(Default); GestureEnd?.Invoke(); });
+        Default = 0;
         Width = 16;
         Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
         Focusable = false;
     }
 
-    /// <summary>Follow an external write (automation, a preset) without raising ValueChanged.</summary>
-    public double Norm
+    private double Rest => double.IsNaN(Default) ? _min : Default;
+
+    private protected override void LetGone()
     {
-        get => _norm;
-        set { double v = Math.Clamp(value, 0, 1); if (Math.Abs(v - _norm) < 1e-6) return; _norm = v; InvalidateVisual(); }
+        InvalidateVisual();
+        if (Springs) SetByHand(Rest);
+        End();
     }
 
+    /// <summary>The value's place, 0 to 1, to follow a write from elsewhere.</summary>
+    internal double Norm { get => PlaceOf(_value); set { double v = Math.Clamp(value, 0, 1); if (Math.Abs(v - PlaceOf(_value)) >= 1e-6) Value = ValueAt(v); } }
+
+    /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         var pt = e.GetCurrentPoint(this);
         if (!pt.Properties.IsLeftButtonPressed) return;   // right-click bubbles to the CV / learn menu
-        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { GestureBegin?.Invoke(); Write(Default); GestureEnd?.Invoke(); e.Handled = true; return; }
+        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { InOne(() => SetByHand(Rest)); e.Handled = true; return; }
         if (!_grab.Take(e, () => Write(_startV))) return;
-        _startY = pt.Position.Y; _startV = _norm;
-        GestureBegin?.Invoke();
+        _startY = pt.Position.Y; _startV = PlaceOf(_value);
+        Begin();
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (!_grab.Held) return;
@@ -77,23 +75,23 @@ internal sealed class PerformWheel : Control
         Write(_startV + (_startY - e.GetPosition(this).Y) / Travel * fine);
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
-
     /// <summary>End a drag from outside: spring back, end the gesture and drop the accent. The pointer
     /// does nothing more until it is pressed again.</summary>
-    public void LetGo() => _grab.LetGo();
+    internal void LetGo() => _grab.LetGo();
 
     /// <summary>The wheel as a typeable value (a held wheel — not a spring one, which would not stay put).</summary>
     internal ValueField EntryField(string name, Func<double, string> fmt)
-        => new(name, () => _norm, fmt, Write, () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), Default);
+        => new(name, () => PlaceOf(_value), fmt, Write, Begin, End, Default);
 
-    private void Write(double v)
+    private protected override void SetByHand(double value) => Write(PlaceOf(value));
+
+    private void Write(double place)
     {
-        v = Math.Clamp(v, 0, 1);
-        if (Math.Abs(v - _norm) < 1e-6) return;
-        _norm = v; InvalidateVisual(); ValueChanged?.Invoke(v);
+        place = Math.Clamp(place, 0, 1);
+        if (Math.Abs(place - PlaceOf(_value)) >= 1e-6) Move(ValueAt(place));
     }
 
+    /// <inheritdoc/>
     public override void Render(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
@@ -107,7 +105,7 @@ internal sealed class PerformWheel : Control
         // height, so at the ends it stops flush with the rim instead of wrapping.
         double faceH = Math.Max(10, h * 0.34);
         double top = 1.5, travel = Math.Max(0, h - 3 - faceH);
-        double faceY = top + (1 - _norm) * travel;
+        double faceY = top + (1 - PlaceOf(_value)) * travel;
         ctx.DrawRectangle(Face, null, new Rect(1.5, faceY, w - 3, faceH), r - 1, r - 1);
 
         // Grip ticks over the face, evenly spaced — they move with it.
@@ -120,7 +118,7 @@ internal sealed class PerformWheel : Control
 
         // The value bar, on the face's centreline. Pitch rests in the middle of the well.
         double y = faceY + faceH / 2;
-        bool live = Math.Abs(_norm - Default) > 1e-3;
+        bool live = !_dim && Math.Abs(PlaceOf(_value) - PlaceOf(Rest)) > 1e-3;
         ctx.DrawRectangle(_grab.Held ? NotaPalette.Accent : live ? Bar : BarOff, null, new Rect(1.5, y - 1, w - 3, 2), NotaSkin.MapRadius(1), NotaSkin.MapRadius(1));
     }
 }

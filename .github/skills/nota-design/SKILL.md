@@ -201,7 +201,9 @@ Reuse before writing: `Knob` (snaps to 34 / 36 / 44 · 24 inline · 28 flat),
 `DeviceCardKit.KnobCell`, `SwitchTrack` / `DeviceCardKit.Switch` (18 × 10),
 `DeviceCardKit.Segments`, `SliderTrack` / `DeviceCardKit.SliderRow` (the value bar),
 `VFader`, `MiniFader`, `PanBar`, `DragNumber`, `PerformWheel`, `MeterBar`,
-`ValueEntry` / `ValueText`, `Glyph`, `NaBadge`. Sizes and specs: `DESIGN.md`
+`ValueEntry` / `ValueText`, `TrackMixKey`, `Glyph`, `NaBadge`. A value control in Nota.UI derives
+from `ValueControl` / `RangedValueControl`: `Value`, `Default`, `Label`, `StringFormat`,
+`ChangeStarted` / `ChangeCompleted`. Sizes and specs: `DESIGN.md`
 § Buttons, § Knobs, sliders, meters and wheels, § Fields.
 
 **Never create a plain `TextBox` or `NumericUpDown`**: without a Nota class it has the stock

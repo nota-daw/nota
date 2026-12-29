@@ -21,41 +21,8 @@ namespace Nota.App;
 
 internal static partial class MenuKit
 {
-    /// <summary>The object a menu acts on, named at its top: colour chip (when it has one),
-    /// name in the heading weight, and a muted mono badge with its type and position or count
-    /// ("Audio · 3", "3 tracks"). Not interactive.</summary>
-    public static MenuItem Header(string name, IBrush? colour, string badge)
-    {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), MinHeight = 28 };
-        if (colour is not null)
-            grid.Children.Add(new Border
-            {
-                Width = 8, Height = 8, CornerRadius = NotaRadius.Cell, Background = colour,
-                Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
-            });
-        var title = new TextBlock
-        {
-            Text = name, FontWeight = FontWeight.SemiBold, FontSize = NotaType.Name,
-            Foreground = NotaPalette.TextHeading, TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Grid.SetColumn(title, 1);
-        grid.Children.Add(title);
-        if (badge.Length > 0)
-        {
-            var tag = new TextBlock
-            {
-                Text = badge, FontFamily = NotaFonts.ValuesFamily, FontSize = NotaType.Value,
-                Foreground = NotaPalette.TextTertiary, Margin = new Thickness(12, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            Grid.SetColumn(tag, 2);
-            grid.Children.Add(tag);
-        }
-        var mi = new MenuItem { Header = grid, IsHitTestVisible = false, Focusable = false, IsEnabled = false };
-        mi.Classes.Add("inline");
-        return mi;
-    }
+    /// <inheritdoc cref="MenuParts.Header"/>
+    public static MenuItem Header(string name, IBrush? colour, string badge) => MenuParts.Header(name, colour, badge);
 
     /// <summary>The track palette in one click: 9 bases × (base, light, dark) plus Auto, the
     /// current colour ringed. Click or Enter picks (index, or −1 for Auto) and closes the menu;

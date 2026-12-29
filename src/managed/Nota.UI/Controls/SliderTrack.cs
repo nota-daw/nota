@@ -28,9 +28,11 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
+/// <summary>A slider: the value bar of a device card, or with <see cref="Shell"/> the grey bar used
+/// elsewhere, which writes its value inside.</summary>
+public sealed class SliderTrack : RangedValueControl, IInlineReadout, IResettableControl
 {
     private static readonly IBrush Fill = NotaPalette.AccentSoft;
     private static readonly IBrush FillDrag = NotaPalette.Derived(() => Mix(NotaPalette.AccentSoft.Color, NotaPalette.Accent.Color, 0.45));
@@ -47,41 +49,36 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
     private static readonly Typeface Face = NotaFonts.Sans;
 
     // A device bar is 9 high (DeviceH); a Shell bar and an upright fader are 16 (Height0).
-    public const double LineW = 3, Height0 = 16, DeviceH = 9, ShellLineW = 2;
+    internal const double LineW = 3, Height0 = 16, DeviceH = 9, ShellLineW = 2;
 
     internal static Color Mix(Color a, Color b, double t)
         => Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
 
-    private double _norm;
-    private readonly ValueGrab _grab;
-    private bool _dim;
     private double _lastX, _lastY;
 
-    public bool Bipolar { get; init; }
+    /// <summary>The value fills from the centre.</summary>
+    public bool Bipolar { get => _bipolar; set { _bipolar = value; InvalidateVisual(); } }
+    private bool _bipolar;
 
     /// <summary>Outside a device: flat and grey at rest, the value written inside (see above).</summary>
-    public bool Shell { get => _shell; init { _shell = value; if (value) Height = Height0; } }
-    private readonly bool _shell;
+    public bool Shell { get => _shell; set { _shell = value; if (!_vertical) Height = value ? Height0 : DeviceH; InvalidateVisual(); } }
+    private bool _shell;
 
-    /// <summary>The value written inside a Shell bar; null writes nothing.</summary>
-    public Func<string>? Text { get; set; }
+    /// <summary>The value written inside a Shell bar where Format does not say it.</summary>
+    internal Func<string>? Text { get; set; }
 
     private Rect _textRect;
 
     // The value written inside the bar is the read-out: a double-click on it types (ValueEntry),
     // with a few pixels' grace either side; a double-click elsewhere on the bar resets.
-    bool IInlineReadout.ReadoutAt(Point p) => Text is not null && _textRect.Width > 0 && _textRect.Inflate(new Thickness(4, 0)).Contains(p);
-
-    private bool _hover;
-    protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
-    protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
+    bool IInlineReadout.ReadoutAt(Point p) => _textRect.Width > 0 && _textRect.Inflate(new Thickness(4, 0)).Contains(p);
 
     /// <summary>An upright value bar (a device fader): 16 wide, filling from the bottom. Set it
-    /// in the initializer; it swaps the default height for a width.</summary>
+    /// once, before a size of your own: it swaps the default height for a width.</summary>
     public bool Vertical
     {
         get => _vertical;
-        init
+        set
         {
             _vertical = value;
             if (!value) return;
@@ -95,67 +92,67 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
 
     /// <summary>A modulation depth: orange like any value bar, but its fill is hatched (the
     /// modulation mark, DESIGN.md § Modulation) so it reads apart from a plain value.</summary>
-    public bool Modulation { get; init; }
+    public bool Modulation { get => _modulation; set { _modulation = value; InvalidateVisual(); } }
+    private bool _modulation;
 
     /// <summary>A role chroma for the value line (rose for a destructive amount), overriding
     /// orange. May change live.</summary>
-    public IBrush? Ink { get => _ink; set { if (ReferenceEquals(_ink, value)) return; _ink = value; InvalidateVisual(); } }
+    internal IBrush? Ink { get => _ink; set { if (ReferenceEquals(_ink, value)) return; _ink = value; InvalidateVisual(); } }
     private IBrush? _ink;
 
     /// <summary>A 1px mark at this 0..1 position (a live level against the value); NaN hides it.</summary>
     public double Marker { get => _marker; set { if (value.Equals(_marker)) return; _marker = value; InvalidateVisual(); } }
     private double _marker = double.NaN;
 
-    /// <summary>Double-click handler (restore the default). Null disables reset. ⌥-click types a
+    /// <summary>Restores the default where Default does not say it. ⌥-click types a
     /// value once the row attaches ValueEntry (DeviceCardKit.SliderRow does).</summary>
-    public Action? Reset { get; init; }
+    internal Action? Reset { get; init; }
 
-    bool IResettableControl.CanReset => Reset is not null;
-    void IResettableControl.ResetToDefault()
+    private bool CanReset => Reset is not null || !double.IsNaN(Default);
+    bool IResettableControl.CanReset => CanReset;
+    void IResettableControl.ResetToDefault() => ResetNow();
+
+    private void ResetNow()
     {
-        if (Reset is null) return;
-        GestureBegin?.Invoke();
-        Reset();
-        GestureEnd?.Invoke();
+        if (!CanReset) return;
+        Begin();
+        if (Reset is { } reset) reset(); else SetByHand(Default);
+        End();
     }
 
-    public event Action<double>? Changed;   // new normalised value, from the pointer
-    public event Action? GestureBegin;
-    public event Action? GestureEnd;
+    internal event Action<double>? Changed { add => ValueChanged += value; remove => ValueChanged -= value; }
 
-    public bool Dragging => _grab.Held;
+    /// <summary>The value's place on the bar, 0 to 1.</summary>
+    internal double Norm { get => PlaceOf(_value); set { if (Math.Clamp(value, 0, 1) != PlaceOf(_value)) Value = ValueAt(Math.Clamp(value, 0, 1)); } }
 
-    public double Norm { get => _norm; set { var v = Math.Clamp(value, 0, 1); if (v == _norm) return; _norm = v; InvalidateVisual(); } }
-    public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
-
+    /// <summary>A slider from 0 to 1, at 0.</summary>
     public SliderTrack()
     {
-        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
         Height = DeviceH;
         MinWidth = 24;
         Cursor = new Cursor(StandardCursorType.SizeWestEast);
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) && Reset is not null)
+        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) && CanReset)
         {
-            GestureBegin?.Invoke();
-            Reset();
-            GestureEnd?.Invoke();
+            ResetNow();
             e.Handled = true;
             return;
         }
-        double start = _norm;
+        double start = _value;
         if (!_grab.Take(e, () => Write(start))) return;
         var p = e.GetPosition(this);
         _lastX = p.X;
         _lastY = p.Y;
-        GestureBegin?.Invoke();
+        Begin();
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (!_grab.Held) return;
@@ -170,26 +167,21 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         Nudge(delta / (ValueDrag.IsFine(e.KeyModifiers) ? ValueDrag.FineFactor : 1.0));
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
-
     private void Nudge(double delta)
     {
-        double v = Math.Clamp(_norm + delta, 0, 1);
-        if (Math.Abs(v - _norm) >= 1e-6) Write(v);
+        double at = PlaceOf(_value), v = Math.Clamp(at + delta, 0, 1);
+        if (Math.Abs(v - at) >= 1e-6) Write(ValueAt(v));
     }
 
-    private void Write(double v)
-    {
-        if (v == _norm) return;
-        _norm = v;
-        InvalidateVisual();
-        Changed?.Invoke(v);
-    }
+    private protected override void SetByHand(double value) => Write(Math.Clamp(value, _min, _max));
 
+    private void Write(double v) { if (v != _value) Move(v); }
+
+    /// <inheritdoc/>
     public override void Render(DrawingContext ctx)
     {
         RenderTrack(ctx);
-        AutomationMarker.Draw(ctx, this);
+        ControlMark.Draw(ctx, this);
     }
 
     private void RenderTrack(DrawingContext ctx)
@@ -198,12 +190,12 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         if (w <= 0 || h <= 0) return;
         ctx.FillRectangle(Brushes.Transparent, new Rect(0, 0, w, h));   // whole row height hit-tests
         if (_vertical) { RenderUpright(ctx, w, h); return; }
-        if (Shell) { RenderShell(ctx, w, h); return; }
+        if (_shell) { RenderShell(ctx, w, h); return; }
         double bh = Math.Min(Height0, h), ty = (h - bh) / 2;
         var bar = new RoundedRect(new Rect(0, ty, w, bh), NotaRadius.ValueBarValue);
         NotaDepth.Groove(ctx, this, bar);
 
-        double x = _norm * w;
+        double x = PlaceOf(_value) * w;
         double a = Bipolar ? Math.Min(w / 2, x) : 0, b = Bipolar ? Math.Max(w / 2, x) : x;
         using (ctx.PushClip(bar))
         {
@@ -230,7 +222,7 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         var bar = new RoundedRect(new Rect(0, ty, w, bh), NotaRadius.ValueBarValue);
         ctx.DrawRectangle(ShellGround, null, bar);
         bool live = !_dim && (_grab.Held || _hover);
-        double x = _norm * w;
+        double x = PlaceOf(_value) * w;
         double a = Bipolar ? Math.Min(w / 2, x) : 0, b = Bipolar ? Math.Max(w / 2, x) : x;
         using (ctx.PushClip(bar))
         {
@@ -238,7 +230,7 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
             if (Bipolar) ctx.FillRectangle(Centre, new Rect(Math.Round(w / 2) - 0.5, ty + 3, 1, bh - 6));
             double lx = Math.Clamp(x, ShellLineW / 2, w - ShellLineW / 2) - ShellLineW / 2;
             ctx.FillRectangle(_dim ? LineDim : live ? Line : ShellLine, new Rect(lx, ty, ShellLineW, bh));
-            if (Text?.Invoke() is { Length: > 0 } str && bh >= 14)
+            if ((Text is { } own ? own() : HasText ? TextOf(_value) : null) is { Length: > 0 } str && bh >= 14)
             {
                 var t = new NotaFormattedText(str, NotaNum.Culture, FlowDirection.LeftToRight, Face, 10.5,
                     _dim ? NotaPalette.TextDisabled : NotaPalette.TextPrimary, this);
@@ -257,7 +249,7 @@ internal sealed class SliderTrack : Control, IInlineReadout, IResettableControl
         var bar = new RoundedRect(new Rect(tx, 0, bw, h), NotaRadius.ValueBarValue);
         NotaDepth.Groove(ctx, this, bar);
 
-        double y = (1 - _norm) * h;
+        double y = (1 - PlaceOf(_value)) * h;
         double a = Bipolar ? Math.Min(h / 2, y) : y, b = Bipolar ? Math.Max(h / 2, y) : h;
         using (ctx.PushClip(bar))
         {

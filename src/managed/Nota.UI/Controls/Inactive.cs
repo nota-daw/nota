@@ -20,7 +20,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 internal static class Inactive
 {

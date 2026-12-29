@@ -31,6 +31,7 @@ public partial class App : Avalonia.Application
         NotaNum.Install();
         // One typeface with tabular figures, so digits keep their width everywhere.
         NotaFonts.InstallTabular();
+        ValueGrab.IsCancel = e => Input.Keys.Is(e, "edit.cancel");   // a held value goes back on the user's own key
         ControlMark.Painter = AutomationMarker.Draw;   // the library's controls wear the automation dot
         UiText.Lookup = Nota.Application.Localization.Loc.ForLibrary;   // and speak the app's language
         NotaTextSize.Install();

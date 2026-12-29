@@ -70,18 +70,12 @@ internal static partial class MenuKit
 
     internal static string SpellKeys(string text) => Shortcut.SpellText(text, mac: false);
 
-    /// <summary>A menu icon. Its ink inherits the item's foreground, so it follows hover and
-    /// disabled like the label does.</summary>
-    public static Control Icon(GlyphKind kind) => new Glyph(kind, 11);
+    /// <inheritdoc cref="MenuParts.Icon"/>
+    public static Control Icon(GlyphKind kind) => MenuParts.Icon(kind);
 
     public static MenuItem Item(string header, GlyphKind? icon = null, Action? click = null,
                                 KeyGesture? gesture = null, bool enabled = true)
-    {
-        var mi = new MenuItem { Header = header, IsEnabled = enabled, InputGesture = gesture };
-        if (icon is { } k) mi.Icon = Icon(k);
-        if (click is not null) mi.Click += (_, _) => click();
-        return mi;
-    }
+        => MenuParts.Item(header, icon, click, gesture, enabled);
 
     // ---- The right-hand column (spec 034) -----------------------------------------------
     // The Nota MenuItem theme (NotaTheme.axaml) draws one column between the label and the
@@ -100,15 +94,10 @@ internal static partial class MenuKit
         return mi;
     }
 
-    /// <summary>A destructive command (delete, remove, clear, discard): danger ink at rest,
-    /// the usual accent fill while highlighted. It belongs in the menu's last group.</summary>
+    /// <inheritdoc cref="MenuParts.Danger"/>
     public static MenuItem Danger(string header, GlyphKind? icon, Action click,
                                   KeyGesture? gesture = null, bool enabled = true)
-    {
-        var mi = Item(header, icon, click, gesture, enabled);
-        mi.Classes.Add("danger");
-        return mi;
-    }
+        => MenuParts.Danger(header, icon, click, gesture, enabled);
 
     /// <summary>The clipboard group every object menu shares, always in this order with these
     /// keys: Copy ⌘C · Cut ⌘X · Paste ⌘V · Duplicate ⌘D. A null action leaves its item out;

@@ -23,9 +23,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-public sealed class Knob : Control, IResettableControl
+/// <summary>A rotary knob. In a device card set <see cref="Accent"/>; elsewhere set <see cref="Flat"/>.</summary>
+public sealed class Knob : RangedValueControl, IResettableControl
 {
     private static readonly IBrush Track = NotaPalette.KnobTrack;
     private static readonly IBrush DeviceArc = NotaPalette.Accent;        // a device value, at rest and live
@@ -45,7 +46,7 @@ public sealed class Knob : Control, IResettableControl
     // The modulation mark: the value arc in short dashes (in stroke widths).
     private static readonly DashStyle ModDash = new(new double[] { 1.1, 0.7 }, 0);
 
-    public const double SizeSecondary = NotaSize.KnobSecondary, SizeRegular = NotaSize.KnobRegular, SizeMain = NotaSize.KnobMain,
+    internal const double SizeSecondary = NotaSize.KnobSecondary, SizeRegular = NotaSize.KnobRegular, SizeMain = NotaSize.KnobMain,
                         SizeInline = NotaSize.KnobInline, SizeFlat = NotaSize.KnobFlat;
 
     static Knob()
@@ -55,139 +56,121 @@ public sealed class Knob : Control, IResettableControl
     }
 
     /// <summary>Onto the three-size scale: up to 34 is secondary, under 40 regular, else main.</summary>
-    public static double Snap(double v) => double.IsNaN(v) ? v : v <= SizeSecondary ? SizeSecondary : v < 40 ? SizeRegular : SizeMain;
+    internal static double Snap(double v) => double.IsNaN(v) ? v : v <= SizeSecondary ? SizeSecondary : v < 40 ? SizeRegular : SizeMain;
 
     private double Fixed(double v) => double.IsNaN(v) ? v : _inline ? SizeInline : _flat ? SizeFlat : Snap(v);
 
     /// <summary>The 24 px table-row knob, outside the three-size scale (see the header).</summary>
-    public bool Inline { get => _inline; init { _inline = value; CoerceValue(WidthProperty); CoerceValue(HeightProperty); } }
-    private readonly bool _inline;
+    public bool Inline { get => _inline; set { _inline = value; CoerceValue(WidthProperty); CoerceValue(HeightProperty); } }
+    private bool _inline;
 
     /// <summary>The 28 px knob outside a device card: no cap, a grey value, orange while live.</summary>
-    public bool Flat { get => _flat; init { _flat = value; CoerceValue(WidthProperty); CoerceValue(HeightProperty); } }
-    private readonly bool _flat;
+    public bool Flat { get => _flat; set { _flat = value; CoerceValue(WidthProperty); CoerceValue(HeightProperty); InvalidateVisual(); } }
+    private bool _flat;
 
     /// <summary>On the audio path: inside a device its value is orange; a knob off the audio
     /// path draws its value in ink 3.</summary>
-    public bool Accent { get; init; }
+    public bool Accent { get => _accent; set { _accent = value; InvalidateVisual(); } }
+    private bool _accent;
 
     /// <summary>The value fills from 12 o'clock (pan, detune, a ± amount).</summary>
-    public bool Bipolar { get; init; }
+    public bool Bipolar { get => _bipolar; set { _bipolar = value; InvalidateVisual(); } }
+    private bool _bipolar;
+
+    /// <summary>A modulation depth: the value arc is dashed, so it reads apart from a plain value.</summary>
+    public bool Modulation { get => _arc is not null; set => ArcColor = value ? NotaPalette.Accent : null; }
 
     /// <summary>Marks a modulation depth (a knob 0.57 drew in teal: an env or LFO amount, a fine
     /// tune, a rack macro in mapping mode); may change live (a knob that turns into a modulation
     /// depth when its mode switches). Inside a device every value arc is orange, so a marked
     /// knob keeps orange but draws its value arc dashed — the modulation mark (DESIGN.md
     /// § Modulation), the same dash the graphs use for a modulated curve.</summary>
-    public IBrush? ValueArcBrush { get; set; }
-    public IBrush? ArcColor { get => _arc; set { if (ReferenceEquals(_arc, value)) return; _arc = value; InvalidateVisual(); } }
+    internal IBrush? ValueArcBrush { get; set; }
+    internal IBrush? ArcColor { get => _arc; set { if (ReferenceEquals(_arc, value)) return; _arc = value; InvalidateVisual(); } }
     private IBrush? _arc;
 
-    /// <summary>Drawn as inactive (no brass) while still taking input — see Inactive.</summary>
-    public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); DimChanged?.Invoke(); } }
-    private bool _dim;
-    /// <summary>After <see cref="IsDim"/> changes, so a cell can repaint its label and value.</summary>
-    public event Action? DimChanged;
+    /// <summary>After IsDim changes, so a cell can repaint its label and value.</summary>
+    internal event Action? DimChanged;
+    private protected override void Dimmed() => DimChanged?.Invoke();
 
-    /// <summary>A live reading marked on the track as a short tick, as a 0..max position (NaN = none).</summary>
+    /// <summary>A live reading marked on the track as a short tick, as a value in the range (NaN = none).</summary>
     public double Marker { get => _marker; set { if (_marker.Equals(value)) return; _marker = value; InvalidateVisual(); } }
     private double _marker = double.NaN;
 
     /// <summary>A second value of the same parameter shown as a tick outside the groove — Nota
     /// Twin's other morph side (0..max; NaN = none).</summary>
-    public double OtherValue { get => _other; set { if (_other.Equals(value)) return; _other = value; InvalidateVisual(); } }
+    internal double OtherValue { get => _other; set { if (_other.Equals(value)) return; _other = value; InvalidateVisual(); } }
     private double _other = double.NaN;
 
     /// <summary>The value the sound is at right now, when that differs from the knob's own —
     /// Nota Twin's morphed value — drawn as a dot on the groove (0..max; NaN = none).</summary>
-    public double SoundingValue { get => _sounding; set { if (_sounding.Equals(value)) return; _sounding = value; InvalidateVisual(); } }
+    internal double SoundingValue { get => _sounding; set { if (_sounding.Equals(value)) return; _sounding = value; InvalidateVisual(); } }
     private double _sounding = double.NaN;
 
-    /// <summary>Value restored on double-click (NaN = no reset).</summary>
-    public double Default { get; set; } = double.NaN;
-
-    /// <summary>The read-out text at a value (0..max) — what the knob's value line shows. Pure:
-    /// it formats, it never writes. Set it and the knob takes typed values (ValueEntry).</summary>
-    public Func<double, string>? Format { get; set; }
-
-    private readonly double _max;
-    private double _value;
-    private readonly ValueGrab _grab;
     private double _lastY;
     private PlatformPointerLock? _pointerLock;
 
-    public event Action<double>? ValueChanged;
-    public event Action? GestureBegin;
-    public event Action? GestureEnd;
-
-    /// <summary>True while the user is dragging — live-follow refreshers skip it then.</summary>
-    public bool Dragging => _grab.Held;
-
-    public double Value
-    {
-        get => _value;
-        set { _value = Math.Clamp(value, 0, _max); InvalidateVisual(); ValueSet?.Invoke(); }
-    }
-
     /// <summary>Raised whenever the value moves — by hand, by reset or by live follow — so
     /// a cell can re-evaluate <see cref="IsModified"/>.</summary>
-    public event Action? ValueSet;
+    internal event Action? ValueSet;
+
+    private protected override void Written() { base.Written(); ValueSet?.Invoke(); }
 
     /// <summary>The value differs from the parameter's default.</summary>
-    public bool IsModified => !double.IsNaN(Default) && Math.Abs(_value - Math.Clamp(Default, 0, _max)) > 1e-4 * _max;
+    internal bool IsModified => !double.IsNaN(Default) && Math.Abs(_value - Math.Clamp(Default, _min, _max)) > 1e-4 * (_max - _min);
 
     /// <summary>The knob as a typeable value: a typed value or a reset runs the same
     /// GestureBegin / ValueChanged / GestureEnd a drag does. Null without a Format.</summary>
     internal ValueField? EntryField(string name)
-        => Format is not { } fmt ? null : new ValueField(name, () => _value / _max, n => fmt(n * _max), n => SetByHand(n * _max),
-            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), NormDefault()) { DefaultNow = NormDefault };
+        => Format is not { } fmt ? null : new ValueField(name, () => PlaceOf(_value), n => fmt(ValueAt(n)), n => SetByHand(ValueAt(n)),
+            Begin, End, NormDefault()) { DefaultNow = NormDefault };
 
     /// <summary>A probing field for a knob without a Format: each probe sets the knob (running its
     /// ValueChanged handlers) and reads <paramref name="text"/> back.</summary>
     internal ValueField ProbingField(string name, Func<string> text)
-        => ValueEntry.Probing(name, () => _value / _max, n => SetByHand(n * _max), text,
-            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke()) with
+        => ValueEntry.Probing(name, () => PlaceOf(_value), n => SetByHand(ValueAt(n)), text,
+            Begin, End) with
         { Default = NormDefault(), DefaultNow = NormDefault };
 
     // The reset position as 0..1, read when a reset happens: a call site may move Default later.
-    private double? NormDefault() => double.IsNaN(Default) ? null : Math.Clamp(Default, 0, _max) / _max;
+    private double? NormDefault() => double.IsNaN(Default) ? null : PlaceOf(Math.Clamp(Default, _min, _max));
 
     bool IResettableControl.CanReset => !double.IsNaN(Default);
     void IResettableControl.ResetToDefault()
     {
         if (double.IsNaN(Default)) return;
-        GestureBegin?.Invoke();
+        Begin();
         SetByHand(Default);
-        GestureEnd?.Invoke();
+        End();
     }
 
-    // A value set by the user other than by dragging (typed, reset): repaint and notify.
-    private void SetByHand(double v)
+    // Typed or reset, not dragged.
+    private protected override void SetByHand(double v)
     {
-        v = Math.Clamp(v, 0, _max);
-        if (Math.Abs(v - _value) < 1e-9) return;
-        _value = v;
-        InvalidateVisual();
-        ValueChanged?.Invoke(_value);
-        ValueSet?.Invoke();
+        v = Math.Clamp(v, _min, _max);
+        if (Math.Abs(v - _value) >= 1e-9) Move(v);
     }
 
-    public Knob(double value = 1.0, double max = 1.0)
+    private protected override void LetGone()
     {
-        _grab = new ValueGrab(this, () =>
-        {
-            _pointerLock?.Dispose();
-            _pointerLock = null;
-            InvalidateVisual();
-            GestureEnd?.Invoke();
-        });
+        _pointerLock?.Dispose();
+        _pointerLock = null;
+        base.LetGone();
+    }
+
+    /// <summary>A knob from 0 to 1, at 0.</summary>
+    public Knob() : this(0) { }
+
+    internal Knob(double value, double max = 1.0)
+    {
         _max = max <= 0 ? 1.0 : max;
-        _value = Math.Clamp(value, 0, _max);
+        Value = value;
         Width = SizeRegular;
         Height = SizeRegular;
         Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         // Left button only — let right-click bubble to a context menu (e.g. CV modulate).
@@ -196,9 +179,9 @@ public sealed class Knob : Control, IResettableControl
         // attached knob (⌥ types there); this keeps reset on a knob built without one.
         if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0) && !double.IsNaN(Default))
         {
-            GestureBegin?.Invoke();
+            Begin();
             SetByHand(Default);
-            GestureEnd?.Invoke();
+            End();
             e.Handled = true;
             return;
         }
@@ -206,9 +189,10 @@ public sealed class Knob : Control, IResettableControl
         if (!_grab.Take(e, () => SetByHand(start))) return;
         _lastY = e.GetPosition(this).Y;
         _pointerLock = PlatformPointerLock.TryStart(this, e);
-        GestureBegin?.Invoke();
+        Begin();
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (!_grab.Held) return;
@@ -226,38 +210,28 @@ public sealed class Knob : Control, IResettableControl
         }
         // Fine adjust: hold Ctrl (Windows/Linux), ⌘ or Shift — 10× finer (macOS turns
         // Ctrl+click into a right-click, so Cmd/Shift cover it there).
-        bool fine = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) != 0;
-        double v = Math.Clamp(_value + dy / (fine ? 1400.0 : 140.0) * _max, 0, _max);
-        if (Math.Abs(v - _value) < 1e-6) return;
-        _value = v;
-        InvalidateVisual();
-        ValueChanged?.Invoke(_value);
-        ValueSet?.Invoke();
+        bool fine = ValueDrag.IsFine(e.KeyModifiers);
+        double span = _max - _min, v = Math.Clamp(_value + dy / (fine ? 1400.0 : 140.0) * span, _min, _max);
+        if (Math.Abs(v - _value) >= 1e-6 * Math.Min(1, span)) Move(v);
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
-
-    // Under the pointer the knob is live: its arc takes the accent (120ms is the button
-    // fade; a dial repaints on the spot, which reads the same at this size).
-    private bool _hover;
-    protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
-    protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
-
+    /// <inheritdoc/>
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == IsEffectivelyEnabledProperty) InvalidateVisual();
     }
 
+    /// <inheritdoc/>
     public override void Render(DrawingContext ctx)
     {
-        AutomationMarker.Draw(ctx, this);   // automated / overridden (specs/138)
+        ControlMark.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         // Transparent fill makes the whole knob area hit-testable (not just the arc).
         ctx.FillRectangle(Brushes.Transparent, new Rect(0, 0, w, h));
         double d = Math.Min(w, h), cx = w / 2, cy = h / 2;
-        double frac = _max > 0 ? _value / _max : 0;
+        double frac = PlaceOf(_value);
         bool on = IsEffectivelyEnabled && !_dim;
         bool live = on && (_grab.Held || _hover);
 
@@ -276,24 +250,24 @@ public sealed class Knob : Control, IResettableControl
                 Arc(cx, cy, r, Math.Min(from, frac), Math.Max(from, frac)));
 
         // Nota Twin's other morph side: a tick just outside the track.
-        if (!double.IsNaN(_other) && _max > 0 && Math.Abs(_other - _value) > 0.002 * _max)
+        if (!double.IsNaN(_other) && Math.Abs(_other - _value) > 0.002 * (_max - _min))
         {
-            double ao = (StartDeg + Math.Clamp(_other / _max, 0, 1) * SweepDeg) * Math.PI / 180.0;
+            double ao = (StartDeg + Math.Clamp(PlaceOf(_other), 0, 1) * SweepDeg) * Math.PI / 180.0;
             double r0 = r + Stroke * 0.6, r1 = d / 2 - 0.5;
             ctx.DrawLine(new Pen(on ? TickInk : PointerOff, 1.1, lineCap: PenLineCap.Round),
                 new Point(cx + Math.Cos(ao) * r0, cy + Math.Sin(ao) * r0), new Point(cx + Math.Cos(ao) * r1, cy + Math.Sin(ao) * r1));
         }
         // Where the sound is now (Twin's morphed value): a dot riding the track, in ink so it reads on the orange arc too.
-        if (!double.IsNaN(_sounding) && _max > 0 && on)
+        if (!double.IsNaN(_sounding) && on)
         {
-            double asd = (StartDeg + Math.Clamp(_sounding / _max, 0, 1) * SweepDeg) * Math.PI / 180.0;
+            double asd = (StartDeg + Math.Clamp(PlaceOf(_sounding), 0, 1) * SweepDeg) * Math.PI / 180.0;
             ctx.DrawEllipse(PointerOn, null, new Point(cx + Math.Cos(asd) * r, cy + Math.Sin(asd) * r), Stroke * 0.55, Stroke * 0.55);
         }
 
         // A live reading: a short tick across the track.
-        if (on && !double.IsNaN(_marker) && _max > 0)
+        if (on && !double.IsNaN(_marker))
         {
-            double m = (StartDeg + Math.Clamp(_marker / _max, 0, 1) * SweepDeg) * Math.PI / 180.0;
+            double m = (StartDeg + Math.Clamp(PlaceOf(_marker), 0, 1) * SweepDeg) * Math.PI / 180.0;
             ctx.DrawLine(new Pen(MarkerInk, 1.4, lineCap: PenLineCap.Round),
                 new Point(cx + Math.Cos(m) * (r - 2.5), cy + Math.Sin(m) * (r - 2.5)), new Point(cx + Math.Cos(m) * (r + 2.5), cy + Math.Sin(m) * (r + 2.5)));
         }

@@ -164,7 +164,7 @@ internal sealed class GrainInstrumentCard : IInstrumentCard
         ToolTip.SetTip(wave, MenuKit.Keys(Loc.T("device.grain.drag_to_move_the_read")));
         // ⌥-click types the read position (specs/035); double-click keeps its own reset.
         if (I("position") is var gpi and >= 0)
-            ValueEntry.AttachAll(wave, ValueEntry.InstrumentParam(edit, gpi, "position", "Position", v => Pct((float)v), Refresh) with { Default = null });
+            ValueEntry.AttachAll(wave, ParamFields.Instrument(edit, gpi, "position", "Position", v => Pct((float)v), Refresh) with { Default = null });
         if (I("position") is var wpi and >= 0) edit.BindLearn(wave, wpi, "Position");
 
         // ---- shared builders --------------------------------------------------

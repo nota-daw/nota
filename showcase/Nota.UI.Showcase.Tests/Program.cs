@@ -66,7 +66,14 @@ foreach (var theme in NotaThemes.BuiltIn)
         foreach (var type in page.Controls)
             if (!view.Scroller.GetVisualDescendants().Any(v => v.GetType() == type)) empty.Add($"{page.Name}: {type.Name}");
         if (view.Scroller.GetVisualDescendants().OfType<TextBlock>().Any(t => t is { IsEffectivelyVisible: true, Foreground: null })) empty.Add($"{page.Name}: text without a colour");
+        if (shots is null) continue;
+        // The picture shows the whole page, not only what fits the window.
+        double height = window.Height;
+        window.Height = height + Math.Max(0, view.Scroller.Extent.Height - view.Scroller.Viewport.Height);
+        Settle();
         Shot($"{theme.Id}-{page.Name.ToLowerInvariant().Replace(' ', '-')}");
+        window.Height = height;
+        Settle();
     }
     Check(empty.Count == 0, empty.Count == 0 ? $"{theme.Name}: all {Page.All.Count} pages open" : $"{theme.Name}: {string.Join(", ", empty)}");
 }
@@ -174,6 +181,113 @@ Check(flipped, $"the keyboard reaches and flips the live switches ({live.Count})
 window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
 Settle();
 Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.Current.Name})");
+
+// -- the value controls as another app uses them (FR-008, FR-010) --
+{
+    var stage = new Window { Width = 400, Height = 300 };
+    stage.Show();
+    // A press somewhere else, so the next one is not the second click of a double-click.
+    void Apart()
+    {
+        stage.MouseDown(new Point(2, 2), MouseButton.Left);
+        stage.MouseUp(new Point(2, 2), MouseButton.Left);
+    }
+    void Drag(Control c, double dx, double dy)
+    {
+        Apart();
+        var from = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), stage)!.Value;
+        stage.MouseDown(from, MouseButton.Left);
+        stage.MouseMove(from + new Vector(dx, dy));
+        stage.MouseUp(from + new Vector(dx, dy), MouseButton.Left);
+        Settle();
+    }
+    T Place<T>(T c) where T : Control { stage.Content = c; Settle(); return c; }
+
+    var wrong = new List<string>();
+    var kinds = controls.Where(t => typeof(ValueControl).IsAssignableFrom(t) || t == typeof(DragNumber)).ToList();
+    foreach (var kind in kinds)
+    {
+        void Must(bool ok, string what) { if (!ok) wrong.Add($"{kind.Name} {what}"); }
+        dynamic c = Activator.CreateInstance(kind)!;
+        var control = (Control)c;
+        control.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        control.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        control.Width = 60;
+        control.Height = 60;
+        // The value comes before the range that allows it.
+        bool ranged = kind.GetProperty("Maximum") is not null;
+        double at = ranged ? 40 : 0.4, reset = ranged ? 25 : 0.25;
+        c.Value = at;
+        if (ranged) { c.Minimum = 10; c.Maximum = 60; }
+        c.Default = reset;
+        c.Label = "Depth";
+        Must(Math.Abs((double)c.Value - at) < 1e-9, $"lost its value to its range ({c.Value})");
+        var source = new Slider { Minimum = -100, Maximum = 100, Value = at };
+        control.Bind(kind == typeof(DragNumber) ? DragNumber.ValueProperty : ValueControl.ValueProperty,
+            new Avalonia.Data.Binding("Value") { Source = source, Mode = Avalonia.Data.BindingMode.TwoWay });
+        Place(control);
+        var heard = new List<string>();
+        c.ChangeStarted += (EventHandler)((_, _) => heard.Add("start"));
+        c.ChangeCompleted += (EventHandler)((_, _) => heard.Add("end"));
+        c.ValueChanged += (Action<double>)(_ => heard.Add("value"));
+        Drag(control, 0, -12);
+        Must((double)c.Value > at, $"does not follow a drag ({at} → {c.Value}, {string.Join(' ', heard)})");
+        Must(heard.Count >= 3 && heard[0] == "start" && heard[^1] == "end" && heard.Skip(1).SkipLast(1).All(h => h == "value"), "does not bracket a drag: " + string.Join(' ', heard));
+        Must(Math.Abs(source.Value - (double)c.Value) < 1e-9, "does not write its binding");
+        heard.Clear();
+        source.Value = at;
+        Must(Math.Abs((double)c.Value - at) < 1e-9 && heard.Count == 0, "does not follow its binding in silence");
+        Must(Avalonia.Automation.AutomationProperties.GetName(control) == "Depth", "has no name for a screen reader");
+        if (kind == typeof(DragNumber)) continue;   // its double-click types
+        var middle = control.TranslatePoint(new Point(kind == typeof(PanBar) ? 8 : control.Bounds.Width / 2, control.Bounds.Height / 2), stage)!.Value;
+        Apart();
+        for (int i = 0; i < 2; i++) { stage.MouseDown(middle, MouseButton.Left); stage.MouseUp(middle, MouseButton.Left); }
+        Settle();
+        Must(Math.Abs((double)c.Value - reset) < 1e-9, $"does not go back to its default ({c.Value})");
+    }
+    Check(kinds.Count > 7 && wrong.Count == 0, wrong.Count == 0 ? $"{kinds.Count} value controls bind, follow a drag and go back to the default" : string.Join("; ", wrong));
+
+    // From XAML, with the value line beside it, typed.
+    var panel = (StackPanel)AvaloniaRuntimeXamlLoader.Load("""
+        <StackPanel xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:nota="using:Nota.UI">
+          <nota:Knob Accent="True" Label="Tune" Value="12" Minimum="-24" Maximum="24" Default="0" StringFormat="0 st" Readout="Tune" />
+          <TextBlock x:Name="Tune" />
+        </StackPanel>
+        """, library);
+    Place(panel);
+    var (knob, line) = ((Knob)panel.Children[0], (TextBlock)panel.Children[1]);
+    Check(knob.Value == 12 && line.Text == "12 st", $"a knob from XAML keeps its value and writes it ({knob.Value}, {line.Text})");
+    var centre = knob.TranslatePoint(new Point(18, 18), stage)!.Value;
+    stage.MouseDown(centre, MouseButton.Left, RawInputModifiers.Alt);
+    stage.MouseUp(centre, MouseButton.Left, RawInputModifiers.Alt);
+    Settle();
+    stage.KeyTextInput("-7");
+    stage.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+    Settle();
+    Check(Math.Abs(knob.Value + 7) < 0.01 && line.Text == "−7 st", $"Alt-click types a value ({knob.Value:0.###}, {line.Text})");
+    double held = knob.Value;
+    Apart();
+    stage.MouseDown(centre, MouseButton.Left);
+    stage.MouseMove(centre - new Vector(0, 30));
+    bool moved = knob.Value != held && knob.Dragging;
+    stage.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+    Check(moved && !knob.Dragging && knob.Value == held, "Esc puts a dragged value back");
+    stage.MouseUp(centre, MouseButton.Left);
+
+    var range = Place(new RangeSliderTrack { Low = 20, High = 100, Maximum = 127, Width = 200 });
+    int moves = 0;
+    range.RangeChanged += (_, _) => moves++;
+    Drag(range, 15, 0);
+    Check(moves > 0 && range.Low == 20 && range.High > 100, $"a range moves the nearer end ({range.Low}–{range.High:0})");
+
+    var key = Place(new TrackMixKey { Kind = TrackMixKind.Solo });
+    Drag(key, 0, 0);
+    var strip = Place(new Segments { ItemsSource = ["LP", "HP"], SelectedIndex = 0 });
+    var second = strip.GetVisualDescendants().OfType<TextBlock>().Last();
+    Drag(second, 0, 0);
+    Check(key.IsChecked && strip.SelectedIndex == 1, "a click turns a track button on and picks a segment");
+    stage.Close();
+}
 
 // -- the theme as another app uses it (FR-027) --
 var look = App.Look;

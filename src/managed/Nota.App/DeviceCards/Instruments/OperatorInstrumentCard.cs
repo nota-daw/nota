@@ -156,7 +156,7 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
                 Text = fmt(G(id)), FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily,
                 Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center,
             };
-            var knob = new Nota.App.Knob(G(id), 1.0)
+            var knob = new Nota.UI.Knob(G(id), 1.0)
             {
                 Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = NotaSize.KnobSecondary, Height = NotaSize.KnobSecondary, VerticalAlignment = VerticalAlignment.Center,
@@ -267,7 +267,7 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
         // ---- the wheels rail --------------------------------------------------
         Control Wheel(string id, double def, bool spring, out Func<bool> dragging)
         {
-            var w = new PerformWheel { Default = def, Spring = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id) };
+            var w = new PerformWheel { Default = def, Springs = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id) };
             w.ValueChanged += v => { SetP(id, (float)v); Refresh(); };
             w.GestureBegin += () => Begin(id);
             w.GestureEnd += () => End(id);
