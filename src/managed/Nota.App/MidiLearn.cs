@@ -25,7 +25,7 @@ namespace Nota.App;
 
 /// <summary>What a mapping listens to: a CC (continuous), a MIDI note (a controller
 /// pad/button), a gamepad control, or a Nota Remote phone control (a macro knob, an XY axis,
-/// a tilt axis — id in <see cref="Nota.Remote.PhoneControls"/>). Gamepad sources ride the same table and the same
+/// a tilt axis — id in <see cref="Nota.Application.Remote.PhoneControls"/>). Gamepad sources ride the same table and the same
 /// apply path — a button edge is just a 0/127 momentary source.</summary>
 public enum MidiSourceKind { Cc = 0, Note = 1, Gamepad = 2, Phone = 3 }
 
@@ -232,7 +232,7 @@ public sealed class MidiMapping
     {
         MidiSourceKind.Cc => new(Loc.F("midi_map.cc", Number), $"CC {Number} · ch{Channel + 1}"),
         MidiSourceKind.Gamepad when GamepadControls.Name(Number) is var name => new(name, Loc.F("midi_learn.pad", name)),
-        MidiSourceKind.Phone when Nota.Remote.PhoneControls.Name(Number) is var name => new(name, Loc.F("midi_learn.phone", name)),
+        MidiSourceKind.Phone when Nota.Application.Remote.PhoneControls.Name(Number) is var name => new(name, Loc.F("midi_learn.phone", name)),
         _ => new(Loc.F("midi_map.note", Number), Loc.F("midi_learn.note_ch", Number, Channel + 1)),
     };
 }
