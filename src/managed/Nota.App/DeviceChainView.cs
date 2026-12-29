@@ -452,7 +452,7 @@ public sealed partial class DeviceChainView : UserControl
             CornerRadius = NotaRadius.Field, Cursor = new Cursor(StandardCursorType.Hand),
         };
         // A real button (#97): a click opens the browser on Audio effects, typing into its search.
-        card.PointerEntered += (_, _) => { card.BindResource(Border.BackgroundProperty, "Brush.SurfaceHover"); plus.BindResource(Glyph.ForegroundProperty, "Brush.TextSecondary"); };
+        card.PointerEntered += (_, _) => { card.BindResource(Border.BackgroundProperty, "Brush.SurfaceHover"); plus.BindResource(Nota.UI.Glyph.ForegroundProperty, "Brush.TextSecondary"); };
         card.PointerExited += (_, _) => { card.Background = Brushes.Transparent; plus.Foreground = TextTertiary; };
         card.PointerReleased += (_, e) =>
         {

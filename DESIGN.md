@@ -36,10 +36,10 @@ Sizes are in pixels at 100 % interface scale. Text sizes are written as size / w
 
 | Rank | File | Authority |
 |---|---|---|
-| 1 | `src/managed/Nota.App/Theme/Themes/*.json` | **Definitive for colour.** One file per colour theme, one value per token. |
-| 1 | `src/managed/Nota.App/Theme/NotaTheme.axaml` | **Definitive for the rest:** corner scale, sizes, spacing, type classes, control styles. It holds no colour. |
-| 2 | `Theme/NotaPalette.cs` · `NotaColourTheme.cs` · `NotaThemeService.cs` · `NotaGeometry.cs` · `NotaFonts.cs` · `NotaText.cs` · `NotaNum.cs` | The C# side: the token slots (the catalogue), theme loading and switching, the corner scale, sizes and spacing, the typeface with tabular figures and the type scale, sentence-case labels, number setting. |
-| 3 | `DeviceCardKit.cs`, `Controls/` | The shared controls and card builders. |
+| 1 | `src/managed/Nota.UI/Theme/Themes/*.json` | **Definitive for colour.** One file per colour theme, one value per token. |
+| 1 | `src/managed/Nota.UI/Theme/NotaTheme.axaml` | **Definitive for the rest:** corner scale, sizes, spacing, type classes, control styles. It holds no colour. |
+| 2 | In `src/managed/Nota.UI/Theme/`: `NotaPalette.cs` · `NotaColourTheme.cs` · `ThemeOutfit.cs` · `NotaGeometry.cs` · `NotaFonts.cs` · `NotaText.cs` · `NotaNum.cs` | The C# side: the token slots (the catalogue), theme loading and switching, the corner scale, sizes and spacing, the typeface with tabular figures and the type scale, sentence-case labels, number setting. |
+| 3 | `src/managed/Nota.UI/Controls/`; in `Nota.App`: `DeviceCardKit.cs`, `Controls/` | The shared controls any app can use, shown live in the Showcase (`showcase/`); the card builders and Nota's own controls. |
 | 4 | `tests/Nota.SmokeTest/DesignTokenCheck*.cs` | Enforces the theme files against the catalogue and the readability bar, the wiring, and the bans in § Enforced by tests. |
 | 5 | `DESIGN.html` / this file | Documentation. If these disagree with 1–4 on a value, **these are wrong**: fix them. Where the code has not reached the target yet, § Known drift says so. |
 
@@ -125,7 +125,7 @@ Remote get. Where the accent goes does not change.
 against the catalogue and the readability bar.
 
 **User themes (skins, specs/087).** The same files in `<data>/Themes/` join the list after
-the built-ins. One validator, `Nota.Application.Themes.ThemeFile`, serves the built-ins,
+the built-ins. One validator, `Nota.UI.ThemeFile`, serves the built-ins,
 the folder, MCP and the tests. For a user theme the readability bar gives warnings and
 does not block it. Format 2 (`specs/087-user-skins/contracts/theme-file-v2.md`) adds two
 optional parts:

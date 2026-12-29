@@ -16,7 +16,10 @@
     <ProjectReference Include="../../src/managed/Nota.Engine/Nota.Engine.csproj" />
     <ProjectReference Include="../../src/managed/Nota.Infrastructure/Nota.Infrastructure.csproj" />
     <ProjectReference Include="../../src/managed/Nota.Presentation/Nota.Presentation.csproj" />
+    <ProjectReference Include="../../src/managed/Nota.UI/Nota.UI.csproj" />
+    <ProjectReference Include="../../src/managed/Nota.UI.Core/Nota.UI.Core.csproj" />
     <ProjectReference Include="../../src/managed/Nota.App/Nota.App.csproj" />
     <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+    <Using Include="Nota.UI" />
   </ItemGroup>
 </Project>

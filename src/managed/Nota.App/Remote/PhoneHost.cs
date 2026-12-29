@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using Nota.Application;
 using Nota.Application.Remote;
 using Nota.Application.Localization;
-using Nota.Application.Themes;
 using Nota.App.Controllers;
 using Nota.Presentation;
 

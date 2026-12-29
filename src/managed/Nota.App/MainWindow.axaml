@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:app="clr-namespace:Nota.App"
+        xmlns:ui="clr-namespace:Nota.UI;assembly=Nota.UI"
         xmlns:vm="clr-namespace:Nota.Presentation;assembly=Nota.Presentation"
         mc:Ignorable="d" d:DesignWidth="960" d:DesignHeight="600"
         x:Class="Nota.App.MainWindow"
@@ -185,7 +186,7 @@
           <Border x:Name="MenuKeyWell" Classes="segmented view" VerticalAlignment="Center" IsVisible="False">
             <ToggleButton x:Name="MenuBtn" Classes="seg view" Click="OnMenuKeyClick"
                           ToolTip.Tip="{app:T 'main.menu'}" AutomationProperties.Name="{app:T 'main.menu'}">
-              <app:Glyph Kind="Menu" Size="16"/>
+              <ui:Glyph Kind="Menu" Size="16"/>
             </ToggleButton>
           </Border>
           <Border Classes="segmented view" VerticalAlignment="Center">
@@ -194,15 +195,15 @@
                    the view name. View → Arrangement / Session / Modular do the same. -->
               <ToggleButton x:Name="ArrangeBtn" Classes="seg view" IsChecked="True" Click="OnShowArrangement"
                             ToolTip.Tip="{app:T 'main.arrangement'}" AutomationProperties.Name="{app:T 'main.arrangement'}">
-                <app:Glyph Kind="Arrangement" Size="16"/>
+                <ui:Glyph Kind="Arrangement" Size="16"/>
               </ToggleButton>
               <ToggleButton x:Name="SessionBtn" Classes="seg view" Click="OnShowSession"
                             ToolTip.Tip="{app:T 'main.session'}" AutomationProperties.Name="{app:T 'main.session'}">
-                <app:Glyph Kind="Session" Size="16"/>
+                <ui:Glyph Kind="Session" Size="16"/>
               </ToggleButton>
               <ToggleButton x:Name="ModularBtn" Classes="seg view" Click="OnShowModular"
                             ToolTip.Tip="{app:T 'common.modular'}" AutomationProperties.Name="{app:T 'common.modular'}">
-                <app:Glyph Kind="Modular" Size="16"/>
+                <ui:Glyph Kind="Modular" Size="16"/>
               </ToggleButton>
             </StackPanel>
           </Border>
@@ -216,21 +217,21 @@
               <!-- Shapes built from geometry: stop a square, play a filled triangle, record a
                    filled disc. No glyph font. -->
               <Button x:Name="StopBtn" Classes="tp-icon" ToolTip.Tip="{app:T 'main.stop_return'}" Command="{Binding Transport.StopCommand}">
-                <app:Glyph x:Name="StopGlyph" Kind="Stop" Width="9" Height="9"/>
+                <ui:Glyph x:Name="StopGlyph" Kind="Stop" Width="9" Height="9"/>
               </Button>
               <Button x:Name="PlayBtn" Classes="tp-play" ToolTip.Tip="{app:T 'main.play_space'}"
                       Classes.playing="{Binding Transport.IsPlaying}" Command="{Binding Transport.PlayCommand}">
-                <app:Glyph x:Name="PlayGlyph" Kind="Play" Width="10" Height="12" Margin="2,0,0,0"/>
+                <ui:Glyph x:Name="PlayGlyph" Kind="Play" Width="10" Height="12" Margin="2,0,0,0"/>
               </Button>
               <ToggleButton x:Name="RecordBtn" Classes="tp-icon rec" ToolTip.Tip="{app:T 'main.record_r'}"
                             IsChecked="{Binding Transport.RecordOn}">
-                <app:Glyph x:Name="RecordGlyph" Kind="Record" Width="10" Height="10"/>
+                <ui:Glyph x:Name="RecordGlyph" Kind="Record" Width="10" Height="10"/>
               </ToggleButton>
               <Button x:Name="LoopRecordCell" Classes="tp-icon" Width="23" MinWidth="0"
                       Focusable="True" IsTabStop="True" Click="OnRecordModeClick"
                       AutomationProperties.Name="{app:T 'main.loop_record_overdub_replace'}"
                       ToolTip.Tip="{app:T 'main.loop_recording_overdub_adds_every'}">
-                <app:Glyph Kind="ChevronDown" Size="10"/>
+                <ui:Glyph Kind="ChevronDown" Size="10"/>
               </Button>
             </StackPanel>
           </Border>
@@ -254,7 +255,7 @@
                         ToolTip.Tip="{app:T 'main.loop_the_range_set_on'}" AutomationProperties.Name="{app:T 'common.loop'}">
             <!-- The loop range is written beside the glyph, so the numbers read at a glance -->
             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-              <app:Glyph Kind="Loop" Size="16" VerticalAlignment="Center"/>
+              <ui:Glyph Kind="Loop" Size="16" VerticalAlignment="Center"/>
               <TextBlock Classes="Value" MinWidth="44" VerticalAlignment="Center"
                          Text="{Binding Transport.LoopRangeText}"
                          Foreground="{Binding $parent[ToggleButton].Foreground}"/>
@@ -326,49 +327,49 @@
           <ToggleButton x:Name="MetronomeBtn" Classes="tp-icon" IsChecked="{Binding Transport.MetronomeOn}"
                         ContextRequested="OnMetronomeContext"
                         ToolTip.Tip="{app:T 'main.turn_the_metronome_on_or'}">
-            <app:Glyph Kind="Metronome" Size="16"/>
+            <ui:Glyph Kind="Metronome" Size="16"/>
           </ToggleButton>
           <!-- Follow playhead: keep the arrangement scrolling with the cursor. Mirrored by
                View ▸ Follow playhead, which shares one code path. -->
           <ToggleButton x:Name="FollowBtn" Classes="tp-icon" Click="OnToggleFollow"
                         ToolTip.Tip="{app:T 'main.follow_playhead_in_arrangement_and_piano_roll'}">
-            <app:Glyph Kind="Follow" Size="16"/>
+            <ui:Glyph Kind="Follow" Size="16"/>
           </ToggleButton>
           <!-- Snapping on/off, independent of which grid the Grid value shows. Off is the
                same as holding Alt, but latched. -->
           <ToggleButton x:Name="SnapToggle" Classes="tp-icon" IsChecked="True" Click="OnToggleSnapEnabled"
                         ToolTip.Tip="{app:T 'main.snap_clips_to_the_grid'}">
-            <app:Glyph Kind="Snap" Size="16"/>
+            <ui:Glyph Kind="Snap" Size="16"/>
           </ToggleButton>
           <!-- Automation: a breakpoint envelope — the ramp and handles the lanes draw -->
           <ToggleButton x:Name="AutomationToggle" Classes="tp-icon" Click="OnToggleAutomation">
-            <app:Glyph Kind="Automation" Size="16"/>
+            <ui:Glyph Kind="Automation" Size="16"/>
           </ToggleButton>
           <!-- Mixer: three channel faders. Runs view.mixer like View ▸ Mixer and ⌘⇧M, and reads
                as on while the Mixer is shown, docked or in its own window (#516). -->
           <ToggleButton x:Name="MixerToggle" Classes="tp-icon" Click="OnToggleMixerButton">
-            <app:Glyph Kind="Mixer" Size="16"/>
+            <ui:Glyph Kind="Mixer" Size="16"/>
           </ToggleButton>
           <!-- The on-screen MIDI controller (specs/151). Runs view.controller. -->
           <ToggleButton x:Name="ControllerToggle" Classes="tp-icon">
-            <app:Glyph Kind="Keyboard" Size="16"/>
+            <ui:Glyph Kind="Keyboard" Size="16"/>
           </ToggleButton>
           <!-- Scripts beside the Assistant (specs/127 FR-005a). Runs view.scripts. -->
           <ToggleButton x:Name="ScriptsToggle" Classes="tp-icon" Click="OnToggleScriptsButton">
-            <app:Glyph Kind="Doc" Size="16"/>
+            <ui:Glyph Kind="Doc" Size="16"/>
           </ToggleButton>
           <!-- Generate audio (specs/152). Runs view.generateAudio. -->
           <ToggleButton x:Name="GenerateToggle" Classes="tp-icon">
-            <app:Glyph Kind="SectionGenerate" Size="16"/>
+            <ui:Glyph Kind="SectionGenerate" Size="16"/>
           </ToggleButton>
           <!-- Assistant: answers from the manual and Show me (specs/098). Runs view.assistant. -->
           <ToggleButton x:Name="AssistantToggle" Classes="tp-icon" Click="OnToggleAssistantButton">
-            <app:Glyph Kind="Assistant" Size="16"/>
+            <ui:Glyph Kind="Assistant" Size="16"/>
           </ToggleButton>
           <ToggleButton x:Name="MeterTrackToggle" Classes="tp-icon" Click="OnToggleMeterTrackButton"
                         ToolTip.Tip="{app:T 'main.toggle_meter_track'}"
                         AutomationProperties.Name="{app:T 'main.toggle_meter_track'}">
-            <app:Glyph Kind="MeterTrack" Size="16"/>
+            <ui:Glyph Kind="MeterTrack" Size="16"/>
           </ToggleButton>
           <!-- Shown only while a hand-moved control has taken a lane over from
                playback (M9-C); one click hands every overridden lane back. Lit, so it reads as
@@ -382,7 +383,7 @@
         <!-- <Button Grid.Column="5" Classes="chip" Margin="12,0,0,0" ToolTip.Tip="Add a track"> -->
         <!--   <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center"> -->
         <!--     <TextBlock Text="+ Track" VerticalAlignment="Center"/> -->
-        <!--     <app:Glyph Kind="CaretDown" Size="9" Foreground="{DynamicResource Brush.TextTertiary}"/> -->
+        <!--     <ui:Glyph Kind="CaretDown" Size="9" Foreground="{DynamicResource Brush.TextTertiary}"/> -->
         <!--   </StackPanel> -->
         <!--   <Button.Flyout> -->
         <!--     <MenuFlyout Placement="BottomEdgeAlignedLeft"> -->
@@ -454,7 +455,7 @@
                 Click="OnOverflowClick"
                 ToolTip.Tip="{app:T 'main.more'}" AutomationProperties.Name="{app:T 'main.more'}">
           <Panel>
-            <app:Glyph Kind="More" Size="16"/>
+            <ui:Glyph Kind="More" Size="16"/>
             <Ellipse x:Name="OverflowDot" Width="5" Height="5" IsVisible="False"
                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-4,0"
                      Fill="{DynamicResource Brush.Accent}"/>
@@ -576,11 +577,11 @@
             <Button x:Name="MixerPopOut" Grid.Column="4" Classes="ghost" Height="22" Padding="6,0"
                     Foreground="{DynamicResource Brush.TextTertiary}" Click="OnMixerPopOut"
                     ToolTip.Tip="{app:T 'main.open_the_mixer_in_a'}">
-              <app:Glyph Kind="PopOut"/>
+              <ui:Glyph Kind="PopOut"/>
             </Button>
             <Button Grid.Column="5" Classes="ghost" Height="22" Margin="2,0,0,0" Padding="6,0"
                     Foreground="{DynamicResource Brush.TextTertiary}" Click="OnCloseMixer" ToolTip.Tip="{app:T 'main.hide_the_mixer'}">
-              <app:Glyph Kind="Close"/>
+              <ui:Glyph Kind="Close"/>
             </Button>
           </Grid>
           </Border>
@@ -633,7 +634,7 @@
                       Click="OnFreezeClick"
                       ToolTip.Tip="{app:T 'main.freeze_the_track_to_audio'}">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <app:Glyph x:Name="FreezeIcon" Kind="Freeze" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                  <ui:Glyph x:Name="FreezeIcon" Kind="Freeze" Foreground="{DynamicResource Brush.TextSecondary}"/>
                   <TextBlock x:Name="FreezeLabel" Text="{app:T 'common.freeze'}" FontSize="11" VerticalAlignment="Center"
                              Foreground="{DynamicResource Brush.TextSecondary}"/>
                 </StackPanel>
@@ -642,7 +643,7 @@
                       IsVisible="False" Click="OnLiveFreezeClick"
                       ToolTip.Tip="{app:T 'main.bounce_to_a_linked_audio'}">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <app:Glyph x:Name="LiveFreezeIcon" Kind="ChainLink" Size="14" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                  <ui:Glyph x:Name="LiveFreezeIcon" Kind="ChainLink" Size="14" Foreground="{DynamicResource Brush.TextSecondary}"/>
                   <TextBlock x:Name="LiveFreezeLabel" Text="{app:T 'main.live_freeze'}" FontSize="11" VerticalAlignment="Center"
                              Foreground="{DynamicResource Brush.TextSecondary}"/>
                 </StackPanel>
@@ -651,7 +652,7 @@
                       IsVisible="False" Click="OnEditClick"
                       ToolTip.Tip="{app:T 'main.wake_the_frozen_source_to'}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                  <app:Glyph x:Name="EditGlyph" Kind="Edit" Foreground="{DynamicResource Brush.AccentBright}"/>
+                  <ui:Glyph x:Name="EditGlyph" Kind="Edit" Foreground="{DynamicResource Brush.AccentBright}"/>
                   <TextBlock Text="{app:T 'common.edit'}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.AccentBright}"/>
                 </StackPanel>
               </Button>
@@ -659,14 +660,14 @@
                       IsVisible="False" Click="OnDoneClick"
                       ToolTip.Tip="{app:T 'main.re_freeze_the_source_and'}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                  <app:Glyph x:Name="DoneGlyph" Kind="Check" Foreground="{DynamicResource Brush.AccentBright}"/>
+                  <ui:Glyph x:Name="DoneGlyph" Kind="Check" Foreground="{DynamicResource Brush.AccentBright}"/>
                   <TextBlock Text="{app:T 'main.done'}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.AccentBright}"/>
                 </StackPanel>
               </Button>
               <Button x:Name="DiscardBtn" Classes="ghost" Height="22" Padding="6,0" VerticalAlignment="Center"
                       IsVisible="False" Click="OnDiscardClick"
                       ToolTip.Tip="{app:T 'main.leave_edit_mode_without_re'}">
-                <app:Glyph x:Name="DiscardGlyph" Kind="Cross" Foreground="{DynamicResource Brush.TextTertiary}"/>
+                <ui:Glyph x:Name="DiscardGlyph" Kind="Cross" Foreground="{DynamicResource Brush.TextTertiary}"/>
               </Button>
             </StackPanel>
             <Border Grid.Column="3" Width="1" Height="16" Margin="10,0,6,0" VerticalAlignment="Center"
@@ -674,16 +675,16 @@
             <Button x:Name="DetailMaximizeBtn" Grid.Column="4" Classes="ghost" Height="22" Margin="0,0,2,0" Padding="6,0"
                     Foreground="{DynamicResource Brush.TextTertiary}" Click="OnDetailMaximize" IsVisible="False"
                     ToolTip.Tip="{app:T 'main.fill_the_window_with_the'}">
-              <app:Glyph x:Name="DetailMaximizeGlyph" Kind="Expand"/>
+              <ui:Glyph x:Name="DetailMaximizeGlyph" Kind="Expand"/>
             </Button>
             <Button x:Name="DetailPopOut" Grid.Column="5" Classes="ghost" Height="22" Padding="6,0"
                     Foreground="{DynamicResource Brush.TextTertiary}" Click="OnToggleDetailWindow"
                     ToolTip.Tip="{app:T 'main.open_devices_and_clip_in'}">
-              <app:Glyph x:Name="PopOutGlyph" Kind="PopOut"/>
+              <ui:Glyph x:Name="PopOutGlyph" Kind="PopOut"/>
             </Button>
             <Button x:Name="DetailClose" Grid.Column="6" Classes="ghost" Height="22" Margin="2,0,0,0" Padding="6,0"
                     Foreground="{DynamicResource Brush.TextTertiary}" Click="OnCloseDetail" ToolTip.Tip="{app:T 'common.close'}">
-              <app:Glyph x:Name="CloseDetailGlyph" Kind="Close"/>
+              <ui:Glyph x:Name="CloseDetailGlyph" Kind="Close"/>
             </Button>
           </Grid>
           </Border>
@@ -719,13 +720,13 @@
                       Foreground="{DynamicResource Brush.TextTertiary}" Click="OnScriptsNew"
                       ToolTip.Tip="{app:T 'scripts.new_script'}"
                       AutomationProperties.Name="{app:T 'scripts.new_script'}">
-                <app:Glyph Kind="Plus"/>
+                <ui:Glyph Kind="Plus"/>
               </Button>
               <Button Grid.Column="2" Classes="ghost" Height="22" Margin="2,0,0,0" Padding="6,0"
                       Foreground="{DynamicResource Brush.TextTertiary}" Click="OnScriptsClose"
                       ToolTip.Tip="{app:T 'scripts.close'}"
                       AutomationProperties.Name="{app:T 'scripts.close'}">
-                <app:Glyph Kind="Close"/>
+                <ui:Glyph Kind="Close"/>
               </Button>
             </Grid>
           </Border>
@@ -756,20 +757,20 @@
                       Foreground="{DynamicResource Brush.TextTertiary}" Click="OnAssistantChats"
                       ToolTip.Tip="{app:T 'assistant.chats.tip'}"
                       AutomationProperties.Name="{app:T 'assistant.chats.tip'}">
-                <app:Glyph Kind="List"/>
+                <ui:Glyph Kind="List"/>
               </Button>
               <!-- 098's Clear: a new, empty chat (the old one stays in the list when saved). -->
               <Button x:Name="AssistantClear" Grid.Column="3" Classes="ghost" Height="22" Padding="6,0"
                       Foreground="{DynamicResource Brush.TextTertiary}" Click="OnAssistantClear"
                       ToolTip.Tip="{app:T 'assistant.chats.new'}"
                       AutomationProperties.Name="{app:T 'assistant.chats.new'}">
-                <app:Glyph Kind="Plus"/>
+                <ui:Glyph Kind="Plus"/>
               </Button>
               <Button Grid.Column="4" Classes="ghost" Height="22" Margin="2,0,0,0" Padding="6,0"
                       Foreground="{DynamicResource Brush.TextTertiary}" Click="OnAssistantClose"
                       ToolTip.Tip="{app:T 'assistant.close'}"
                       AutomationProperties.Name="{app:T 'assistant.close'}">
-                <app:Glyph Kind="Close"/>
+                <ui:Glyph Kind="Close"/>
               </Button>
             </Grid>
           </Border>
@@ -792,7 +793,7 @@
                       Foreground="{DynamicResource Brush.TextTertiary}"
                       ToolTip.Tip="{app:T 'generate.close'}"
                       AutomationProperties.Name="{app:T 'generate.close'}">
-                <app:Glyph Kind="Close"/>
+                <ui:Glyph Kind="Close"/>
               </Button>
             </Grid>
           </Border>

@@ -381,7 +381,7 @@ internal static class DeviceCardKit
         {
             Width = 12, Height = 14, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center,
             Cursor = enabled ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
-            Child = new Nota.App.Glyph(glyph, 8) { Foreground = enabled ? TextSecondary : TextDisabled },
+            Child = new Glyph(glyph, 8) { Foreground = enabled ? TextSecondary : TextDisabled },
         };
         if (enabled) host.PointerPressed += (_, e) =>
         {
@@ -423,7 +423,7 @@ internal static class DeviceCardKit
     internal static Control ChipRow(string[] options, Func<int> get, Action<int> set)
         => Segments(options, () => Math.Clamp(get(), 0, options.Length - 1), set, out _);
 
-    private static (Border Box, TextBlock Text, Nota.App.Glyph Chevron) DropdownFrame(
+    private static (Border Box, TextBlock Text, Glyph Chevron) DropdownFrame(
         Control? leading, string tip, double height, double minWidth, bool rightAlignText = false)
     {
         var txt = new TextBlock
@@ -432,7 +432,7 @@ internal static class DeviceCardKit
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         if (rightAlignText) { txt.HorizontalAlignment = HorizontalAlignment.Right; txt.TextAlignment = TextAlignment.Right; }
-        var chev = new Nota.App.Glyph(GlyphKind.ChevronDown, 6)
+        var chev = new Glyph(GlyphKind.ChevronDown, 6)
         {
             Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center,
         };
@@ -492,7 +492,7 @@ internal static class DeviceCardKit
     internal static (Border Button, Action Sync) Dropdown(
         Func<string> getText, Action<MenuFlyout> populateMenu, string tip,
         Control? leading = null, Func<bool>? disabled = null,
-        Action<TextBlock, Nota.App.Glyph>? paint = null,
+        Action<TextBlock, Glyph>? paint = null,
         double height = DropdownH, double minWidth = 0)
     {
         var (btn, txt, chev) = DropdownFrame(leading, tip, height, minWidth);

@@ -3,7 +3,7 @@
 //
 // Settings → Appearance → Accent (spec 084, #311): a row of preset swatches, then Custom,
 // which opens a colour picker. One accent for the whole app, worn in whichever theme is
-// active and tuned to it (Nota.Application.AccentColours). A pick applies at once and is
+// active and tuned to it (Nota.UI.AccentColours). A pick applies at once and is
 // saved; in the picker every accepted step applies live, closing keeps it, Esc puts back the
 // accent worn before it opened. A colour that cannot be readable in every theme is shown
 // with the reason and never worn. Layout and copy: specs/084 contracts/ui-contract.md.
@@ -42,7 +42,7 @@ public sealed partial class PreferencesWindow
         void Choose(AccentChoice c)
         {
             if (c == NotaThemeService.Accent) return;
-            Accent.Store(settings.Current, c);
+            AccentSettings.Store(settings.Current, c);
             settings.Save();
             NotaThemeService.SetAccent(c);
         }
@@ -113,7 +113,7 @@ public sealed partial class PreferencesWindow
                 ring.BorderBrush = id == now.Preset ? NotaPalette.TextPrimary
                     : ring.IsPointerOver || ring.IsFocused ? NotaPalette.Rule : Brushes.Transparent;
             }
-            var remembered = now.Custom ?? Accent.RememberedCustom(settings.Current);
+            var remembered = now.Custom ?? AccentSettings.RememberedCustom(settings.Current);
             customChip.Background = remembered is { } rgb ? Worn(new AccentChoice(Accent.Custom, rgb)) : NotaPalette.SurfaceHover;
             customRing.BorderBrush = now.Preset == Accent.Custom ? NotaPalette.TextPrimary : Brushes.Transparent;
             bool isCustom = now.Preset == Accent.Custom && now.Custom is not null;

@@ -2505,6 +2505,10 @@ security boundary or make the session read-only.
 - **Release CI**: a GitHub Actions workflow builds and packages every target (x64 + arm64
   across macOS, Windows and Linux) on a `vX.Y.Z` release tag, and drafts the GitHub release
   with the curated `release-notes/X.Y.Z.en.md` as its body.
+- **Nota.UI**: the colour themes, styles, icons and shared controls are a separate library for
+  Avalonia apps, with the four built-in themes, an app's own accent and its own theme file.
+  The **Nota.UI Showcase** app (`showcase/`) shows the palettes, type, text states, shapes,
+  icons and each control in every state, with code to copy.
 - **Tests**: an engine smoke test after every build, and a performance gate on engine
   pull requests: instruction counts (fails above 1%) and timing (above 15%) per scenario
   against the base branch, plus an idle-CPU check on all three OSes

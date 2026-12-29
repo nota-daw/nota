@@ -10,7 +10,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Nota.Application;
 using Nota.Application.Remote;
-using Nota.Application.Themes;
 
 namespace Nota.App;
 

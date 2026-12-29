@@ -71,7 +71,7 @@ internal static partial class DesignTokenCheck
         // Menus, flyout menus and submenus lay their items out in MenuItemsPanel, which sizes
         // the native popup to the settled shared columns on the first pass (else the popup
         // comes out too narrow and clips every row on both sides).
-        var theme = File.ReadAllText(Path.Combine(app, "Theme/NotaTheme.axaml"));
+        var theme = File.ReadAllText(Ui(app, "Theme/NotaTheme.axaml"));
         bool themed = new[] { "<Style Selector=\"MenuFlyoutPresenter\">", "<Style Selector=\"ContextMenu\">", "<ControlTheme x:Key=\"{x:Type MenuItem}\"" }
             .All(open =>
             {
