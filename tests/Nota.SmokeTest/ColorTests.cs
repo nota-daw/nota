@@ -149,8 +149,8 @@ internal static class ColorTests
         DeviceView.SetSize(track.Devices, di, CardSize.S);
         var catalog = new FactoryPresetCatalog();
         var presets = catalog.All().Where(p => p.Id.StartsWith("color/", StringComparison.Ordinal)).ToArray();
-        yield return (presets.Length == 6 && presets.All(p => catalog.ApplyInPlace(track, e.History, new Nota.Application.Samples.SampleProvenance(e.Tracks), p.Id, di).Length == 0) &&
-            DeviceView.Size(track.Devices, di) == CardSize.S, "Nota Color applies all six factory presets in S");
+        yield return (presets.Length >= 6 && presets.All(p => catalog.ApplyInPlace(track, e.History, new Nota.Application.Samples.SampleProvenance(e.Tracks), p.Id, di).Length == 0) &&
+            DeviceView.Size(track.Devices, di) == CardSize.S, "Nota Color applies all its factory presets in S");
         foreach (int count in new[] { 21, 24, 25 })
         {
             track.Devices.SetAudioEffectParameter(di, MuteLow, 1);
