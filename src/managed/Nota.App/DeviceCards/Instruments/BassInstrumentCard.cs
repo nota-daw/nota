@@ -289,7 +289,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         // ---- the wheels rail --------------------------------------------------
         Control Wheel(string id, double def, bool spring)
         {
-            var w = new PerformWheel { Default = def, Spring = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
+            var w = new PerformWheel { Default = def, Springs = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
             w.ValueChanged += v => { SetP(id, (float)v); Refresh(); };
             w.GestureBegin += () => Begin(id);
             w.GestureEnd += () => End(id);

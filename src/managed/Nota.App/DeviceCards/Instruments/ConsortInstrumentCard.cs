@@ -450,8 +450,8 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
             curve.DragStarted += () => { Begin("cutoff"); Begin("reso"); };
             curve.DragEnded += () => { End("cutoff"); End("reso"); };
             if (I("cutoff") is var ci and >= 0 && I("reso") is var ri and >= 0)   // ⌥-click types them (specs/035)
-                ValueEntry.AttachAll(curve, ValueEntry.InstrumentParam(edit, ci, "cutoff", "Cutoff", v => Cut((float)v), Refresh),
-                    ValueEntry.InstrumentParam(edit, ri, "reso", "Reso", v => Tenths((float)v), Refresh));
+                ValueEntry.AttachAll(curve, ParamFields.Instrument(edit, ci, "cutoff", "Cutoff", v => Cut((float)v), Refresh),
+                    ParamFields.Instrument(edit, ri, "reso", "Reso", v => Tenths((float)v), Refresh));
             cur.Add(() => curve.Set(G("cutoff"), G("reso"), (G("spacing") - 0.5) * 6, Sel("filtmode", 3), On("basscomp")));
             var graph = new Border { Margin = new Thickness(0, 3, 0, 0), Child = curve };
             var head = new DockPanel { Height = 12, LastChildFill = false, Children = { Docked(Caps("DUAL LADDER"), Avalonia.Controls.Dock.Left), Docked(MonoText("24\u2009dB/oct", 7, Txt2), Avalonia.Controls.Dock.Right) } };
@@ -1001,7 +1001,7 @@ internal sealed class ConsortInstrumentCard : IInstrumentCard
                     var depBox = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeNorthSouth), Child = dep };
                     ToolTip.SetTip(depBox, MenuKit.Keys(Loc.T("device.consort.depth_drag_up_down_click")));
                     if (I(AmtId(slot)) is var ai and >= 0)   // ⌥-click types the depth (specs/035)
-                        ValueEntry.Attach(depBox, ValueEntry.InstrumentParam(edit, ai, AmtId(slot), CableName(c), v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}"), Refresh) with { Default = 0.75 }, dep);
+                        ValueEntry.Attach(depBox, ParamFields.Instrument(edit, ai, AmtId(slot), CableName(c), v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}"), Refresh) with { Default = 0.75 }, dep);
                     bool drag = false; double y0 = 0; float v0 = 0;
                     depBox.PointerPressed += (_, e) =>
                     {

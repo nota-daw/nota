@@ -37,9 +37,8 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Nota.Application.Localization;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 /// <summary>A control that writes its own value inside itself (the value bar): a double-click on
 /// that text types, like a double-click on a separate read-out; elsewhere it still resets.</summary>
@@ -48,7 +47,7 @@ internal interface IInlineReadout
     bool ReadoutAt(Point p);
 }
 
-internal static partial class ValueEntry
+internal static class ValueEntry
 {
     // ---- attaching -----------------------------------------------------------------------
 
@@ -58,6 +57,7 @@ internal static partial class ValueEntry
         public readonly WeakReference<Control> Owner = new(owner);
         public readonly Func<IReadOnlyList<ValueField>> Fields = fields;
         public readonly Func<ValueField, Anchor> AnchorOf = anchor;
+        public Action<TextBlock?>? MoveReadout { get; init; }
     }
 
     /// <summary>Where a box sits: a rectangle in <c>Visual</c>'s coordinates; <c>Font</c> is the read-out
@@ -66,21 +66,25 @@ internal static partial class ValueEntry
 
     private static readonly ConditionalWeakTable<Control, Entry> Entries = new();
 
+    /// <summary>Whether a control takes typed values already.</summary>
+    public static bool IsAttached(Control control) => Entries.TryGetValue(control, out _);
+
     /// <summary>Marks a Tab-chain root: a device card, a mixer strip, an editor panel.</summary>
     public static readonly AttachedProperty<bool> ScopeProperty =
         AvaloniaProperty.RegisterAttached<Control, bool>("Scope", typeof(ValueEntry));
     public static bool GetScope(Control c) => c.GetValue(ScopeProperty);
     public static void SetScope(Control c, bool v) => c.SetValue(ScopeProperty, v);
 
-    /// <summary>Make <paramref name="control"/> typeable (and its <paramref name="readout"/>, where the
-    /// box then sits). <paramref name="menu"/> false: the control shows its own right-click menu
-    /// and adds <see cref="MenuItems"/> to it.</summary>
+    /// <summary>A text typed as it stands, over the read-out that shows it.</summary>
     public static void AttachPlainReadout(TextBlock readout, Action<string> commit)
     {
         var field = new ValueField("", () => 0, _ => readout.Text ?? "", _ => {}) { CommitPlainText = commit };
         Attach(readout, field, readout, menu: false);
     }
 
+    /// <summary>Make <paramref name="control"/> typeable (and its <paramref name="readout"/>, where the
+    /// box then sits). <paramref name="menu"/> false: the control shows its own right-click menu
+    /// and adds its menu items to it.</summary>
     public static void Attach(Control control, ValueField field, TextBlock? readout = null, bool menu = true)
     {
         Anchor AnchorOf(ValueField _) => readout is { IsEffectivelyVisible: true }
@@ -88,19 +92,32 @@ internal static partial class ValueEntry
             : new Anchor(control, new Rect(control.Bounds.Size), null);
         var fields = new[] { field };
         if (control is TextBlock tb) tb.Background ??= Brushes.Transparent;
-        Entries.AddOrUpdate(control, new Entry(control, () => fields, AnchorOf));
+        Entries.AddOrUpdate(control, new Entry(control, () => fields, AnchorOf) { MoveReadout = MoveReadout });
         void Press(object? s, PointerPressedEventArgs e)
         {
             bool onReadout = control is TextBlock || readout is not null && ReferenceEquals(s, readout)
                              || control is IInlineReadout ir && ir.ReadoutAt(e.GetPosition(control));
             if (Pressed(e, s as Visual ?? control, field, onReadout: onReadout)) Open(control, field, AnchorOf(field));
         }
-        control.AddHandler(InputElement.PointerPressedEvent, Press, RoutingStrategies.Tunnel);
-        if (readout is not null && !ReferenceEquals(readout, control))
+        void Listen()
         {
+            if (readout is null || ReferenceEquals(readout, control)) return;
             readout.Background ??= Brushes.Transparent;   // the whole column takes the click, not just the glyphs
             readout.AddHandler(InputElement.PointerPressedEvent, Press, RoutingStrategies.Tunnel);
+            if (menu) readout.AddHandler(Control.ContextRequestedEvent, Context);
         }
+        void MoveReadout(TextBlock? next)
+        {
+            if (readout is not null && !ReferenceEquals(readout, control))
+            {
+                readout.RemoveHandler(InputElement.PointerPressedEvent, Press);
+                readout.RemoveHandler(Control.ContextRequestedEvent, Context);
+            }
+            readout = next;
+            Listen();
+        }
+        control.AddHandler(InputElement.PointerPressedEvent, Press, RoutingStrategies.Tunnel);
+        Listen();
         if (!menu) return;
         void Context(object? s, ContextRequestedEventArgs e)
         {
@@ -110,7 +127,12 @@ internal static partial class ValueEntry
         }
         control.AddHandler(Control.ContextRequestedEvent, Context);
         RightClickRaisesContext(control);
-        if (readout is not null && !ReferenceEquals(readout, control)) readout.AddHandler(Control.ContextRequestedEvent, Context);
+    }
+
+    /// <summary>Give an attached control another read-out to type on, or none.</summary>
+    public static void MoveReadout(Control control, TextBlock? readout)
+    {
+        if (Entries.TryGetValue(control, out var entry)) entry.MoveReadout?.Invoke(readout);
     }
 
     /// <summary>Avalonia raises ContextRequested from Control.OnPointerReleased, so a control that
@@ -192,6 +214,18 @@ internal static partial class ValueEntry
         public IReadOnlyList<ValueField> AllFields => handles.Where(h => h is not null).SelectMany(h => h!).ToArray();
     }
 
+    /// <summary>A graph that is one handle all over (a drag anywhere moves it): ⌥-click anywhere
+    /// types <paramref name="fields"/>, in order; the box sits at the top middle.</summary>
+    public static void AttachAll(Control view, params ValueField[] fields)
+        => AttachHost(view, new Whole(view, fields));
+
+    private sealed class Whole(Control view, IReadOnlyList<ValueField> fields) : IValueEntryHost
+    {
+        public IReadOnlyList<ValueField>? FieldsAt(Point p) => fields;
+        public Rect AnchorOf(ValueField field) => Near(new Point(view.Bounds.Width / 2, 0), view.Bounds.Size);
+        public IReadOnlyList<ValueField> AllFields => fields;
+    }
+
     private static void AttachHost(Control host, IValueEntryHost logic, bool menu = true)
     {
         Anchor AnchorOf(ValueField f) => new(host, logic.AnchorOf(f), null);
@@ -216,7 +250,7 @@ internal static partial class ValueEntry
     /// <paramref name="reset"/> — by default the slider's own Reset — is what a double-click and the menu run.</summary>
     public static void Attach(TextBlock readout, Func<double> norm, Action<double> setNorm, Func<string> text,
         Action? begin = null, Action? end = null, Action? after = null, Action? reset = null, Control? control = null, string? name = null)
-        => Attach(control ?? readout, Probing(name ?? Loc.T("control.value_entry.value"), norm, setNorm, text, begin, end, after, reset ?? (control as SliderTrack)?.Reset), readout);
+        => Attach(control ?? readout, Probing(name ?? UiText.Get("control.value_entry.value"), norm, setNorm, text, begin, end, after, reset ?? (control as SliderTrack)?.Reset), readout);
 
     /// <summary>A field typed by probing <paramref name="setNorm"/> + <paramref name="text"/>.</summary>
     public static ValueField Probing(string name, Func<double> norm, Action<double> setNorm, Func<string> text,
@@ -325,16 +359,16 @@ internal static partial class ValueEntry
     {
         if (!Entries.TryGetValue(control, out var en) || en.Fields() is not { Count: > 1 } fs) yield break;
         if (fs.Any(f => f.Clear is not null)) yield break;
-        yield return MenuKit.Item(Loc.T("control.value_entry.reset_to_default"), GlyphKind.Cycle, () => ResetAll(fs),
+        yield return MenuParts.Item(UiText.Get("control.value_entry.reset_to_default"), GlyphKind.Cycle, () => ResetAll(fs),
             enabled: fs.Any(f => f.CanReset && !AtDefault(f)));
     }
 
     private static IEnumerable<Control> MenuItems(ValueField field, Action open, IReadOnlyList<ValueField>? all = null)
     {
-        yield return MenuKit.Item(Loc.T("common.type_value"), GlyphKind.Edit, open);
+        yield return MenuParts.Item(UiText.Get("common.type_value"), GlyphKind.Edit, open);
         var fs = all ?? [field];
-        if (field.Clear is not null) yield return MenuKit.Danger(Loc.T("common.clear"), GlyphKind.Trash, () => Clear(field));
-        else yield return MenuKit.Item(Loc.T("control.value_entry.reset_to_default"), GlyphKind.Cycle, () => ResetAll(fs),
+        if (field.Clear is not null) yield return MenuParts.Danger(UiText.Get("common.clear"), GlyphKind.Trash, () => Clear(field));
+        else yield return MenuParts.Item(UiText.Get("control.value_entry.reset_to_default"), GlyphKind.Cycle, () => ResetAll(fs),
             enabled: fs.Any(f => f.CanReset && !AtDefault(f)));
     }
 
@@ -348,7 +382,7 @@ internal static partial class ValueEntry
     private static void ShowMenu(Control control, ValueField field, Action open, IReadOnlyList<ValueField>? all = null)
     {
         var fly = new MenuFlyout();
-        fly.Items.Add(MenuKit.Header(field.NameNow?.Invoke() ?? field.Name, null, Loc.T("control.value_entry.parameter")));
+        fly.Items.Add(MenuParts.Header(field.NameNow?.Invoke() ?? field.Name, null, UiText.Get("control.value_entry.parameter")));
         fly.Items.Add(new Separator());
         foreach (var c in MenuItems(field, open, all)) fly.Items.Add(c);
         fly.ShowAt(control, showAtPointer: true);

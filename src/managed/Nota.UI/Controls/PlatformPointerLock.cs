@@ -11,7 +11,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 /// <summary>Stateful tracker computing drift-free pointer deltas and boundary-only recenter warps.</summary>
 internal sealed class KnobDragTracker

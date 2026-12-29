@@ -24,8 +24,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
-- **Nota.UI** (#1557). Nota's colour themes, styles, icons and basic controls are now a library of
-  their own that other Avalonia apps can build on. A new gallery app, **Nota.UI Showcase**, shows the
+- **Nota.UI** (#1557). Nota's colour themes, styles, icons, knobs, sliders, faders, number boxes and
+  other shared controls are now a library of their own that other Avalonia apps can build on. A new gallery app, **Nota.UI Showcase**, shows the
   palettes, type, text states, icons and each control in every state, with its code. Nota looks and
   works as before.
 - **Solo and Mute show what you hear** (#370). In the Arrangement, the Mixer and Session:

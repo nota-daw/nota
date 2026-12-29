@@ -15,11 +15,12 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-public sealed class PanBar : Control, IInlineReadout
+/// <summary>A small pan control with its value beside it: −1 is left, 0 the centre, 1 right.</summary>
+public sealed class PanBar : ValueControl, IInlineReadout
 {
-    public const double W = 40;
+    internal const double W = 40;
     private static readonly IBrush Track = NotaPalette.KnobTrack;
     private static readonly IBrush Arc = NotaPalette.TextTertiary;     // at rest: neutral
     private static readonly IBrush ArcLive = NotaPalette.Accent;       // under the pointer or in the hand
@@ -27,36 +28,23 @@ public sealed class PanBar : Control, IInlineReadout
     private static readonly IBrush TextBrush = NotaPalette.TextPrimary;
     private static Typeface NumFace => NotaFonts.Measure;   // values role (spec 091): read live
 
-    public const double KnobD = 14;
+    internal const double KnobD = 14;
     private const double StartDeg = 135, SweepDeg = 270, Stroke = 2;
-
-    private double _pan;   // -1 (full left) .. +1 (full right), 0 = centre
-    private readonly ValueGrab _grab;
-
-    public event Action<double>? PanChanged;
-    public event Action? GestureBegin;
-    public event Action? GestureEnd;
 
     // The value right of the knob is its read-out: a double-click there types (ValueEntry).
     bool IInlineReadout.ReadoutAt(Point p) => p.X >= KnobD + 2;
 
-    /// <summary>True while dragging — callers skip external value writes then.</summary>
-    public bool Dragging => _grab.Held;
+    internal double Pan { get => _value; set => Value = value; }
 
-    /// <summary>The unavailable look (<see cref="Inactive"/>).</summary>
-    public bool IsDim { get => _dim; set { if (_dim == value) return; _dim = value; InvalidateVisual(); } }
-    private bool _dim;
+    internal event Action<double>? PanChanged { add => ValueChanged += value; remove => ValueChanged -= value; }
 
-    public double Pan
+    /// <summary>A pan control at the centre.</summary>
+    public PanBar() : this(0) { }
+
+    internal PanBar(double pan)
     {
-        get => _pan;
-        set { _pan = Math.Clamp(value, -1, 1); InvalidateVisual(); }
-    }
-
-    public PanBar(double pan = 0)
-    {
-        _grab = new ValueGrab(this, () => { InvalidateVisual(); GestureEnd?.Invoke(); });
-        _pan = Math.Clamp(pan, -1, 1);
+        (_min, _max, Default) = (-1, 1, 0);
+        Value = pan;
         Height = 16;
         Width = W;
         Cursor = new Cursor(StandardCursorType.SizeNorthSouth);   // almanac: vertical drag for every value control
@@ -64,57 +52,51 @@ public sealed class PanBar : Control, IInlineReadout
 
     private double _lastY, _raw;
 
+    /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;   // right-click bubbles
-        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { GestureBegin?.Invoke(); Apply(0); GestureEnd?.Invoke(); e.Handled = true; return; }   // centre
-        double start = _pan;
+        if ((e.ClickCount == 2 || (e.KeyModifiers & KeyModifiers.Alt) != 0)) { InOne(() => Apply(double.IsNaN(Default) ? 0 : Default)); e.Handled = true; return; }
+        double start = _value;
         if (!_grab.Take(e, () => Set(start))) return;
         _lastY = e.GetPosition(this).Y;
-        _raw = _pan;
-        GestureBegin?.Invoke();
+        _raw = _value;
+        Begin();
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (!_grab.Held) return;
         double y = e.GetPosition(this).Y, dy = _lastY - y;   // up = pan right; full sweep over ~140px
         _lastY = y;
         if (dy == 0) return;
-        bool fine = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        bool fine = ValueDrag.IsFine(e.KeyModifiers);
         _raw = Math.Clamp(_raw + dy / (fine ? 700.0 : 70.0), -1, 1);   // accumulate, so the centre detent cannot trap the drag
         Apply(_raw);
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) => _grab.LetGo();
-
-    // Under the pointer (or in the hand) the control is live and takes the accent; at rest
-    // its value is neutral ink — the accent marks a knob or fader only while focused or dragged.
-    private bool _hover;
-    protected override void OnPointerEntered(PointerEventArgs e) { base.OnPointerEntered(e); _hover = true; InvalidateVisual(); }
-    protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); _hover = false; InvalidateVisual(); }
-
     /// <summary>The bar as a typeable value ("30L", "C", "12R" on its own 50 scale); double-click centres.</summary>
     internal ValueField EntryField(string name)
-        => new(name, () => (_pan + 1) / 2, n => Label(Detent(n * 2 - 1)), n => Apply(n * 2 - 1),
-            () => GestureBegin?.Invoke(), () => GestureEnd?.Invoke(), 0.5);
+        => new(name, () => (_value + 1) / 2, n => Written(Detent(n * 2 - 1)), n => Apply(n * 2 - 1),
+            Begin, End, 0.5);
 
     private static double Detent(double p) { p = Math.Clamp(p, -1, 1); return Math.Abs(p) < 0.04 ? 0 : p; }   // small centre detent
 
     private void Apply(double p)
     {
         p = Detent(p);
-        if (Math.Abs(p - _pan) >= 1e-4) Set(p);
+        if (Math.Abs(p - _value) >= 1e-4) Set(p);
     }
 
-    private void Set(double p)
-    {
-        if (p == _pan) return;
-        _pan = p;
-        InvalidateVisual();
-        PanChanged?.Invoke(_pan);
-    }
+    private protected override void SetByHand(double value) => Apply(value);
 
+    private protected override ValueField LabelledField()
+        => base.LabelledField() with { TextAt = n => HasText ? TextOf(Detent(n * 2 - 1)) : Written(Detent(n * 2 - 1)) };
+
+    private void Set(double p) { if (p != _value) Move(p); }
+
+    /// <inheritdoc/>
     public override void Render(DrawingContext ctx)
     {
         double h = Bounds.Height;
@@ -123,14 +105,14 @@ public sealed class PanBar : Control, IInlineReadout
         ctx.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         double r = KnobD / 2 - Stroke / 2, cx = KnobD / 2, cy = h / 2;
         ctx.DrawGeometry(null, new Pen(Track, Stroke, lineCap: PenLineCap.Round), ArcGeo(cx, cy, r, StartDeg, SweepDeg));
-        double mid = StartDeg + SweepDeg / 2, at = mid + _pan * SweepDeg / 2;
-        if (Math.Abs(_pan) > 1e-3)
+        double mid = StartDeg + SweepDeg / 2, at = mid + _value * SweepDeg / 2;
+        if (Math.Abs(_value) > 1e-3)
             ctx.DrawGeometry(null, new Pen(_dim ? NotaPalette.TextDisabled : _grab.Held || _hover ? ArcLive : Arc, Stroke, lineCap: PenLineCap.Round),
                 ArcGeo(cx, cy, r, Math.Min(mid, at), Math.Abs(at - mid)));
         double rad = at * Math.PI / 180;
         ctx.DrawLine(new Pen(_dim ? NotaPalette.TextDisabled : Pointer, 1.6, lineCap: PenLineCap.Round), new Point(cx, cy),
             new Point(cx + Math.Cos(rad) * (r - 0.5), cy + Math.Sin(rad) * (r - 0.5)));
-        var text = new NotaFormattedText(Label(_pan), CultureInfo.InvariantCulture,
+        var text = new NotaFormattedText(HasText ? TextOf(_value) : Written(_value), CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, NumFace, NotaType.Caption, _dim ? NotaPalette.TextDisabled : TextBrush, this);
         ctx.DrawText(text, new Point(KnobD + 5, (h - text.Height) / 2));
     }
@@ -148,7 +130,7 @@ public sealed class PanBar : Control, IInlineReadout
     }
 
     // Bipolar readout: "C" at centre, else 1..50 with an L/R suffix.
-    private static string Label(double p)
+    private static string Written(double p)
     {
         int amt = (int)Math.Round(Math.Abs(p) * 50);
         return amt == 0 ? "C" : (p < 0 ? amt + "L" : amt + "R");

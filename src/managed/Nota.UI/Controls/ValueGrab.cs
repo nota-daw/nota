@@ -10,9 +10,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Nota.App.Input;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 internal sealed class ValueGrab
 {
@@ -24,6 +23,9 @@ internal sealed class ValueGrab
     private readonly Action _ended;
     private IPointer? _pointer;
     private Action? _restore;
+
+    /// <summary>Whether a key puts the held value back: Esc, unless the app lets its user choose.</summary>
+    public static Func<KeyEventArgs, bool> IsCancel { get; set; } = e => e.Key == Key.Escape;
 
     static ValueGrab()
     {
@@ -44,8 +46,8 @@ internal sealed class ValueGrab
         if (_current is not null) Moved?.Invoke();
     }
 
-    /// <param name="ended">Runs once when a hold ends, however it ends. The owner calls <see cref="LetGo"/>
-    /// from its own release handler, which keeps the right-click menu to ValueEntry.</param>
+    /// <summary><paramref name="ended"/> runs once when a hold ends, however it ends. The owner calls <see cref="LetGo"/>
+    /// from its own release handler, which keeps the right-click menu to ValueEntry.</summary>
     public ValueGrab(Control owner, Action ended)
     {
         (_owner, _ended) = (owner, ended);
@@ -122,7 +124,7 @@ internal sealed class ValueGrab
     {
         if (e.Key == _cancelKey) { e.Handled = true; return; }
         _cancelKey = null;
-        if (_current is null || !Keys.Is(e, "edit.cancel") || !_current.Cancel()) return;
+        if (_current is null || !IsCancel(e) || !_current.Cancel()) return;
         _cancelKey = e.Key;
         e.Handled = true;
         if (top is not WindowBase window) return;

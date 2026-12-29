@@ -5,7 +5,7 @@ using System;
 using Avalonia;
 using Avalonia.Input;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 /// <summary>
 /// The shared pointer-drag rule for horizontal value controls (SliderTrack's value bar,

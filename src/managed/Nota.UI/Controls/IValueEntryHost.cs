@@ -9,7 +9,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 /// <summary>One typeable value. Positions are normalised 0..1; the owner maps them to the parameter.</summary>
 /// <param name="Name">Shown in the menu header ("Cutoff").</param>

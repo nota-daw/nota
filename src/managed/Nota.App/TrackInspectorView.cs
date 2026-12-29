@@ -189,9 +189,9 @@ internal sealed class TrackInspectorView : UserControl
         s.Children.Add(Section(Loc.T("track_inspector.name"), NameBox(ti)));
 
         var state = new UniformGrid { Rows = 1, Columns = 3, ColumnSpacing = 6 };
-        state.Children.Add(new TrackMixKey(solo: false, TrackMixLook.Inspector, _mix[id], off: false, _ => { TrackMix.PressMute(_tracks, id); Edited(); }));
+        state.Children.Add(TrackMixKeys.Create(solo: false, TrackMixLook.Inspector, _mix[id], off: false, _ => { TrackMix.PressMute(_tracks, id); Edited(); }));
         if (ti.Kind != TrackKind.Return)
-            state.Children.Add(new TrackMixKey(solo: true, TrackMixLook.Inspector, _mix[id], off: false, keys => { TrackMix.PressSolo(_tracks, id, keys); Edited(); }));
+            state.Children.Add(TrackMixKeys.Create(solo: true, TrackMixLook.Inspector, _mix[id], off: false, keys => { TrackMix.PressSolo(_tracks, id, keys); Edited(); }));
         if (audio || ti.Kind == TrackKind.Instrument)
             state.Children.Add(Toggle(Loc.T("track_inspector.arm"), ti.IsArmed, NotaPalette.Record, TrackArming.Tip,
                 (on, mods) => { TrackArming.Set(_tracks, _recorder, id, on, mods); Edited(); }));

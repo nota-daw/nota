@@ -24,3 +24,18 @@ Rules for every public control:
 2. `ChangeStarted` and `ChangeCompleted` bracket a drag; a click raises both.
 3. It has a parameterless constructor and works from XAML.
 4. Every public member has a summary comment. The build fails without one.
+
+The value controls:
+
+| Control | Range | Notes |
+|---|---|---|
+| `Knob`, `SliderTrack`, `ValueBar`, `VFader`, `MiniFader`, `PerformWheel` | `Minimum`, `Maximum` | `Label` also names the control for a screen reader and lets a value be typed |
+| `PanKnob`, `PanBar` | Fixed, −1 to 1 | |
+| `RangeSliderTrack` | `Minimum`, `Maximum` | `Low` and `High` in place of `Value`; `DefaultLow`, `DefaultHigh` |
+| `DragNumber` | `Minimum`, `Maximum` | `Step` rounds; the unit is part of `StringFormat` |
+| `TrackMixKey` | On or off | `Kind`, `IsChecked` |
+| `Segments` | One of `ItemsSource` | `SelectedIndex`, −1 for none |
+
+`Default` is `NaN` until it is set; without one a control has nothing to go back to. `Readout` names a
+`TextBlock` that shows the value. The mockup's value bar is `SliderTrack`; `Shell="True"` is the slider for
+use outside a device card.

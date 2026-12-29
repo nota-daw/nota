@@ -49,15 +49,20 @@ internal static class Common
         return (Control)card;
     }).ToArray());
 
+    /// <summary>A pan from −1 to 1, as Nota writes it: "C", "24L", "50R".</summary>
+    public static string Pan(double v) => Math.Round(Math.Abs(v) * 50) is var amount && amount == 0 ? "C" : amount + (v < 0 ? "L" : "R");
+
     /// <summary>A segment group: exactly one option is picked.</summary>
-    public static Border Segments(string[] options, int picked, int disabled = -1)
+    public static Border Segments(string[] options, int current, int disabled = -1, Action<int>? picked = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         for (int i = 0; i < options.Length; i++)
         {
-            var cell = new ToggleButton { Content = options[i], IsChecked = i == picked, IsEnabled = i != disabled }.Class("seg");
+            var cell = new ToggleButton { Content = options[i], IsChecked = i == current, IsEnabled = i != disabled }.Class("seg");
+            int index = i;
             cell.Click += (_, _) =>
             {
+                picked?.Invoke(index);
                 foreach (var other in row.Children.OfType<ToggleButton>()) other.IsChecked = other == cell;
             };
             row.Children.Add(cell);

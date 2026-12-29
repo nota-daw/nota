@@ -219,10 +219,11 @@ public sealed partial class SessionView
                 int id = c.TrackId;
                 foreach (bool solo in new[] { false, true })   // M and S (specs/156)
                 {
-                    var key = new TrackMixKey(solo, TrackMixLook.Session, _mix[id], c.Off, keys =>
+                    var key = TrackMixKeys.Create(solo, TrackMixLook.Session, _mix[id], c.Off, keys =>
                     {
                         if (solo) TrackMix.PressSolo(_tracks, id, keys); else TrackMix.PressMute(_tracks, id);
-                    }) { Margin = new Thickness(1.5, 0) };
+                    });
+                    key.Margin = new Thickness(1.5, 0);
                     btns.Children.Add(key);
                     follow.Add(_ => key.Show(_mix[id]));
                 }
@@ -235,13 +236,15 @@ public sealed partial class SessionView
                 }
                 if (c.Kind == ColKind.Track)
                 {
-                    btns.Children.Add(ArmKey(ti.IsArmed, (v, additive) =>
+                    var arm = TrackMixKeys.Arm(TrackMixLook.Session, ti.IsArmed, (v, keys) =>
                     {
-                        TrackArming.Set(_tracks, _engine.Recorder, id, v, additive);
+                        TrackArming.Set(_tracks, _engine.Recorder, id, v, keys);
                         if (v) _armed.Add(id); else _armed.Remove(id);
                         UpdateStates();
-                    }, out var syncArm));
-                    follow.Add(t => syncArm(t.IsArmed));
+                    });
+                    arm.Margin = new Thickness(1.5, 0);
+                    btns.Children.Add(arm);
+                    follow.Add(t => arm.IsChecked = t.IsArmed);
                 }
                 else if (c.Kind == ColKind.Group)   // a group's Link key (specs/076)
                 {
@@ -303,36 +306,6 @@ public sealed partial class SessionView
         g.Children.Add(fader);
         if (readout is not null) { Grid.SetColumn(readout, 1); g.Children.Add(readout); }
         return g;
-    }
-
-    // Record-arm: a 20px key, the record red with its white disc when on (DESIGN.md § Controls).
-    // set(on, additive): additive = ⌘/Ctrl held (it arms without disarming the others, #332).
-    private static Control ArmKey(bool initial, Action<bool, KeyModifiers> set, out Action<bool> sync)
-    {
-        bool on = initial;
-        var disc = new Glyph(GlyphKind.Record, 7);
-        var b = new Border
-        {
-            Height = 20, Margin = new Thickness(1.5, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
-            BorderBrush = NotaPalette.Seam, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-            Child = disc,
-        };
-        void Paint()
-        {
-            b.Background = on ? NotaPalette.Record : NotaPalette.SurfaceRaised;
-            b.BorderBrush = on ? NotaPalette.Record : NotaPalette.Seam;
-            disc.Foreground = on ? NotaPalette.RecordInk : NotaPalette.Record;
-        }
-        ToolTip.SetTip(b, TrackArming.Tip);
-        b.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
-            e.Handled = true;
-            on = !on; set(on, e.KeyModifiers); Paint();
-        };
-        sync = v => { if (v == on) return; on = v; Paint(); };
-        Paint();
-        return b;
     }
 
     // ---- I/O rows --------------------------------------------------------------------

@@ -276,13 +276,13 @@ internal static partial class DesignTokenCheck
             offenders.Count == 0 ? "no icon glyphs typed as text (Glyph draws them)"
                                  : $"icon glyphs typed as text: {string.Join(", ", offenders.Take(10))}");
 
-        var knob = File.ReadAllText(Path.Combine(app, "Controls/Knob.cs"));
+        var knob = File.ReadAllText(Ui(app, "Controls/Knob.cs"));
         yield return (knob.Contains("SizeSecondary = NotaSize.KnobSecondary") && knob.Contains("SizeInline = NotaSize.KnobInline")
                       && knob.Contains("WidthProperty.OverrideMetadata<Knob>"),
             "Knob is coerced onto its sizes (34 / 36 / 44 device, 24 inline, 28 flat)");
         var sw = File.ReadAllText(Ui(app, "Controls/SwitchTrack.cs"));
         yield return (Regex.IsMatch(sw, @"W = 18, H = 10, KnobD = 7, Inset = 1\.5\b"), "SwitchTrack is 18×10 with a 7px knob inset 1.5");
-        var sl = File.ReadAllText(Path.Combine(app, "Controls/SliderTrack.cs"));
+        var sl = File.ReadAllText(Ui(app, "Controls/SliderTrack.cs"));
         yield return (Regex.IsMatch(sl, @"LineW = 3, Height0 = 16, DeviceH = 9\b") && sl.Contains("NotaDepth.Groove"), "SliderTrack is a 9px value bar in a groove with a 3px line (16 in the shell)");
 
         var theme = File.ReadAllText(Ui(app, "Theme/NotaTheme.axaml"));
@@ -549,9 +549,9 @@ internal static partial class DesignTokenCheck
 
         // Orange's third job: values inside a device are orange lines (knob arcs, value-bar
         // lines); a graph curve stays Viz ink, and a flat knob outside a device is grey at rest.
-        var knob = File.ReadAllText(Path.Combine(app, "Controls/Knob.cs"));
+        var knob = File.ReadAllText(Ui(app, "Controls/Knob.cs"));
         var graph = File.ReadAllText(Path.Combine(app, "Controls/NotaGraph.cs"));
-        var slider = File.ReadAllText(Path.Combine(app, "Controls/SliderTrack.cs"));
+        var slider = File.ReadAllText(Ui(app, "Controls/SliderTrack.cs"));
         yield return (knob.Contains("DeviceArc = NotaPalette.Accent") && knob.Contains("GreyArc = NotaPalette.TextTertiary")
                       && graph.Contains("PrimaryPen = new Pen(NotaPalette.VizInk") && slider.Contains("Line = NotaPalette.Accent"),
             "device knob arcs and value-bar lines are orange; graph curves are Viz ink; flat knobs are grey at rest");

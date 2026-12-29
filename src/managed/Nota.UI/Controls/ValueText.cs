@@ -18,9 +18,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Nota.Application.Localization;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 internal static partial class ValueText
 {

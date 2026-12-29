@@ -66,7 +66,14 @@ foreach (var theme in NotaThemes.BuiltIn)
         foreach (var type in page.Controls)
             if (!view.Scroller.GetVisualDescendants().Any(v => v.GetType() == type)) empty.Add($"{page.Name}: {type.Name}");
         if (view.Scroller.GetVisualDescendants().OfType<TextBlock>().Any(t => t is { IsEffectivelyVisible: true, Foreground: null })) empty.Add($"{page.Name}: text without a colour");
+        if (shots is null) continue;
+        // The picture shows the whole page, not only what fits the window.
+        double height = window.Height;
+        window.Height = height + Math.Max(0, view.Scroller.Extent.Height - view.Scroller.Viewport.Height);
+        Settle();
         Shot($"{theme.Id}-{page.Name.ToLowerInvariant().Replace(' ', '-')}");
+        window.Height = height;
+        Settle();
     }
     Check(empty.Count == 0, empty.Count == 0 ? $"{theme.Name}: all {Page.All.Count} pages open" : $"{theme.Name}: {string.Join(", ", empty)}");
 }
@@ -174,6 +181,206 @@ Check(flipped, $"the keyboard reaches and flips the live switches ({live.Count})
 window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
 Settle();
 Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.Current.Name})");
+
+// -- the value controls as another app uses them (FR-008, FR-010) --
+{
+    var stage = new Window { Width = 400, Height = 300 };
+    stage.Show();
+    // A press somewhere else, so the next one is not the second click of a double-click.
+    void Apart()
+    {
+        stage.MouseDown(new Point(2, 2), MouseButton.Left);
+        stage.MouseUp(new Point(2, 2), MouseButton.Left);
+    }
+    void Drag(Control c, double dx, double dy)
+    {
+        Apart();
+        var from = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), stage)!.Value;
+        stage.MouseDown(from, MouseButton.Left);
+        stage.MouseMove(from + new Vector(dx, dy));
+        stage.MouseUp(from + new Vector(dx, dy), MouseButton.Left);
+        Settle();
+    }
+    T Place<T>(T c) where T : Control { stage.Content = c; Settle(); return c; }
+
+    var wrong = new List<string>();
+    var kinds = controls.Where(t => typeof(ValueControl).IsAssignableFrom(t) || t == typeof(DragNumber)).ToList();
+    foreach (var kind in kinds)
+    {
+        void Must(bool ok, string what) { if (!ok) wrong.Add($"{kind.Name} {what}"); }
+        dynamic c = Activator.CreateInstance(kind)!;
+        var control = (Control)c;
+        control.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        control.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        control.Width = 60;
+        control.Height = 60;
+        // The value comes before the range that allows it.
+        bool ranged = kind.GetProperty("Maximum") is not null;
+        double at = ranged ? 40 : 0.4, reset = ranged ? 25 : 0.25;
+        c.Value = at;
+        if (ranged) { c.Minimum = 10; c.Maximum = 60; }
+        c.Default = reset;
+        c.Label = "Depth";
+        Must(Math.Abs((double)c.Value - at) < 1e-9, $"lost its value to its range ({c.Value})");
+        var source = new Slider { Minimum = -100, Maximum = 100, Value = at };
+        control.Bind(kind == typeof(DragNumber) ? DragNumber.ValueProperty : ValueControl.ValueProperty,
+            new Avalonia.Data.Binding("Value") { Source = source, Mode = Avalonia.Data.BindingMode.TwoWay });
+        Place(control);
+        var heard = new List<string>();
+        c.ChangeStarted += (EventHandler)((_, _) => heard.Add("start"));
+        c.ChangeCompleted += (EventHandler)((_, _) => heard.Add("end"));
+        c.ValueChanged += (Action<double>)(_ => heard.Add("value"));
+        Drag(control, 0, -12);
+        Must((double)c.Value > at, $"does not follow a drag ({at} → {c.Value}, {string.Join(' ', heard)})");
+        Must(heard.Count >= 3 && heard[0] == "start" && heard[^1] == "end" && heard.Skip(1).SkipLast(1).All(h => h == "value"), "does not bracket a drag: " + string.Join(' ', heard));
+        Must(Math.Abs(source.Value - (double)c.Value) < 1e-9, "does not write its binding");
+        heard.Clear();
+        source.Value = at;
+        Must(Math.Abs((double)c.Value - at) < 1e-9 && heard.Count == 0, "does not follow its binding in silence");
+        Must(Avalonia.Automation.AutomationProperties.GetName(control) == "Depth", "has no name for a screen reader");
+        if (kind == typeof(DragNumber)) continue;   // its double-click types
+        var middle = control.TranslatePoint(new Point(kind == typeof(PanBar) ? 8 : control.Bounds.Width / 2, control.Bounds.Height / 2), stage)!.Value;
+        Apart();
+        for (int i = 0; i < 2; i++) { stage.MouseDown(middle, MouseButton.Left); stage.MouseUp(middle, MouseButton.Left); }
+        Settle();
+        Must(Math.Abs((double)c.Value - reset) < 1e-9, $"does not go back to its default ({c.Value})");
+    }
+    Check(kinds.Count > 7 && wrong.Count == 0, wrong.Count == 0 ? $"{kinds.Count} value controls bind, follow a drag and go back to the default" : string.Join("; ", wrong));
+
+    // From XAML, with the value line beside it, typed.
+    var panel = (StackPanel)AvaloniaRuntimeXamlLoader.Load("""
+        <StackPanel xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:nota="using:Nota.UI">
+          <nota:Knob Accent="True" Label="Tune" Value="12" Minimum="-24" Maximum="24" Default="0" StringFormat="0 st" Readout="Tune" />
+          <TextBlock x:Name="Tune" />
+        </StackPanel>
+        """, library);
+    Place(panel);
+    var (knob, line) = ((Knob)panel.Children[0], (TextBlock)panel.Children[1]);
+    Check(knob.Value == 12 && line.Text == "12 st", $"a knob from XAML keeps its value and writes it ({knob.Value}, {line.Text})");
+    var centre = knob.TranslatePoint(new Point(18, 18), stage)!.Value;
+    stage.MouseDown(centre, MouseButton.Left, RawInputModifiers.Alt);
+    stage.MouseUp(centre, MouseButton.Left, RawInputModifiers.Alt);
+    Settle();
+    stage.KeyTextInput("-7");
+    stage.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+    Settle();
+    Check(Math.Abs(knob.Value + 7) < 0.01 && line.Text == "−7 st", $"Alt-click types a value ({knob.Value:0.###}, {line.Text})");
+    double held = knob.Value;
+    Apart();
+    stage.MouseDown(centre, MouseButton.Left);
+    stage.MouseMove(centre - new Vector(0, 30));
+    bool moved = knob.Value != held && knob.Dragging;
+    stage.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+    Check(moved && !knob.Dragging && knob.Value == held, "Esc puts a dragged value back");
+    stage.MouseUp(centre, MouseButton.Left);
+
+    var range = Place(new RangeSliderTrack { Low = 20, High = 100, Maximum = 127, Width = 200 });
+    int moves = 0;
+    range.RangeChanged += (_, _) => moves++;
+    Drag(range, 15, 0);
+    Check(moves > 0 && range.Low == 20 && range.High > 100, $"a range moves the nearer end ({range.Low}–{range.High:0})");
+
+    var key = Place(new TrackMixKey { Kind = TrackMixKind.Solo });
+    Drag(key, 0, 0);
+    var strip = Place(new Segments { ItemsSource = ["LP", "HP"], SelectedIndex = 0 });
+    var second = strip.GetVisualDescendants().OfType<TextBlock>().Last();
+    Drag(second, 0, 0);
+    Check(key.IsChecked && strip.SelectedIndex == 1, "a click turns a track button on and picks a segment");
+
+    var modes = new System.Collections.ObjectModel.ObservableCollection<string> { "LP", "HP" };
+    strip = Place(new Segments { ItemsSource = modes, SelectedIndex = 0 });
+    string Words() => string.Join(' ', strip.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+    modes.Insert(1, "BP");
+    Settle();
+    string grown = Words();
+    stage.Content = null;
+    modes.RemoveAt(0);
+    Place(strip);
+    Check(grown == "LP BP HP" && Words() == "BP HP", $"segments follow their list, also one that changed while they were away ({grown}; {Words()})");
+
+    void Twice(Control c, double x)
+    {
+        Apart();
+        var at = c.TranslatePoint(new Point(x, c.Bounds.Height / 2), stage)!.Value;
+        for (int i = 0; i < 2; i++) { stage.MouseDown(at, MouseButton.Left); stage.MouseUp(at, MouseButton.Left); }
+        Settle();
+    }
+    void Type(string text)
+    {
+        stage.KeyTextInput(text);
+        stage.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Settle();
+    }
+
+    range = Place(new RangeSliderTrack { Low = 20, High = 100, Maximum = 127, DefaultLow = 5, DefaultHigh = 120, Width = 200 });
+    var bracket = new List<string>();
+    range.ChangeStarted += (_, _) => bracket.Add("start");
+    range.RangeChanged += (_, _) => bracket.Add("moved");
+    range.ChangeCompleted += (_, _) => bracket.Add("end");
+    Twice(range, 100 / 127.0 * 200);
+    Check(range.Low == 20 && Math.Abs(range.High - 120) < 1e-9 && string.Join(' ', bracket).EndsWith("start moved end", StringComparison.Ordinal),
+        $"a range without a label goes back to its default ({range.Low}–{range.High}, {string.Join(' ', bracket)})");
+
+    var stuck = new List<string>();
+    foreach (var kind in kinds.Where(t => t != typeof(DragNumber)))
+    {
+        var bare = (ValueControl)Activator.CreateInstance(kind)!;
+        (bare.Width, bare.Height) = (60, 60);
+        (bare.Value, bare.Default) = (0.75, 0.25);
+        Place(bare);
+        var order = new List<string>();
+        bare.ChangeStarted += (_, _) => order.Add("start");
+        bare.ValueChanged += _ => order.Add("value");
+        bare.ChangeCompleted += (_, _) => order.Add("end");
+        Twice(bare, kind == typeof(PanBar) ? 8 : 30);
+        if (Math.Abs(bare.Value - 0.25) > 1e-9 || !string.Join(' ', order).EndsWith("start value end", StringComparison.Ordinal))
+            stuck.Add($"{kind.Name} ({bare.Value}, {string.Join(' ', order)})");
+    }
+    Check(stuck.Count == 0, stuck.Count == 0 ? "a value control without a label goes back to its default" : "no reset without a label: " + string.Join("; ", stuck));
+
+    var travel = new List<string>();
+    foreach (Fader fader in new Fader[] { new VFader { Width = 30, Height = 114 }, new MiniFader { Width = 100 } })
+    {
+        (fader.Volume, fader.Minimum, fader.Maximum, fader.Value) = (true, 0.1, 1, 1);
+        Place(fader);
+        // Both have 100 px of travel: half of it is still above the lowest gain, all of it is not.
+        bool tall = fader is VFader;
+        Drag(fader, tall ? 0 : -50, tall ? 50 : 0);
+        double half = fader.Value;
+        Drag(fader, tall ? 0 : -45, tall ? 45 : 0);
+        double low = fader.Value;
+        Drag(fader, tall ? 0 : -20, tall ? 20 : 0);
+        double middle = Math.Pow((1 + Math.Cbrt(0.1)) / 2, 3);
+        if (Math.Abs(half - middle) > 1e-6 || low <= 0.1 || Math.Abs(fader.Value - 0.1) > 1e-9)
+            travel.Add($"{fader.GetType().Name} ({half:0.###}, {low:0.###}, {fader.Value:0.###})");
+    }
+    Check(travel.Count == 0, travel.Count == 0 ? "a volume fader uses all of its travel, also from a gain above silence" : "travel lost: " + string.Join("; ", travel));
+
+    var number = Place(new DragNumber { Label = "Depth", Value = 12, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+    double saved = double.NaN;
+    number.ChangeStarted += (_, _) => saved = number.Value;
+    Twice(number, number.Bounds.Width / 2);
+    Type("12.25");
+    double exact = number.Value;
+    Check(saved == 12, $"a typed number still has its old value when the change starts ({saved})");
+    number = Place(new DragNumber { Label = "Mix", Maximum = 1, Value = 0.2, StringFormat = "0 %", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+    Twice(number, number.Bounds.Width / 2);
+    Type("50.5");
+    Check(exact == 12.25 && Math.Abs(number.Value - 0.505) < 1e-9, $"a typed number keeps a fraction that is not shown ({exact}, {number.Value})");
+
+    var (first, next) = (new TextBlock(), new TextBlock());
+    knob = new Knob { Accent = true, Label = "Tune", Value = 12, Minimum = -24, Maximum = 24, StringFormat = "0 st", Readout = first };
+    Place(new StackPanel { Children = { knob, first, next } });
+    knob.Readout = next;
+    Settle();
+    Twice(first, 5);
+    Type("3");
+    double untouched = knob.Value;
+    Twice(next, 5);
+    Type("-7");
+    Check(untouched == 12 && Math.Abs(knob.Value + 7) < 0.01 && next.Text == "−7 st", $"a value line given later takes over the typing ({untouched}, {knob.Value:0.###}, {next.Text})");
+    stage.Close();
+}
 
 // -- the theme as another app uses it (FR-027) --
 var look = App.Look;
