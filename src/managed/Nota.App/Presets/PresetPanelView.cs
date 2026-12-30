@@ -62,6 +62,8 @@ internal sealed class PresetPanelView : Border
     private readonly bool _startModified;
     private IDeviceSnapshot? _start;
     private bool _tried, _startReloaded;
+    // A preset was picked: letters are note keys, to hear it, until the search is used again.
+    private bool _plays;
 
     /// <param name="passOn">Takes a key that is for the window, not the panel.</param>
     public PresetPanelView(IPresetSource source, Action close, Action<KeyEventArgs> passOn)
@@ -85,8 +87,8 @@ internal sealed class PresetPanelView : Border
         _scroll = new ScrollViewer { Content = _rows, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         if (_short) _scroll.MaxHeight = SmallListMax;
         _scroll.ScrollChanged += (_, _) => PinHeading();
-        _clear = IconButton(GlyphKind.Close, 10, Loc.T("device.presets.clear_search"), () => { _search.Text = ""; Reveal(); });
-        _back = new PanelButton(null, "", () => { if (_start is { CanRestore: true } start) { _startReloaded = false; _source.Restore(start); Sync(); TakeKeyboard(); Reveal(); } });
+        _clear = IconButton(GlyphKind.Close, 10, Loc.T("device.presets.clear_search"), () => { _search.Text = ""; _search.Focus(); Reveal(); });
+        _back = new PanelButton(null, "", () => { if (_start is { CanRestore: true } start) { _startReloaded = false; _source.Restore(start); Sync(); _plays = true; TakeKeyboard(); Reveal(); } });
         ToolTip.SetTip(_back, Loc.T("device.presets.back_tip"));
 
         var root = new DockPanel();
@@ -103,7 +105,8 @@ internal sealed class PresetPanelView : Border
         Child = root;
 
         AddHandler(KeyDownEvent, OnPanelKey, RoutingStrategies.Tunnel);
-        KeyDown += KeepFromDevice;
+        KeyDown += OnKeyLeft;
+        AddHandler(KeyUpEvent, (_, e) => _passOn(e), RoutingStrategies.Bubble, handledEventsToo: true);
         Fill();
     }
 
@@ -118,7 +121,7 @@ internal sealed class PresetPanelView : Border
 
     private void TakeKeyboard()
     {
-        if (_short) Focus(); else _search.Focus();
+        if (_short || _plays) Focus(); else _search.Focus();
     }
 
     // ---- parts ----------------------------------------------------------------------
@@ -129,6 +132,7 @@ internal sealed class PresetPanelView : Border
         _search.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(_search, _search.PlaceholderText);
         _search.TextChanged += (_, _) => Fill();
+        _search.GotFocus += (_, _) => _plays = false;
         var icon = new Glyph(GlyphKind.Search, 14) { Foreground = NotaPalette.TextTertiary };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 7 };
         Grid.SetColumn(_search, 1); Grid.SetColumn(_clear, 2);
@@ -306,6 +310,7 @@ internal sealed class PresetPanelView : Border
             && !_startModified && (_startTitle.Length == 0 || !_source.TracksChanges);
         if (_source.Apply(entry) && again) _startReloaded = true;
         Sync();
+        _plays = true;
         TakeKeyboard();
     }
 
@@ -369,6 +374,9 @@ internal sealed class PresetPanelView : Border
                 if (Search.Length > 0 && _shown.Count > 0 && !_shown.Exists(r => r.IsCurrent)) Pick(_shown[0].Entry);
                 _close();
                 break;
+            case Key.Tab when !_short && ReferenceEquals(e.Source, this):
+                _search.Focus(NavigationMethod.Tab);
+                break;
             case Key.Escape when Search.Length > 0:
                 _search.Text = "";
                 TakeKeyboard();
@@ -391,11 +399,16 @@ internal sealed class PresetPanelView : Border
         to.FocusStar();
     }
 
-    // The panel hangs off the device view, whose keys act on the selected device: Delete here must
-    // not remove it.
-    private static void KeepFromDevice(object? sender, KeyEventArgs e)
+    // Keys stop at a popup: the window hears of one only if it is passed on. The note keys and Play are,
+    // to hear a preset with the panel open. The rest are not: Delete here must not remove the device.
+    // Every release is (above), or a note held while the search takes the keyboard would not end.
+    private void OnKeyLeft(object? sender, KeyEventArgs e)
     {
-        if (e.Key is Key.Delete or Key.Back || e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)) e.Handled = true;
+        if (Keys.TakesText(e.Source)) return;
+        if (Keys.NoteIndex(e) < 0 && !Keys.IsAny(e, "notes.octaveDown", "notes.octaveUp", "notes.velocityDown", "notes.velocityUp",
+                "transport.playStop", "transport.playPause")) return;
+        e.Handled = true;
+        _passOn(e);
     }
 }
 

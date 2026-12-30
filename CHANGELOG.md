@@ -27,7 +27,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
   search, categories and your own presets, in place of the long menu.
   - A click or **↑** / **↓** loads a preset and the panel stays open, so you can try one after another while
-    the song plays. **Back to …** restores the sound you had when you opened it, with your changes.
+    the song plays. The computer keyboard then plays notes, not the search. **Back to …** restores the sound you had when you opened it, with your changes.
   - **Favorites** keeps the presets you star, in every project. **My presets** lists the ones you saved for
     this device and loads them in place. **Save as…** is in the panel too.
   - A device with 16 presets or fewer shows a small list without search or categories.
