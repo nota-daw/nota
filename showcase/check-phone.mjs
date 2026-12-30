@@ -8,7 +8,7 @@
 // pictures and, on Android, drags with a finger. A simulator has no command for a finger.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -49,8 +49,11 @@ if (!phone || !app || !pictures) { console.error('usage: check-phone.mjs android
 mkdirSync(pictures, { recursive: true });
 let failures = 0, pages = 0, done = false;
 const check = (ok, what) => { if (!ok) failures++; console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${what}`); };
+const still = 3000;   // how long the app holds a page for its picture (Tour.Still)
 const picture = name => phone.picture(join(pictures, `${platform}-${name}.png`));
 
+picture('before');   // the first picture after a phone starts can take ten seconds and would show a later page
+rmSync(join(pictures, `${platform}-before.png`));
 const log = phone.start();
 const timer = setTimeout(() => log.kill(), limit);
 for await (const raw of createInterface({ input: log.stdout })) {
@@ -59,7 +62,12 @@ for await (const raw of createInterface({ input: log.stdout })) {
   const [word, ...rest] = line.slice(at + 5).split(' ');
   const text = rest.join(' ');
   if (word === 'PASS' || word === 'FAIL') { check(word === 'PASS', text); if (text.startsWith('page ')) pages++; }
-  else if (word === 'SHOT') picture(rest[0]);
+  else if (word === 'SHOT') {
+    const began = Date.now();
+    picture(rest[0]);
+    const took = Date.now() - began;
+    if (took > still) check(false, `the picture ${rest[0]} came too late to show its page (${took} ms)`);
+  }
   else if (word === 'FINGER' && phone.drag) phone.drag(rest[1], Number(rest[2]));
   else if (word === 'AFTER' && phone.drag) {
     const [name, , before, after, , offset] = rest;
