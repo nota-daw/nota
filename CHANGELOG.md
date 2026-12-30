@@ -190,6 +190,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Audio Units on macOS** (#1586). Adding instruments such as Massive and Reaktor 6 could crash Nota during initialization.
 - **Loop record mode menu**. The hints under **Overdub** and **Replace** stay readable on the highlighted row.
 - **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
   moves it to the left as well as to the right; leftward drags used to leave it in place.

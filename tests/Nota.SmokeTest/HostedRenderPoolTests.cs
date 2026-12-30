@@ -1544,16 +1544,21 @@ internal static class HostedRenderPoolTests
                 e.Diagnostics.RenderThreads = threads;
                 e.RenderOffline(new float[512 * 2], 512, Rate);
                 e.Transport.SetBpm(120);
+                var inserts = new List<(Track Track, int Slot)>();
                 for (int t = 0; t < 4; t++)
                 {
                     var tr = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
                     tr.SetVolume(0.25f);
-                    tr.Devices.AddAudioPluginIndex(fxA);
-                    tr.Devices.AddAudioPluginIndex(fxB);
+                    inserts.Add((tr, tr.Devices.AddAudioPluginIndex(fxA)));
+                    inserts.Add((tr, tr.Devices.AddAudioPluginIndex(fxB)));
                     int clip = tr.Clips.AddMidi(0, 8);
                     tr.Clips.SetNotes(clip, [new MidiNote(48 + t * 3, 0, 2, 0.8f), new MidiNote(60 + t, 0.25, 2, 0.7f)]);
                 }
                 e.WaitForPluginLoads(60000);
+                // Dry synth audio alone can pass the render parity check if both inserts failed.
+                foreach (var (track, slot) in inserts)
+                    if (slot < 0 || track.Devices.GetPluginLoadStatus(slot).State != PluginLoadState.Loaded)
+                        throw new InvalidOperationException($"AU insert failed on track {track.Id}, slot {slot}");
                 e.Transport.Seek(0);
                 e.Transport.Play();
                 double cpu0 = e.Diagnostics.RenderThreadsCpuSeconds;

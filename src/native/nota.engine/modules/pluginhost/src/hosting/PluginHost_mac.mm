@@ -15,25 +15,10 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <mutex>
-#include <string>
 #include <vector>
 
 namespace nota::pluginhost::detail::mac {
-namespace {
-
-OSType fourCharOsType(const std::string& s) noexcept {
-    OSType t = 0;
-    for (size_t i = 0; i < 4; ++i) {
-        const uint8_t ch = i < s.size() ? static_cast<uint8_t>(s[i]) : static_cast<uint8_t>(' ');
-        t = (t << 8) | static_cast<OSType>(ch);
-    }
-    return t;
-}
-
-} // namespace
-
 void cacheCurrentApplication() {
     static std::once_flag once;
     std::call_once(once, [] {
@@ -98,45 +83,6 @@ void setAuOfflineRender(void* audioUnitPtr, bool offline) {
     AudioUnit au = static_cast<AudioUnit>(audioUnitPtr);
     UInt32 flag = offline ? 1u : 0u;
     AudioUnitSetProperty(au, kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global, 0, &flag, sizeof(flag));
-}
-
-bool preloadAudioUnitComponent(const std::string& componentId, std::string& error) {
-    const size_t sep1 = componentId.rfind(':');
-    const size_t sep2 = componentId.rfind('/');
-    const size_t pos = (sep1 == std::string::npos) ? sep2 : (sep2 == std::string::npos ? sep1 : std::max(sep1, sep2));
-    const std::string tail = (pos == std::string::npos) ? componentId : componentId.substr(pos + 1);
-
-    std::vector<std::string> tokens;
-    size_t start = 0;
-    while (start < tail.size()) {
-        const size_t comma = tail.find(',', start);
-        const std::string part = (comma == std::string::npos) ? tail.substr(start) : tail.substr(start, comma - start);
-        if (!part.empty()) tokens.push_back(part);
-        if (comma == std::string::npos) break;
-        start = comma + 1;
-    }
-    if (tokens.size() != 3) return true;
-
-    AudioComponentDescription cd{};
-    cd.componentType = fourCharOsType(tokens[0]);
-    cd.componentSubType = fourCharOsType(tokens[1]);
-    cd.componentManufacturer = fourCharOsType(tokens[2]);
-    AudioComponent comp = AudioComponentFindNext(nullptr, &cd);
-    if (comp == nullptr) return true;
-
-    AudioComponentDescription found{};
-    if (AudioComponentGetDescription(comp, &found) == noErr &&
-        (found.componentFlags & kAudioComponentFlag_IsV3AudioUnit) != 0) {
-        return true;
-    }
-    AudioComponentInstance inst = nullptr;
-    const OSStatus st = AudioComponentInstanceNew(comp, &inst);
-    if (st == noErr && inst != nullptr) {
-        AudioComponentInstanceDispose(inst);
-        return true;
-    }
-    error = "AudioComponentInstanceNew failed (" + std::to_string(static_cast<int>(st)) + ")";
-    return false;
 }
 
 } // namespace nota::pluginhost::detail::mac
