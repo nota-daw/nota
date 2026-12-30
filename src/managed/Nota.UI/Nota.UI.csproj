@@ -26,6 +26,10 @@
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageReleaseNotes>https://github.com/nota-daw/nota/blob/v$(Version)/src/managed/Nota.UI/CHANGELOG.md</PackageReleaseNotes>
+    <!-- NuGet's default, except while packing: then the reference must not become a dependency on a
+         package that does not exist. -->
+    <CorePrivateAssets>contentfiles;analyzers;build</CorePrivateAssets>
+    <CorePrivateAssets Condition="'$(PackNotaUI)' == 'true'">all</CorePrivateAssets>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);AddCoreToPackage</TargetsForTfmSpecificBuildOutput>
   </PropertyGroup>
 
@@ -48,9 +52,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Nota.UI.Core\Nota.UI.Core.csproj" />
-    <!-- While packing, the reference must not become a dependency on a package that does not exist. -->
-    <ProjectReference Update="..\Nota.UI.Core\Nota.UI.Core.csproj" PrivateAssets="all" Condition="'$(PackNotaUI)' == 'true'" />
+    <ProjectReference Include="..\Nota.UI.Core\Nota.UI.Core.csproj" PrivateAssets="$(CorePrivateAssets)" />
     <!-- Helpers that are not for other apps stay internal; Nota draws its own views with them. -->
     <InternalsVisibleTo Include="Nota.App" />
     <InternalsVisibleTo Include="Nota.ModularUiTest" />

@@ -205,7 +205,7 @@ dotnet run --project showcase/Nota.UI.Showcase.Tests -c Release -- <folder>
 ```
 
 The same gallery as a web page needs the WebAssembly tools once (`dotnet workload install
-wasm-tools`). Without them the project compiles, but the page cannot draw. The result is plain
+wasm-tools`). Without them the project compiles, but publishing it fails. The result is plain
 files for any web server; `index.html#meters` opens a page directly:
 
 ```bash
