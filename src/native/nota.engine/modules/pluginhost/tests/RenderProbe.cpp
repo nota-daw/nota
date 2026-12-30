@@ -74,6 +74,7 @@ class RenderProbe final : public juce::AudioProcessor {
         addParameter(partitionSensitive_ = new juce::AudioParameterBool({"partition", 1}, "Partition signal", false));
         addParameter(offlineSignal_ = new juce::AudioParameterBool({"offline", 1}, "Offline signal", false));
         addParameter(holdMs_ = new HoldParam(telemetry_));
+        addParameter(blockState_ = new juce::AudioParameterBool({"blockstate", 1}, "State from block", false));
     }
     const juce::String getName() const override { return "Nota Render Probe"; }
     void prepareToPlay(double rate, int) override {
@@ -105,8 +106,11 @@ class RenderProbe final : public juce::AudioProcessor {
     const juce::String getProgramName(int) override { return {}; }
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock& out) override {
-        const float values[]{float(work_->get()), gain_->get(), float(partitionSensitive_->get()),
-            float(offlineSignal_->get()), float(holdMs_->get())};
+        // JUCE's processor and controller share one object, so an edit is in the state at once. With
+        // "State from block" on, only what a block brought is, as in a plug-in that keeps the two apart.
+        const float gain = blockState_->get() ? blockGain_.load(std::memory_order_acquire) : gain_->get();
+        const float values[]{float(work_->get()), gain, float(partitionSensitive_->get()), float(offlineSignal_->get()),
+            float(holdMs_->get())};
         out.replaceAll(values, sizeof values);
     }
     void setStateInformation(const void* data, int size) override {
@@ -120,6 +124,7 @@ class RenderProbe final : public juce::AudioProcessor {
         *partitionSensitive_ = values[2] > 0.5f;
         *work_ = juce::roundToInt(values[0]);
         *gain_ = values[1];
+        blockGain_.store(values[1], std::memory_order_release);
     }
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override {
         if (processing_.test_and_set(std::memory_order_acquire)) {
@@ -149,6 +154,7 @@ class RenderProbe final : public juce::AudioProcessor {
         }
         const int work = work_->get();
         const float gain = gain_->get();
+        blockGain_.store(gain, std::memory_order_release);
         // Encode the call length in audible PCM so a host that forwards arbitrary
         // external partitions cannot pass merely because the default DSP streams.
         const float callSignal =
@@ -215,6 +221,8 @@ class RenderProbe final : public juce::AudioProcessor {
     juce::AudioParameterBool* offlineSignal_ = nullptr;
     std::shared_ptr<ProbeTelemetry> telemetry_;
     juce::AudioParameterInt* holdMs_ = nullptr;
+    juce::AudioParameterBool* blockState_ = nullptr;
+    std::atomic<float> blockGain_{0.5f};
 };
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
