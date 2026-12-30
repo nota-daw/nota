@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <string>
 #include <vector>
 
 namespace nota::pluginhost::detail::mac {
@@ -32,7 +31,5 @@ bool captureEditorImage(void* nsViewHandle, int bx, int by, int bw, int bh, int 
 
 void* createPluginContainerNsView(int32_t width, int32_t height);
 void releasePluginContainerNsView(void* nsViewHandle);
-
-bool preloadAudioUnitComponent(const std::string& componentId, std::string& error);
 
 } // namespace nota::pluginhost::detail::mac

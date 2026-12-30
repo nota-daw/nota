@@ -10,6 +10,10 @@ nota_add_catch2_test(catch2_test_pluginhost
     LIBRARIES
         ${_pluginhost_libs})
 
+if(APPLE)
+    target_link_libraries(catch2_test_pluginhost PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
+endif()
+
 nota_add_catch2_test(catch2_test_pluginhost_clap
     PREFIX
         pluginhost_clap
