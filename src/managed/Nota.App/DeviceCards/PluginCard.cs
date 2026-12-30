@@ -45,6 +45,7 @@ internal readonly record struct PluginInfo(string Name, string Vendor, string Fo
             vendor = entry.Vendor;
         }
         if (format.Length == 0 && id.StartsWith("CLAP:", StringComparison.Ordinal)) format = "CLAP";
+        if (format.Length == 0 && id.StartsWith("LV2:", StringComparison.Ordinal)) format = "LV2";
         else if (format.Length == 0 && id.IndexOf('-') is var dash and > 0) format = id[..dash];
         if (format == "AudioUnit") format = "AU";
         if (string.IsNullOrWhiteSpace(name)) name = deviceIndex < 0 ? "Plug-in instrument" : "Plug-in";

@@ -130,6 +130,24 @@ if(APPLE)
     target_link_libraries(nota_pluginscanner PRIVATE "-framework CoreAudioKit")
 endif()
 
+add_library(nota_pluginscanner_lv2 STATIC src/backends/lv2/Lv2ScanBackend.cpp)
+nota_apply_common_target_settings(nota_pluginscanner_lv2)
+nota_enable_strict_cxx(nota_pluginscanner_lv2)
+set_target_properties(nota_pluginscanner_lv2 PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_include_directories(nota_pluginscanner_lv2 PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../lv2shared"
+)
+target_compile_definitions(nota_pluginscanner_lv2 PRIVATE NOTA_PLUGINSCANNER_EXPORTS)
+target_link_libraries(nota_pluginscanner_lv2 PRIVATE nota::core nota::dsp nota_lilv)
+target_link_libraries(nota_pluginscanner PRIVATE nota_pluginscanner_lv2)
+target_compile_definitions(nota_pluginscanner PRIVATE NOTA_HAS_LV2)
+
 # --- Out-of-process scan worker ---------------------------------------------
 add_executable(nota-scanworker
     src/worker/main.cpp

@@ -73,6 +73,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - Edits are saved with the project.
 - **CLAP plug-ins** — scan installed instruments and effects in **Settings → Plug-ins → CLAP**,
   open their native editors, automate controls and recall their settings with the project. (#75)
+- **LV2 plug-ins** (#74) — on Windows, macOS and Linux, scan installed instruments and effects in
+  **Settings → Plug-ins → LV2** and use them like other plug-ins, with automation and saved settings. A
+  plug-in's native editor (Win32, Cocoa or X11) opens in a window; plug-ins with other editors show Nota's
+  parameter view. Searches `LV2_PATH` or the standard folders.
 - **Generate audio** (#1527). A new panel makes loops, melodies and vocals from a description, on
   this computer, and places them in time and in key: the sparkle button in the toolbar, View →
   Generate audio or the command palette. A key can be set for it in Settings → Shortcuts.
@@ -198,6 +202,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
     The slot does not start, and the status bar says why (#1026).
   - A Session clip played into the Arrangement is written as you heard it, even if you clear or replace its
     slot, or move or remove its scene, before you stop recording (#1024).
+- **VST2 plug-in windows on scaled displays** (#74): the window now matches the size of the plug-in's
+  editor instead of being enlarged a second time by the display scale.
 - **Colour picker** (#1247). **Esc** during a drag puts the colour back, and a drag that another window interrupts
   is over instead of going on with the next move. For an accent of your own, that is the accent you had before the drag.
 - **Progress windows and menus** (#1247). The close button of a progress window no longer hides it while an export

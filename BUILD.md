@@ -22,6 +22,9 @@ All native third-party code (JUCE included) is fetched by CPM into the build
 dir — nothing is vendored or submoduled, so a plain `git clone` is enough.
 See "CMake dependencies (CPM)" below for the cache story.
 
+The LV2 scanner and host build lilv and its libraries from pinned sources (`cmake/lv2.cmake`);
+nothing needs to be installed for them (on Linux, beyond the X11 headers).
+
 The CLAP scanner, host and `nota-clap-probe` test plug-in use the pinned MIT headers
 from free-audio/clap 1.2.11. Build the probe with `NOTA_BUILD_RENDER_PROBE=ON` (default).
 The platform build scripts scan it from `nota-clap-probe_artefacts/Release/CLAP` in a

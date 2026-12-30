@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+@prefix lv2: <http://lv2plug.in/ns/lv2core#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ui: <http://lv2plug.in/ns/extensions/ui#> .
+
+<urn:nota:probe:gain> a lv2:Plugin ; lv2:binary <probe@CMAKE_SHARED_MODULE_SUFFIX@> ; rdfs:seeAlso <probe.ttl> .
+<urn:nota:probe:synth> a lv2:Plugin ; lv2:binary <probe@CMAKE_SHARED_MODULE_SUFFIX@> ; rdfs:seeAlso <probe.ttl> .
+<urn:nota:probe:ui> a ui:@NOTA_LV2_UI_CLASS@ ; ui:binary <probe@CMAKE_SHARED_MODULE_SUFFIX@> ; rdfs:seeAlso <probe.ttl> .

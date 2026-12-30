@@ -91,6 +91,10 @@ if [ "$part" != 2 ]; then
   NOTA_DATA_DIR="$(mktemp -d /tmp/nota-clap-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
     --hosted-clap-plugin "$PWD/src/native/nota.engine/build/nota-clap-probe_artefacts/Release/CLAP" "$PWD/src/native/nota.engine/build/nota-scanworker"
 
+  echo "==> Hosted LV2 instrument and effect"
+  NOTA_DATA_DIR="$(mktemp -d /tmp/nota-lv2-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
+    --hosted-lv2-plugin "$PWD/src/native/nota.engine/build/nota-lv2-probe/Release" "$PWD/src/native/nota.engine/build/nota-scanworker"
+
   echo "==> Plugin scan check (large folders, scratch data dir)"
   NOTA_DATA_DIR="$(mktemp -d /tmp/nota-scan-scale-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
     --scan-scale "$PWD/src/native/nota.engine/build/nota-scanworker"
