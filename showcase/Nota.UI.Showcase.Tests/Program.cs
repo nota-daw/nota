@@ -182,6 +182,27 @@ window.Width = 1180;
 Settle();
 Check(!view.IsNarrow && view.PagesOpen, "a wide window has the page list again");
 
+// -- a phone is turned (US5): what was at the top of the page stays there --
+(window.Width, window.Height) = (390, 760);
+view.Open(Page.Find("sliders-and-faders")!);
+Settle();
+string AtTop() => view.Scroller.GetVisualDescendants().OfType<Example>()
+    .First(x => x.TranslatePoint(new Point(0, x.Bounds.Height), view.Scroller)!.Value.Y > 0).Title;
+view.Scroller.Offset = new Vector(0, view.Scroller.Extent.Height * .55);
+Settle();
+string upright = AtTop();
+(window.Width, window.Height) = (844, 390);
+Settle();
+string onItsSide = AtTop();
+(window.Width, window.Height) = (390, 760);
+Settle();
+Check(upright == onItsSide && AtTop() == upright, $"a turned phone keeps the page's place ({upright}, {onItsSide}, {AtTop()})");
+view.PagesOpen = true;
+window.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(TopLevel.BackRequestedEvent));
+Check(!view.PagesOpen, "the back button closes the page list");
+(window.Width, window.Height) = (1180, 780);
+Settle();
+
 // -- the keyboard (FR-020) --
 view.Open(Page.All.First(p => p.Name == "Switches and segments"));
 Settle();
@@ -265,6 +286,32 @@ Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.C
         Must(Math.Abs((double)c.Value - reset) < 1e-9, $"does not go back to its default ({c.Value})");
     }
     Check(kinds.Count > 7 && wrong.Count == 0, wrong.Count == 0 ? $"{kinds.Count} value controls bind, follow a drag and go back to the default" : string.Join("; ", wrong));
+
+    // With a finger, in a page that scrolls (US5): the value follows and the page stays.
+    var scrolled = new List<string>();
+    foreach (var kind in kinds.Append(typeof(RangeSliderTrack)).Append(typeof(ColourPicker)))
+    {
+        dynamic c = Activator.CreateInstance(kind)!;
+        var control = (Control)c;
+        control.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        if (kind != typeof(ColourPicker)) { control.Width = 60; control.Height = 60; c.Label = "Depth"; }
+        control.Margin = new Thickness(0, 340, 0, 600);
+        var pageOf = Place(new ScrollViewer { Content = control });
+        pageOf.Offset = new Vector(0, 300);
+        Settle();
+        int changes = 0;
+        if (kind == typeof(RangeSliderTrack)) { c.High = 60; c.Maximum = 100; ((RangeSliderTrack)control).RangeChanged += (_, _) => changes++; }
+        else if (kind == typeof(ColourPicker)) ((ColourPicker)control).PropertyChanged += (_, e) => { if (e.Property == ColourPicker.ColourProperty) changes++; };
+        else { c.Value = 0.4; c.ValueChanged += (Action<double>)(_ => changes++); }
+        Settle();
+        var start = control.TranslatePoint(new Point(control.Bounds.Width / 2, 30), stage)!.Value;
+        var finger = stage.TouchBegin(start);
+        for (int i = 1; i <= 8; i++) { stage.TouchMove(finger, start + new Vector(i, -i * 6)); Settle(); }
+        stage.TouchEnd(finger, start + new Vector(8, -48));
+        Settle();
+        if (changes < 2 || pageOf.Offset.Y != 300) scrolled.Add($"{kind.Name} ({changes} changes, page at {pageOf.Offset.Y:0})");
+    }
+    Check(scrolled.Count == 0, scrolled.Count == 0 ? "a finger turns a value without scrolling the page" : "a finger scrolls the page instead: " + string.Join("; ", scrolled));
 
     // From XAML, with the value line beside it, typed.
     var panel = (StackPanel)AvaloniaRuntimeXamlLoader.Load("""

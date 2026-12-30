@@ -24,6 +24,8 @@ public partial class App : Application
                 Title = "Nota.UI Showcase", Width = 1180, Height = 780, MinWidth = 340, MinHeight = 420,
                 Content = new MainView(),
             };
+        else if (ApplicationLifetime is IActivityApplicationLifetime activity)
+            activity.MainViewFactory = () => new MainView();   // Android: each activity has its own
         else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
             single.MainView = new MainView();
         base.OnFrameworkInitializationCompleted();
