@@ -51,7 +51,7 @@ public sealed class ProjectStore(
         // The open project's uid; an opened one without it (an older file, a crash snapshot) takes
         // the uid already in the bundle it is saved to, else a new one.
         doc.Uid = _uid ?? (_fresh ? null : ExistingUid(dir)) ?? Guid.NewGuid().ToString("D");
-        ProjectService.Save(doc, dir, audio);
+        ProjectService.Save(doc, dir, audio, warnings);
         _uid = doc.Uid;
         _fresh = false;
         return warnings;

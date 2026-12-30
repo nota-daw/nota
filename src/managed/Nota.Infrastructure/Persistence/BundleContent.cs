@@ -33,15 +33,19 @@ internal static partial class BundleContent
     public static string SampleRel(string hash) => $"{SamplesDir}/{hash}.wav";
     public static string StateRel(string hash) => $"{StatesDir}/{hash}.bin";
 
-    /// <summary>Content hash of a live engine sample, or null if it is missing or empty.
+    /// <summary>Content hash of a live engine sample, or null if it is missing, empty or cannot be read whole.
     /// Hashing reads the whole buffer, so the result is cached per sample id.</summary>
     public static string? SampleHash(AudioIo audio, long sampleId, in SampleInfo info)
     {
         if (SampleHashes.TryGetValue(sampleId, out var c) && c.Frames == info.Frames && c.Channels == info.Channels)
             return c.Hash;
         var data = audio.ReadSample(sampleId);
-        return data.Length == 0 ? null : HashAndCacheSample(sampleId, info.Frames, info.Channels, info.SampleRate, data);
+        return !IsWhole(data, info) ? null : HashAndCacheSample(sampleId, info.Frames, info.Channels, info.SampleRate, data);
     }
+
+    /// <summary>False when the read came back empty or short, as when a streamed file was replaced
+    /// by a shorter one after it was loaded.</summary>
+    internal static bool IsWhole(float[] data, in SampleInfo info) => data.Length > 0 && data.Length >= info.Frames * info.Channels;
 
     private static string HashAndCacheSample(long sampleId, long frames, int channels, double sampleRate, float[] data)
     {

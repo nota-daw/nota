@@ -1357,7 +1357,7 @@ public sealed class ProjectService
     /// then deletes binaries the manifest no
     /// longer references. Sample data is read through <paramref name="audio"/> on the
     /// project that supplied the capture.</summary>
-    public static void Save(ProjectDocument doc, string bundleDir, AudioIo audio)
+    public static void Save(ProjectDocument doc, string bundleDir, AudioIo audio, List<string>? warnings = null)
     {
         if (doc.SessionNames)
             throw new InvalidOperationException("A change-detection capture (contentNames: false) can't be saved.");
@@ -1367,7 +1367,8 @@ public sealed class ProjectService
         {
             Directory.CreateDirectory(Path.Combine(bundleDir, BundleContent.SamplesDir));
             foreach (var kv in doc.SampleRefs)
-                WriteSampleWav(audio, kv.Value, ResolveInBundle(bundleDir, kv.Key));
+                if (!WriteSampleWav(audio, kv.Value, ResolveInBundle(bundleDir, kv.Key)))
+                    warnings?.Add("The audio of a sample could not be read, because its file was changed or removed, and was not saved.");
         }
 
         if (doc.TableRefs.Count > 0)
@@ -1498,7 +1499,7 @@ public sealed class ProjectService
         else if (BundleContent.SampleHash(audio, sampleId, info) is { } hash) rel = BundleContent.SampleRel(hash);
         else
         {
-            warnings.Add("A referenced sample was empty and was skipped.");
+            warnings.Add("A referenced sample was empty or could not be read and was skipped.");
             return null;
         }
         doc.SampleRefs.TryAdd(rel, sampleId);
@@ -1579,19 +1580,21 @@ public sealed class ProjectService
         return InputPick.From((InputChannels)(t.InputChannels ?? 0));
     }
 
-    // Writes a sample unless its content-named file is already complete on disk.
-    private static void WriteSampleWav(AudioIo audio, long sampleId, string path)
+    // Writes a sample unless its content-named file is already complete on disk. False when its audio
+    // can't be read whole: a part of it must not stand under the name of the whole.
+    private static bool WriteSampleWav(AudioIo audio, long sampleId, string path)
     {
-        if (!audio.TryGetSampleInfo(sampleId, out var info) || info.Channels <= 0 || info.Frames <= 0) return;
+        if (!audio.TryGetSampleInfo(sampleId, out var info) || info.Channels <= 0 || info.Frames <= 0) return true;
         long dataBytes = info.Frames * info.Channels * sizeof(float);
-        if (File.Exists(path) && new FileInfo(path).Length >= dataBytes) return;
+        if (File.Exists(path) && new FileInfo(path).Length >= dataBytes) return true;
         var data = audio.ReadSample(sampleId);
-        if (data.Length == 0) return;
+        if (!BundleContent.IsWhole(data, info)) return false;
         BundleContent.WriteAtomic(path, tmp =>
         {
             using var w = new WavWriter(tmp, BundleContent.WavSampleRate(info.SampleRate), info.Channels, WavBitDepth.Float32);
             w.WriteFrames(data, (int)info.Frames);
         });
+        return true;
     }
 
     // Records a plugin state blob under a bundle-relative path named by its content hash
