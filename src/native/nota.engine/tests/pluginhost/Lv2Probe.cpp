@@ -25,7 +25,7 @@ struct Probe {
     LV2_URID_Map* map = nullptr;
     const LV2_Worker_Schedule* schedule = nullptr;
     LV2_URID position = 0, tempo = 0, atomFloat = 0, atomObject = 0, midiEvent = 0, stored = 0, ping = 0, pinged = 0,
-             heardCutoff = 0;
+             heardCutoff = 0, heardTempo = 0;
     float bpm = 0.0f, worked = 0.0f, restored = 0.0f, cutoff = 0.0f;
     uint32_t pings = 0; // one bit per atom port the editor reached
     bool scheduled = false;
@@ -50,6 +50,7 @@ LV2_Handle instantiate(const LV2_Descriptor* d, double, const char*, const LV2_F
     p->ping = id("urn:nota:probe#ping");
     p->pinged = id("urn:nota:probe#pinged");
     p->heardCutoff = id("urn:nota:probe#cutoff");
+    p->heardTempo = id("urn:nota:probe#tempo");
     return p;
 }
 
@@ -128,6 +129,7 @@ LV2_State_Status save(
     const auto flags = LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE;
     const float pinged = p.pings == 3u ? 77.0f : 0.0f;
     store(handle, p.pinged, &pinged, sizeof pinged, p.atomFloat, flags);
+    store(handle, p.heardTempo, &p.bpm, sizeof p.bpm, p.atomFloat, flags);
     store(handle, p.heardCutoff, &p.cutoff, sizeof p.cutoff, p.atomFloat, flags);
     return store(handle, p.stored, &p.worked, sizeof p.worked, p.atomFloat, flags);
 }

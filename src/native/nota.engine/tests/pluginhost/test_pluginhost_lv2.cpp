@@ -17,6 +17,8 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -189,6 +191,42 @@ TEST_CASE("LV2 scan stamps a bundle with its newest file") {
     const auto backend = registry.find("LV2");
     const auto bundle = backend->discoverCandidates({NOTA_TEST_LV2_DIR}, "").front();
     CHECK(backend->candidateTimestampMs(bundle) != 0);
+
+    // A file that changes in a subfolder counts too, though the subfolder's own stamp stays.
+    namespace fs = std::filesystem;
+    const auto copy = fs::temp_directory_path() /
+                      ("nota-lv2-stamp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(copy / "presets");
+    const auto nested = copy / "presets" / "one.ttl";
+    std::ofstream(nested) << "# preset";
+    const auto before = backend->candidateTimestampMs(copy.string());
+    fs::last_write_time(nested, fs::last_write_time(nested) + std::chrono::hours(1));
+    CHECK(backend->candidateTimestampMs(copy.string()) > before);
+    fs::remove_all(copy);
+}
+
+TEST_CASE("LV2 tempo is counted in the beats of the time signature") {
+    auto plugin = create("LV2:urn:nota:probe:gain");
+    dsp::TransportInfo time;
+    time.bpm = 97.0; // quarter notes
+    time.tsNum = 6;
+    time.tsDenom = 8;
+    run(*plugin, nullptr, 0, &time);
+    const auto state = plugin->getState(); // the probe saves the tempo it was given
+    const std::string text(state.begin(), state.end());
+    INFO(text);
+    CHECK(text.find("194") != std::string::npos);
+}
+
+TEST_CASE("LV2 instrument releases its notes after a block with too many events") {
+    auto plugin = create("LV2:urn:nota:probe:synth");
+    std::vector<dsp::HostedMidiEvent> events(8000, {8, 3, {0xb0, 1, 1, 0}});
+    events.front() = {8, 3, {0x90, 60, 100, 0}};
+    events.back() = {40, 3, {0x80, 60, 0, 0}};
+    CHECK(run(*plugin, events.data(), 4096)[63] == 0.5f);               // the note is held
+    CHECK(run(*plugin, events.data() + 8000 - 4096, 4096)[63] == 0.0f); // a full block arrives whole
+    CHECK(run(*plugin, events.data(), 8000)[63] == 0.5f);               // too many: the release is lost
+    CHECK(run(*plugin)[63] == 0.0f);
 }
 
 TEST_CASE("LV2 instrument starts and stops notes at their offsets") {

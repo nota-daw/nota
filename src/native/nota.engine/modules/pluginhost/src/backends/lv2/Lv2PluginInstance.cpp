@@ -21,7 +21,7 @@
 namespace nota::pluginhost::detail::lv2 {
 namespace {
 
-constexpr int32_t kAtomBytes = 65536;
+constexpr int32_t kAtomBytes = 131072; // room for the 4096 MIDI events a block can carry
 constexpr const char* kStateUri = "urn:nota:state";
 
 } // namespace

@@ -137,7 +137,9 @@ class Lv2ScanBackend final : public IPluginFormatBackend {
         std::error_code ec;
         // File clocks may count from a later epoch, so current files can have negative stamps.
         std::optional<int64_t> newest;
-        for (fs::directory_iterator it(core::utf8ToPath(path), ec), end; !ec && it != end; it.increment(ec)) {
+        // Changing a file in a subfolder leaves the folder's own stamp alone, so look at every file.
+        fs::recursive_directory_iterator it(core::utf8ToPath(path), fs::directory_options::skip_permission_denied, ec);
+        for (const fs::recursive_directory_iterator end; !ec && it != end; it.increment(ec)) {
             std::error_code status;
             const auto stamp = it->last_write_time(status);
             if (status) continue;

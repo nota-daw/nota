@@ -62,8 +62,9 @@ void Lv2PluginInstance::writeInputs(
             lv2_atom_forge_int(&forge_, time->tsDenom);
             lv2_atom_forge_key(&forge_, urid_.beatsPerBar);
             lv2_atom_forge_float(&forge_, static_cast<float>(beatsPerBar));
+            // In the beats beatUnit names, as barBeat is; the host counts quarter notes.
             lv2_atom_forge_key(&forge_, urid_.beatsPerMinute);
-            lv2_atom_forge_float(&forge_, static_cast<float>(time->bpm));
+            lv2_atom_forge_float(&forge_, static_cast<float>(time->bpm * std::max(1, time->tsDenom) / 4.0));
             lv2_atom_forge_pop(&forge_, &object);
         }
 
@@ -81,18 +82,24 @@ void Lv2PluginInstance::writeInputs(
 
         if (static_cast<int32_t>(port) == midiPort_) {
             const auto event = [this](int64_t at, const uint8_t* bytes, uint32_t size) {
-                if (forge_.offset + sizeof(LV2_Atom_Event) + 8 > forge_.size) return;
+                if (forge_.offset + sizeof(LV2_Atom_Event) + 8 > forge_.size) {
+                    notesLost_ = true; // a release may be among them, so the next block releases everything
+                    return;
+                }
                 lv2_atom_forge_frame_time(&forge_, at);
                 lv2_atom_forge_atom(&forge_, size, urid_.midiEvent);
                 lv2_atom_forge_write(&forge_, bytes, size);
             };
             if (notesLost_) {
-                // Events were dropped while control held the instance: release everything.
-                for (uint8_t channel = 0; channel < 16; ++channel) {
-                    const uint8_t off[3] = {static_cast<uint8_t>(0xb0 | channel), 123, 0};
-                    event(0, off, 3);
-                }
+                // Events were dropped, while control held the instance or for want of room: release the
+                // sustain pedal and every note.
                 notesLost_ = false;
+                for (uint8_t channel = 0; channel < 16; ++channel) {
+                    for (const uint8_t controller : {uint8_t{64}, uint8_t{123}}) {
+                        const uint8_t off[3] = {static_cast<uint8_t>(0xb0 | channel), controller, 0};
+                        event(0, off, 3);
+                    }
+                }
             }
             int64_t last = 0;
             for (int32_t i = 0; midi && i < count; ++i) {
