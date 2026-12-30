@@ -212,6 +212,23 @@ files for any web server; `index.html#meters` opens a page directly:
 dotnet publish showcase/Nota.UI.Showcase.Browser -c Release -o out   # the site is in out/wwwroot
 ```
 
+The Android and iOS galleries are not in the solution, so that it builds without their tools.
+Android needs the Android SDK and `dotnet workload install android`; iOS needs a Mac with Xcode
+and `dotnet workload install ios`:
+
+```bash
+dotnet publish showcase/Nota.UI.Showcase.Android -c Release -o out   # out/*-Signed.apk
+dotnet build showcase/Nota.UI.Showcase.iOS -c Release -r iossimulator-arm64
+```
+
+With an emulator or a simulator running, this opens every page there, turns the phone and saves
+pictures. On Android it also drags a knob and the page with a finger:
+
+```bash
+node showcase/check-phone.mjs android out/*-Signed.apk <folder>
+node showcase/check-phone.mjs ios <the .app from bin/> <folder>
+```
+
 This makes the `Nota.UI` package in `dist/nota-ui/`, checks its contents and tries it in an empty
 app that follows the package's README. It publishes nothing:
 
@@ -220,8 +237,10 @@ scripts/pack-nota-ui.sh
 ```
 
 CI runs the gallery's checks when the library or the gallery changes (`showcase.yml`). With each
-release, and on a manual run, it also builds the desktop and web galleries and the package, and
-opens every page of the web gallery in Chrome, Edge, Firefox and Safari's engine.
+release, and on a manual run, it also builds the desktop, web, Android and iOS galleries and the
+package. It opens every page in Chrome, Edge, Firefox and Safari's engine, on an Android emulator
+and on an iOS simulator. The iOS build is for the simulator: a real iPhone needs an app signed
+with an Apple developer account.
 
 ## Building the parts by hand
 
