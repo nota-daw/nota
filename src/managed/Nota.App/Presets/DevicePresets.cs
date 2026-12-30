@@ -73,7 +73,7 @@ internal sealed class DevicePresets : IPresetSource
     public UserPresets? User => _services.User;
     public Action? Save { get; init; }
     public string Title => _label().Preset;
-    public string Holds => Devices.GetPresetTag(_surface, _index).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string Holds => Devices.GetPresetTag(_surface, _index).ToString();
     public bool IsAvailable => _track.IsAvailable && Identity() == _identity;
     public bool IsModified => (_factoryList || _tagged) && Title.Length > 0 && Devices.IsPresetModified(_surface, _index) == 1;
 
