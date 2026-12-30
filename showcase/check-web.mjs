@@ -9,7 +9,7 @@
 
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
 
 const [root, pictures, ...only] = process.argv.slice(2);
@@ -30,7 +30,9 @@ const server = createServer(async (request, response) => {
   const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
   try {
     if (!path.startsWith(base)) throw new Error('outside');
-    const file = await readFile(join(root, normalize(path.slice(base.length) || 'index.html')));
+    const wanted = resolve(root, path.slice(base.length) || 'index.html');
+    if (!wanted.startsWith(resolve(root) + sep)) throw new Error('outside');
+    const file = await readFile(wanted);
     response.writeHead(200, { 'content-type': types[extname(path) || '.html'] ?? 'application/octet-stream' }).end(file);
   } catch { response.writeHead(404).end(); }
 });

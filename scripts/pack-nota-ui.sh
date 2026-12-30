@@ -64,6 +64,7 @@ XML
 # The package goes to a folder of its own, not to the shared cache: a second run with the same
 # version must not get the first run's files. Everything else comes from the shared cache.
 cache="$(dotnet nuget locals global-packages --list | sed 's/^global-packages: *//')"
+if [ -d "$cache/nota.ui/$version" ]; then cache=""; fi   # another copy of this version would win
 rm -rf "$try/packages/nota.ui" "$try/obj" "$try/bin"
 here="$(cd "$try" && (pwd -W 2>/dev/null || pwd))"   # -W: a path .NET understands under Git Bash
 dotnet run --project "$try/EmptyApp.csproj" -c Release -p:NotaUIVersion="$version" \
