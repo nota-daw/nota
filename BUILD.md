@@ -204,7 +204,24 @@ also save pictures of the pages:
 dotnet run --project showcase/Nota.UI.Showcase.Tests -c Release -- <folder>
 ```
 
-CI runs the checks when the library or the gallery changes (`showcase.yml`).
+The same gallery as a web page needs the WebAssembly tools once (`dotnet workload install
+wasm-tools`). Without them the project compiles, but the page cannot draw. The result is plain
+files for any web server; `index.html#meters` opens a page directly:
+
+```bash
+dotnet publish showcase/Nota.UI.Showcase.Browser -c Release -o out   # the site is in out/wwwroot
+```
+
+This makes the `Nota.UI` package in `dist/nota-ui/`, checks its contents and tries it in an empty
+app that follows the package's README. It publishes nothing:
+
+```bash
+scripts/pack-nota-ui.sh
+```
+
+CI runs the gallery's checks when the library or the gallery changes (`showcase.yml`). With each
+release, and on a manual run, it also builds the desktop and web galleries and the package, and
+opens every page of the web gallery in Chrome, Edge, Firefox and Safari's engine.
 
 ## Building the parts by hand
 

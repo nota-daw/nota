@@ -8,6 +8,8 @@
     <RootNamespace>Nota.UI</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- Ships inside the Nota.UI package. -->
+    <IsPackable>false</IsPackable>
     <!-- A public member without a comment is an error (specs/157 FR-011). -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
