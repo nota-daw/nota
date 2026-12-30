@@ -129,6 +129,7 @@ public sealed partial class DeviceChainView : UserControl
         Nota.Engine.Mixer? mixer = null, Nota.Engine.EditHistory? history = null,
         Nota.Application.Samples.SampleProvenance? samples = null, Action? servicePluginLoads = null)
     {
+        _presetPanel = new(this);
         _tracks = tracks;
         _audio = audio;
         _midi = midi;
@@ -183,11 +184,11 @@ public sealed partial class DeviceChainView : UserControl
         HookBrowserDrop();
     }
 
-    public void Show(int trackId) { _trackId = trackId; _rackSelChain = 0; ClearDeviceSelection(); _rackSel = null; _rackCmds = null; Rebuild(); }
+    public void Show(int trackId) { if (trackId != _trackId) _presetPanel.Close(); _trackId = trackId; _rackSelChain = 0; ClearDeviceSelection(); _rackSel = null; _rackCmds = null; Rebuild(); }
 
     /// <summary>Forgets every card's remembered preset label + A/B slots (a project was
     /// opened / created, so track ids no longer mean the same tracks).</summary>
-    public void ForgetCardState() { _cardExtra.Clear(); Ara.CloseEditor(); CloseDeviceWindows(); }
+    public void ForgetCardState() { _cardExtra.Clear(); Ara.CloseEditor(); CloseDeviceWindows(); _presetPanel.Close(); }
 
     /// <summary>Forgets the instrument card's remembered preset label + A/B slots on a
     /// track (its instrument was just swapped in place, possibly for one of the same kind).</summary>
@@ -231,6 +232,7 @@ public sealed partial class DeviceChainView : UserControl
             do { _rebuildAgain = false; RebuildRow(); } while (_rebuildAgain);
         }
         finally { _rebuilding = false; }
+        _presetPanel.Sync();
         RaiseControllerFocus();
     }
 
@@ -341,7 +343,7 @@ public sealed partial class DeviceChainView : UserControl
                SelectRackDevice,
                RackCopied,
                canXl: true, editBeat: EditBeat, targetTrack: track, tracks: _tracks, midi: _midi, transport: _transport, audio: _audio, samples: _samples,
-               mixer: _mixer, history: _history, servicePluginLoads: _servicePluginLoads);
+               mixer: _mixer, history: _history, servicePluginLoads: _servicePluginLoads, userPresets: UserPresets);
     }
 
     // An instrument knob follows automation unless it is being dragged.

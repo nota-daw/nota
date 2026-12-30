@@ -468,6 +468,9 @@ internal static class NotaPalette
     public static readonly LinearGradientBrush PluginPreviewWash = VGradient(
         (Wash(DeviceSection, 0xDB), 0), (Wash(DeviceSection, 0x9E), 0.5), (Wash(DeviceSection, 0xE6), 1));
 
+    // Orange text on the soft tint: the bright step in dark themes, the deep one in light (DESIGN.md § Readability bar).
+    internal static readonly SolidColorBrush PickedInk = Derived(() => Luminance(AccentSoft.Color) > 0.4 ? AccentPale.Color : AccentBright.Color);
+
     // Color's spectral content fades smoothly at the vertical edges (DESIGN exception).
     public static readonly SolidColorBrush ColorTunedInk = Derived(() =>
     {

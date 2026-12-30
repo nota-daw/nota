@@ -77,6 +77,7 @@ if ($Part -ne '2') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-activity
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-solo
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --edit-cursor
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --preset-panel
   Write-Host "==> Headless Mixer Devices section (#478)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
   Write-Host "==> Headless Arrangement and clip editor regressions"
