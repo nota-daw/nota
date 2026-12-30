@@ -23,6 +23,8 @@ src/managed/Nota.UI/Controls/FilterGraphBase.cs	FilterGraphBase	157-nota-ui	adde
 src/managed/Nota.UI/Controls/FilterGraphBase.cs	FilterSpectrum	157-nota-ui	added	verified	FilterSpectrum	read, unchanged	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
 src/managed/Nota.UI/Controls/Glyph.cs	Glyph	157-nota-ui	added	verified	Glyph	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
 src/managed/Nota.UI/Controls/Glyph.cs	GlyphKind	157-nota-ui	added	verified	GlyphKind	--themes	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
+src/managed/Nota.UI/Controls/Glyph.cs	EditIcon	157-nota-ui	added	unreviewed	-	-	-	-
+src/managed/Nota.UI/Controls/Glyph.cs	CursorGlyphs	157-nota-ui	added	unreviewed	-	-	-	-
 src/managed/Nota.UI/Controls/GrMeter.cs	GrMeter	157-nota-ui	added	verified	GrMeter	Nota.UI.Showcase.Tests	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
 src/managed/Nota.UI/Controls/IResettableControl.cs	IResettableControl	157-nota-ui	added	verified	IResettableControl	--value-controls	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained
 src/managed/Nota.UI/Controls/ISpectrumSource.cs	ISpectrumSource	157-nota-ui	added	verified	ISpectrumSource	Nota.UI.Showcase.Tests	specs/128-avalonia-ui-refactor/evidence/nota-ui.md	retained

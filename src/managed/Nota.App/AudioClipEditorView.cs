@@ -840,7 +840,7 @@ public sealed class AudioClipEditorView : UserControl
         public WaveformView()
         {
             PlayheadLayer = new PlayheadOverlay(this);
-            Envelope = new ClipEnvelopeEditor(this, EnvFrame)
+            Envelope = new ClipEnvelopeEditor(this, EnvFrame, () => _envMode && !_adsrMode ? ClipToolPrefs.State.ActiveFor(ToolEditor.Audio) : null)
             {
                 Snap = SnapEnv, GridStep = () => EnvGrid.Snap.Beats(BeatsPerBar), Playhead = () => PlayheadShown ? EnvXToBeat(PlayheadX(Bounds.Width), Bounds.Width) : null,
                 Ruler = () => new(_slot ? 0 : _placeStart, _placeLen / _clipBeats, _bpm, Meter.BeatsPerBar),
@@ -1084,7 +1084,7 @@ public sealed class AudioClipEditorView : UserControl
         private double SrcToX(double frame, double w) => _region.IsShown ? FracToX(frame / _region.Total, w) : 0;
         private double XToSrc(double x, double w) => Math.Clamp(XToFrac(x, w), 0, 1) * _region.Total;
 
-        public void SetEnvMode(bool on) { Focusable = _envMode = on; Redraw(); }
+        public void SetEnvMode(bool on) { Focusable = _envMode = on; Cursor = ArrowCur; _curKind = StandardCursorType.Arrow; Redraw(); }
         public void LoadEnvelope(double clipBeats)
         {
             _clipBeats = Math.Max(1e-6, clipBeats);
@@ -1444,7 +1444,7 @@ public sealed class AudioClipEditorView : UserControl
             {
                 var hv = ClipAdsrKit.Hit(e.GetPosition(this), AdsrFrameNow(Bounds.Width, Bounds.Height), _adsr, e.KeyModifiers);
                 if (hv != _adsrHover) { _adsrHover = hv; Redraw(); }
-                Cursor = hv == AdsrHandle.None ? ArrowCur : ClipAdsrKit.StageOf(hv) is null ? HandCur : ScrubCur;
+                Cursor = hv == AdsrHandle.None ? ArrowCur : ClipAdsrKit.StageOf(hv) is null ? HandCur : this.EditCursor(EditIcon.Curve);
                 _curKind = StandardCursorType.Arrow;
                 return;
             }
@@ -1472,7 +1472,7 @@ public sealed class AudioClipEditorView : UserControl
             }
             if (_envMode && _drag < 0)   // envelope mode: light the node under the pointer
             {
-                Envelope.Hover(e.GetPosition(this));
+                Envelope.Hover(e.GetPosition(this), e.KeyModifiers);
                 return;
             }
             if (_drag < 0)   // no active drag: track hover for marker/bracket highlight + cursor

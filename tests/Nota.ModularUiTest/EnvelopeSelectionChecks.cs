@@ -940,6 +940,15 @@ internal static class EnvelopeSelectionChecks
         bool OneStep() => h.Engine.History.Undo() && h.Read().SequenceEqual(start) && !h.Engine.History.CanUndo;
         string says = Loc.F("clip_envelope.range", h.Editor.Position(1.75), h.Editor.Position(2.25));
 
+        // The cursor shows what a press would take: a point inside the range goes up and down with it.
+        mouse.Over(h.P(1, 0.7));
+        string free = $"{h.On.Cursor}";
+        PickTime(0.75, 1.25);
+        mouse.Over(h.P(1, 0.7));
+        string held = $"{h.On.Cursor}";
+        check(free == nameof(StandardCursorType.SizeAll) && held == nameof(StandardCursorType.SizeNorthSouth), $"a point in the selected time shows the range's cursor ({free} -> {held})");
+        reset();
+
         PickTime(1.75, 2.25);
         check(h.Editor.HasRange && h.Selected == 0 && h.Status.Info == says && h.Read().SequenceEqual(start) && !h.Engine.History.CanUndo, $"Shift-drag selects time and edits nothing ({h.Status.Info})");
         check(h.Status.Hint == MenuKit.Keys(Loc.T("clip_tools.envelope_range_hint")), "the hint tells what a range does");

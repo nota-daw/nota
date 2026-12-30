@@ -24,6 +24,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- Editing cursors show the active note tool, clip loop and stretch handles, curve bends, Ratchet steps, pan and zoom (#1473).
 - **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
   search, categories and your own presets, in place of the long menu.
   - A click or **↑** / **↓** loads a preset and the panel stays open, so you can try one after another while
@@ -185,6 +186,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Loop record mode menu**. The hints under **Overdub** and **Replace** stay readable on the highlighted row.
+- **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
+  moves it to the left as well as to the right; leftward drags used to leave it in place.
 - **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in
   the preset panel and copies of a track could get the value from before the change.
 - **Session recording keeps what is already recorded.**

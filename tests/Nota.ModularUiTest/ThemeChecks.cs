@@ -5,7 +5,9 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Nota.App;
@@ -22,6 +24,7 @@ internal static class ThemeChecks
     internal static void Run(Action<bool, string> check, Action pump) => OnDesktop(open =>
     {
         Wear(NotaThemes.BuiltInOrder[0]);
+        MenuHint(check, pump, open);
         Away(check, pump, open);
         if (Environment.GetEnvironmentVariable("NOTA_THEME_SHOTS") is { } shots) Capture(pump, open, shots);
         Cards(check, pump, open);
@@ -270,6 +273,155 @@ internal static class ThemeChecks
             check(where is null, $"{first[i].View}: back in {home} it has its first colours ({where ?? "alike"})");
         }
         Close(live);
+    }
+
+    // The Overdub / Replace flyout's hint line sits on the accent highlight fill on hover and on
+    // keyboard selection, so it must take the same ink on accent as the title (and the item itself),
+    // never staying in light secondary ink. Checked on the real items from MainWindow.RecordModes in
+    // every built-in theme, by pointer hover and by keyboard highlight alike.
+    private static void MenuHint(Action<bool, string> check, Action pump, ICollection<Window> open)
+    {
+        var vm = App.Services.GetRequiredService<MainWindowViewModel>();
+        string home = NotaThemes.BuiltInOrder[0];
+        try
+        {
+            foreach (string theme in NotaThemes.BuiltInOrder)
+            {
+                Wear(theme);
+                pump();
+                var choices = MainWindow.RecordModes(vm).ToArray();
+                var anchor = new Button { Content = "Record modes", Width = 120, Height = 28 };
+                var host = new Window { Width = 420, Height = 320, Content = new Border { Padding = new Avalonia.Thickness(8), Child = anchor } };
+                open.Add(host);
+                host.Show();
+                pump(); pump();
+
+                var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+                foreach (var entry in choices) menu.Items.Add(entry);
+                menu.ShowAt(anchor);
+                pump(); pump();
+                var popTop = Avalonia.Controls.TopLevel.GetTopLevel(choices[0]);
+
+                static Color Ink(IBrush? brush) => brush is ISolidColorBrush solid ? solid.Color : Colors.Transparent;
+                static double Contrast(Color a, Color b)
+                {
+                    static double Channel(byte v) { double c = v / 255.0; return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
+                    static double Luminance(Color c) => 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
+                    double la = Luminance(a), lb = Luminance(b);
+                    return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+                }
+                static (TextBlock Title, TextBlock Hint)? Lines(MenuItem entry) =>
+                    entry.Header is StackPanel { Children.Count: 2 } panel
+                    && panel.Children[0] is TextBlock title && panel.Children[1] is TextBlock hint
+                        ? (title, hint) : null;
+                static string Hex(IBrush? b) => b is ISolidColorBrush s ? s.Color.ToString() : b?.GetType().Name ?? "null";
+                static string Detail(List<string> notes) => notes.Count == 0 ? "" : " [" + string.Join("; ", notes) + "]";
+                bool restOk = popTop is not null, hoverOk = popTop is not null, keyboardOk = popTop is not null;
+                double minHoverContrast = double.MaxValue, minKeyboardContrast = double.MaxValue;
+                var restNotes = new List<string>();
+                var hoverNotes = new List<string>();
+                var keyNotes = new List<string>();
+                if (popTop is not null)
+                {
+                    // Hover each row in turn: the row under the pointer highlights (accent fill, TextOnAccent ink),
+                    // and the row the pointer just left returns to its resting inks.
+                    foreach (int i in new[] { 0, 1 })
+                    {
+                        var entry = choices[i];
+                        var other = choices[1 - i];
+                        if (Lines(entry) is not { } here || Lines(other) is not { } left)
+                        {
+                            restOk = hoverOk = false;
+                            hoverNotes.Add($"row {i}: header lines missing");
+                            continue;
+                        }
+                        var at = entry.TranslatePoint(new Point(entry.Bounds.Width / 2, entry.Bounds.Height / 2), popTop)!.Value;
+                        popTop.MouseMove(at, RawInputModifiers.None);
+                        pump();
+
+                        // Row on the accent fill: both lines take TextOnAccent like the title.
+                        bool h = entry.IsSelected && Ink(entry.Foreground) == NotaPalette.TextOnAccent.Color
+                            && Ink(here.Hint.Foreground) == NotaPalette.TextOnAccent.Color
+                            && Ink(here.Title.Foreground) == NotaPalette.TextOnAccent.Color;
+                        hoverOk &= h;
+                        if (!h) hoverNotes.Add($"hover[{i}](sel={entry.IsSelected},hint={Hex(here.Hint.Foreground)},title={Hex(here.Title.Foreground)})");
+                        minHoverContrast = Math.Min(minHoverContrast, Contrast(Ink(here.Hint.Foreground), NotaPalette.Accent.Color));
+
+                        // The other row, no longer under the pointer: back at rest in primary / secondary ink.
+                        bool r = Ink(left.Hint.Foreground) == NotaPalette.TextSecondary.Color
+                            && Ink(left.Title.Foreground) == NotaPalette.TextPrimary.Color;
+                        restOk &= r;
+                        if (!r) restNotes.Add($"after leaving row {1 - i}: hint={Hex(left.Hint.Foreground)},title={Hex(left.Title.Foreground)}");
+                    }
+
+                    // Keyboard highlight in a fresh flyout (as opened from the keyboard).
+                    menu.Hide();
+                    pump();
+                    var keyChoices = MainWindow.RecordModes(vm).ToArray();
+                    var keyMenu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+                    foreach (var e in keyChoices) keyMenu.Items.Add(e);
+                    keyMenu.ShowAt(anchor);
+                    pump();
+                    var keyTop = TopLevel.GetTopLevel(keyChoices[0]);
+                    keyChoices[0].Focus(NavigationMethod.Directional);
+                    pump();
+                    keyTop?.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+                    keyTop?.KeyReleaseQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+                    pump();
+                    bool anySelected = false;
+                    foreach (var entry in keyChoices)
+                        if (Lines(entry) is { } lines && entry.IsSelected)
+                        {
+                            anySelected = true;
+                            bool k = Ink(entry.Foreground) == NotaPalette.TextOnAccent.Color
+                                && Ink(lines.Hint.Foreground) == NotaPalette.TextOnAccent.Color
+                                && Ink(lines.Title.Foreground) == NotaPalette.TextOnAccent.Color;
+                            keyboardOk &= k;
+                            if (!k) keyNotes.Add($"key(sel={entry.IsSelected},hint={Hex(lines.Hint.Foreground)},title={Hex(lines.Title.Foreground)})");
+                            minKeyboardContrast = Math.Min(minKeyboardContrast, Contrast(Ink(lines.Hint.Foreground), NotaPalette.Accent.Color));
+                        }
+                    keyboardOk &= anySelected;
+                    if (!anySelected) keyNotes.Add("no row highlighted by keyboard navigation");
+                    keyMenu.Hide();
+                    pump();
+                }
+                // The same rows as a submenu, as in the toolbar's overflow menu: the open parent is highlighted
+                // too, and only the row under the highlight may take the ink on accent.
+                var nested = MainWindow.RecordModes(vm).ToArray();
+                var parent = new MenuItem { Header = "Loop record mode" };
+                foreach (var e in nested) parent.Items.Add(e);
+                var outer = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+                outer.Items.Add(parent);
+                outer.ShowAt(anchor);
+                pump();
+                parent.IsSelected = true;
+                parent.IsSubMenuOpen = true;
+                pump(); pump();
+                nested[0].IsSelected = true;
+                pump();
+                // The pointer may rest over either row from the hover above, so ask which one is lit.
+                bool nestedOk = parent.IsSelected && nested.Count(e => e.IsSelected) == 1
+                    && nested.All(e => Lines(e) is { } row
+                        && Ink(row.Hint.Foreground) == (e.IsSelected ? NotaPalette.TextOnAccent : NotaPalette.TextSecondary).Color);
+                string nestedState = $"parent sel={parent.IsSelected}, " + string.Join(", ", nested.Select(e => $"sel={e.IsSelected} hint={Hex(Lines(e)?.Hint.Foreground)}"));
+                outer.Hide();
+                pump();
+
+                open.Remove(host);
+                host.Close();
+                pump();
+
+                check(nestedOk, $"record-mode submenu in {theme}: only the highlighted row's hint takes TextOnAccent ({nestedState})");
+                check(restOk, $"record-mode menu in {theme}: hints rest in secondary ink under primary titles{Detail(restNotes)}");
+                check(hoverOk, $"record-mode menu in {theme}: on hover title and hint take TextOnAccent on the accent fill (hint contrast {minHoverContrast:0.00}:1){Detail(hoverNotes)}");
+                check(keyboardOk, $"record-mode menu in {theme}: on keyboard highlight title and hint take TextOnAccent on the accent fill (hint contrast {minKeyboardContrast:0.00}:1){Detail(keyNotes)}");
+            }
+        }
+        finally
+        {
+            Wear(home);
+            pump();
+        }
     }
 
     // The graphs that move by themselves, such as a playhead or a falling peak: no two pictures of them are alike.
