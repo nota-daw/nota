@@ -937,7 +937,8 @@ wheels go. Never put in a groove.
 
 ### Meter
 
-The level meter on each track (`MeterBar`, `StereoMeter`; `GrMeter` for gain reduction).
+The level meter on each track (`MeterBar`; `MeterFader` is the meter that is also the fader).
+`GrMeter` shows gain reduction, falling from the top in orange.
 
 - Channels 3 wide, corner 2, 1.5 apart, on the well.
 - Zones, in dBFS: green (`MeterSafe`) below −6 dB, amber (`MeterHot`) from −6 dB to 0 dBFS,
@@ -950,7 +951,7 @@ The level meter on each track (`MeterBar`, `StereoMeter`; `GrMeter` for gain red
 
 About 45 custom-drawn views in `Controls/` draw what a device does, for real where
 possible (the reverb tail is an actual impulse response). All of them live in one graph
-window (`Controls/NotaGraph.cs`):
+window (`Nota.UI/Controls/NotaGraph.cs`):
 
 - `SurfaceInset` ground, a 1 px `Rule` frame, corner 6, grid in `VizGrid`.
 - Axis labels Column head 10 in ink 4, **in the corners**: never full axes with ticks. A
@@ -974,6 +975,9 @@ window (`Controls/NotaGraph.cs`):
   discrete.
 - Timeline: the playhead is a 1 px orange line with a 7 × 5 flag and no glow; the loop
   range is orange.
+- The edit cursor is ink 1, never orange: a 1 px dashed line (3 on, 3 off), solid and 2 px on
+  the track a paste lands on, with a 9 × 6 flag at the foot of the ruler pointing up. Out of
+  view it is an arrow at the ruler's end, inside the playhead's own.
 - **Room for the words.** The plot starts under the title row (`NotaGraph.PlotTop`, 22) and
   stops above the bottom corner labels (`NotaGraph.PlotFloor`, 18), so no curve, node or
   peak runs through the title or a corner label. Edge labels go through
@@ -1404,11 +1408,16 @@ What the guide changes inside a card:
   Instrument Rack's "Rack · N chains" is its type tag), the generic instrument card,
   hosted plug-ins, and the Sends card (a `Utility` card with no device menu, selection or
   presets). Never build a header of your own.
-- The preset menu (‹ Name ⌄ ›) opens the factory presets and its arrows step through them,
-  wrapping. An S (260) card has no room for it beside the name: there the presets sit behind
-  an 18 × 18 `List` key at the start of the header's right side (`PresetKey`), whose menu holds
-  Previous / Next, Init and the list, and whose tooltip names the current preset. A/B, move and delete live in the header's right-click menu; drag the card by
+- The preset menu (‹ Name ⌄ ›) opens the **preset panel** (`Presets/PresetPanel.cs`) and its
+  arrows step through the presets, wrapping. An S (260) card has no room for it beside the
+  name: there an 18 × 18 `List` key at the start of the header's right side (`PresetKey`)
+  opens the same panel, and its tooltip names the current preset. A/B, move and delete live in the header's right-click menu; drag the card by
   its whole header; Delete removes it.
+- **Preset panel** (specs/159): 440 × 380, a popup with a seam ring. Search on top, 140 of
+  categories (All, Favorites, My presets, a rule, the device's own, each with its count), the
+  list with column-head group names that pin while scrolling, and a footer with *Save as…* and
+  *Back to …*. Rows are 24 high; the current preset and the picked category take the soft tint
+  with `NotaPalette.PickedInk`. 16 presets or fewer: the list and footer alone, 240 wide.
 - A **bypassed** card keeps its layout and takes the unavailable look via `Inactive`.
 - A **selected** card carries a 1.5 px orange ring outside its outline.
 - **Add device:** the end of a chain is a 28 px-wide key with a `Plus` glyph and a
@@ -1642,10 +1651,9 @@ Places where a screen's needs override a general rule, kept on purpose:
 
 True today, not yet fixed:
 
-- **No single brush for orange text on the soft tint.** The guide uses `AccentBright` in
-  Studio Dark and `AccentPale` in Studio Light; `AccentPale` has no `Brush.*` key yet, and
-  neither has `SurfaceDeep`. Add the keys (or one derived "on soft tint" brush) when the
-  first view needs them.
+- **No XAML brush for orange text on the soft tint.** C# has `NotaPalette.PickedInk`
+  (`AccentBright` in dark themes, `AccentPale` in light ones); `AccentPale` and `SurfaceDeep`
+  have no `Brush.*` key yet. Add the keys when the first XAML view needs them.
 - **The guide's colour table names `Brush.Panel` for both "panel" and "card".** The theme
   files keep two tokens: `Panel` `#26282C` and `SurfaceCard` `#2B2D31` in Studio Dark (the
   same `#E4E5E7` in Studio Light); this file uses `SurfaceCard` for cards.

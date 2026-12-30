@@ -35,27 +35,28 @@ Each phase after the setup is one pull request (plan § Delivery). A phase start
 
 ## Phase 3: Pull request 2, value controls (US1, US2)
 
-- [ ] T020 [US1] Move value entry, drag, grab, hold and text helpers to `src/managed/Nota.UI/Controls/`; keep device-parameter parts in `src/managed/Nota.App/Controls/ValueEntry.Params.cs`
-- [ ] T021 [US1] Move `Knob`, `PanKnob`, `SliderTrack`, `RangeSliderTrack`, `ValueBar`, `VFader`, `MiniFader`, `PanBar`, `PerformWheel`, `DragNumber`, `Inactive` and the mute, solo and arm keys (`TrackMixKey`) with bindable value, range, default, label and change events
-- [ ] T022 [US2] Add the knob, slider and fader pages, the track buttons, the number box and the device segments in `showcase/Nota.UI.Showcase/Pages/`
+- [x] T020 [US1] Move value entry, drag, grab, hold and text helpers to `src/managed/Nota.UI/Controls/`; keep device-parameter parts in `src/managed/Nota.App/Controls/ParamFields.cs`
+- [x] T021 [US1] Move `Knob`, `PanKnob`, `SliderTrack`, `RangeSliderTrack`, `ValueBar`, `VFader`, `MiniFader`, `PanBar`, `PerformWheel`, `DragNumber`, `Inactive` and the mute, solo and arm keys (`TrackMixKey`) and the device segments (`Segments`) with bindable value, range, default, label and change events
+- [x] T022 [US2] Add the knob, slider and fader pages, the track buttons, the number box and the device segments in `showcase/Nota.UI.Showcase/Pages/`
 
 ## Phase 4: Pull request 3, meters, menus and graphs (US1, US2)
 
-- [ ] T023 [US1] Move `MeterBar`, `MeterFader`, `StereoMeter`, `GrMeter`, `SpectrumFill`; pass level colours in, not engine types
-- [ ] T024 [US1] Move the menu builder without Nota's key bindings, `ColourPicker`, `RuleSection`, `NotaGraph` and the filter graph base
-- [ ] T025 [US2] Add the meter, menu, list and graph pages in `showcase/Nota.UI.Showcase/Pages/`
+- [x] T023 [US1] Move `MeterBar`, `MeterFader`, `SpectrumFill`; pass levels in, not engine types. `StereoMeter` became part of `MeterBar` in #1247; `GrMeter` is new, since Nota only draws gain reduction inside device views
+- [x] T024 [US1] Move the menu builder without Nota's key bindings, `ColourPicker`, `RuleSection`, `NotaGraph` and the filter graph base
+- [x] T025 [US2] Add the meter, menu, list and graph pages in `showcase/Nota.UI.Showcase/Pages/`
 
 ## Phase 5: Pull request 4, web and package (US3, US4)
 
-- [ ] T026 [US3] Add `showcase/Nota.UI.Showcase.Browser/` and check it in four browsers
-- [ ] T027 [US4] Pack `Nota.UI` with both assemblies, themes, fonts, comments, README and licences; list changes in `src/managed/Nota.UI/CHANGELOG.md`
-- [ ] T028 [US4] Build the package and all Showcase platforms with each release in `.github/workflows/`, try the package in an empty app, and publish only on a maintainer's approval
+- [x] T026 [US3] Add `showcase/Nota.UI.Showcase.Browser/` and check it in four browsers
+- [x] T027 [US4] Pack `Nota.UI` with both assemblies, themes, fonts, comments, README and licences; list changes in `src/managed/Nota.UI/CHANGELOG.md`
+- [x] T028 [US4] Build the package and the desktop and web Showcase with each release in `.github/workflows/`, and try the package in an empty app
 - [ ] T029 [US4] Record the authors' answers on MIT in `src/managed/Nota.UI/LICENSING.md`
+- [ ] T032 [US4] Once the licence is settled (T029), add the publishing step: it runs only after a maintainer's approval (FR-023)
 
 ## Phase 6: Pull request 5, phones (US5)
 
 - [ ] T030 [US5] Add `showcase/Nota.UI.Showcase.Android/` and open every page on an emulator
-- [ ] T031 [US5] Add `showcase/Nota.UI.Showcase.iOS/` and open every page on a simulator
+- [ ] T031 [US5] Add `showcase/Nota.UI.Showcase.iOS/` and open every page on a simulator; build both with each release
 
 ## Dependencies
 

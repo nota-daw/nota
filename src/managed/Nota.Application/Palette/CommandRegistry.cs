@@ -12,7 +12,8 @@ namespace Nota.Application.Palette;
 public sealed class PaletteCommand
 {
     public required string Id { get; init; }
-    public required string Title { get; init; }
+    /// <summary>What it is called now: Split names where it cuts (specs/158).</summary>
+    public required string Title { get; set; }
     /// <summary>The menu / group it belongs to: File, Edit, View, Transport, Track, Session,
     /// Piano roll, Settings, Help.</summary>
     public required string Category { get; init; }

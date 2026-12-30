@@ -7,6 +7,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
@@ -16,7 +17,9 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
+using Nota.App.Presets;
 using Nota.Application.Localization;
+using Nota.Application.Presets;
 
 namespace Nota.App;
 
@@ -127,9 +130,7 @@ public sealed partial class DeviceChainView
     {
         if (_kits is not { } k || _tracks.FindById(_trackId) is not { } track
             || App.Services?.GetService(typeof(Nota.Application.Samples.SampleProvenance)) is not Nota.Application.Samples.SampleProvenance samples) return null;
-        var items = new System.Collections.Generic.List<(string, string)>();
-        foreach (var kit in k.All()) items.Add((kit.Id, kit.Name));
-        return new CardPresets(items, () => track.IsAvailable ? k.Identify(track) : "", id =>
+        return new CardPresets(KitEntries(k), () => track.IsAvailable ? k.Identify(track) : "", id =>
         {
             if (!track.IsAvailable) return "";
             k.LoadInto(track, App.Services.GetRequiredService<Nota.Engine.EditHistory>(), samples, id, out string warn);
@@ -137,6 +138,9 @@ public sealed partial class DeviceChainView
             return warn;
         });
     }
+
+    internal static System.Collections.Generic.IReadOnlyList<PresetEntry> KitEntries(IDrumKits kits) =>
+        [.. kits.All().Select(k => new PresetEntry(k.Id, k.Name, "", PresetOrigin.Factory, UserPresets.FactoryKey(k.Id)))];
 
     private CardPresets MosaicPresets()
     {
@@ -152,23 +156,22 @@ public sealed partial class DeviceChainView
     internal static CardPresets MosaicPresetsFor(IFactoryPresets factory, IMosaicPacks? packs,
         Func<string> readProgram, Func<string, string> applyFactory, Func<string, string> applyFile, Func<string> init)
     {
-        var items = new System.Collections.Generic.List<(string, string)>();
+        var items = new System.Collections.Generic.List<PresetEntry>();
         foreach (var p in factory.All())
             // The factory "Init" keeps the loaded program, so here it would read as the program's
             // name again: the card's own Init (every default, no program) takes its place (#165).
-            if (p.IsInstrument && p.BuiltinKind == Nota.Application.MosaicModel.Kind && p.DisplayName != "Init") items.Add(("factory:" + p.Id, p.DisplayName));
+            if (p.IsInstrument && p.BuiltinKind == Nota.Application.MosaicModel.Kind && p.DisplayName != "Init") items.Add(new("factory:" + p.Id, p.DisplayName, p.Category, PresetOrigin.Factory, UserPresets.FactoryKey(p.Id)));
         if (packs is not null)
-            foreach (var p in packs.Presets()) items.Add((p.Path, $"{p.Folder} / {p.Name}"));
+            foreach (var p in packs.Presets()) items.Add(new(p.Path, p.Name, p.Folder, PresetOrigin.Factory, UserPresets.FactoryKey(p.Path), $"{p.Folder} / {p.Name}"));
         // A program that is no preset (an SFZ, dropped files) still names itself in the picker.
         string held = Nota.Application.Mosaic.MosaicProgram.Parse(readProgram()).Name;
-        if (held.Length > 0 && !items.Exists(i => i.Item2 == held || i.Item2.EndsWith(" / " + held, StringComparison.Ordinal)))
-            items.Insert(0, ("program:", held));
+        if (held.Length > 0 && !items.Exists(i => i.Name == held))
+            items.Insert(0, new("program:", held, "", PresetOrigin.Factory));
         string Current()
         {
             string name = Nota.Application.Mosaic.MosaicProgram.Parse(readProgram()).Name;
             if (name.Length == 0) return "";
-            foreach (var (id, n) in items) if (n == name || n.EndsWith(" / " + name, StringComparison.Ordinal)) return id;
-            return "";
+            return items.Find(i => i.Name == name)?.Id ?? "";
         }
         return new CardPresets(items, Current, id =>
         {

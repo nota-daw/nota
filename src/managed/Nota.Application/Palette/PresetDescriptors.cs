@@ -26,6 +26,11 @@ public static class PresetDescriptors
         ["morph"] = new() { Character = ["evolving"] },            // Nota Twin: two sounds and the way between them
         ["shifter"] = new() { Character = ["metallic"], Source = ["vocals", "synth", "drums"] },
         ["fusion"] = new() { Character = ["evolving"], Source = ["vocals", "synth"] },
+        ["pitch"] = new() { Character = ["evolving"], Source = ["vocals", "synth"] },
+        ["frequency"] = new() { Character = ["metallic"], Source = ["synth", "drums"] },
+        ["ring"] = new() { Character = ["metallic"], Source = ["synth", "drums"] },
+        ["tuned drums & noise"] = new() { Character = ["evolving"], Source = ["drums"] },
+        ["voices"] = new() { Sound = ["choir"] },
         ["reactive"] = new() { Character = ["evolving"] },
         ["winds & bowed"] = new() { Sound = ["strings", "brass"] },
         ["basics"] = new() { Character = ["clean"] },

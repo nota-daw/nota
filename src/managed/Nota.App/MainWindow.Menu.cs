@@ -198,8 +198,8 @@ public partial class MainWindow
         // In the piano roll Cmd+E has no note meaning; only split arrangement clips.
         // A time-range selection wins: split every covered track at the range edges.
         if (Timeline.SplitTimeSelection()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.menu.split_at_selection"); return; }
-        if (Timeline.SplitSelectedAtPlayhead()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.menu.split_clip_s_at_playhead"); }
-        else _vm.StatusText = Loc.T("main.menu.select_a_range_or_a");
+        if (Timeline.SplitSelectedAtPlayhead()) { _session?.Refresh(); _vm.StatusText = Timeline.EditCursor.SplitDone; }
+        else _vm.StatusText = Timeline.EditCursor.NothingToSplit;
     }
 
     private void OnMenuConsolidate(object? sender, EventArgs e)

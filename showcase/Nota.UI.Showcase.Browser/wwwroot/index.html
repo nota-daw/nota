@@ -1,0 +1,26 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!DOCTYPE html>
+<html lang="en" data-state="loading">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nota.UI Showcase</title>
+  <link rel="icon" href="data:,">
+  <!-- The colours are Studio Dark's BgApp, TextPrimary, TextSecondary and Rule: the gallery opens in it. -->
+  <style>
+    html, body { height: 100%; margin: 0; background: #1E1F22; overflow: hidden; }
+    #app { height: 100%; }
+    #note { position: fixed; inset: 0; display: grid; place-content: center; gap: 6px; padding: 24px; text-align: center;
+            font: 13px/1.5 system-ui, sans-serif; color: #C0C4C9; }
+    #note strong { font-weight: 600; color: #E8E9EB; }
+    [data-state="ready"] #note { display: none; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="note" role="status"><strong>Nota.UI Showcase</strong><span id="say">Loading…</span></div>
+  <noscript><style>#say { display: none; }</style><p style="color:#C0C4C9;font-family:sans-serif;text-align:center">The Showcase needs JavaScript.</p></noscript>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

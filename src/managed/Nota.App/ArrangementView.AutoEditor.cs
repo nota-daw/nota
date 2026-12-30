@@ -190,11 +190,10 @@ public sealed partial class ArrangementView
                 }
                 else
                 {
-                    // Single click: behave like the arrangement — move the playhead when stopped, do
-                    // nothing while playing. Points come from double-clicking, never a single click.
+                    // Single click: behave like the arrangement — move the playhead when stopped, the
+                    // edit cursor while playing. Points come from double-clicking, never a single click.
                     _o.ClearAutoSelection();
-                    if (_o._engine?.Transport.IsPlaying != true)
-                        _o.SeekTo(_o.XToBeat(pos.X));
+                    _o.EditCursor.Click(_o.XToBeat(pos.X), e.KeyModifiers);
                     return;
                 }
             }

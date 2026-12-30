@@ -66,6 +66,10 @@ internal static class Kit
         new Border { Child = child, Padding = new Thickness(padding), ClipToBounds = true, BorderThickness = new Thickness(1) }
             .Res(Border.BackgroundProperty, "Brush.Panel").Res(Border.BorderBrushProperty, "Brush.Seam").Res(Border.CornerRadiusProperty, "Radius.Group");
 
+    /// <summary>A section of a device card.</summary>
+    public static Border Device(Control child) => new Border { Child = child, Padding = new Thickness(12, 10) }
+        .Res(Border.BackgroundProperty, "Brush.DeviceSection").Res(Border.CornerRadiusProperty, "Radius.Group").Res(Border.BoxShadowProperty, "Shadow.Section");
+
     /// <summary>A table whose first row is the heading.</summary>
     public static Control Table(string columns, string[] heading, IEnumerable<Control[]> rows)
     {

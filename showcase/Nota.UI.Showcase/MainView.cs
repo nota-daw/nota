@@ -111,6 +111,9 @@ public sealed class MainView : UserControl
     /// <summary>The page that is open.</summary>
     public Page Current { get; private set; } = Page.All[0];
 
+    /// <summary>Raised when a page has opened.</summary>
+    public event Action<Page>? Opened;
+
     /// <summary>Whether the phone layout is used.</summary>
     public bool IsNarrow { get; private set; }
 
@@ -151,6 +154,7 @@ public sealed class MainView : UserControl
         _page.Content = column;
         _page.Offset = default;
         Mark();
+        Opened?.Invoke(page);
     }
 
     /// <summary>Copy <paramref name="key"/> and say so, or say that nothing was copied.</summary>

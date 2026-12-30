@@ -1174,33 +1174,21 @@ public sealed partial class MixerView : UserControl
         row.Children.Add(mute);
         row.Children.Add(solo);
         if (_builtCueShown) row.Children.Add(CueToggle(id, out sync.Cue));
-        if (!isReturn) row.Children.Add(ArmToggle(ti.IsArmed, (v, additive) => TrackArming.Set(_tracks, _engine.Recorder, id, v, additive), out sync.Arm));
+        if (!isReturn) row.Children.Add(ArmKey(id, ti.IsArmed, out sync.Arm));
         if (ti.Kind == TrackKind.Group) { row.Children.Add(LinkKey(id, out var linkSync)); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = 28, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = row };
     }
 
-    // Record-arm: neutral with a red disc at rest, solid record red with a pale disc when armed.
-    private Border ArmToggle(bool initial, Action<bool, KeyModifiers> set, out Action<bool> sync)   // (armed, modifiers) — #332, specs/076
+    private TrackMixKey ArmKey(int id, bool armed, out Action<bool> sync)
     {
-        bool on = initial;
-        var disc = new Glyph(GlyphKind.Record, 7);
-        var b = new Border { Width = 20, Height = 17, CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1), Child = disc };
-        ToolTip.SetTip(b, TrackArming.Tip);
-        void Paint()
-        {
-            b.Background = on ? NotaPalette.Record : MasterBg;
-            b.BorderBrush = on ? NotaPalette.Record : NotaPalette.Seam;
-            disc.Foreground = on ? NotaPalette.RecordInk : NotaPalette.Record;
-        }
-        b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; e.Handled = true; on = !on; set(on, e.KeyModifiers); Paint(); };
-        sync = v => { if (v == on) return; on = v; Paint(); };
-        Paint();
-        return b;
+        var key = TrackMixKeys.Arm(TrackMixLook.Strip, armed, (v, keys) => TrackArming.Set(_tracks, _engine.Recorder, id, v, keys));
+        sync = v => key.IsChecked = v;
+        return key;
     }
 
     // M or S (specs/156), kept current by FollowStrips.
-    private TrackMixKey MixKey(bool solo, int id) => new(solo, TrackMixLook.Strip, _mix[id], _tracks.FindById(id)?.IsOff == true, keys =>
+    private TrackMixKey MixKey(bool solo, int id) => TrackMixKeys.Create(solo, TrackMixLook.Strip, _mix[id], _tracks.FindById(id)?.IsOff == true, keys =>
     {
         if (solo) TrackMix.PressSolo(_tracks, id, keys); else TrackMix.PressMute(_tracks, id);
         FollowStrips();

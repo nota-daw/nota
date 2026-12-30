@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// Context-menu items with a drawn icon on the left and the matching shortcut on the right,
-// plus the shared parts every menu is built from (spec 034): the value / switch column,
-// danger items, the clipboard group and grouped separators. The inline rows (header,
-// colour grid, segments, switch) live in MenuKit.Rows.cs.
+// Nota's context menus (spec 034): the library's MenuParts with Nota's shortcuts, the clipboard
+// group and the words that depend on the platform. The inline rows live in MenuKit.Rows.cs.
 // The gesture is display-only (MenuItem.InputGesture doesn't bind anything): the real key
 // handlers live in MainWindow.Input.cs / the native Edit menu / DeviceChainView, so only
 // list a gesture here when one of those actually performs the same command.
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Nota.Application.Input;
@@ -70,18 +67,12 @@ internal static partial class MenuKit
 
     internal static string SpellKeys(string text) => Shortcut.SpellText(text, mac: false);
 
-    /// <summary>A menu icon. Its ink inherits the item's foreground, so it follows hover and
-    /// disabled like the label does.</summary>
-    public static Control Icon(GlyphKind kind) => new Glyph(kind, 11);
+    /// <inheritdoc cref="MenuParts.Icon"/>
+    public static Control Icon(GlyphKind kind) => MenuParts.Icon(kind);
 
     public static MenuItem Item(string header, GlyphKind? icon = null, Action? click = null,
                                 KeyGesture? gesture = null, bool enabled = true)
-    {
-        var mi = new MenuItem { Header = header, IsEnabled = enabled, InputGesture = gesture };
-        if (icon is { } k) mi.Icon = Icon(k);
-        if (click is not null) mi.Click += (_, _) => click();
-        return mi;
-    }
+        => MenuParts.Item(header, icon, click, gesture, enabled);
 
     // ---- The right-hand column (spec 034) -----------------------------------------------
     // The Nota MenuItem theme (NotaTheme.axaml) draws one column between the label and the
@@ -91,24 +82,13 @@ internal static partial class MenuKit
     public static object? GetTrailing(MenuItem mi) => MenuTrailing.GetContent(mi);
     public static void SetTrailing(MenuItem mi, object? value) => MenuTrailing.SetContent(mi, value);
 
-    /// <summary>A submenu item that shows its current choice in muted ink before the caret
-    /// ("Record input   In 1–2 ›"); the caller adds the choices to <c>Items</c>.</summary>
-    public static MenuItem ValueItem(string header, GlyphKind? icon, string value)
-    {
-        var mi = Item(header, icon);
-        SetTrailing(mi, value);
-        return mi;
-    }
+    /// <inheritdoc cref="MenuParts.ValueItem"/>
+    public static MenuItem ValueItem(string header, GlyphKind? icon, string value) => MenuParts.ValueItem(header, icon, value);
 
-    /// <summary>A destructive command (delete, remove, clear, discard): danger ink at rest,
-    /// the usual accent fill while highlighted. It belongs in the menu's last group.</summary>
+    /// <inheritdoc cref="MenuParts.Danger"/>
     public static MenuItem Danger(string header, GlyphKind? icon, Action click,
                                   KeyGesture? gesture = null, bool enabled = true)
-    {
-        var mi = Item(header, icon, click, gesture, enabled);
-        mi.Classes.Add("danger");
-        return mi;
-    }
+        => MenuParts.Danger(header, icon, click, gesture, enabled);
 
     /// <summary>The clipboard group every object menu shares, always in this order with these
     /// keys: Copy ⌘C · Cut ⌘X · Paste ⌘V · Duplicate ⌘D. A null action leaves its item out;
@@ -122,19 +102,8 @@ internal static partial class MenuKit
         if (duplicate is not null) yield return Item(Loc.T("common.duplicate"), GlyphKind.Duplicate, duplicate, DuplicateKey);
     }
 
-    /// <summary>Adds groups to a menu with a rule between non-empty ones, so callers can pass
-    /// groups that may come out empty without leaving doubled or trailing separators.</summary>
-    public static void AddGroups(ItemCollection items, params IEnumerable<Control>?[] groups)
-    {
-        foreach (var g in groups)
-        {
-            if (g is null) continue;
-            var list = g.ToList();
-            if (list.Count == 0) continue;
-            if (items.Count > 0 && items[^1] is not Separator) items.Add(new Separator());
-            foreach (var c in list) items.Add(c);
-        }
-    }
+    /// <inheritdoc cref="MenuParts.AddGroups"/>
+    public static void AddGroups(ItemCollection items, params IEnumerable<Control>?[] groups) => MenuParts.AddGroups(items, groups);
 
     /// <summary>A menu shortcut as this platform writes it: "⌘G" on macOS, "Ctrl+G" elsewhere.</summary>
     public static string Spell(KeyGesture? gesture) => KeySpelling.Spell(gesture);

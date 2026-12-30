@@ -463,6 +463,8 @@ internal static class MosaicTests
                     Render(e, Sr);
                     double peak = b.Max(Math.Abs);
                     yield return (ok && b.All(float.IsFinite) && Rms(b) > 0.01 && peak < 1.2, $"factory preset '{fp.DisplayName}' plays C4 (rms {Rms(b):F3}, peak {peak:F2}{(w.Length > 0 ? ", " + w : "")})");
+                    e.Tracks.Remove(t);   // one preset at a time: together their samples fill the memory
+                    e.History.Clear();
                 }
                 else
                 {

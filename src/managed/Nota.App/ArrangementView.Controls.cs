@@ -32,7 +32,7 @@ public sealed partial class ArrangementView
         private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
         private static readonly Cursor EdgeCursor = new(StandardCursorType.SizeWestEast);
         private const double EdgeGrab = 5;      // px either side of a loop edge that grabs it
-        private const double ArrowZone = 14;    // px at the end of the ruler the off-screen arrow owns
+        private const double ArrowZone = ArrangementEditCursor.ArrowZone;   // what the off-screen arrow owns
 
         // A click scrubs the playhead; a drag draws a loop region. On the loop brace a drag
         // moves the region, on either edge it resizes that edge alone (#125).
@@ -73,6 +73,7 @@ public sealed partial class ArrangementView
             _gesture = Gesture.Pending;
             int edge = EdgeAt(x);
             if (OnArrow(x)) { _o.RevealPlayhead(); _gesture = Gesture.Done; }   // the off-screen arrow (#105)
+            else if (_o.EditCursor.RevealAt(x, Bounds.Width)) _gesture = Gesture.Done;
             // Double-click on the loop brace turns the loop off / on; the region stays (#59).
             else if (e.ClickCount == 2 && _o.ToggleLoopAt(_pressBeat)) _gesture = Gesture.Done;
             // A click still seeks; only a drag past a few pixels becomes one of these.
@@ -276,6 +277,8 @@ public sealed partial class ArrangementView
 
         private void RenderPlayheadAndReadout(DrawingContext ctx, double w, double h)
         {
+            _o.EditCursor.DrawOnRuler(ctx, w, h, ChromeBg);
+
             // Playhead flag: a 7×5 brass triangle at the top of the ruler.
             double px = _o.BeatToX(_o._displayPlayheadBeats);
             if (px >= -5 && px <= w + 5)
@@ -535,6 +538,8 @@ public sealed partial class ArrangementView
                     if (lx1 <= w) ctx.DrawLine(LoopEdge, new Point(lx1, 0), new Point(lx1, h));
                 }
             }
+
+            _o.EditCursor.DrawLine(ctx, w, h);
 
             // Playhead across the footer lanes: a 1px brass line.
             double px = _o.BeatToX(_o._displayPlayheadBeats);

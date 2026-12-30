@@ -22,8 +22,6 @@ using Nota.Application.Tools;
 using Nota.Engine;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
-using Nota.Scripting.Events;
-using Nota.Scripting.Model;
 using Nota.Scripting.Tools;
 
 namespace Nota.Scripting.Runtime;

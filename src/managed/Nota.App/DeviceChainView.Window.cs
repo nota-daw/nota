@@ -22,6 +22,7 @@ using Avalonia.Threading;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
+using Nota.App.Presets;
 
 namespace Nota.App;
 
@@ -135,28 +136,19 @@ public sealed partial class DeviceChainView
         Rebuild();
     }
 
-    // The device's factory presets for the window's title bar; picking one is the same undo
-    // step and tag as the card's picker, and the card follows.
-    private DeviceWindowPresets? WindowPresets(int t, int di, int kind, Action refill)
+    // The device's presets for the window's title bar: the same as on its card, which follows.
+    private DevicePresets? WindowPresets(int t, int di, int kind, Action refill)
     {
-        var list = _factory.All().Where(p => p.BuiltinKind == kind && !p.IsInstrument && !p.IsMidiEffect).Select(p => (p.Id, p.DisplayName)).ToList();
-        if (list.Count == 0 || _tracks.FindById(t) is not { } track) return null;
-        int tag = track.Devices.GetPresetTag(Nota.Engine.PresetSurfaceKind.Effect, di);
-        string curId = tag >= 0 ? track.Devices.GetPresetTagInfo(tag)?.Id ?? "" : "";
-        int cur = list.FindIndex(p => p.Id == curId);
-        return new DeviceWindowPresets(list.Select(p => p.DisplayName).ToList(), cur, i =>
-        {
-            if (_tracks.FindById(t) is not { } currentTrack || _mixer is null || _history is null || _samples is null) return;
-            var (id, name) = list[i];
-            bool init = name == "Init";
-            string warn = Nota.Application.Editing.PresetEdit.Apply(currentTrack, _mixer, _history, PresetSurfaceKind.Effect, di, init ? "" : id, init ? "" : name,
-                () => _factory.ApplyInPlace(currentTrack, _history, _samples, id, di));
-            if (warn.Length > 0) StatusMessage?.Invoke(warn);
-            if (TrackExtras(t).TryGetValue(ExtraKey(ChainKind.Effect, di), out var x)) { x.PresetId = warn.Length == 0 ? id : x.PresetId; x.Preset = warn.Length == 0 ? name : x.Preset; }
-            refill();
-            if (_trackId == t) Rebuild();
-            Changed?.Invoke();
-        });
+        if (_tracks.FindById(t) is not { } track) return null;
+        var presets = new DevicePresets(PresetServices, track, PresetSurfaceKind.Effect, di, kind, own: null,
+            () => ExtraFor(t, ChainKind.Effect, di),
+            applied: () =>
+            {
+                refill();
+                if (_trackId == t) Rebuild();
+                Changed?.Invoke();
+            }) { Save = SaveOf(track, PresetSurfaceKind.Effect, di) };
+        return presets.HasField ? presets : null;
     }
 
     // The device's card in the chain while its window is open: 260 × 260, the header with the

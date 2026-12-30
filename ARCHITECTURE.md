@@ -58,7 +58,7 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/c_abi` | Optional `nota_*` C ABI wrapper (`nota_engine`) and its public interop header (`include/nota/nota_engine.h`). |
 | `src/native/nota.engine/vendor` | Vendored third-party sources (see `LICENSES/third-party.md`). |
 | `tests/Nota.SmokeTest` | End-to-end smoke test driven through the C ABI. |
-| `showcase` | `Nota.UI.Showcase.sln`: the gallery app of Nota.UI and its checks. Not part of `Nota.sln`. |
+| `showcase` | `Nota.UI.Showcase.sln`: the gallery app of Nota.UI for the desktop and the web, and its checks. `Nota.UI.EmptyApp` tries the `Nota.UI` package. Not part of `Nota.sln`. |
 | `scripts` | Per-platform build and packaging scripts. |
 
 `Nota.App` composes Application, Presentation, Infrastructure, MCP, Remote and Engine.
@@ -71,7 +71,10 @@ managed Nota project dependencies.
 used outside Nota. Application references `Nota.UI.Core` for its theme rules, and `Nota.App`
 references `Nota.UI`. The classic look, the online theme catalogue and every device-specific
 control stay in `Nota.App`. The library speaks English by itself; Nota gives it its own
-translations through `UiText.Lookup`.
+translations through `UiText.Lookup`. Its value controls derive from `ValueControl`, which reports
+the start and end of a change; the App binds them to parameters, automation and undo
+(`InstrumentControls`, `ParamFields`, `TrackMixKeys`). Its meters take plain levels (`MeterReadings`
+gives them the engine's), and a filter graph reads its spectrum from an `ISpectrumSource`.
 
 ## Architecture rules (AR-*)
 

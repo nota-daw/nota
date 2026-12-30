@@ -43,6 +43,18 @@ internal static class Buttons
             """,
             [Drums(true), new ToggleButton { Content = "Bass" }.Class("chip"), new ToggleButton { Content = "Vocals" }.Class("chip"), new ToggleButton { Content = "Tap" }.Class("pill")],
             [("Rest", Drums().Still()), ("On", Drums(true).Still()), ("Disabled", Drums().Off()), ("Pill", Drums(false, "pill").Still()), ("Pill on", Drums(true, "pill").Still())]);
+
+        static TrackMixKey Key(TrackMixKind kind, bool on = false) => new() { Kind = kind, IsChecked = on };
+        yield return new Example("Track buttons", "TrackMixKey", """
+            <nota:TrackMixKey Kind="Mute" IsChecked="True" />
+            <nota:TrackMixKey Kind="Solo" />
+            <nota:TrackMixKey Kind="Arm" />
+            """,
+            [Key(TrackMixKind.Mute, true), Key(TrackMixKind.Solo), Key(TrackMixKind.Arm)],
+            [("Mute on", Key(TrackMixKind.Mute, true).Still()), ("Solo on", Key(TrackMixKind.Solo, true).Still()), ("Armed", Key(TrackMixKind.Arm, true).Still()),
+             ("Rest", Key(TrackMixKind.Mute).Still()), ("Silenced by a solo", new TrackMixKey { IsTinted = true }.Still()), ("Safe from solos", new TrackMixKey { Kind = TrackMixKind.Solo, IsSafe = true }.Still()),
+             ("Track off", new TrackMixKey { IsChecked = true, IsDim = true }.Still())],
+            "Mute, solo and arm. On is a solid state colour with ink that reads on it.");
     }
 }
 
@@ -58,15 +70,12 @@ internal static class Switches
             s.TakeKeyboard();
             return Kit.Row(6, s, Kit.Text(label, "TextSecondary", 10));
         }
-        static Control Device(Control child) => new Border { Child = child, Padding = new Thickness(12, 10) }
-            .Res(Border.BackgroundProperty, "Brush.DeviceSection").Res(Border.CornerRadiusProperty, "Radius.Group").Res(Border.BoxShadowProperty, "Shadow.Section");
-
         yield return new Example("Switch", "ToggleSwitch", """
             <nota:ToggleSwitch IsShell="True" IsOn="True" />
             <nota:ToggleSwitch IsOn="True" />
             <nota:ToggleSwitch IsShell="True" IsLarge="True" />
             """,
-            [Labelled(Shell(true), "Follow playhead"), Labelled(Shell(false), "Count in"), Device(Labelled(new ToggleSwitch { IsOn = true }, "Sync"))],
+            [Labelled(Shell(true), "Follow playhead"), Labelled(Shell(false), "Count in"), Kit.Device(Labelled(new ToggleSwitch { IsOn = true }, "Sync"))],
             [("Off", Shell(false).Still()), ("On", Shell(true).Still()), ("On, in a device", new ToggleSwitch { IsOn = true }.Still()),
              ("Large", new ToggleSwitch { IsOn = true, IsShell = true, IsLarge = true }.Still()), ("Disabled", Shell(false).Off()), ("Disabled, on", Shell(true).Off())], open: true);
 
@@ -87,6 +96,12 @@ internal static class Switches
             [Common.Segments(["Notes", "Envelopes", "Clip"], 0)],
             [("Rest", Common.Segments(["Pre", "Post"], 0).Still()), ("One cell disabled", Common.Segments(["Pre", "Post", "Off"], 0, 2).Still()), ("Disabled", Common.Segments(["Pre", "Post"], 0).Off())],
             "Exactly one option is picked.");
+
+        static Segments Strip(int picked) => new() { ItemsSource = ["LP", "BP", "HP", "Notch"], SelectedIndex = picked };
+        var dim = Strip(1);
+        dim.IsDim = true;
+        yield return new Example("Segments in a device", "Segments", """<nota:Segments ItemsSource="{Binding Modes}" SelectedIndex="{Binding Mode}" />""",
+            [Kit.Device(Strip(1))], [("Rest", Strip(0).Still()), ("Inactive", dim.Still())], "Two to four choices. More than four belong in a dropdown.");
 
         static CheckBox Check(bool? on, string? label = null) => new() { IsChecked = on, Content = label };
         yield return new Example("Check box", "CheckBox, CheckBox.table-check", """
@@ -124,8 +139,23 @@ internal static class Fields
             [("Empty", new SearchField { Placeholder = "Search sounds", Width = 180 }.Still()), ("Filled", new SearchField { Text = "Warm", Width = 180 }.Still())]);
 
         static NumericUpDown Tempo() => new NumericUpDown { Value = 124, Minimum = 20, Maximum = 999, Increment = 1, Width = 110 }.Class("field");
-        yield return new Example("Number", "NumericUpDown.field", """<NumericUpDown Classes="field" Minimum="20" Maximum="999" Value="124" Width="110" />""",
+        yield return new Example("Number with arrows", "NumericUpDown.field", """<NumericUpDown Classes="field" Minimum="20" Maximum="999" Value="124" Width="110" />""",
             [Tempo()], [("Rest", Tempo().Still()), ("Disabled", Tempo().Off())]);
+
+        yield return new Example("Number", "DragNumber", """
+            <nota:DragNumber Label="Tempo" Minimum="20" Maximum="999" Value="124" Default="120" Step="0.5" StringFormat="0.00 BPM" />
+            """,
+            [new DragNumber { Label = "Tempo", Minimum = 20, Maximum = 999, Value = 124, Default = 120, Step = 0.5, StringFormat = "0.00 BPM", FontSize = 13 },
+             new DragNumber { Label = "Gain", Minimum = -60, Maximum = 6, Value = -6, Default = 0, Step = 0.1, StringFormat = "0.0 dB", FloorText = "−∞ dB", FontSize = 13 }],
+            note: "Drag to change. Double-click the number to type.");
+
+        var picker = new ColourPicker { Colour = Avalonia.Media.Color.Parse("#6A9FD8") };
+        var code = new SelectableTextBlock { FontSize = 11 }.Res(TextBlock.ForegroundProperty, "Brush.TextPrimary");
+        void Name() => code.Text = $"#{picker.Colour.R:X2}{picker.Colour.G:X2}{picker.Colour.B:X2}";
+        picker.PropertyChanged += (_, e) => { if (e.Property == ColourPicker.ColourProperty) Name(); };
+        Name();
+        yield return new Example("Colour picker", "ColourPicker", """<nota:ColourPicker Colour="{Binding TrackColour}" />""",
+            [picker, code], note: "Saturation and brightness on the area, the hue on the strip. Esc takes a drag back.");
     }
 }
 
@@ -162,6 +192,16 @@ internal static class Menus
             [("Rest", Shown(Item("Copy", GlyphKind.Copy, "Ctrl+C"))), ("Hover", Shown(Item("Copy", GlyphKind.Copy, "Ctrl+C").In(":selected"))),
              ("Disabled", Shown(Item("Paste", GlyphKind.Paste, "Ctrl+V").Off())), ("Danger", Shown(Item("Delete", GlyphKind.Trash, "Delete").Class("danger")))],
             "Click the button, or right-click it.", open: true);
+
+        var rows = new TrackMenu();
+        var track = new Button { Content = "Open track menu" };
+        track.Click += (_, _) => rows.Build().Open(track);
+        yield return new Example("Rows in a menu", "MenuParts", Example.Source(nameof(TrackMenu)), [track],
+            [("Header", Shown(MenuParts.Header("Lead vocal", new SolidColorBrush(Color.Parse("#6A9FD8")), "Audio · 3"))),
+             ("Segments", Shown(MenuParts.Segments("Height", [("S", 0), ("L", 1)], 0, (_, _) => { }))),
+             ("Value", Shown(MenuParts.ValueItem("Output", null, "Main"))),
+             ("Switch", Shown(MenuParts.SwitchItem("Freeze", GlyphKind.Freeze, true, () => { })))],
+            "What a menu acts on, a palette, a choice and a switch. The arrow keys reach them too.", inCSharp: true);
 
         yield return new Example("Dialog", "Border, Button", """
             <StackPanel Orientation="Horizontal" Spacing="8">

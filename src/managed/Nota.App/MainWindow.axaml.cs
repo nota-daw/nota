@@ -36,7 +36,7 @@ public partial class MainWindow : Window
 
     // Application ports (resolved from the DI container when the VM attaches).
     private IProjectStore _projects = default!;
-    private IPresetStore _presets = default!;
+    private Nota.Application.Presets.UserPresets _presets = default!;
     private IFactoryPresets _factory = default!;
     private IDrumKits _kits = default!;
     private IRecoveryStore _recovery = default!;
@@ -223,7 +223,7 @@ public partial class MainWindow : Window
         SetUpHistoryTab();
         var versions = App.Services.GetRequiredService<ProjectVersionsBridge>();
         _bindings.Provide(this, () => versions.Target as MainWindow, v => versions.Target = v);   // MCP version tools
-        _presets = App.Services.GetRequiredService<IPresetStore>();
+        _presets = App.Services.GetRequiredService<Nota.Application.Presets.UserPresets>();
         _factory = App.Services.GetRequiredService<IFactoryPresets>();
         _kits = App.Services.GetRequiredService<IDrumKits>();
         EnsureFactoryKits();
@@ -526,7 +526,7 @@ public partial class MainWindow : Window
         Browser.OpenPresetsFolderRequested += OnBrowserOpenPresetsFolder;
         Browser.EditTagsRequested += OnBrowserEditTags;
 
-        _deviceChain = new DeviceChainView(vm.Engine.Tracks, _factory, vm.Engine.Audio, App.Services.GetService<IPluginCatalog>(), _kits, App.Services.GetService<IMosaicPacks>(), vm.Engine.Midi, vm.Engine.Transport, vm.Engine.Mixer, vm.Engine.History, App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), () => _ = vm.Engine.ServicePluginLoads());
+        _deviceChain = new DeviceChainView(vm.Engine.Tracks, _factory, vm.Engine.Audio, App.Services.GetService<IPluginCatalog>(), _kits, App.Services.GetService<IMosaicPacks>(), vm.Engine.Midi, vm.Engine.Transport, vm.Engine.Mixer, vm.Engine.History, App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), () => _ = vm.Engine.ServicePluginLoads()) { UserPresets = _presets };
         _deviceChain.EditBeat = () => Timeline.PlayheadBeats;
         InitMosaic();
         // A pad added / removed / renamed in the Drum Rack card changes the pattern grid's rows.

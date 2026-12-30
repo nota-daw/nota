@@ -24,10 +24,31 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
-- **Nota.UI** (#1557). Nota's colour themes, styles, icons and basic controls are now a library of
-  their own that other Avalonia apps can build on. A new gallery app, **Nota.UI Showcase**, shows the
-  palettes, type, text states, icons and each control in every state, with its code. Nota looks and
-  works as before.
+- **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
+  search, categories and your own presets, in place of the long menu.
+  - A click or **↑** / **↓** loads a preset and the panel stays open, so you can try one after another while
+    the song plays. The computer keyboard then plays notes, not the search. **Back to …** restores the sound you had when you opened it, with your changes.
+  - **Favorites** keeps the presets you star, in every project. **My presets** lists the ones you saved for
+    this device and loads them in place. **Save as…** is in the panel too.
+  - A device with 16 presets or fewer shows a small list without search or categories.
+- **More than 1,300 new factory presets**. Every instrument you can add now has at least 100, except
+  Nota Rhythm, which has its kits.
+  - They cover current electronic music: hard techno rumble and hoover, amapiano log drums, UK garage
+    organ bass, dubstep growls, dub chords, liquid pads, hyperpop leads, lo-fi keys and more.
+  - The audio and MIDI effects have more starting points too, most of all Nota Color, Shifter, Vocoder,
+    Transient and Fusion.
+  - Nota Mosaic has 17 new built-in multisamples, such as prepared piano, harmonium, cello, choir, flute,
+    kalimba, gamelan and vocal chops. Nota makes each one the first time you load a preset that uses it.
+- **Edit cursor** (#1560). Cut and paste in the Arrangement while the song plays: click a lane or a clip
+  during playback to place a second, still line there. Split and Paste use it instead of the moving playhead.
+  - Placing it pauses Follow, so the place stays in view. When it is out of view, its arrow on the ruler
+    brings it back.
+  - It stays after Stop, until the next click on a lane. **Esc** removes it. Without it, edits go to the
+    playhead as before.
+- **Nota.UI** (#1557). Nota's colour themes, styles, icons, knobs, sliders, faders, number boxes,
+  meters, menus, graphs and other shared controls are now a library of their own that other Avalonia apps can build on. A new gallery app, **Nota.UI Showcase**, shows the
+  palettes, type, text states, icons and each control in every state, with its code, on the desktop or in
+  a browser. Nota looks and works as before.
 - **Solo and Mute show what you hear** (#370). In the Arrangement, the Mixer and Session:
   - While something is soloed, **M** is tinted on every track the solo silences. Click a tinted M to clear
     every solo. A track's own mute keeps its solid colour and is not touched.
@@ -166,6 +187,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
   moves it to the left as well as to the right; leftward drags used to leave it in place.
+- **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in
+  the preset panel and copies of a track could get the value from before the change.
 - **Session recording keeps what is already recorded.**
   - Stopping one track's slot again, or stopping a track that records nothing, no longer ends another
     track's take (#1052).

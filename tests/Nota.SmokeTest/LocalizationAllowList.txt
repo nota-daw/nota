@@ -254,9 +254,8 @@ Nota.App/Controls/SynthViz.cs	resonance	# data: device parameter, port and value
 Nota.App/Controls/SynthViz.cs	sustain	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/TwinViews.cs	$"{NotaNum.Pct((float)rt)} parallel"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/UtilityViews.cs	Stereo field	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueBar.cs	Value	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueEntry.cs	Scope	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueText.cs	C D EF G A B	# data: note-letter lookup table for typed pitches, not interface text
+Nota.UI/Controls/ValueEntry.cs	Scope	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.UI/Controls/ValueText.cs	C D EF G A B	# data: note-letter lookup table for typed pitches, not interface text
 Nota.App/Controls/VintageViews.cs	Harmonics	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/VintageViews.cs	Pitch drift	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/VintageViews.cs	Transfer curve	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -2067,7 +2066,6 @@ Nota.App/PreferencesWindow.cs	Return	# data: key name shown on a key cap (the ke
 Nota.App/PreferencesWindow.cs	Shortcuts	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Updates	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Experimental	# data: stable page id (Page.Id); the shown title is translated
-Nota.App/Scripting/ScriptsPanel.cs	Tempo is	# data: JavaScript of the new-script template (code, not interface text)
 Nota.App/SessionView.Mixer.cs	Ext Out 1/2	# data: hardware output name
 Nota.UI/Theme/NotaColourTheme.cs	$"{id}: file declares id '{theme.Id}'"	# data: diagnostics for people writing a theme file
 Nota.UI/Theme/NotaColourTheme.cs	$"{id}: no theme file"	# data: diagnostics for people writing a theme file
@@ -2652,6 +2650,7 @@ Nota.Presentation/PaletteProviders.cs	group folder	# data: search keyword or ali
 Nota.Presentation/PaletteProviders.cs	midi instrument	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Presentation/PaletteProviders.cs	return send bus aux	# data: view / category id or search keyword, not shown
 Nota.Presentation/Preferences/ShortcutConfirmation.cs	Return	# data: a key token (the key's own name), not a sentence
+Nota.Presentation/Scripts/ScriptsModel.cs	Tempo is	# data: JavaScript of the new-script template (code, not interface text)
 Nota.Presentation/ViewModels/BrowserViewModel.cs	Audio Effects	# data: identifier compared in code
 Nota.Presentation/ViewModels/BrowserViewModel.cs	Instruments	# data: identifier compared in code
 Nota.Presentation/ViewModels/BrowserViewModel.cs	MIDI Effects	# data: identifier compared in code
@@ -3235,3 +3234,12 @@ Nota.Application/Remote/RemoteContracts.cs	Tilt ←→	# data: the phone control
 Nota.Application/Remote/RemoteContracts.cs	Tilt ↑↓	# data: the phone controls' names, as the phone shows them
 Nota.Application/Remote/RemoteContracts.cs	XY ←→	# data: the phone controls' names, as the phone shows them
 Nota.Application/Remote/RemoteContracts.cs	XY ↑↓	# data: the phone controls' names, as the phone shows them
+Nota.Application/Scripts/ScriptItem.cs	$"A name is at most {MaxNameLength} characters"	# data: errors of the scripting API, in English like its operations
+Nota.Application/Scripts/ScriptItem.cs	A name is needed	# data: errors of the scripting API, in English like its operations
+Nota.Application/Scripts/ScriptItem.cs	New script	# data: the default name in the scripting API; the app always names its new items
+Nota.Application/Scripts/ToolDeclaration.cs	(User tool)	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Clip index	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Device index	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Milliseconds	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Percent	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Track id	# data: parameter descriptions published to MCP and the Assistant

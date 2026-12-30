@@ -8,7 +8,7 @@ using Nota.Engine;
 
 namespace Nota.App;
 
-internal sealed class InstrumentCardEditing : IEnvParams
+internal sealed class InstrumentCardEditing : IEnvParams, ISpectrumSource
 {
     private readonly DeviceCardContext _context;
     private readonly Track? _track;
@@ -51,6 +51,8 @@ internal sealed class InstrumentCardEditing : IEnvParams
     public bool HasOutputTap => _chain is null && _track is not null;
     public double SampleRate => _context.Audio?.SampleRate ?? 44100.0;
     public int ReadOutput(float[] output) => HasOutputTap && IsAvailable ? _track!.ReadInstrumentOutput(output) : 0;
+    bool ISpectrumSource.CanRead => HasOutputTap;
+    int ISpectrumSource.Read(float[] samples) => ReadOutput(samples);
     public int ReadScope(float[] output) => _chain?.ReadScope(output) ?? (IsAvailable ? _track!.ReadInstrumentScope(output) : 0);
     public int ReadHeldNotes(int[] output) => _chain?.ReadHeldNotes(output) ?? (IsAvailable ? _track!.ReadHeldNotes(output) : 0);
 

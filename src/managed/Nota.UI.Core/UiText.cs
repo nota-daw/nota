@@ -35,6 +35,8 @@ public static class UiText
     {
         using var s = typeof(UiText).Assembly.GetManifestResourceStream("Nota.UI.texts.en.json")
             ?? throw new InvalidOperationException("The library's texts are not embedded.");
-        return JsonSerializer.Deserialize<Dictionary<string, string>>(s)!;
+        // Read as a document: a trimmed app (a web page, a phone) has no serializer that works by reflection.
+        using var json = JsonDocument.Parse(s);
+        return json.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
     }
 }

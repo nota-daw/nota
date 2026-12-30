@@ -15,7 +15,7 @@ using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
-public sealed class FactoryPresetCatalog : IFactoryPresets
+public sealed partial class FactoryPresetCatalog : IFactoryPresets
 {
     // Built-in instrument kinds: Synth 0, Physical 2, Aurora 5, Volt 6, Bass 7.
     // Built-in effect kinds: EQ 0, Compressor 1, Reverb 2, Delay 3, Utility 4.
@@ -717,7 +717,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
                                              ("dcoarse", 0.0667f), ("dlevel", 1f), ("datk", 0.14f), ("dsus", 0.85f), ("drel", 0.3f),
                                              ("veltofm", 0.85f), ("filfreq", 0.7f), ("volume", 0.8f));
 
-        // ---- Nota Grain (kind 10) — granular, 50 presets. Every preset outside Basics brings its
+        // ---- Nota Grain (kind 10) — granular. Every preset outside Basics brings its
         //      own source (GrainSources: rendered once, then loaded with the preset); Basics shape
         //      whatever sample is loaded. Scan Mode 0 Scan · .5 Freeze · 1 Key (C4 reads Position,
         //      an octave moves a third of the file, unpitched); Scan .5 = still (±4×, .625 = 1×);
@@ -788,7 +788,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Grain("Detuned Swarm", "strings",      ("scanmode", 0.5f), ("fine", 0.52f), ("pitchrand", 0.03f), ("grainsize", 0.55f), ("density", 1f), ("spread", 1f), ("panrand", 0.7f), ("attack", 0.6f), ("release", 0.7f), ("volume", 0.75f));
         Grain("Metal Rain",    "chimes",       ("scanmode", 0.5f), ("grainshape", 1f), ("grainsize", 0.1f), ("density", 0.6f), ("spray", 0.7f), ("posrand", 0.7f), ("pitchrand", 0.25f), ("panrand", 1f), ("spread", 1f), ("attack", 0.02f), ("release", 0.6f), ("volume", 1f));
 
-        // ---- Nota Flux (kind 11) — vector-morph synth, 25 presets. Vector (X,Y) blends the
+        // ---- Nota Flux (kind 11) — vector-morph synth. Vector (X,Y) blends the
         //      corners WARM (0,0) · GLASS (1,0) · MOOG (0,1) · GRAIN (1,1); target: 0 Filter,
         //      1/3 Pitch, 2/3 Space, 1 Vector; motrate 0 1/1 · .2 1/2 · .4 1/4 · .6 1/8 ·
         //      .8 1/8T · 1 1/16; env 0 pad → 1 pluck; tune 0.5 = 0 ct. React needs a source
@@ -2100,7 +2100,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("lens", 22, "Waterfall · Vocal Formants",("Graph", 1f), ("Waterfall Speed", 0.5f), ("Spectrum FFT", 0.667f), ("Waterfall Overlap", 0.667f),
                                                ("Waterfall Gain", 0.6667f), ("Waterfall Floor", 0.4f), ("Waterfall Contrast", 0.75f), ("Spectrum Smooth", 0.3f));
 
-        // ---- Compressor (kind 1) — 31 presets, raw units: Thresh −60..0 dB, Ratio 1..20, Attack .1..100 ms,
+        // ---- Compressor (kind 1) — raw units: Thresh −60..0 dB, Ratio 1..20, Attack .1..100 ms,
         //      Release 5..1000 ms, Makeup 0..24 dB, Knee 0..24 dB, Mix 0..100 %, Lookahead 0..10 ms,
         //      Range 0..48 dB (48 = off), SC HP 20..2000 Hz (20 = off), SC LP 200..20000 Hz (20000 = off),
         //      SC Gain ±24 dB, Hold 0..500 ms, SC Q .5..4. Character: Clean 0 / Glue 1 / Punch 2 / Opto 3 /
@@ -2143,9 +2143,9 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("comp", 1, "EDM Pump",          ("Character", 0f), ("Thresh", -30f), ("Ratio", 20f), ("Attack", 0.1f), ("Release", 180f), ("Knee", 0f),  ("SC LP", 200f), ("Hold", 30f));
         Fx("comp", 1, "Gentle Duck",       ("Character", 1f), ("Thresh", -24f), ("Ratio", 3f),  ("Attack", 10f),  ("Release", 250f), ("Knee", 8f),  ("SC LP", 400f), ("Hold", 10f));
         Fx("comp", 1, "Voice-over Duck",   ("Character", 3f), ("Thresh", -30f), ("Ratio", 4f),  ("Attack", 20f),  ("Release", 500f), ("Knee", 10f), ("Detection", 1f), ("Range", 10f), ("SC HP", 150f), ("SC LP", 5000f));
-        Fx("comp", 1, "Bass Under Kick",   ("Character", 2f), ("Thresh", -24f), ("Ratio", 4f),  ("Attack", 1f),   ("Release", 90f),  ("Knee", 3f),  ("SC LP", 150f), ("Hold", 20f), ("Range", 8f));
+        Fx("comp", 1, "Bass Under Kick",   ("Character", 2f), ("Thresh", -24f), ("Ratio", 4f),  ("Attack", 1f),   ("Release", 90f),  ("Knee", 3f),  ("SC LP", 200f), ("Hold", 20f), ("Range", 8f));
 
-        // ---- Reverb (kind 2) — 30 presets, all params normalized 0..1. Algorithm: Hall 0 / Room .333 /
+        // ---- Reverb (kind 2) — all params normalized 0..1. Algorithm: Hall 0 / Room .333 /
         //      Plate .667 / Chamber 1. Decay = ln(RT60 / 0.2) / ln(60) (1.9 s ≈ .55) · Pre-Delay = ms / 200 ·
         //      Low Cut = log(Hz / 20) / log(50) · High Cut = log(Hz / 1000) / log(20) (1 = 20 kHz) ·
         //      Mod Rate = log(Hz / .05) / log(100) · Bass Mono = log(Hz / 30) / log(16.7) (0 = off) ·
@@ -2189,7 +2189,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("reverb", 2, "Send · Plate",   ("Wet Only", 1f), ("Algorithm", 0.667f), ("Decay", 0.47f), ("HF Damp", 0.3f), ("Pre-Delay", 0.08f), ("Diffusion", 0.85f), ("Low Cut", 0.52f), ("Bass Mono", 0.57f), ("Early Refl", 0f), ("Dry/Wet", 1f));
         Fx("reverb", 2, "Send · Room",    ("Wet Only", 1f), ("Algorithm", 0.333f), ("Decay", 0.3f), ("HF Damp", 0.5f), ("Pre-Delay", 0.03f), ("Size", 0.45f), ("Low Cut", 0.46f), ("Bass Mono", 0.49f), ("Dry/Wet", 1f));
 
-        // ---- Delay (kind 3) — 29 presets, all params normalized 0..1. Div: 1/16 0 · 1/8T .143 ·
+        // ---- Delay (kind 3) — all params normalized 0..1. Div: 1/16 0 · 1/8T .143 ·
         //      1/8 .286 · 1/8. .429 · 1/4T .571 · 1/4 .714 · 1/4. .857 · 1/2 1. Time L/R = ms / 2000.
         //      Low Cut = log(Hz / 20) / log(100) · High Cut = log(Hz / 200) / log(100) (1 = off) ·
         //      Bass Mono = log(Hz / 30) / log(16.7) (0 = off) · Wow Rate = log(Hz / .05) / log(160) ·
@@ -3215,6 +3215,8 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Rnd("Frozen Groove",      chance: 1f,   vel: 0.4f, time: 0.25f, skip: 0.2f, seed: 42);
         Rnd("Frozen Arp Shuffle", chance: 0.7f, note: 7, oct: 0.5f, dist: 1, scale: true, seed: 128);
         Rnd("Frozen Melody",      chance: 0.9f, note: 5, dist: 2, scale: true, seed: 311);
+
+        MorePresets();   // specs/160: the rest of the library, one file per device
     }
 
     public IReadOnlyList<FactoryPresetInfo> All()
@@ -3662,6 +3664,8 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         _sectionGroup = group;
         _sectionPending = false;
         string id = group + "/" + name;
+        if (_byId.ContainsKey(id))                                    // the name is the id
+            throw new System.InvalidOperationException($"Factory preset '{id}' is there twice.");
         var map = new Dictionary<string, float>(ps.Length);
         foreach (var (key, value) in ps) map[key] = value;
         var doc = new PresetDocument { DisplayName = name, Type = type, BuiltinKind = kind, NamedParams = map };

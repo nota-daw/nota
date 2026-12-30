@@ -43,6 +43,7 @@ public sealed partial class ArrangementView : UserControl
     // --- coordinate model / shared state ---
     private readonly TimelineViewport _viewport;
     private double _playheadBeats;
+    internal ArrangementEditCursor EditCursor { get; }
     private double _displayPlayheadBeats; // paint/follow only; edits keep using _playheadBeats
     private double _totalBeats = 64;
     private int _beatsPerBar = 4;
@@ -318,6 +319,7 @@ public sealed partial class ArrangementView : UserControl
         _footerRows.Rebuild(1, static _ => DefaultFooterRowHeight);   // the master row, before a project is attached
         EditorGrids.Shared.WhileShown(this, EditorKind.Arrangement, Redraw);
         _fold.Changed += OnFoldChanged;   // the default fold; MainWindow swaps in the shared one (specs/070)
+        EditCursor = new ArrangementEditCursor(this, () => _engine?.Transport.IsPlaying == true, Redraw);
         _ruler = new RulerControl(this) { Height = RulerH };
         _overview = new OverviewControl(this);
         _sectionsLane = new SectionsControl(this);
@@ -733,6 +735,7 @@ public sealed partial class ArrangementView : UserControl
     /// <summary>Clear any temporary follow-playhead extension when loading or starting a project.</summary>
     public void ResetFollowRange()
     {
+        EditCursor.Clear();
         _playheadViewport.ResetExtension();
         _viewport.StartAt(0);
         _displayPlayheadBeats = 0;
@@ -1479,14 +1482,14 @@ public sealed partial class ArrangementView : UserControl
         return true;
     }
 
-    /// <summary>Keyboard paste at the playhead, onto the track the user last clicked
-    /// (<see cref="FocusTrackId"/>) — a multi-track block shifts so its top track lands there.
+    /// <summary>Keyboard paste at the edit cursor, or the playhead without one, onto the track
+    /// the user last clicked (<see cref="FocusTrackId"/>) — a multi-track block shifts so its top track lands there.
     /// With no focused clip track the block lands on its source tracks (a slot copied in the
     /// Session view: on its own track).</summary>
     public bool PasteClipboard()
     {
         if (_engine is not { } engine) return false;
-        double at = Math.Max(0.0, _playheadBeats);
+        double at = EditCursor.At;
         int dest = PasteTargetTrackId();
         if (ClipTransfer.FromSession) return PasteSessionSlot(at, dest);
         if (engine.Tracks.ClipboardBlockCount == 0) return false;
@@ -1512,7 +1515,7 @@ public sealed partial class ArrangementView : UserControl
     }
 
     // The keyboard paste's target: the focused track when it can hold clips, else -1 (source tracks).
-    private int PasteTargetTrackId()
+    internal int PasteTargetTrackId()
         => _tracks.Find(t => t.Id == FocusTrackId) is { IsReturn: false, IsGroup: false } ? FocusTrackId : -1;
 
     // The session clipboard's slot onto the timeline (destTrackId -1 = its own track); a cut
@@ -1832,7 +1835,7 @@ public sealed partial class ArrangementView : UserControl
     }
 
     /// <summary>Esc: cancel an in-progress lane gesture if one is active (no model change),
-    /// otherwise clear any selection (req 1.2.6 / 2.11). Returns true if it did something.</summary>
+    /// otherwise clear any selection and the edit cursor (req 1.2.6 / 2.11). Returns true if it did something.</summary>
     /// <summary>Abort any in-progress lane gesture with no model change (window focus loss).</summary>
     public void CancelActiveGesture() { _lanes.CancelGesture(); _footerLanes.CancelGesture(); CancelSectionsGesture(); CancelMeterDrag(); }
 
@@ -1840,6 +1843,7 @@ public sealed partial class ArrangementView : UserControl
     {
         if (_lanes.CancelGesture() | _footerLanes.CancelGesture() | CancelSectionsGesture() | CancelMeterDrag()) return true;
         bool had = _sel.Count > 0 || SelTrackId > 0 || HasAutoSelection || HasTimeSelection;
+        had |= EditCursor.Clear();
         if (HasAutoSelection) ClearAutoSelection();
         if (HasTimeSelection) ClearTimeSelection();
         if (_sel.Count > 0 || SelTrackId > 0) Select(-1, -1);
@@ -1847,11 +1851,7 @@ public sealed partial class ArrangementView : UserControl
     }
 
     // --- general time-range selection (req 1.2 / 1.2.3 / 5.3 / 4.1-range) -------
-    private int RowOfTrack(int trackId)
-    {
-        for (int r = 0; r < _tracks.Count; r++) if (_tracks[r].Id == trackId) return r;
-        return -1;
-    }
+    internal int RowOfTrack(int trackId) => _tracks.FindIndex(t => t.Id == trackId);
 
     /// <summary>Sets (live, during a drag) the time-range selection over [a,b] beats and the
     /// visual rows spanned. Clears any clip selection — the two are mutually exclusive.</summary>
@@ -2070,15 +2070,14 @@ public sealed partial class ArrangementView : UserControl
         Redraw();
     }
 
-    /// <summary>Cmd+E: split every selected clip that spans the playhead, at the playhead
-    /// (req 5.1). Returns false when nothing was actually split.</summary>
+    /// <summary>Cmd+E: split every selected clip that spans the edit cursor, or the playhead
+    /// without one, there (req 5.1). Returns false when nothing was actually split.</summary>
     public bool SplitSelectedAtPlayhead()
     {
         if (_engine is null || _sel.Count == 0) return false;
-        double at = Math.Max(0, _playheadBeats);
-        // One undo step; on a linked group the other tracks are cut at the playhead too, whatever
+        // One undo step; on a linked group the other tracks are cut there too, whatever
         // clip they have there (specs/076).
-        bool any = SplitLinkedAt(_sel.ToList(), at);
+        bool any = SplitLinkedAt(_sel.ToList(), EditCursor.At);
         if (any) { Select(-1, -1); Refresh(); ClipsSplit?.Invoke(); }
         return any;
     }
@@ -2472,7 +2471,7 @@ public sealed partial class ArrangementView : UserControl
         // Record-arm applies to instrument (MIDI capture) + audio (input capture) tracks;
         // return and group tracks have no input, so they get no arm chip.
         if (!t.IsReturn && !t.IsGroup)
-            btnRow.Children.Add(ArmToggle(t.Armed, (v, mods) =>
+            btnRow.Children.Add(TrackMixKeys.Arm(TrackMixLook.Header, t.Armed, (v, mods) =>
             {
                 t.Armed = v;
                 if (_engine is { } engine) TrackArming.Set(engine.Tracks, engine.Recorder, t.Id, v, mods);
@@ -3775,7 +3774,7 @@ public sealed partial class ArrangementView : UserControl
 
     private static IBrush Alpha(Color c, double a) => new SolidColorBrush(Color.FromArgb((byte)(a * 255), c.R, c.G, c.B));
 
-    private double BeatToX(double beat) => TempoAxis ? SecondsToX(TempoSeconds(beat)) : (beat - _viewport.ScrollBeats) * _viewport.PixelsPerBeat;
+    internal double BeatToX(double beat) => TempoAxis ? SecondsToX(TempoSeconds(beat)) : (beat - _viewport.ScrollBeats) * _viewport.PixelsPerBeat;
 
     /// <summary>The vertical grid over a lane-wide canvas: one line per snap position at the
     /// drawn step (SnapGrid.GridLines, the same set Snap() lands on), weighted phrase › bar ›
