@@ -15,15 +15,15 @@ PatchModel holds the patch and decides. PatchEditor draws it, in 306 lines inste
 
 ## Results
 
-Run on Windows on 2026-12-29.
+Run on Windows on 2026-12-30, with develop at 2162f95e merged in.
 
 | Check | Result |
 |---|---|
-| `--scripts-panel` on a real window, 6 new checks of the Patch editor | 25 passed |
+| `--scripts-panel` on a real window, 6 new checks of the Patch editor | 26 passed |
 | `--external-refresh` | 46 passed |
 | `--device-patch` | 37 passed |
-| `--scripting` | 612 passed. The time limit for 20 beat listeners failed in both runs, as it does in package 066 without these changes |
-| Unit tests, 6 new | 847 passed |
+| `--scripting` | 622 passed. In two earlier runs the time limit for 20 beat listeners failed, as it does now and then without these changes |
+| Unit tests, 6 new | 858 passed |
 | Architecture baseline | 896 → 895 entries, none added. Package 067 closed the other 114 entries of this package |
 
 Dragging a box from the browser with a pointer was not checked. The full smoke test was not run locally.
