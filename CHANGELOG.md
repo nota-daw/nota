@@ -22,6 +22,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+## [0.65.1] — 2026-12-31
+
 ### Added
 
 - **CLAP, LV2 and VST2 plug-ins in Downloads** (#1588). Settings → Downloads → Plug-ins lists plug-ins of
@@ -158,6 +160,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   with the lane while other lanes, devices and returns change, and after a save and reopen;
   `list_automation` shows it. A call that names no lane, or two different ones, is refused and
   changes nothing.
+- In Nota Remote, open CC > Articulations to switch between tracks with loaded maps and assign or clear techniques on selected MIDI notes.
+- Nota Remote now has named MIDI CC sliders with independent channels and a layout saved on the phone (#1158).
 
 ### Changed
 
@@ -180,6 +184,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   `laneId`. `laneIndex` still works in this release and is then removed.
 - **Projects are saved in format 41**, for the lane ids and the send lanes below (#636) and for
   deactivated tracks (#545). Older versions of Nota can't open them.
+- **A session audio take follows the same timing rules as a MIDI slot's launch** (#1440). With a
+  launch quantum set, pressing record waits for the next quantum boundary — the slot shows its
+  recording wait while it does — and a take that auto-stops at its Fixed length relaunches at once
+  to loop, instead of waiting up to a quantum for its boundary.
 
 ### Changed
 
@@ -356,6 +364,27 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **A send envelope stays with its return** (#636). It names the return itself, not its place in
   the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
   to the same return. Envelopes in older projects are matched to their returns when opened.
+- The mouse wheel now scrolls an open drop-down list. Avalonia 12 sends the wheel of a
+  pop-up to the window's overlay instead of the list, so long lists — the interface font
+  picker, for one — could only be moved with their scrollbar.
+- **A session take with a Fixed length of a loop's length or more stops after one loop** (#1439).
+  The audio lane's elapsed was measured against the wrapped playhead, so every loop wrap reset it
+  and the take never reached its length; it is measured by the recorder's own captured frames now,
+  which grow monotonically.
+- **A tempo change mid-take no longer moves a fixed-length session take's stop** (#1439). The
+  elapsed beats of a session audio lane were converted from frames at the current tempo only, so a
+  tempo change during the take stretched the clock; the captured frames are now converted through
+  the tempo map, like the arrangement clock.
+- **A looped fixed-length session take stops at its length with a tempo map** (#1441). The
+  elapsed beats were converted through the map as one straight run past the loop end — time the
+  looping transport never plays — so the stop waited for a slower section that never sounded; the
+  elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A take
+  starting before the loop counts its initial stretch on the straight map, and a loop enabled with
+  the playhead already past its end (#981, playing on) never shortens the take. A seek past the
+  loop end during the take keeps the beats counted before it: the count never drops when the
+  transport plays on. A slot
+  that joins a take mid-way also counts its fixed length from its own start on the map, not from
+  the first lane's start.
 
 ## [0.64.1] — 2026-12-24
 
@@ -492,8 +521,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   fold the velocity, expression and controller lanes into a thin handle so the notes take
   the room; click the handle or drag it up to bring the lanes back. The folded state is
   remembered across restarts (#1231).
-- In Nota Remote, open CC > Articulations to switch between tracks with loaded maps and assign or clear techniques on selected MIDI notes.
-- Nota Remote now has named MIDI CC sliders with independent channels and a layout saved on the phone (#1158).
 - **Arrangement audio clip stretch**: Alt/Option-drag either edge of an audio clip to
   time-stretch it faster or slower while preserving pitch and keeping the opposite edge
   fixed (#1222).
@@ -519,10 +546,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
-- **A session audio take follows the same timing rules as a MIDI slot's launch** (#1440). With a
-  launch quantum set, pressing record waits for the next quantum boundary — the slot shows its
-  recording wait while it does — and a take that auto-stops at its Fixed length relaunches at once
-  to loop, instead of waiting up to a quantum for its boundary.
 - **New launch screens drawn in thin lines**: every release now opens with a bundle of fine
   lines on a soft gradient, in the style of the wave in the About window. There are eight kinds,
   from a twisting ribbon to a filter sweep, and the version picks one with its shape and colours.
@@ -626,9 +649,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Envelope points of a trimmed clip sit over the sound they change** (#1456). In the clip editor
   the envelope was spread over the whole sample, so on a trimmed audio clip the points stood
   beside what they changed. On a looped clip they now lie over one pass, as they play.
-- The mouse wheel now scrolls an open drop-down list. Avalonia 12 sends the wheel of a
-  pop-up to the window's overlay instead of the list, so long lists — the interface font
-  picker, for one — could only be moved with their scrollbar.
 - Dragging BPM in the transport no longer stutters in a project with warped clips: they
   re-stretch in the background and keep playing meanwhile (#1428).
 - With Tempo automation and a loop on, the playhead no longer runs at the wrong speed from
@@ -637,24 +657,6 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   opened a stock number box that cut its text off.
 - Text and number fields across the app share one Nota look: dialogs, inspectors, rack
   names, clip properties, script forms and presets had stock ones left (#1429).
-- **A session take with a Fixed length of a loop's length or more stops after one loop** (#1439).
-  The audio lane's elapsed was measured against the wrapped playhead, so every loop wrap reset it
-  and the take never reached its length; it is measured by the recorder's own captured frames now,
-  which grow monotonically.
-- **A tempo change mid-take no longer moves a fixed-length session take's stop** (#1439). The
-  elapsed beats of a session audio lane were converted from frames at the current tempo only, so a
-  tempo change during the take stretched the clock; the captured frames are now converted through
-  the tempo map, like the arrangement clock.
-- **A looped fixed-length session take stops at its length with a tempo map** (#1441). The
-  elapsed beats were converted through the map as one straight run past the loop end — time the
-  looping transport never plays — so the stop waited for a slower section that never sounded; the
-  elapsed time now folds back into the loop at every pass, counting the loop's own tempo. A take
-  starting before the loop counts its initial stretch on the straight map, and a loop enabled with
-  the playhead already past its end (#981, playing on) never shortens the take. A seek past the
-  loop end during the take keeps the beats counted before it: the count never drops when the
-  transport plays on. A slot
-  that joins a take mid-way also counts its fixed length from its own start on the map, not from
-  the first lane's start.
 - **Beat lines stay readable on the selected track** in Arrangement: the selection tint no longer
   hides them (#1396).
 - **Overview, Sections, Time signature, the ruler and the scrollbar stay in line with the tracks**
