@@ -616,6 +616,16 @@ internal static partial class DesignTokenCheck
             .Select(kv => $"{kv.Key} {kv.Value} → {counts.GetValueOrDefault(kv.Key)}").ToArray();
         yield return (slack.Length == 0,
             slack.Length == 0 ? "icon allow-list counts are tight" : $"icon allow-list above today's count (lower it): {string.Join(", ", slack.Take(8))}");
+        // The OS marks stand side by side in Downloads: one drawn on another grid shows up smaller.
+        var glyphs = File.ReadAllText(Path.Combine(root, "src/managed/Nota.UI/Controls/Glyph.cs"));
+        var off = new[] { "Apple", "Windows", "Linux" }.Where(kind =>
+        {
+            var path = Regex.Match(glyphs, $@"\[GlyphKind\.{kind}\] = \(null, ""(?:F1 )?([^""]+)""").Groups[1].Value;
+            var at = Regex.Matches(path, @"\d+(?:\.\d+)?")
+                .Select(m => double.Parse(m.Value, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            return at.Length == 0 || at.Min() is < 2.5 or > 5 || at.Max() is < 19 or > 21.5;
+        }).ToArray();
+        yield return (off.Length == 0, off.Length == 0 ? "the OS marks fill the 24-unit grid alike" : $"OS marks off the 24-unit grid: {string.Join(", ", off)}");
         yield return (true, $"icon allow-list: {allowed.Values.Sum()} sites in {allowed.Count} files (ratchet: may only shrink)");
     }
 

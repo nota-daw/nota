@@ -1758,11 +1758,11 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Plug-in visibility** in Settings. Enable or disable installed variants by name,
   vendor, format and type. Rank formats and review duplicate deactivations before
   applying them. Saved projects retain access to every installed variant.
-- **Downloads** (Settings → Downloads, formerly Get Plug-ins) — open-source VST3 plugins
+- **Downloads** (Settings → Downloads, formerly Get Plug-ins) — open-source VST3, CLAP, LV2 and VST2 plugins
   from the [Nota plugin registry](https://github.com/nota-daw/nota-plugins-registry)
   (Surge XT, Dexed, Dragonfly Reverb, CHOW Tape Model, Stochas …), installed, updated and
   removed with a click (checksum-verified; archives only, installers never run). Instant
-  search and filters with counts, macOS / Windows / Linux icons per plugin (hover for the
+  search, filters by kind and by format with counts, macOS / Windows / Linux icons per plugin (hover for the
   supported processors), download sizes, and plugins this computer can't install listed
   last with the reason. A progress bar with **Cancel** stays at the bottom of Settings while
   an install runs. A project that needs a missing registry plugin offers to install it and

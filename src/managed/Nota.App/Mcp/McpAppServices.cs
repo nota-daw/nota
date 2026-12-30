@@ -224,15 +224,15 @@ public sealed class ControllerAccess(Nota.App.Controllers.ControllerService svc,
     }
 }
 
-/// <summary>Rescans Nota's store plug-in folder for the store tools (specs/143 FR-022), as Settings →
-/// Downloads does after an install: only that folder, then the browser lists refresh.</summary>
+/// <summary>Rescans Nota's store plug-in folders for the store tools (specs/143 FR-022), as Settings →
+/// Downloads does after an install: only the folders of the changed formats, then the browser lists refresh.</summary>
 public sealed class StoreFolderRescan(IPluginStore store) : IPluginRescan
 {
-    public Task<bool> RescanStoreFolderAsync() => Dispatcher.UIThread.InvokeAsync(async () =>
+    public Task<bool> RescanStoreFoldersAsync(IReadOnlyCollection<string> formats) => Dispatcher.UIThread.InvokeAsync(async () =>
     {
         if ((Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
             ?.MainWindow?.DataContext is not Nota.Presentation.MainWindowViewModel vm)
             return false;
-        return await PluginScan.RescanAsync(vm, onlyDir: store.PluginsDir) is not null;
+        return await PluginScan.RescanStoreAsync(vm, store, formats) is not null;
     });
 }

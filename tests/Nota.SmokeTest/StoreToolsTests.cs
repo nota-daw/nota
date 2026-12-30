@@ -24,6 +24,9 @@ internal static class StoreToolsTests
         [
             new("free-synth", "Free Synth", "Dev A", "An open-source synth.", "instrument", "GPL-3.0-only", "https://example.org/free-synth",
                 null, ["synth"], ["Free Synth"], "1.2.0", new("windows-x64", "https://example.org/a.zip", new string('a', 64), 1000, "zip", null, ["Free Synth.vst3"])),
+            new("free-clap", "Free Clap", "Dev A", "An open-source effect.", "effect", "MIT", "https://example.org/free-clap",
+                null, [], ["Free Clap"], "1.0.0", new("windows-x64", "https://example.org/c.zip", new string('c', 64), 500, "zip", null, ["free.clap"]))
+                { Format = "CLAP", ProvidesIds = ["org.example.free"] },
             new("mac-only", "Mac Only", "Dev B", "No Windows build.", "effect", "MIT", "https://example.org/mac-only", null, [], ["Mac Only"], "1.0.0", null),
         ];
         public bool IndexMoved;
@@ -35,7 +38,7 @@ internal static class StoreToolsTests
         public Task InstallAsync(StorePlugin plugin, IProgress<StoreProgress>? progress = null, CancellationToken ct = default)
         {
             Have.RemoveAll(h => h.Id == plugin.Id);
-            Have.Add(new(plugin.Id, plugin.Version, "windows-x64", plugin.Asset!.Sha256, plugin.Asset.Bundles, DateTimeOffset.UtcNow));
+            Have.Add(new(plugin.Id, plugin.Version, "windows-x64", plugin.Asset!.Sha256, plugin.Asset.Bundles, DateTimeOffset.UtcNow) { Format = plugin.Format });
             return Task.CompletedTask;
         }
         public void Uninstall(string id) => Have.RemoveAll(h => h.Id == id);
@@ -77,9 +80,13 @@ internal static class StoreToolsTests
     private sealed class FakeRescan(FakeCatalog catalog) : IPluginRescan
     {
         public int Scans;
-        public Task<bool> RescanStoreFolderAsync()
+        public string Last = "";
+        public Task<bool> RescanStoreFoldersAsync(IReadOnlyCollection<string> formats)
         {
             Scans++;
+            Last = string.Join(",", formats);
+            if (formats.Contains("CLAP"))
+                catalog.Entries.Add(new(1, "CLAP:org.example.free", "Free (renamed)", "CLAP", "Dev A", "Effect", false));
             if (catalog.Entries.Count == 0)
                 catalog.Entries.Add(new(0, "VST3-Free Synth-11111111-22222222", "Free Synth", "VST3", "Dev A", "Instrument", true));
             return Task.FromResult(true);
@@ -146,9 +153,9 @@ internal static class StoreToolsTests
 
         var all = new Approve(i => i);
         var listed = Tools(all).ListStoreItems("plugins").GetAwaiter().GetResult();
-        yield return (listed.Length == 2 && listed.Single(p => p.Id == "free-synth") is { PlatformBuild: true, Installed: null, Developer: "Dev A", License: "GPL-3.0-only", Size: 1000 }
+        yield return (listed.Length == 3 && listed.Single(p => p.Id == "free-clap").Format == "CLAP" && listed.Single(p => p.Id == "free-synth") is { PlatformBuild: true, Installed: null, Developer: "Dev A", License: "GPL-3.0-only", Size: 1000, Format: "VST3" }
             && listed.Single(p => p.Id == "mac-only").PlatformBuild == false,
-            "list_downloads (stores): plug-ins with developer, licence, size and whether there is a build for this computer");
+            "list_downloads (stores): plug-ins with developer, licence, format, size and whether there is a build for this computer");
         var packList = Tools(all).ListStoreItems("packs", query: "drum").GetAwaiter().GetResult();
         yield return (packList.Single() is { Id: "drum-kit", Credit: "Drum Kit by Author C", Kind: "one-shots" },
             "list_downloads (stores): packs, filtered, with the credit line the licence asks for");
@@ -167,6 +174,13 @@ internal static class StoreToolsTests
             && mixed.Single(o => o.Id == "big-synth") is { Outcome: "failed", Reason: StoreTools.NotInStore, VendorUrl: "https://vendor.example/big-synth" }
             && mixed.Single(o => o.Id == "no-such") is { Outcome: "failed", VendorUrl: null },
             "install_downloads (stores): no build, or not in Nota's store, is refused; a plug-in skill's vendor link comes back");
+
+        var clap = Tools(new Approve(i => i)).InstallStoreItems("plugins", ["free-clap"]).GetAwaiter().GetResult();
+        yield return (clap.Single() is { Outcome: "installed" } c && c.PluginIds!.SequenceEqual(["CLAP:org.example.free"]) && rescan.Last == "CLAP",
+            "install_downloads (stores): a CLAP plug-in rescans its own folder and answers its catalog id, whatever its name");
+        Tools(new Approve(i => i)).RemoveStoreItems("plugins", ["free-clap"]).GetAwaiter().GetResult();
+        yield return (plugins.Have.All(h => h.Id != "free-clap") && rescan.Last == "CLAP", "remove_downloads (stores): …and so does its removal");
+        rescan.Scans = 1;
 
         // A file error is that item's outcome; the next approved item still installs.
         packs.List.Add(packs.List[0] with { Id = "loop-kit", Name = "Loop Kit" });

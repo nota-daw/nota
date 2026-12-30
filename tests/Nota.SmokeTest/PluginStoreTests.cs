@@ -39,7 +39,10 @@ internal static class PluginStoreTests
             "a catalog id splits into format and name");
         yield return (RegistryIndex.ParseIdentifier("VST3-GATE-12-ff00-1234") == ("VST3", "GATE-12"),
             "…keeping dashes inside the plugin name");
-        yield return (RegistryIndex.ParseIdentifier("nonsense") is null, "…and rejects anything else");
+        yield return (RegistryIndex.ParseIdentifier("CLAP:org.example.a-b-c") == ("CLAP", "org.example.a-b-c")
+                      && RegistryIndex.ParseIdentifier("LV2:urn:example:synth-1-2") == ("LV2", "urn:example:synth-1-2"),
+            "a CLAP or LV2 catalog id splits into format and the plugin's own id, dashes and colons kept");
+        yield return (RegistryIndex.ParseIdentifier("nonsense") is null && RegistryIndex.ParseIdentifier("CLAP:") is null, "…and rejects anything else");
 
         // ---- index parsing ----------------------------------------------------------------
         var sample = IndexJson(Plugin("dual", "Dual", "effect", "1.0",
@@ -57,6 +60,8 @@ internal static class PluginStoreTests
             "a plugin without a build for this platform stays listed, with no asset");
         var broken = sample.Replace("\"plugins\": [", "\"plugins\": [{\"id\": \"half\"},");
         yield return (RegistryIndex.Parse(broken, ["linux-x64"]).Count == 1, "a malformed entry is skipped, not fatal");
+        var future = sample.Replace("\"format\":\"VST3\"", "\"format\":\"VST9\"");
+        yield return (future != sample && RegistryIndex.Parse(future, ["linux-x64"]).Count == 0, "an entry in a format this build doesn't know is skipped");
         bool refused = false;
         try { RegistryIndex.Parse(sample.Replace("\"schema\": 1", "\"schema\": 99"), ["linux-x64"]); }
         catch (PluginStoreException) { refused = true; }
@@ -67,6 +72,7 @@ internal static class PluginStoreTests
         try
         {
             foreach (var r in InstallFlow(tmp)) yield return r;
+            foreach (var r in FormatFlow(Path.Combine(tmp, "formats"))) yield return r;
         }
         finally
         {
@@ -190,6 +196,158 @@ internal static class PluginStoreTests
         foreach (var r in CacheFollowsSource(tmp, plat)) yield return r;
     }
 
+    /// <summary>The four formats side by side (specs/161): each installs, updates and leaves in its own
+    /// folder; records from a VST3-only Nota still count; missing plugins match within one format.</summary>
+    private static IEnumerable<(bool Ok, string Label)> FormatFlow(string tmp)
+    {
+        const string plat = "test-platform";
+        Directory.CreateDirectory(tmp);
+        var zip = Path.Combine(tmp, "all.zip");
+        using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+        {
+            Entry(z, "Multi.vst3/Contents/info.txt", "vst3");
+            Entry(z, "Multi.clap", "clap");
+            Entry(z, "multi.lv2/manifest.ttl", "lv2");
+            Entry(z, "multi.lv2/multi.dll", "a library, not a VST2 plugin");
+            Entry(z, "Multi.dll", "vst2");
+        }
+        (string Format, string Bundle, string File, string? Id)[] formats =
+        [
+            ("VST3", "Multi.vst3", "Multi.vst3/Contents/info.txt", null),
+            ("CLAP", "Multi.clap", "Multi.clap", "org.example.multi"),
+            ("LV2", "multi.lv2", "multi.lv2/manifest.ttl", "urn:example:multi"),
+            ("VST2", "Multi.dll", "Multi.dll", null),
+        ];
+        var index = Path.Combine(tmp, "index-2.json");
+        void WriteIndex(string version, string movedTo = "CLAP") => File.WriteAllText(index, IndexJson(
+        [
+            .. formats.Select(f => Plugin("multi-" + f.Format.ToLowerInvariant(), "Multi", "effect", version,
+                [(plat, zip, Sha(zip), new FileInfo(zip).Length, null, [f.Bundle], null)], null, f.Format, f.Id)),
+            Plugin("moved", "Moved", "effect", version, [(plat, zip, Sha(zip), new FileInfo(zip).Length, null,
+                [formats.Single(f => f.Format == movedTo).Bundle], null)], null, movedTo, "org.example.moved"),
+            Plugin("mislabelled", "Mislabelled", "effect", version, [(plat, zip, Sha(zip), new FileInfo(zip).Length, null, ["Multi.dll"], null)], null, "CLAP", "org.example.wrong"),
+        ]).Replace("\"schema\": 1", "\"schema\": 2"));
+        WriteIndex("1.0");
+
+        var root = Path.Combine(tmp, "store");
+        // What Nota 0.64 left behind: a VST3 folder and a record that names no format.
+        var old = Path.Combine(root, "VST3", "old-synth", "Old Synth.vst3");
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(root, "installed.json"), """
+            { "plugins": [ { "id": "old-synth", "version": "0.9", "platform": "test-platform", "sha256": "00",
+              "bundles": ["Old Synth.vst3"], "installedAt": "2026-01-01T00:00:00+00:00" } ] }
+            """);
+        var store = new PluginStore(root, index, [plat]);
+        yield return (store.Installed.Single() is { Id: "old-synth", Format: "VST3", Version: "0.9" } && Directory.Exists(old),
+            "a plugin installed by a VST3-only Nota is still installed, where it was");
+
+        StorePlugin P(string id) => store.FetchAsync().GetAwaiter().GetResult().Single(p => p.Id == id);
+        string At(string format, string id, string file) => Path.Combine(root, format, id, file);
+        foreach (var f in formats)
+        {
+            var id = "multi-" + f.Format.ToLowerInvariant();
+            WriteIndex("1.0");
+            var p = P(id);
+            store.InstallAsync(p).GetAwaiter().GetResult();
+            bool placed = p.Format == f.Format && File.Exists(At(f.Format, id, f.File))
+                && formats.Where(o => o.Format != f.Format).All(o => !Directory.Exists(Path.Combine(root, o.Format, id)));
+            bool kept = new PluginStore(root, index, [plat]).Installed.Any(i => i.Id == id && i.Format == f.Format);
+            yield return (placed && kept, $"{f.Format}: installs into its own format folder and is remembered there");
+            WriteIndex("1.1");
+            File.WriteAllText(At(f.Format, id, "leftover.txt"), "from 1.0");
+            store.InstallAsync(P(id)).GetAwaiter().GetResult();
+            yield return (store.Installed.Single(i => i.Id == id).Version == "1.1" && File.Exists(At(f.Format, id, f.File))
+                          && !File.Exists(At(f.Format, id, "leftover.txt")),
+                $"{f.Format}: an update replaces the whole folder");
+        }
+
+        yield return (store.FindProvider("CLAP:org.example.multi")?.Id == "multi-clap" && store.FindProvider("LV2:urn:example:multi")?.Id == "multi-lv2",
+            "missing CLAP and LV2 plugins are found by their id");
+        yield return (store.FindProvider("VST2-multi-1a-2b")?.Id == "multi-vst2" && store.FindProvider("VST3-Multi-1a-2b")?.Id == "multi-vst3",
+            "missing VST2 and VST3 plugins are found by name, each in its own format");
+        yield return (store.FindProvider("CLAP:Multi") is null && store.FindProvider("LV2:org.example.multi") is null
+                      && store.FindProvider("VST3-Moved-1a-2b") is null && store.FindProvider("AudioUnit-Multi-1a-2b") is null,
+            "…never by a CLAP or LV2 name, nor from another format");
+
+        yield return (Throws(() => store.InstallAsync(P("mislabelled")).GetAwaiter().GetResult())
+                      && !Directory.Exists(Path.Combine(root, "CLAP", "mislabelled")) && store.Installed.All(i => i.Id != "mislabelled"),
+            "a file of another format than the entry's is refused, nothing installed");
+
+        WriteIndex("1.0", movedTo: "CLAP");
+        store.InstallAsync(P("moved")).GetAwaiter().GetResult();
+        WriteIndex("2.0", movedTo: "LV2");
+        store.InstallAsync(P("moved")).GetAwaiter().GetResult();
+        yield return (store.Installed.Single(i => i.Id == "moved") is { Format: "LV2", Version: "2.0" }
+                      && File.Exists(At("LV2", "moved", "multi.lv2/manifest.ttl")) && !Directory.Exists(Path.Combine(root, "CLAP", "moved")),
+            "a plugin that changed format leaves no copy in the old format's folder");
+
+        // A change of format that can't finish leaves the installed copy, and only it.
+        bool Kept() => store.Installed.Single(i => i.Id == "moved") is { Format: "LV2", Version: "2.0" }
+            && new PluginStore(root, index, [plat]).Installed.Single(i => i.Id == "moved") is { Format: "LV2", Version: "2.0" }
+            && File.Exists(At("LV2", "moved", "multi.lv2/manifest.ttl")) && File.Exists(At("LV2", "moved", "multi.lv2/multi.dll"))
+            && !Directory.Exists(Path.Combine(root, "CLAP", "moved")) && !Directory.Exists(Path.Combine(root, ".replaced-moved"));
+        WriteIndex("3.0", movedTo: "CLAP");
+        var broken = P("moved");
+        broken = broken with { Asset = broken.Asset! with { Bundles = ["Missing.clap"] } };
+        yield return (Throws(() => store.InstallAsync(broken).GetAwaiter().GetResult()) && Kept(),
+            "a change of format whose download lacks the plugin puts the old copy back");
+        var record = Path.Combine(root, "installed.json");
+        File.Move(record, record + ".kept");
+        Directory.CreateDirectory(Path.Combine(record, "in-the-way"));
+        bool unsaved = false;
+        try { store.InstallAsync(P("moved")).GetAwaiter().GetResult(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or StoreException) { unsaved = true; }
+        Directory.Delete(record, recursive: true);
+        File.Move(record + ".kept", record);
+        yield return (unsaved && Kept(), "a change of format that can't be recorded is undone");
+        if (OperatingSystem.IsWindows())
+        {
+            bool refused;
+            using (File.Open(At("LV2", "moved", "multi.lv2/multi.dll"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                refused = Throws(() => store.InstallAsync(P("moved")).GetAwaiter().GetResult()) && Kept();
+            yield return (refused, "a change of format while the old copy is in use is refused, with no second copy left");
+        }
+        store.InstallAsync(P("moved")).GetAwaiter().GetResult();
+        yield return (store.Installed.Single(i => i.Id == "moved") is { Format: "CLAP", Version: "3.0" }
+                      && File.Exists(At("CLAP", "moved", "Multi.clap")) && !Directory.Exists(Path.Combine(root, "LV2", "moved"))
+                      && !Directory.Exists(Path.Combine(root, ".replaced-moved")),
+            "…and goes through once nothing is in the way");
+
+        // Nota quit in the middle of a change of format from CLAP to LV2, at each step of it.
+        string swap = Path.Combine(root, ".replaced-moved"), clap = Path.Combine(root, "CLAP", "moved"), lv2 = Path.Combine(root, "LV2", "moved");
+        void Unfinished(bool newCopy)
+        {
+            Directory.CreateDirectory(swap);
+            File.WriteAllText(Path.Combine(swap, "new-format"), "LV2");
+            if (!newCopy) return;
+            Directory.CreateDirectory(lv2);
+            File.WriteAllText(Path.Combine(lv2, "new.txt"), "placed, not recorded");
+        }
+        bool OnlyClap() => new PluginStore(root, index, [plat]).Installed.Any(i => i.Id == "moved" && i.Format == "CLAP")
+            && File.Exists(At("CLAP", "moved", "Multi.clap")) && !Directory.Exists(lv2) && !Directory.Exists(swap);
+        Unfinished(newCopy: true);
+        Directory.Move(clap, Path.Combine(swap, "old"));
+        yield return (OnlyClap(), "a change of format cut short by quitting is undone at the next start");
+        Unfinished(newCopy: true);
+        yield return (OnlyClap(), "…also when quitting cut the undoing short, with the old copy already back");
+        Directory.CreateDirectory(Path.Combine(swap, "old"));
+        File.WriteAllText(Path.Combine(swap, "new-format"), "CLAP");
+        yield return (OnlyClap(), "…and one that was recorded only loses its replaced copy");
+        if (OperatingSystem.IsWindows())
+        {
+            Unfinished(newCopy: true);
+            bool waits;
+            using (File.Open(Path.Combine(lv2, "new.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                waits = !OnlyClap() && Directory.Exists(swap) && Throws(() => store.Uninstall("moved")) && store.Installed.Any(i => i.Id == "moved");
+            yield return (waits && OnlyClap(), "an extra copy in use is remembered, blocks removal, and goes at a later start");
+        }
+        Unfinished(newCopy: true);   // left for the removal below
+
+        foreach (var i in store.Installed) store.Uninstall(i.Id);
+        yield return (store.Installed.Count == 0 && PluginStoreFormats.All.All(f => !Directory.EnumerateFileSystemEntries(Path.Combine(root, f)).Any()),
+            "uninstall empties every format's folder, the old record's included");
+    }
+
     /// <summary>The cached index belongs to the source that fetched it (#1015): one store folder
     /// switched to another registry lists that registry's entries, or none at all, never the
     /// previous one's, and a source Nota comes back to keeps its own cached copy.</summary>
@@ -243,10 +401,10 @@ internal static class PluginStoreTests
             catch (StoreException e) { err = e.Message; }
             yield return (err is null, $"{id} {p.Version} ({p.Asset.Platform}, {p.Asset.Archive}{(p.Asset.Inner is null ? "" : " → pkg")}) installs in {sw.Elapsed.TotalSeconds:0.0} s {err}");
             if (err is not null || !File.Exists(worker)) continue;
-            foreach (var bundle in Directory.GetFileSystemEntries(Path.Combine(store.PluginsDir, id)))
+            foreach (var bundle in Directory.GetFileSystemEntries(Path.Combine(store.PluginsDirFor(p.Format)!, id)))
             {
                 var psi = new System.Diagnostics.ProcessStartInfo(worker) { RedirectStandardOutput = true };
-                psi.ArgumentList.Add("VST3");
+                psi.ArgumentList.Add(p.Format);
                 psi.ArgumentList.Add(bundle);
                 using var proc = System.Diagnostics.Process.Start(psi)!;
                 var output = proc.StandardOutput.ReadToEnd();
@@ -433,7 +591,7 @@ internal static class PluginStoreTests
 
     private static string Plugin(string id, string name, string kind, string version,
         (string Platform, string Url, string Sha, long Size, string? Archive, string[] Bundles, string? Inner)[] assets,
-        string[]? provides)
+        string[]? provides, string format = "VST3", string? pluginId = null)
     {
         var assetObj = assets.ToDictionary(a => a.Platform, a => new Dictionary<string, object?>
         {
@@ -444,7 +602,9 @@ internal static class PluginStoreTests
         {
             ["id"] = id, ["name"] = name, ["developer"] = "Test", ["description"] = $"{name} for tests.",
             ["repo"] = "https://github.com/nota-daw/test", ["license"] = "MIT", ["kind"] = kind,
-            ["provides"] = (provides ?? [name]).Select(n => new { format = "VST3", name = n }),
+            ["provides"] = (provides ?? [name]).Select(n => pluginId is null
+                ? new Dictionary<string, string> { ["format"] = format, ["name"] = n }
+                : new Dictionary<string, string> { ["format"] = format, ["name"] = n, ["id"] = pluginId }),
             ["versions"] = new[] { new { version, assets = assetObj } },
         });
     }
