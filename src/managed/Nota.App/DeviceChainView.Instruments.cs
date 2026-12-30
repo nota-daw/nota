@@ -73,7 +73,7 @@ public sealed partial class DeviceChainView
         card.PointerEntered += (_, _) =>
         {
             card.BindResource(Border.BackgroundProperty, "Brush.SurfaceHover");
-            icon.BindResource(Glyph.ForegroundProperty, "Brush.TextSecondary");
+            icon.BindResource(Nota.UI.Glyph.ForegroundProperty, "Brush.TextSecondary");
         };
         card.PointerExited += (_, _) =>
         {

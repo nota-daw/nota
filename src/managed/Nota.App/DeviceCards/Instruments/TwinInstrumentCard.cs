@@ -536,7 +536,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         };
         var routeCount = new TextBlock { FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
         var offGridText = new TextBlock { FontSize = NotaType.KnobLabel, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
-        var offGrid = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = Glyph.WithChevron(offGridText, 7), VerticalAlignment = VerticalAlignment.Center };
+        var offGrid = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = Nota.UI.Glyph.WithChevron(offGridText, 7), VerticalAlignment = VerticalAlignment.Center };
         List<TwinPatchMatrix.Cell> hidden = new();
         void SyncMatrix()
         {
@@ -724,7 +724,7 @@ internal sealed class TwinInstrumentCard : IInstrumentCard
         Control SeqPicker(Func<string> text, string tip, Func<string[]> items, Action<int> pick)
         {
             var tb = new TextBlock { FontSize = NotaType.RowLabel, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center };
-            var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Padding = new Thickness(3, 0), Child = Glyph.WithChevron(tb, 7), VerticalAlignment = VerticalAlignment.Center };
+            var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Padding = new Thickness(3, 0), Child = Nota.UI.Glyph.WithChevron(tb, 7), VerticalAlignment = VerticalAlignment.Center };
             ToolTip.SetTip(host, tip);
             readouts.Add(() => tb.Text = text());
             tb.Text = text();

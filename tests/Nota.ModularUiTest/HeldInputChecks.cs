@@ -207,7 +207,7 @@ internal static class HeldInputChecks
         vm.Settings.Current.GamepadEnabled = pad;
 
         // ---- Space on a switch: its own when Tab reached it, Play when it was only clicked
-        var flip = new Nota.App.ToggleSwitch(false);
+        var flip = new Nota.UI.ToggleSwitch(false);
         flip.TakeKeyboard();
         var body = window.GetVisualDescendants().OfType<Grid>().First(g => g.Name == "BodyGrid");
         body.Children.Add(flip);

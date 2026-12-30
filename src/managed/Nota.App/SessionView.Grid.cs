@@ -542,7 +542,7 @@ public sealed partial class SessionView
             }
             if (Records(p))
             {
-                if (_o._armed.Contains(_c.TrackId)) { engine.Recorder.RecordSlot(track, _scene); _o.Refresh(); }
+                if (_o._armed.Contains(_c.TrackId)) { SessionSlotRecording.Start(engine.Recorder, track, _scene, _o.Say); _o.Refresh(); }
                 else if (_stopButton) { engine.Session.StopSlot(track); _o.UpdateStates(); }
                 return;
             }
@@ -1079,7 +1079,7 @@ public sealed partial class SessionView
         {
             var create = new List<Control>();
             if (c.IsInstrument) create.Add(MenuKit.Item(Loc.T("session.insert_midi_clip"), GlyphKind.Plus, () => InsertMidiClip(c.TrackId, scene)));
-            create.Add(MenuKit.Item(Loc.T("session.record_here"), GlyphKind.Record, () => { if (!track.IsAvailable) return; _engine.Recorder.RecordSlot(track, scene); Refresh(); }));
+            create.Add(MenuKit.Item(Loc.T("session.record_here"), GlyphKind.Record, () => { if (!track.IsAvailable) return; SessionSlotRecording.Start(_engine.Recorder, track, scene, Say); Refresh(); }));
             bool stop = session.GetSlotStopButton(track, scene);
             create.Add(MenuKit.Item(stop ? Loc.T("session.grid.remove_stop_button") : Loc.T("session.grid.add_stop_button"), GlyphKind.Stop, () => { if (!track.IsAvailable) return; session.SetSlotStopButton(track, scene, !stop); RefreshSlot(c.TrackId, scene); }));
             if (TakeLengthSubmenu(c, scene) is { } takeLength) create.Add(takeLength);
@@ -1170,7 +1170,8 @@ public sealed partial class SessionView
                 MenuKit.Item(Loc.T("common.show_in_modular"), GlyphKind.Modular, () => ShowInModularRequested?.Invoke(c.TrackId)),   // specs/095
             },
             TrackPower.Can(_tracks, c.TrackId)
-                ? new Control[] { MenuKit.Item(c.Off ? Loc.T("track_power.activate") : Loc.T("track_power.deactivate"), GlyphKind.Power, () => ToggleTrackActive(c.TrackId)) }
+                ? [MenuKit.Item(c.Off ? Loc.T("track_power.activate") : Loc.T("track_power.deactivate"), GlyphKind.Power, () => ToggleTrackActive(c.TrackId)),
+                    .. TrackMix.SoloSafeItem(_tracks, [c.TrackId])]
                 : Array.Empty<Control>(),
             new Control[] { AddTrackSubmenu(c.TrackId) },
             new Control[]

@@ -4,10 +4,10 @@
 #
 # Regenerates DESIGN.html, the visual reference for DESIGN.md.
 #
-# Every colour on the page comes from the theme files (src/managed/Nota.App/Theme/Themes/
+# Every colour on the page comes from the theme files (src/managed/Nota.UI/Theme/Themes/
 # *.json, in NotaThemes.BuiltInOrder), mapped onto the Brush.* keys the app publishes
 # (NotaPalette.KeyMap); the four Shadow.* keys are built from theme colours exactly as
-# NotaThemeService builds them; the corner scale and the Control.* / Space.* sizes come
+# ThemeOutfit builds them; the corner scale and the Control.* / Space.* sizes come
 # from NotaTheme.axaml. The type scale, the size table and the device widths are read from
 # DESIGN.md itself, so the page and the guide cannot disagree. All four themes can be
 # switched on the page. The controls and cards are live HTML, CSS and SVG: no images.
@@ -17,7 +17,7 @@
 import re, os, sys, json, math, html
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-THEME_DIR = ROOT + '/src/managed/Nota.App/Theme'
+THEME_DIR = ROOT + '/src/managed/Nota.UI/Theme'
 OUT = ROOT + '/DESIGN.html'
 
 
@@ -77,10 +77,10 @@ def brushes(c):
     return out
 
 
-SERVICE = read(THEME_DIR + '/NotaThemeService.cs')
+SERVICE = read(THEME_DIR + '/ThemeOutfit.cs')
 SHADOW_SRC = re.findall(r'res\["Shadow\.(\w+)"\]\s*=\s*(.*?);\n', SERVICE, re.S)
 if not SHADOW_SRC:
-    fail('NotaThemeService.cs builds no Shadow.* resource (res["Shadow.X"] = ...;)')
+    fail('ThemeOutfit.cs builds no Shadow.* resource (res["Shadow.X"] = ...;)')
 
 
 def split_top(text, sep):
@@ -111,7 +111,7 @@ def pick_kind(expr, dark):
 
 
 def shadows(c, dark):
-    """Every Shadow.* that NotaThemeService.ApplyResources builds, for one theme, as Avalonia
+    """Every Shadow.* that ThemeOutfit builds, for one theme, as Avalonia
     BoxShadows strings ("inset x y blur spread #colour, ...")."""
     out = {}
     for key, expr in SHADOW_SRC:
@@ -131,11 +131,11 @@ def shadows(c, dark):
             elif nb:
                 hexv = '#%02X000000' % round(float(nb.group(1) if dark else nb.group(2)) * 255)
             else:
-                fail(f'Shadow.{key}: cannot read the colour "{col}" in NotaThemeService.cs')
+                fail(f'Shadow.{key}: cannot read the colour "{col}" in ThemeOutfit.cs')
             nums = ' '.join(props.get(n, '0') for n in ('OffsetX', 'OffsetY', 'Blur', 'Spread'))
             parts.append(('inset ' if props.get('IsInset') == 'true' else '') + f'{nums} {hexv}')
         if not parts:
-            fail(f'Shadow.{key}: no BoxShadow found in NotaThemeService.cs')
+            fail(f'Shadow.{key}: no BoxShadow found in ThemeOutfit.cs')
         out[key] = ', '.join(parts)
     return out
 
@@ -143,7 +143,7 @@ def shadows(c, dark):
 NEEDED_SHADOWS = ('Raised', 'Sunken', 'Popover', 'Modal', 'Card', 'Section', 'Groove', 'Lifted', 'SwitchInset')
 missing = [k for k in NEEDED_SHADOWS if k not in dict(SHADOW_SRC)]
 if missing:
-    fail('NotaThemeService.cs builds no Shadow.' + ', Shadow.'.join(missing))
+    fail('ThemeOutfit.cs builds no Shadow.' + ', Shadow.'.join(missing))
 
 B = {th['id']: brushes(th['colors']) for th in THEMES}
 # Slot-only colours the page uses (NotaPalette fields with no Brush.* key).
@@ -1018,7 +1018,7 @@ def build_sections():
             f'<h3>Sizes</h3><div class="two"><div class="tw"><table class="t"><thead><tr><th>Part</th><th>Size (the guide)</th></tr></thead>'
             f'<tbody>{stable}</tbody></table></div><div class="tw"><table class="t"><thead><tr><th>Token in NotaTheme.axaml today</th>'
             f'<th>px</th></tr></thead><tbody>{tok}</tbody></table></div></div>'
-            f'<h3>Depth</h3>{depth}<h3>Elevation tokens</h3><p>Built by <code>NotaThemeService</code> from the theme’s colours. '
+            f'<h3>Depth</h3>{depth}<h3>Elevation tokens</h3><p>Built by <code>ThemeOutfit</code> from the theme’s colours. '
             f'Only <code>Popover</code> and <code>Modal</code> blur more than 2\u2009px: they float. The rest are edges, bevels and 1\u20132\u2009px depth inside devices.</p>{shadow_table()}'
             + dodont(['Keep depth inside device cards.', 'Build depth from greys, thin lines and 1–2 px shadows.',
                       'Keep every device card 260 high and let the width fit.'],

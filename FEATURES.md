@@ -387,6 +387,11 @@ own window — see
   arms that track alone, ⌘-click arms several; **Transport ▸ Auto-arm selected track** (off by
   default) arms the instrument track you select.
   Double-click resets to the default.
+- **Solo and Mute show what is heard**, the same in the Arrangement, Mixer and Session: while something
+  is soloed, M is tinted on every track the solo silences, and a click on a tinted M clears every solo.
+  Clips that aren't heard are dimmed in the Arrangement and stay editable. Alt-click S solos a track
+  alone. **Solo safe** (Shift-click S, or the track menu; also over MCP) keeps a track audible while
+  others are soloed; saved with the project.
 - **Mixer** (**View → Mixer**, ⌘⇧M / Ctrl+Shift+M, or the toolbar's **Mixer** button after
   Automation, which reads as on while the Mixer is shown, docked or in its window): a strip
   per track in the Arrangement's order — each group, then its tracks — then the returns,
@@ -2495,6 +2500,10 @@ security boundary or make the session read-only.
 - **Release CI**: a GitHub Actions workflow builds and packages every target (x64 + arm64
   across macOS, Windows and Linux) on a `vX.Y.Z` release tag, and drafts the GitHub release
   with the curated `release-notes/X.Y.Z.en.md` as its body.
+- **Nota.UI**: the colour themes, styles, icons and shared controls are a separate library for
+  Avalonia apps, with the four built-in themes, an app's own accent and its own theme file.
+  The **Nota.UI Showcase** app (`showcase/`) shows the palettes, type, text states, shapes,
+  icons and each control in every state, with code to copy.
 - **Tests**: an engine smoke test after every build, and a performance gate on engine
   pull requests: instruction counts (fails above 1%) and timing (above 15%) per scenario
   against the base branch, plus an idle-CPU check on all three OSes

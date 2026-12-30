@@ -24,6 +24,6 @@
     <Application.Styles>
         <FluentTheme />
         <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml"/>
-        <StyleInclude Source="avares://Nota.App/Theme/NotaTheme.axaml"/>
+        <StyleInclude Source="avares://Nota.UI/Theme/NotaTheme.axaml"/>
     </Application.Styles>
 </Application>

@@ -1,0 +1,48 @@
+name: Nota.UI Showcase
+
+# Builds the gallery of Nota.UI (its own solution) and runs its checks: every page in every
+# theme, every code example, and a page for every public control. Needs no engine.
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'src/managed/Nota.UI/**'
+      - 'src/managed/Nota.UI.Core/**'
+      - 'showcase/**'
+      - 'Directory.*.props'
+      - 'Directory.*.targets'
+      - 'VERSION'
+      - '.github/workflows/showcase.yml'
+  workflow_dispatch:
+
+env:
+  DOTNET_SDK: '10.0.100'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: showcase-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  showcase:
+    name: Showcase
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Build
+        run: dotnet build showcase/Nota.UI.Showcase.sln -c Release
+      - name: Check
+        run: dotnet run --project showcase/Nota.UI.Showcase.Tests -c Release --no-build -- "$RUNNER_TEMP/showcase"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: showcase-pictures
+          path: ${{ runner.temp }}/showcase
+          if-no-files-found: ignore

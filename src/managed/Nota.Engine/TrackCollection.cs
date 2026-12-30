@@ -35,6 +35,16 @@ public sealed partial class TrackCollection
 
     public Track AddAudio() => NewTrack(AddAudioId());
 
+    /// <summary>What every track's M and S keys show, in track order (specs/156). Returns the track
+    /// count, growing <paramref name="states"/> to hold them all.</summary>
+    public int ReadMix(ref TrackMixState[] states)
+    {
+        int n = NativeMethods.ReadTrackMix(_engine.Handle, states, states.Length);
+        if (n <= states.Length) return n;
+        states = new TrackMixState[n + 16];
+        return NativeMethods.ReadTrackMix(_engine.Handle, states, states.Length);
+    }
+
     /// <summary>Add an instrument track with no instrument loaded yet (#451).</summary>
     public Track AddEmptyInstrument() => NewTrack(NativeMethods.AddEmptyInstrumentTrack(_engine.Handle));
 

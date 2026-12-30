@@ -20,7 +20,7 @@ internal static partial class DesignTokenCheck
         var root = RepoRoot();
         if (root is null) { yield return (false, "repo root located"); yield break; }
         var app = Path.Combine(root, "src/managed/Nota.App");
-        var themes = Directory.EnumerateFiles(Path.Combine(app, "Theme/Themes"), "*.json").OrderBy(f => f)
+        var themes = Directory.EnumerateFiles(Ui(app, "Theme/Themes"), "*.json").OrderBy(f => f)
             .ToDictionary(f => Path.GetFileNameWithoutExtension(f)!, f => ReadRgb(File.ReadAllText(f)));
 
         foreach (var (id, t) in themes)
@@ -68,17 +68,17 @@ internal static partial class DesignTokenCheck
             "the ink on a custom accent is derived (dark or white)");
 
         // Settings (data-model.md).
-        yield return (Accent.Resolve(new Settings()).IsDefault, "no setting → Orange");
-        yield return (Accent.Resolve(new Settings { Accent = "nope" }).IsDefault, "an unknown preset → Orange");
-        yield return (Accent.Resolve(new Settings { Accent = "custom", CustomAccent = "zz" }).IsDefault, "custom with a malformed colour → Orange");
-        yield return (Accent.Resolve(new Settings { Accent = "violet" }) == new AccentChoice("violet"), "a stored preset is kept");
+        yield return (AccentSettings.Resolve(new Settings()).IsDefault, "no setting → Orange");
+        yield return (AccentSettings.Resolve(new Settings { Accent = "nope" }).IsDefault, "an unknown preset → Orange");
+        yield return (AccentSettings.Resolve(new Settings { Accent = "custom", CustomAccent = "zz" }).IsDefault, "custom with a malformed colour → Orange");
+        yield return (AccentSettings.Resolve(new Settings { Accent = "violet" }) == new AccentChoice("violet"), "a stored preset is kept");
         var s = new Settings();
-        Accent.Store(s, new AccentChoice(Accent.Custom, 0x4C6FFF));
-        Accent.Store(s, new AccentChoice("lime"));
-        yield return (Accent.Resolve(s) == new AccentChoice("lime") && Accent.RememberedCustom(s) == 0x4C6FFF,
+        AccentSettings.Store(s, new AccentChoice(Accent.Custom, 0x4C6FFF));
+        AccentSettings.Store(s, new AccentChoice("lime"));
+        yield return (AccentSettings.Resolve(s) == new AccentChoice("lime") && AccentSettings.RememberedCustom(s) == 0x4C6FFF,
             "picking a preset keeps the last custom colour for Custom");
-        Accent.Store(s, AccentChoice.Default);
-        yield return (s.Accent == "" && Accent.Resolve(s).IsDefault, "Orange stores as empty");
+        AccentSettings.Store(s, AccentChoice.Default);
+        yield return (s.Accent == "" && AccentSettings.Resolve(s).IsDefault, "Orange stores as empty");
         yield return (Accent.TryParseHex("4c6", out var short3) && short3 == 0x44CC66 && Accent.TryParseHex("#4C6FFF", out _) && !Accent.TryParseHex("#4C6FF", out _),
             "hex entry takes #RGB and #RRGGBB, # optional");
 
@@ -86,7 +86,7 @@ internal static partial class DesignTokenCheck
         var service = File.ReadAllText(Path.Combine(app, "Theme/NotaThemeService.cs"));
         yield return (service.Contains("var theme = Worn(InLook(picked, _look))"), "the theme service wears the accented theme");
         var startup = File.ReadAllText(Path.Combine(app, "App.axaml.cs"));
-        yield return (startup.Contains("Accent.Resolve("), "the accent is resolved before the first window paints");
+        yield return (startup.Contains("AccentSettings.Resolve("), "the accent is resolved before the first window paints");
         var remote = File.ReadAllText(Path.Combine(app, "Remote/PhoneLook.cs"));
         yield return (remote.Contains("NotaThemeService.Worn(") && remote.Contains("NotaThemeService.Accent"),
             "Nota Remote is sent the accented themes and re-sent on an accent change");
