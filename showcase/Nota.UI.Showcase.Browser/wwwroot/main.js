@@ -5,6 +5,14 @@
 // showcase/check-web.mjs waits for it.
 const page = document.documentElement;
 
+// The app calls opened (Program.cs).
+const gallery = globalThis.gallery = {
+  opened(name, address) {
+    document.title = `${name} · Nota.UI Showcase`;
+    if (location.hash !== `#${address}`) history.replaceState(null, '', `#${address}`);
+  },
+};
+
 try {
   // Imported here, not at the top, so that a missing or blocked file is caught too.
   const { dotnet } = await import('./_framework/dotnet.js');
@@ -13,11 +21,11 @@ try {
   await runMain(name, []);
 
   // What follows # in the address is the open page: index.html#meters.
-  const { Program: gallery } = await getAssemblyExports(name);
-  const open = () => { document.title = `${gallery.Open(decodeURIComponent(location.hash.slice(1)))} · Nota.UI Showcase`; };
+  const { Program: app } = await getAssemblyExports(name);
+  const open = () => app.Open(decodeURIComponent(location.hash.slice(1)));
   addEventListener('hashchange', open);
   open();
-  globalThis.galleryPages = gallery.Pages();
+  gallery.pages = app.Pages();
   page.dataset.state = 'ready';
 } catch (error) {
   console.error(error);

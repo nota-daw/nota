@@ -22,6 +22,10 @@ const browsers = {
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
 const base = '/some/folder/';
 
+// A build machine has no graphics card. Avalonia then says that it cannot use WebGL and draws in
+// software, and WebKit warns about a question on the card's name.
+const withoutGpu = /^Failed to create render target for mode [23] |WEBGL_debug_renderer_info not enabled/;
+
 const server = createServer(async (request, response) => {
   const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
   try {
@@ -39,7 +43,7 @@ async function check(name) {
   try {
     const page = await browser.newPage({ viewport: { width: 1180, height: 780 } });
     page.on('pageerror', error => problems.push(`error: ${error.message}`));
-    page.on('console', line => { if (line.type() === 'error') problems.push(`console: ${line.text()}`); });
+    page.on('console', line => { if (line.type() === 'error' && !withoutGpu.test(line.text())) problems.push(`console: ${line.text()}`); });
     page.on('response', r => { if (r.status() >= 400) problems.push(`${r.status()}: ${r.url()}`); });
     const settled = () => page.waitForFunction(() => document.documentElement.dataset.state !== 'loading', null, { timeout: 90_000 });
     const picture = async label => {
@@ -56,7 +60,7 @@ async function check(name) {
     const seconds = ((Date.now() - began) / 1000).toFixed(1);
 
     // Every page: its name is in the title and it does not look like any other page.
-    const pages = await page.evaluate(() => globalThis.galleryPages);
+    const pages = await page.evaluate(() => globalThis.gallery.pages);
     const seen = new Map();
     for (const target of pages) {
       await page.evaluate(hash => { location.hash = hash; }, target);
@@ -67,6 +71,11 @@ async function check(name) {
       seen.set(image, target);
     }
     if (pages.length < 10) problems.push(`only ${pages.length} pages`);
+
+    // A click in the page list opens a page, and the address follows it.
+    await page.mouse.click(100, 297);
+    await page.waitForFunction(() => location.hash === '#buttons' && document.title.startsWith('Buttons'), null, { timeout: 10_000 })
+      .catch(() => problems.push('a click in the page list did not open Buttons'));
 
     await page.setViewportSize({ width: 390, height: 780 });
     await page.waitForTimeout(600);
