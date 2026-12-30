@@ -12,8 +12,8 @@
 //   installed.json            what was installed from where
 // An install unpacks into a temp dir, copies the bundles into <format>/.staging-<id>, then
 // swaps that folder in — a failed install never leaves a half-copied plugin behind. An update that
-// changes the format moves the old copy to .replaced-<id> once the new one is staged, and back if the
-// swap fails; a swap cut short by quitting is undone at the next start.
+// changes the format keeps the old copy in .replaced-<id> until the new one is recorded; that folder
+// goes last, so whatever a failure or a quit left undone is finished at the next start (FinishSwap).
 // NOTA_PLUGIN_REGISTRY overrides the index URL (or points at a local index.json).
 
 using System.Text.Json;
@@ -117,7 +117,7 @@ public sealed class PluginStore : IPluginStore
                     try
                     {
                         if (before is null || before.Format == plugin.Format) PlaceAndRecord(plugin, asset, staged);
-                        else ReplaceFormat(before.Format, plugin, asset, staged);
+                        else ReplaceFormat(before, plugin, asset, staged);
                     }
                     catch
                     {
@@ -143,55 +143,69 @@ public sealed class PluginStore : IPluginStore
     }
 
     // The registry moved the plugin to another format. The old copy steps aside in one move, which
-    // Windows refuses while a project has it loaded: nothing has changed then. Whatever fails after
-    // that puts it back, so there is always one copy, the one installed.json names.
-    private void ReplaceFormat(string oldFormat, StorePlugin plugin, StoreAsset asset, List<string> bundles)
+    // Windows refuses while a project has it loaded: nothing has changed then.
+    private void ReplaceFormat(InstalledStorePlugin before, StorePlugin plugin, StoreAsset asset, List<string> bundles)
     {
-        var old = PluginDir(oldFormat, plugin.Id);
-        var placed = PluginDir(plugin.Format, plugin.Id);
-        var aside = AsideDir(plugin.Id);
-        DeleteFiles(aside);
-        ChangeFiles(() => { if (Directory.Exists(old)) Directory.Move(old, aside); });
-        try { PlaceAndRecord(plugin, asset, bundles); }
-        catch
-        {
-            try { DeleteFiles(placed); } catch (PluginStoreException) { /* best-effort; the old copy still goes back */ }
-            if (Directory.Exists(aside)) Directory.Move(aside, old);
-            throw;
-        }
-        try { DeleteFiles(aside); } catch (PluginStoreException) { /* the next start clears it */ }
-    }
-
-    // Outside every format's folder, so it is never scanned.
-    private string AsideDir(string id) => Path.Combine(_root, ".replaced-" + id);
-
-    // Nota quit inside ReplaceFormat. The record is written last, so it tells how far that got: its folder
-    // is missing when the swap didn't finish (the old copy goes back, an unrecorded new one goes), and
-    // there when only the old copy was left to delete.
-    private void RecoverSwap(InstalledStorePlugin plugin)
-    {
-        if (!RegistryClient.IsValidId(plugin.Id) || !Directory.Exists(AsideDir(plugin.Id))) return;
+        FinishSwap(before);
+        var swap = SwapDir(plugin.Id);
         try
         {
-            var recorded = PluginDir(plugin.Format, plugin.Id);
-            if (Directory.Exists(recorded)) { DeleteFiles(AsideDir(plugin.Id)); return; }
             ChangeFiles(() =>
             {
-                Directory.CreateDirectory(FormatDir(plugin.Format));
-                Directory.Move(AsideDir(plugin.Id), recorded);
+                Directory.CreateDirectory(swap);
+                var old = PluginDir(before.Format, plugin.Id);
+                if (Directory.Exists(old)) Directory.Move(old, Path.Combine(swap, SwapOld));
+                File.WriteAllText(Path.Combine(swap, SwapTarget), plugin.Format);
             });
-            foreach (var other in PluginStoreFormats.All.Where(f => f != plugin.Format)) DeleteFiles(PluginDir(other, plugin.Id));
+            PlaceAndRecord(plugin, asset, bundles);
         }
-        catch (PluginStoreException) { /* in use: the next start tries again */ }
+        finally { TryFinishSwap(Installed.FirstOrDefault(i => i.Id == plugin.Id) ?? before); }
+    }
+
+    // <root>/.replaced-<id>, outside every format's folder so it is never scanned: the old copy, and a
+    // file naming the format the new one is going to, written before that copy can be there.
+    private string SwapDir(string id) => Path.Combine(_root, ".replaced-" + id);
+    private const string SwapOld = "old", SwapTarget = "new-format";
+
+    // Leaves one copy of a plugin whose format was being changed: the one installed.json records. Every step
+    // can be repeated and the swap folder goes last, so a failure or a quit anywhere is made good later.
+    private void FinishSwap(InstalledStorePlugin recorded)
+    {
+        var swap = SwapDir(recorded.Id);
+        if (!Directory.Exists(swap)) return;
+        var home = PluginDir(recorded.Format, recorded.Id);
+        ChangeFiles(() =>
+        {
+            string old = Path.Combine(swap, SwapOld), target = Path.Combine(swap, SwapTarget);
+            var format = File.Exists(target) ? File.ReadAllText(target) : null;
+            if (format != recorded.Format)   // not recorded yet: the old copy is the one to keep
+            {
+                if (!Directory.Exists(home) && Directory.Exists(old))
+                {
+                    Directory.CreateDirectory(FormatDir(recorded.Format));
+                    Directory.Move(old, home);
+                }
+                if (format is not null && PluginStoreFormats.All.Contains(format)) DeleteFiles(PluginDir(format, recorded.Id));
+            }
+            DeleteFiles(swap);
+        });
+    }
+
+    private void TryFinishSwap(InstalledStorePlugin recorded)
+    {
+        try { FinishSwap(recorded); }
+        catch (PluginStoreException) { /* in use: the next start, change of format or removal tries again */ }
     }
 
     public void Uninstall(string id)
     {
-        var dir = PluginDir(Installed.FirstOrDefault(i => i.Id == id)?.Format ?? PluginStoreFormats.Default, id);
+        var recorded = Installed.FirstOrDefault(i => i.Id == id);
+        var dir = PluginDir(recorded?.Format ?? PluginStoreFormats.Default, id);
         // Called on the UI thread: say so rather than wait for an install to finish copying.
         if (!Monitor.TryEnter(_files)) throw new PluginStoreException(Loc.T("registry.client.store_busy"));
         try
         {
+            if (recorded is not null) FinishSwap(recorded);
             DeleteFiles(dir);
             lock (_gate)
             {
@@ -281,10 +295,10 @@ public sealed class PluginStore : IPluginStore
         {
             if (!File.Exists(InstalledPath)) return [];
             var list = JsonSerializer.Deserialize<InstalledFile>(File.ReadAllText(InstalledPath), Json)?.Plugins ?? [];
-            var known = list.Where(i => PluginStoreFormats.All.Contains(i.Format)).ToList();
-            known.ForEach(RecoverSwap);
-            // Drop entries whose files were deleted by hand.
-            return known.Where(i => Directory.Exists(Path.Combine(_root, i.Format, i.Id))).ToList();
+            var known = list.Where(i => PluginStoreFormats.All.Contains(i.Format) && RegistryClient.IsValidId(i.Id)).ToList();
+            known.ForEach(TryFinishSwap);
+            // Drop entries whose files were deleted by hand; one whose swap is still unfinished has its files there.
+            return known.Where(i => Directory.Exists(Path.Combine(_root, i.Format, i.Id)) || Directory.Exists(SwapDir(i.Id))).ToList();
         }
         catch (Exception e) when (e is JsonException or IOException)
         {

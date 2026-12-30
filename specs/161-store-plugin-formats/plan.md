@@ -26,8 +26,9 @@ folders already exist (`PluginStoreScanPaths`). The pane gets the agreed filter 
 3. **Folders.** Install, update and removal use the installed copy's format. When a plug-in
    changes format, the new copy is staged first. Then the old folder is moved aside (Windows
    refuses that while the plug-in is loaded, and nothing has changed then), and moved back if the
-   swap fails. It is deleted once the new copy is in place and recorded. A swap cut short by
-   quitting is undone at the next start.
+   swap fails. It is deleted once the new copy is in place and recorded. The folder it was
+   moved to goes last and names the new format, so a swap cut short anywhere is finished or undone
+   at the next start, change of format or removal.
 4. **Bundle suffix is checked** before anything is copied: `.vst3`, `.clap`, `.lv2`, and
    `.vst` / `.dll` / `.so` for VST2.
 5. **Rescan by format.** Only the folders of the affected formats are scanned, one after another.

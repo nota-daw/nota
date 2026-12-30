@@ -313,20 +313,35 @@ internal static class PluginStoreTests
                       && !Directory.Exists(Path.Combine(root, ".replaced-moved")),
             "…and goes through once nothing is in the way");
 
-        // Nota quit in the middle of a change of format: before the new copy was recorded, then after.
-        string aside = Path.Combine(root, ".replaced-moved"), clap = Path.Combine(root, "CLAP", "moved"), lv2 = Path.Combine(root, "LV2", "moved");
-        Directory.Move(clap, aside);
-        Directory.CreateDirectory(lv2);
-        File.WriteAllText(Path.Combine(lv2, "new.txt"), "placed, not recorded");
-        var restarted = new PluginStore(root, index, [plat]);
-        yield return (restarted.Installed.Any(i => i.Id == "moved" && i.Format == "CLAP") && File.Exists(At("CLAP", "moved", "Multi.clap"))
-                      && !Directory.Exists(lv2) && !Directory.Exists(aside),
-            "a change of format cut short by quitting is undone at the next start");
-        Directory.CreateDirectory(aside);
-        File.WriteAllText(Path.Combine(aside, "old.txt"), "the replaced copy");
-        restarted = new PluginStore(root, index, [plat]);
-        yield return (restarted.Installed.Any(i => i.Id == "moved" && i.Format == "CLAP") && File.Exists(At("CLAP", "moved", "Multi.clap")) && !Directory.Exists(aside),
-            "…and one that was recorded only loses its replaced copy");
+        // Nota quit in the middle of a change of format from CLAP to LV2, at each step of it.
+        string swap = Path.Combine(root, ".replaced-moved"), clap = Path.Combine(root, "CLAP", "moved"), lv2 = Path.Combine(root, "LV2", "moved");
+        void Unfinished(bool newCopy)
+        {
+            Directory.CreateDirectory(swap);
+            File.WriteAllText(Path.Combine(swap, "new-format"), "LV2");
+            if (!newCopy) return;
+            Directory.CreateDirectory(lv2);
+            File.WriteAllText(Path.Combine(lv2, "new.txt"), "placed, not recorded");
+        }
+        bool OnlyClap() => new PluginStore(root, index, [plat]).Installed.Any(i => i.Id == "moved" && i.Format == "CLAP")
+            && File.Exists(At("CLAP", "moved", "Multi.clap")) && !Directory.Exists(lv2) && !Directory.Exists(swap);
+        Unfinished(newCopy: true);
+        Directory.Move(clap, Path.Combine(swap, "old"));
+        yield return (OnlyClap(), "a change of format cut short by quitting is undone at the next start");
+        Unfinished(newCopy: true);
+        yield return (OnlyClap(), "…also when quitting cut the undoing short, with the old copy already back");
+        Directory.CreateDirectory(Path.Combine(swap, "old"));
+        File.WriteAllText(Path.Combine(swap, "new-format"), "CLAP");
+        yield return (OnlyClap(), "…and one that was recorded only loses its replaced copy");
+        if (OperatingSystem.IsWindows())
+        {
+            Unfinished(newCopy: true);
+            bool waits;
+            using (File.Open(Path.Combine(lv2, "new.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                waits = !OnlyClap() && Directory.Exists(swap) && Throws(() => store.Uninstall("moved")) && store.Installed.Any(i => i.Id == "moved");
+            yield return (waits && OnlyClap(), "an extra copy in use is remembered, blocks removal, and goes at a later start");
+        }
+        Unfinished(newCopy: true);   // left for the removal below
 
         foreach (var i in store.Installed) store.Uninstall(i.Id);
         yield return (store.Installed.Count == 0 && PluginStoreFormats.All.All(f => !Directory.EnumerateFileSystemEntries(Path.Combine(root, f)).Any()),
