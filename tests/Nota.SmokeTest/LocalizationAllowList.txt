@@ -254,9 +254,8 @@ Nota.App/Controls/SynthViz.cs	resonance	# data: device parameter, port and value
 Nota.App/Controls/SynthViz.cs	sustain	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/TwinViews.cs	$"{NotaNum.Pct((float)rt)} parallel"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/UtilityViews.cs	Stereo field	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueBar.cs	Value	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueEntry.cs	Scope	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueText.cs	C D EF G A B	# data: note-letter lookup table for typed pitches, not interface text
+Nota.UI/Controls/ValueEntry.cs	Scope	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.UI/Controls/ValueText.cs	C D EF G A B	# data: note-letter lookup table for typed pitches, not interface text
 Nota.App/Controls/VintageViews.cs	Harmonics	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/VintageViews.cs	Pitch drift	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/VintageViews.cs	Transfer curve	# data: device parameter, port and value names and live readouts of their values (FR-004)

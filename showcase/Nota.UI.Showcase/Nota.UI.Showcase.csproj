@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Classes whose own source is the code on their page. -->
+    <EmbeddedResource Include="Pages\ResponseGraph.cs;Pages\WaveformGraph.cs;Pages\TrackMenu.cs" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Avalonia has a ToggleSwitch too; the Showcase means the library's. -->
     <Using Include="Nota.UI.ToggleSwitch" Alias="ToggleSwitch" />
   </ItemGroup>

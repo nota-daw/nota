@@ -22,7 +22,7 @@ public partial class MainWindow
 
     private void OnMenuPasteBounced(object? sender, EventArgs e) => _ = PasteBouncedAsync();
 
-    // Keyboard / Edit menu: onto the focused track at the playhead. The lane context menu passes
+    // Keyboard / Edit menu: onto the focused track at the edit cursor or playhead. The lane context menu passes
     // the right-clicked track and beat instead.
     private async Task PasteBouncedAsync(int targetId = -1, double? atBeat = null)
     {
@@ -39,7 +39,7 @@ public partial class MainWindow
         if (targetId <= 0) targetId = Timeline.FocusTrackId;
         if (TrackTypeOf(targetId) != 0) { _vm.StatusText = Loc.T("main.paste_bounced.click_an_audio_track_to"); return; }
 
-        double at = Math.Max(0.0, atBeat ?? Engine.Transport.PositionBeats);   // read now: the render moves the playhead
+        double at = Math.Max(0.0, atBeat ?? Timeline.EditCursor.Beat ?? Engine.Transport.PositionBeats);   // read now: the render moves the playhead
         string name = Engine.Tracks.FindById(sourceId)?.Name ?? "";
 
         if (await _ara.BeginRenderAsync(Loc.T("common.paste_bounced_audio")) is not { } render) return;

@@ -134,7 +134,7 @@ internal sealed partial class RackCardView
             LastChildFill = false, Height = 16,
             Children = { RcDock(RcText(hint, NotaPalette.TextTertiary, 7.5, FontWeight.Normal), Dock.Left), RcDock(result, Dock.Right) },
         };
-        var footer = Section(foot, SectionEdge.Top);
+        var footer = Section(foot);
         DockPanel.SetDock(footer, Dock.Bottom);
         var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 

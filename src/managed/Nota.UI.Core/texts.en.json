@@ -1,4 +1,14 @@
 {
+  "common.auto": "Auto",
+  "common.clear": "Clear",
+  "common.mute": "Mute",
+  "common.solo": "Solo",
+  "common.type_value": "Type value…",
+  "control.clear_the_peak_hold": "Clear the peak hold",
+  "control.meter_fader.drag_to_set_the_volume": "Drag to set the volume · click to clear the peak hold",
+  "control.value_entry.parameter": "Parameter",
+  "control.value_entry.reset_to_default": "Reset to default",
+  "control.value_entry.value": "Value",
   "themes.problem.and_more": "{0}; +{1} more",
   "themes.problem.bad_colour": "token “{0}” has an invalid colour “{1}” (use #RRGGBB or #AARRGGBB)",
   "themes.problem.builtin_id": "id “{0}” belongs to a built-in theme — give the theme its own id",
@@ -33,5 +43,6 @@
   "themes.warning.on": "{0} on {1}",
   "themes.warning.text_on": "text on {0}",
   "themes.warning.values_font_missing": "values font “{0}” is not installed — the look’s own is used instead",
-  "themes.warning.vs": "{0} vs {1}"
+  "themes.warning.vs": "{0} vs {1}",
+  "track_inspector.arm": "Arm"
 }

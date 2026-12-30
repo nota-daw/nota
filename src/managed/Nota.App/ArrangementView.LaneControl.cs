@@ -753,10 +753,9 @@ public sealed partial class ArrangementView
                 // ⌥-click: this clip alone, without the clips a group Link pairs it with (specs/076).
                 if (bypass && (_o.SelectionCount > 1 || !_o.IsPickedAlone(_pendingTrackId, _pendingClipIndex)))
                     _o.Select(_pendingTrackId, _pendingClipIndex, linked: false);
-                // Also drop the playhead where the user clicked (same as clicking empty lane) —
-                // but not during playback: scrubbing off the grid is disruptive, use the ruler.
-                if (_o._engine?.Transport.IsPlaying != true)
-                    _o.SeekTo(_o.XToBeat(_pressPos.X));
+                // Also drop the playhead where the user clicked (same as clicking empty lane).
+                // During playback it places the edit cursor instead (specs/158).
+                _o.EditCursor.Click(_o.XToBeat(_pressPos.X), _pendingMods);
                 InvalidateVisual();
                 return;
             }
@@ -771,15 +770,14 @@ public sealed partial class ArrangementView
                     else
                     {
                         // Plain click on empty space: clear everything and move the playhead
-                        // (except during playback — scrub from the ruler, not the grid). A group's
+                        // (during playback, the edit cursor: the ruler scrubs). A group's
                         // lane holds no clips of its own, so a click there selects the group (#490).
                         int row = _o.RowAtY(Band.Press.Y);
                         bool groupLane = row >= 0 && row < _o._tracks.Count && _o._tracks[row].IsGroup;
                         _o.Select(groupLane ? _o._tracks[row].Id : -1, -1);
                         _o.ClearTimeSelection();
                         if (row >= 0 && row < _o._tracks.Count) _o.FocusTrackId = _o._tracks[row].Id;
-                        if (_o._engine?.Transport.IsPlaying != true)
-                            _o.SeekTo(_o.XToBeat(Band.Press.X));
+                        _o.EditCursor.Click(_o.XToBeat(Band.Press.X), e.KeyModifiers);
                     }
                 }
                 else if (Band.Marquee is { } r)
@@ -2610,6 +2608,8 @@ public sealed partial class ArrangementView
                     if (lx1 <= w) ctx.DrawLine(LoopEdge, new Point(lx1, 0), new Point(lx1, h));
                 }
             }
+
+            _o.EditCursor.DrawOnLanes(ctx, w, h);
 
             // Playhead across all lanes: brass line with a soft glow.
             double px = _o.BeatToX(_o._displayPlayheadBeats);

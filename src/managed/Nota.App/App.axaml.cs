@@ -31,6 +31,7 @@ public partial class App : Avalonia.Application
         NotaNum.Install();
         // One typeface with tabular figures, so digits keep their width everywhere.
         NotaFonts.InstallTabular();
+        ValueGrab.IsCancel = e => Input.Keys.Is(e, "edit.cancel");   // a held value goes back on the user's own key
         ControlMark.Painter = AutomationMarker.Draw;   // the library's controls wear the automation dot
         UiText.Lookup = Nota.Application.Localization.Loc.ForLibrary;   // and speak the app's language
         NotaTextSize.Install();
@@ -100,6 +101,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IProjectStore>(sp => sp.GetRequiredService<ProjectStore>());
         services.AddSingleton<IProjectHistory>(_ => new ProjectHistory(AppInfo.Version));
         services.AddSingleton<IPresetStore, PresetStore>();
+        services.AddSingleton<Nota.Application.Presets.UserPresets>();
         // Built-in device skills plus those installed under <data>/skills (specs/143 part B).
         Nota.Mcp.Skills.SkillLibrary.UseInstalledFolder(NotaPaths.SubDir("skills"));
         // Skills from the registry, and the prompt that asks before an agent downloads anything (specs/143 part C).

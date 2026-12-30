@@ -261,7 +261,7 @@ public partial class MainWindow
 
         try
         {
-            if (!_presets.Save(track, surface, index, name, _vm.Settings.PresetsFolder()))
+            if (!_presets.Store.Save(track, surface, index, name, _vm.Settings.PresetsFolder()))
             { _vm.StatusText = Loc.T("main.browser.nothing_to_save_built_in"); return; }
             // The device now holds that preset: its name, no " *".
             devices.SetPresetTag(surface, index, "user:" + name, name);
@@ -290,7 +290,7 @@ public partial class MainWindow
 
         try
         {
-            if (!_presets.SaveRackChainInstrument(target, name, _vm.Settings.PresetsFolder()))
+            if (!_presets.Store.SaveRackChainInstrument(target, name, _vm.Settings.PresetsFolder()))
             { _vm.StatusText = Loc.T("main.browser.only_plug_in_chain_instruments"); return; }
             _vm.Browser.RebuildPresets();
             _vm.StatusText = Loc.F("main.browser.saved_preset", name);

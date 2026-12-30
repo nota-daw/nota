@@ -51,7 +51,7 @@ public sealed partial class ArrangementView
     private double SecondsToX(double seconds) => (seconds - AxisOriginSeconds) * (_mappingHandle != 0 ? _mappingScale : _viewport.PixelsPerSecond);
     private double XToSeconds(double x) => AxisOriginSeconds + x / (_mappingHandle != 0 ? _mappingScale : _viewport.PixelsPerSecond);
     private double XToBeat(double x) => TempoAxis ? TempoBeat(XToSeconds(x)) : _viewport.ScrollBeats + x / _viewport.PixelsPerBeat;
-    private double ScrollBeatForX(double beat, double x, double? pixelsPerBeat = null) => _viewport.ScrollFor(beat, x, pixelsPerBeat);
+    internal double ScrollBeatForX(double beat, double x, double? pixelsPerBeat = null) => _viewport.ScrollFor(beat, x, pixelsPerBeat);
 
     private sealed class Axis(ArrangementView view) : ITimelineAxis
     {

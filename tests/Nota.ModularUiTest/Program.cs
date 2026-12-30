@@ -2094,6 +2094,20 @@ if (args.Contains("--piano-roll-recording-drags"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--edit-cursor"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    EditCursorChecks.Run(Check, Pump, scratch, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--preset-panel"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    PresetPanelChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--track-solo"))
 {
     int at = Array.IndexOf(args, "--shots");
