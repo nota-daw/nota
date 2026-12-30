@@ -13,6 +13,7 @@ namespace Nota.Infrastructure;
 
 internal sealed class DeviceSnapshot : IDeviceSnapshot
 {
+    private const int GrainKind = 10;
     private readonly Track _track;
     private readonly PresetSurfaceKind _surface;
     private readonly int _index;
@@ -43,13 +44,27 @@ internal sealed class DeviceSnapshot : IDeviceSnapshot
         return sound is null ? null : new DeviceSnapshot(track, surface, index, sound, history, samples, custom);
     }
 
-    // The Sampler's sample is not copied: its sound returns only while the sample is still there.
-    private long SampleId() => _surface == PresetSurfaceKind.Instrument && _track.Devices.InstrumentKind == SamplerModel.Kind
-        && _track.TryGetSamplerInfo(out var sampler) ? sampler.SampleId : 0;
+    // The Sampler's sample is not copied, and a Grain with no sample file (its own pad) can't be given
+    // that back: such a sound returns only while its sample is still there.
+    private long SampleId() => _surface != PresetSurfaceKind.Instrument ? 0 : _track.Devices.InstrumentKind switch
+    {
+        SamplerModel.Kind => _track.TryGetSamplerInfo(out var sampler) ? sampler.SampleId : 0,
+        GrainKind when string.IsNullOrEmpty(_sound.GrainSample) => _track.TryGetGrainInfo(out var grain) ? grain.SampleId : 0,
+        _ => 0,
+    };
 
     public bool CanRestore => _track.IsAvailable && SampleId() == _sampleId;
 
-    public string Restore(Mixer mixer) => PresetEdit.Apply(_track, mixer, _history, _surface, _index, _tag?.Id ?? "", _tag?.Name ?? "",
-        () => PresetService.ApplyInPlace(_sound, _track, _history, _samples, _surface == PresetSurfaceKind.Instrument ? -1 : _index, _custom),
-        _tag?.Loaded);
+    public string Restore(Mixer mixer) => PresetEdit.ApplyWhole(_track, mixer, _history, _surface, _index, _tag?.Id ?? "", _tag?.Name ?? "",
+        ApplySound, _tag?.Loaded);
+
+    private string ApplySound()
+    {
+        string warn = PresetService.ApplyInPlace(_sound, _track, _history, _samples, _surface == PresetSurfaceKind.Instrument ? -1 : _index, _custom);
+        // A preset without a program leaves the one that is loaded. This sound had none.
+        if (warn.Length == 0 && _surface == PresetSurfaceKind.Instrument && _track.Devices.InstrumentKind == MosaicModel.Kind
+            && string.IsNullOrEmpty(_sound.MosaicProgram) && _track.GetMosaicProgram().Length > 0)
+            _track.SetMosaicProgram("");
+        return warn;
+    }
 }

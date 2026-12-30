@@ -84,7 +84,6 @@ internal sealed class PresetPanel
     public void Follow()
     {
         if (!IsOpen || _source is not { } source || ++_tick % FollowEvery != 0) return;
-        source.Refresh();
         if (!source.IsAvailable || _shown != (source.Holds, source.IsModified)) Sync();
     }
 

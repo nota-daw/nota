@@ -278,6 +278,7 @@ internal static class PresetPanelChecks
         for (int i = 0; i < 6; i++) typeof(DeviceWindow).GetMethod("Tick", Flags)!.Invoke(popout, []);
         pump();
         check(own.View!.GetVisualDescendants().OfType<PresetRow>().Single(r => r.IsCurrent).Entry.Name == kept, "P9 the mark in a device window follows an undo");
+        check(Field(popout).GetVisualDescendants().OfType<TextBlock>().First().Text == kept, "P9 and so does the name in its field");
         popout.Close(); pump();
         devices.RemoveAudioEffect(0);
 
@@ -310,6 +311,7 @@ internal static class PresetPanelChecks
         var services = new PresetServices(factory, engine.Mixer, engine.History, samples, user, _ => { });
         int tried = 0;
         var without = new List<string>();
+        var hidden = new HashSet<string>();
         foreach (var surface in Enum.GetValues<PresetSurfaceKind>())
             foreach (int kind in factory.All().Where(p => p.IsMidiEffect == (surface == PresetSurfaceKind.MidiEffect) && p.IsInstrument == (surface == PresetSurfaceKind.Instrument))
                          .Select(p => p.BuiltinKind).Distinct().ToArray())
@@ -328,11 +330,24 @@ internal static class PresetPanelChecks
                 int Count() => surface switch { PresetSurfaceKind.Instrument => d.GetPluginParameterCount(-1), PresetSurfaceKind.MidiEffect => d.GetMidiEffectParameterCount(0), _ => d.GetAudioEffectParameterCount(0) };
                 float Get(int i) => surface switch { PresetSurfaceKind.Instrument => d.GetPluginParameter(-1, i), PresetSurfaceKind.MidiEffect => d.GetMidiEffectParameter(0, i), _ => d.GetAudioEffectParameter(0, i) };
                 void Set(int i, float v) { if (surface == PresetSurfaceKind.Instrument) d.SetPluginParameter(-1, i, v); else if (surface == PresetSurfaceKind.MidiEffect) d.SetMidiEffectParameter(0, i, v); else d.SetAudioEffectParameter(0, i, v); }
+                (string, long) Source() => surface == PresetSurfaceKind.Instrument ? (d.InstrumentKind == MosaicModel.Kind ? track.GetMosaicProgram() : "", d.InstrumentKind == 10 && track.TryGetGrainInfo(out var g) ? g.SampleId : 0) : ("", 0);
                 byte[] State() => surface switch { PresetSurfaceKind.Instrument => d.GetPluginState(-1), PresetSurfaceKind.MidiEffect => d.GetMidiEffectState(0), _ => d.GetAudioEffectState(0) ?? [] };
                 var label = new Label();
-                IPresetSource source = new DevicePresets(services, track, surface, index, kind, null, () => label, () => { });
+                IPresetSource Bind() => new DevicePresets(services, track, surface, index, kind, null, () => label, () => { });
+                var source = Bind();
                 var presets = source.Listed.Where(e => e.Origin == PresetOrigin.Factory).ToArray();
                 if (presets.Length == 0) continue;
+                // From a device as it was added: everything a preset brings has to go again, or no Back is offered.
+                var fresh = (Enumerable.Range(0, Count()).Select(Get).ToArray(), State(), Source());
+                if (source.Snapshot() is { } untouched)
+                    foreach (var preset in presets.Take(5))
+                    {
+                        source.Apply(preset);
+                        if (!untouched.CanRestore) { hidden.Add(name); engine.History.Undo(); source = Bind(); continue; }
+                        source.Restore(untouched);
+                        if (!Enumerable.Range(0, Count()).Select(Get).SequenceEqual(fresh.Item1) || !State().AsSpan().SequenceEqual(fresh.Item2) || Source() != fresh.Item3 || source.Title != "")
+                            check(false, $"B {name}: Back restores the untouched device after {preset.Name} ({State().Length}/{fresh.Item2.Length}, {Source()} / {fresh.Item3}, \"{source.Title}\")");
+                    }
                 source.Apply(presets[0]);
                 // Move a few parameters by hand: every third, a little.
                 for (int i = 0; i < Count(); i += 3) { float v = Get(i); Set(i, v > 0.5f ? v - 0.11f : v + 0.11f); }
@@ -352,6 +367,7 @@ internal static class PresetPanelChecks
             }
         check(tried > 40, $"B Back restores every parameter on {tried} built-in devices");
         check(without.All(n => n.Contains(" 12 ", StringComparison.Ordinal)), $"B only Nota Rhythm has no Back ({string.Join(", ", without)})");
+        check(hidden.SetEquals(["Instrument 10 Nota Grain"]), $"B only an untouched Nota Grain hides Back once a sample is loaded ({string.Join(", ", hidden)})");
         engine.History.Clear();
     }
 

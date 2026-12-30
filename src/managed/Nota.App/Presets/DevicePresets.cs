@@ -73,6 +73,7 @@ internal sealed class DevicePresets : IPresetSource
     public UserPresets? User => _services.User;
     public Action? Save { get; init; }
     public string Title => _label().Preset;
+    public string Holds => Devices.GetPresetTag(_surface, _index).ToString(System.Globalization.CultureInfo.InvariantCulture);
     public bool IsAvailable => _track.IsAvailable && Identity() == _identity;
     public bool IsModified => (_factoryList || _tagged) && Title.Length > 0 && Devices.IsPresetModified(_surface, _index) == 1;
 
@@ -157,7 +158,7 @@ internal sealed class DevicePresets : IPresetSource
     // One undo step that also tags the device (specs/048), so undo brings back the old sound and its
     // name. A preset that didn't apply (a warning back) leaves the tag as it was.
     private string AsOneStep(string id, string name, Func<string> apply) => _services is { Mixer: { } mixer, History: { } history }
-        ? PresetEdit.Apply(_track, mixer, history, _surface, _index, id, name, apply)
+        ? PresetEdit.ApplyWhole(_track, mixer, history, _surface, _index, id, name, apply)
         : apply();
 
     private string ApplyFactory(string id)

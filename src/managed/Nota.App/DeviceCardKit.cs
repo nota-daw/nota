@@ -565,16 +565,19 @@ internal static class DeviceCardKit
     // The check walks every parameter: a few times a second is plenty for a label.
     private static void FollowPreset(IPresetSource presets, Action<Action>? addLive, Action<string, bool> show)
     {
-        string name = presets.Title;
+        string holds = presets.Holds;
         bool modified = presets.IsModified;
-        show(name.Length > 0 ? name : Loc.T("device.card.init"), modified);
-        if (name.Length == 0) return;
+        void Show() => show(presets.Title is { Length: > 0 } name ? name : Loc.T("device.card.init"), modified);
+        Show();
         int tick = 0;
         addLive?.Invoke(() =>
         {
-            if (++tick % 6 != 0 || presets.IsModified == modified) return;
-            modified = !modified;
-            show(name, modified);
+            if (++tick % 6 != 0 || !presets.IsAvailable) return;
+            bool another = presets.Holds != holds;   // an undo: a device window is not rebuilt for it
+            if (another) { holds = presets.Holds; presets.Refresh(); }
+            if (!another && presets.IsModified == modified) return;
+            modified = presets.IsModified;
+            Show();
         });
     }
 

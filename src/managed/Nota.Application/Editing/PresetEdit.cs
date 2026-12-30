@@ -52,6 +52,20 @@ public static class PresetEdit
         return warn;
     }
 
+    /// <summary>As <see cref="Apply"/>, for a preset that may be a plug-in's. The undo history can't hold a plug-in's
+    /// state, and a step with only its parameters and name would undo to half of the old sound: then there is none.</summary>
+    public static string ApplyWhole(Track track, Mixer mixer, EditHistory history, PresetSurfaceKind surface, int index,
+        string presetId, string name, Func<string> apply, float[]? loaded = null)
+    {
+        var devices = track.Devices;
+        bool plugin = surface == PresetSurfaceKind.Instrument ? devices.InstrumentKind == -1
+            : surface == PresetSurfaceKind.Effect && devices.GetAudioEffectBuiltinKind(index) < 0;
+        if (!plugin) return Apply(track, mixer, history, surface, index, presetId, name, apply, loaded);
+        string warn = apply();
+        if (warn.Length == 0) devices.SetPresetTag(surface, index, presetId, name, loaded);
+        return warn;
+    }
+
     /// <summary>Tags a device that a preset just landed on (a new track or device), as an undo step.</summary>
     public static void Tag(Track track, Mixer mixer, PresetSurfaceKind surface, int index, string presetId, string name)
         => MixEdit.Step(mixer, () => track.Devices.SetPresetTag(surface, index, presetId, name),

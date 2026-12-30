@@ -126,7 +126,7 @@ The producer stars the presets they use most. In any project, they open the pane
 **Applying**
 
 - **FR-009**: A click on a preset, or the up and down keys, MUST apply the preset at once and leave the panel open and in place. The keys MUST walk the list as shown and wrap at its ends.
-- **FR-010**: Applying a preset from the panel MUST be undoable exactly as applying it from the menu is today, one step per preset.
+- **FR-010**: Applying a preset from the panel MUST be undoable exactly as applying it from the menu is today, one step per preset. A plug-in's saved preset is the exception: the undo history cannot hold a plug-in's state, so loading one, or going back from it, is no undo step. "Back to …" returns the whole state.
 - **FR-011**: "Back to …" MUST appear once a preset applied from the panel has changed the starting sound, name the starting preset, and restore the starting sound with its changes as one undo step. An effect inside a rack chain is the exception: none of its changes are in the undo history today, so restoring it is not either. It MUST be hidden when that sound cannot be restored in full.
 - **FR-012**: Applying a preset MUST NOT stop playback or recording.
 - **FR-013**: Esc, Enter, a double-click on a preset and a click outside MUST close the panel and keep the last applied preset. With a search text, the first Esc MUST only clear it.
