@@ -11,11 +11,11 @@
 - [x] T006 X11 editor
 - [x] T007 LV2 tests, run stand-alone, plain and with ASan/UBSan
 - [x] T008 App format priority, device card, CHANGELOG, FEATURES, README, BUILD, ARCHITECTURE
-- [ ] T009 Full Linux build gate (`scripts/build-linux.sh`), including existing suites and smoke test
-- [ ] T010 LV2 case in the smoke test (hosted project save and reload)
+- [x] T009 Full Linux build gate (`scripts/build-linux.sh`), including existing suites and smoke test
+- [x] T010 LV2 case in the smoke test (hosted project save and reload)
 - [ ] T011 Manual check with installed third-party plug-ins and their editors
 - [ ] T012 Performance gate
 - [ ] T013 User documentation in `nota-docs`
 - [x] T014 Build lilv, the scanner and the host on Windows and macOS, with their standard search folders
 - [x] T015 Win32 and Cocoa editors, with a test UI for each platform
-- [ ] T016 Manual check of third-party plug-ins on Windows
+- [x] T016 Manual check of third-party plug-ins on Windows
