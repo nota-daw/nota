@@ -937,7 +937,8 @@ wheels go. Never put in a groove.
 
 ### Meter
 
-The level meter on each track (`MeterBar`, `StereoMeter`; `GrMeter` for gain reduction).
+The level meter on each track (`MeterBar`; `MeterFader` is the meter that is also the fader).
+`GrMeter` shows gain reduction, falling from the top in orange.
 
 - Channels 3 wide, corner 2, 1.5 apart, on the well.
 - Zones, in dBFS: green (`MeterSafe`) below −6 dB, amber (`MeterHot`) from −6 dB to 0 dBFS,
@@ -950,7 +951,7 @@ The level meter on each track (`MeterBar`, `StereoMeter`; `GrMeter` for gain red
 
 About 45 custom-drawn views in `Controls/` draw what a device does, for real where
 possible (the reverb tail is an actual impulse response). All of them live in one graph
-window (`Controls/NotaGraph.cs`):
+window (`Nota.UI/Controls/NotaGraph.cs`):
 
 - `SurfaceInset` ground, a 1 px `Rule` frame, corner 6, grid in `VizGrid`.
 - Axis labels Column head 10 in ink 4, **in the corners**: never full axes with ticks. A

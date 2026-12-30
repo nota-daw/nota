@@ -17,6 +17,9 @@ The theme layer and the first controls move from Nota.App to Nota.UI. Nota looks
 | A value, its range, default and gesture | ValueControl, RangedValueControl | Nota.UI.Showcase.Tests, `--value-controls` |
 | Typing a value in place | ValueEntry, ValueText | `--value-controls`, ValueEntryTests |
 | Which device parameters a card's entry offers | ParamFields (App) | `--value-controls` |
+| What a meter shows, its zones and peak marks | MeterBar, MeterFader over MeterScale; the engine's reading: MeterReadings (App) | `--meters`, Nota.UI.Showcase.Tests |
+| Where a filter graph's spectrum comes from | ISpectrumSource; an instrument's output: InstrumentCardEditing (App) | Nota.UI.Showcase.Tests, `--curves` |
+| The parts of a context menu | MenuParts; Nota's shortcuts, clipboard group and track palette: MenuKit (App) | `--dialogs`, `--commands` |
 | How a mute, solo and arm button looks and presses | TrackMixKey; its three sizes in Nota: TrackMixKeys (App) | `--mute-solo` |
 
 ## Cases
@@ -25,7 +28,9 @@ The theme layer and the first controls move from Nota.App to Nota.UI. Nota looks
    draw the same pictures before and after, pixel for pixel. The `--onscreen-controller` pictures differ between two runs of
    the same build, so they are compared by eye.
 2. **The library knows nothing of Nota.** The dependency rules refuse any Nota project in Nota.UI except Nota.UI.Core.
-3. **A value set by a template is kept.** The controls' constructors set only what differs from the default.
+3. **A meter keeps its peaks and draws only what changed.** `--meters` feeds a strip, a lying and a fader's meter the same
+   five readings, and repeats one of them.
+4. **A value set by a template is kept.** The controls' constructors set only what differs from the default.
 
 ## Architecture findings to review
 

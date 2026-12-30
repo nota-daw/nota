@@ -315,10 +315,8 @@ internal static class DeviceCardKit
     }
 
     /// <summary>A card section, pressed into the card (corner 7, a darker grey with a thin inner
-    /// edge). <paramref name="edges"/> is kept for older call sites; a pressed-in section has
-    /// no dividing rules. Graph windows keep their own frame — they are not sections.</summary>
-    internal static Decorator Section(Control body, SectionEdge edges = SectionEdge.Auto)
-        => new RuleSection { Edges = edges, Child = body };
+    /// edge). Graph windows keep their own frame — they are not sections.</summary>
+    internal static Decorator Section(Control body) => new RuleSection { Child = body };
 
     internal static Control Hint(string text) => new TextBlock
     {

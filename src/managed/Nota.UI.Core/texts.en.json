@@ -1,8 +1,11 @@
 {
+  "common.auto": "Auto",
   "common.clear": "Clear",
   "common.mute": "Mute",
   "common.solo": "Solo",
   "common.type_value": "Type value…",
+  "control.clear_the_peak_hold": "Clear the peak hold",
+  "control.meter_fader.drag_to_set_the_volume": "Drag to set the volume · click to clear the peak hold",
   "control.value_entry.parameter": "Parameter",
   "control.value_entry.reset_to_default": "Reset to default",
   "control.value_entry.value": "Value",

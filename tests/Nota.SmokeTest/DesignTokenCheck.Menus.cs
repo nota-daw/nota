@@ -40,7 +40,7 @@ internal static partial class DesignTokenCheck
 
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var samples = new List<string>();
-        foreach (var f in SourceFiles(app, ".cs").Where(f => !Norm(f).EndsWith("/MenuKit.cs") && !Norm(f).EndsWith("/MenuParts.cs") && !Norm(f).EndsWith("/MenuKit.Rows.cs")))
+        foreach (var f in SourceFiles(app, ".cs").Where(f => !Norm(f).EndsWith("/MenuKit.cs") && !Norm(f).EndsWith("/MenuParts.cs") && !Norm(f).EndsWith("/MenuParts.Rows.cs") && !Norm(f).EndsWith("/MenuKit.Rows.cs")))
         {
             int n = 0, lineNo = 0;
             foreach (var line in File.ReadLines(f))

@@ -109,7 +109,7 @@ internal sealed partial class RackCardView
         RcPlace(grid, new RuleSection { Padding = new Thickness(RcGutter, 0, 0, 0), Child = RcRightPanel() }, 0, 2);
         if (status)
         {
-            var line = Section(RcStatusLine(), SectionEdge.Top);
+            var line = Section(RcStatusLine());
             Grid.SetColumnSpan(line, 3);
             RcPlace(grid, line, 1, 0);
         }

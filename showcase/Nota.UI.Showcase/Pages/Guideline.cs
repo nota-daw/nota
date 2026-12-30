@@ -163,6 +163,13 @@ internal static class Shapes
         yield return Row(["Shadow.Card", "Shadow.Section", "Shadow.Groove", "Shadow.Lifted", "Shadow.Popover"],
             key => new Border { Width = 96, Height = 60 }.Res(Border.CornerRadiusProperty, "Radius.Group").Res(Border.BoxShadowProperty, key)
                 .Res(Border.BackgroundProperty, key switch { "Shadow.Section" => "Brush.DeviceSection", "Shadow.Groove" => "Brush.Groove", "Shadow.Lifted" => "Brush.SurfaceHover", _ => "Brush.SurfaceRaised" }));
+        yield return new Example("Section of a device card", "RuleSection", """
+            <nota:RuleSection Padding="12,10">
+              <TextBlock Text="Envelope" />
+            </nota:RuleSection>
+            """,
+            [new RuleSection { Padding = new Thickness(12, 10), Child = Kit.Text("Envelope") },
+             new RuleSection { Padding = new Thickness(12, 10), Filled = false, Child = Kit.Text("Without a fill") }]);
         yield return Common.Heading("Spacing");
         yield return Row(["Space.DeviceHair", "Space.DeviceGap", "Space.DeviceInset", "Space.Tile", "Space.Inset"],
             key => new Border { Height = 24, HorizontalAlignment = HorizontalAlignment.Left }.Res(Border.BackgroundProperty, "Brush.TextTertiary").Res(Layoutable.WidthProperty, key));

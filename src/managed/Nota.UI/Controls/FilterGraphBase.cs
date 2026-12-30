@@ -16,20 +16,22 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Avalonia;
-using Nota.Presentation.Devices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Nota.Application;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-internal abstract class FilterGraphBase : Control
+/// <summary>The base for a graph of a filter's response. Override <see cref="ResponseDb"/> and
+/// <see cref="CutoffHz"/>, and call <see cref="DrawBack"/>, <see cref="DrawCurve"/> and <see cref="DrawFront"/>
+/// from Render. The base draws the window, the grid, the frequency axis, a spectrum and what is under the pointer.</summary>
+public abstract class FilterGraphBase : Control
 {
     private static readonly IBrush SpecFill = NotaPalette.Wash(NotaPalette.TextAxis, 0x2E);
     private static readonly IPen SpecEdge = new Pen(NotaPalette.Wash(NotaPalette.TextAxis, 0x8C), 1, lineJoin: PenLineJoin.Round);
-    protected const double AxisH = 13;   // the frequency axis strip under the plot
+    /// <summary>The height of the frequency axis under the plot.</summary>
+    protected const double AxisH = FilterAxis.H;
 
     /// <summary>The frequency span across the width, lo → hi in Hz (log).</summary>
     protected virtual (double Lo, double Hi) Span => (20.0, 18000.0);
@@ -43,7 +45,7 @@ internal abstract class FilterGraphBase : Control
     /// <summary>True while the subclass drags its handle (the cutoff pill lights up).</summary>
     protected bool Dragging { get; set; }
 
-    /// <summary>The instrument's output spectrum; null draws the curve alone (a rack chain).</summary>
+    /// <summary>The spectrum behind the curve; null draws the curve alone.</summary>
     public FilterSpectrum? Spectrum
     {
         get => _spectrum;
@@ -55,17 +57,21 @@ internal abstract class FilterGraphBase : Control
     private DispatcherTimer? _timer;
 
     // ---- geometry ------------------------------------------------------------------
+    /// <summary>The graph without its frequency axis.</summary>
     protected Rect PlotRect => new(0, 0, Math.Max(0, Bounds.Width), Math.Max(0, Bounds.Height - AxisH));
+    /// <summary>Where a frequency stands across the graph.</summary>
     protected double XOf(double hz)
     {
         var r = PlotRect;
         return r.X + Axis.At(hz) * r.Width;
     }
+    /// <summary>The frequency at a place across the graph.</summary>
     protected double HzAt(double x)
     {
         var r = PlotRect;
         return Axis.Hz((x - r.X) / Math.Max(1, r.Width));
     }
+    /// <summary>Where a level in dB stands.</summary>
     protected double YOf(double db)
     {
         var (t, b) = DbSpan; var r = PlotRect;
@@ -74,6 +80,7 @@ internal abstract class FilterGraphBase : Control
     }
 
     // ---- hover + timer ---------------------------------------------------------------
+    /// <inheritdoc/>
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -81,12 +88,15 @@ internal abstract class FilterGraphBase : Control
         _hoverX = p.Y <= PlotRect.Bottom ? Math.Clamp(p.X, 0, Bounds.Width) : null;
         InvalidateVisual();
     }
+    /// <inheritdoc/>
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
         _hoverX = null; InvalidateVisual();
     }
+    /// <inheritdoc/>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); SyncTimer(); }
+    /// <inheritdoc/>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { base.OnDetachedFromVisualTree(e); _timer?.Stop(); _timer = null; }
 
     private void SyncTimer()
@@ -152,7 +162,7 @@ internal abstract class FilterGraphBase : Control
         {
             // As on EQ-3 / EQ-8: a filled area with a faint top edge, 0 dBFS at the top, −90 at
             // the floor; the line breaks where it runs along the floor.
-            var bands = sp.Bands; int n = bands.Length;
+            var bands = sp.Bands; int n = bands.Count;
             double top = r.Y + 1, bot = r.Bottom - 1;
             double Ys(double db) => top + Math.Clamp(-db / 90.0, 0, 1) * (bot - top);
             var pts = new Point[n];
@@ -308,24 +318,27 @@ internal static class FilterAxis
     }
 }
 
-/// <summary>The spectrum behind a filter graph in log bands (#531): either read from an
-/// instrument's output tap (which runs only while someone reads) or fed by its owner (an audio
-/// effect's own scope ring), Hann-windowed, FFT'd and smoothed — quick to rise, slow to fall.</summary>
-internal sealed class FilterSpectrum
+/// <summary>The spectrum behind a filter graph, in bands of equal width on its axis (#531): read from a
+/// source while the graph is on screen, or fed by its owner. It is quick to rise and slow to fall.</summary>
+public sealed class FilterSpectrum
 {
+    /// <summary>How many samples one reading takes.</summary>
     public const int N = 2048;
     private const int BandCount = 128;
-    private readonly InstrumentCardEditing? _instrument;
+    private readonly ISpectrumSource? _source;
     private readonly float[] _buf = new float[N];
     private readonly double[] _re = new double[N], _im = new double[N];
     private static readonly double[] Hann = BuildHann();
-    public double[] Bands { get; } = Fill(new double[BandCount], -120);
+    /// <summary>The level of each band in dBFS.</summary>
+    public IReadOnlyList<double> Bands => _bands;
+    private readonly double[] _bands = Fill(new double[BandCount], -120);
+    /// <summary>Whether there is anything to show.</summary>
     public bool Live { get; private set; }
-    /// <summary>True when the graph reads the instrument's output tap on its own timer.</summary>
-    public bool Tapped => _instrument?.HasOutputTap == true;
+    /// <summary>True when the graph reads the source on its own timer.</summary>
+    internal bool Tapped => _source?.CanRead == true;
 
-    /// <summary>Reads an instrument's output tap.</summary>
-    public FilterSpectrum(InstrumentCardEditing instrument) => _instrument = instrument;
+    /// <summary>A spectrum the graph reads from <paramref name="source"/> while it is on screen.</summary>
+    public FilterSpectrum(ISpectrumSource source) => _source = source;
     /// <summary>Fed by its owner through <see cref="Feed"/>.</summary>
     public FilterSpectrum() { }
 
@@ -333,16 +346,17 @@ internal sealed class FilterSpectrum
     private static double[] Fill(double[] a, double v) { Array.Fill(a, v); return a; }
 
     /// <summary>Read and analyse; false when nothing changed worth a redraw.</summary>
-    public bool Update(double lo, double hi)
+    internal bool Update(double lo, double hi)
     {
-        if (_instrument is null) return false;
-        int n = _instrument.ReadOutput(_buf);
+        if (_source is null) return false;
+        int n = _source.Read(_buf);
         if (n < N) { if (!Live) return false; Live = false; return true; }
-        double sampleRate = _instrument.SampleRate;
+        double sampleRate = _source.SampleRate;
         return Analyse(lo, hi, sampleRate > 0 ? sampleRate : 48000);
     }
 
-    /// <summary>Analyse N samples of the owner's ring from <paramref name="offset"/>; fewer goes quiet.</summary>
+    /// <summary>Analyse <see cref="N"/> samples of <paramref name="src"/> from <paramref name="offset"/>, for a graph from
+    /// <paramref name="lo"/> to <paramref name="hi"/> Hz; fewer goes quiet. False when there is nothing new to draw.</summary>
     public bool Feed(float[] src, int offset, int n, double sampleRate, double lo, double hi)
     {
         if (n < N || offset < 0 || offset + N > src.Length) { bool was = Live; Live = false; return was; }
@@ -369,9 +383,9 @@ internal sealed class FilterSpectrum
                 for (int k = k0; k <= k1; k++) m = Math.Max(m, Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]) * norm);
                 db = 20 * Math.Log10(Math.Max(m, 1e-9));
             }
-            double prev = Bands[b];
-            Bands[b] = db > prev ? prev + (db - prev) * 0.6 : prev + (db - prev) * 0.15;
-            any |= Bands[b] > -88;
+            double prev = _bands[b];
+            _bands[b] = db > prev ? prev + (db - prev) * 0.6 : prev + (db - prev) * 0.15;
+            any |= _bands[b] > -88;
         }
         bool was = Live;
         Live = any;

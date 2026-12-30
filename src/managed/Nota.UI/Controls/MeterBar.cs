@@ -16,31 +16,68 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using Nota.Application;
-using Nota.Application.Localization;
 
-namespace Nota.App;
+namespace Nota.UI;
 
+/// <summary>A level meter: green below −6 dB, amber up to 0 dB, red from there on. It shows a reading at once
+/// and holds the highest one until it is clicked.</summary>
 public sealed class MeterBar : Control
 {
-    private readonly bool _horizontal;
+    /// <summary>The left peak.</summary>
+    public static readonly DirectProperty<MeterBar, double> LeftProperty = AvaloniaProperty.RegisterDirect<MeterBar, double>(
+        nameof(Left), m => m.Left, (m, v) => m.Left = v);
+
+    /// <summary>The right peak.</summary>
+    public static readonly DirectProperty<MeterBar, double> RightProperty = AvaloniaProperty.RegisterDirect<MeterBar, double>(
+        nameof(Right), m => m.Right, (m, v) => m.Right = v);
+
+    private bool _horizontal, _mono;
+    private double _left, _right;          // the reading, 1 at 0 dBFS
     private double _levelL, _levelR;       // 0..1 on the meter scale
     private double _holdL, _holdR;         // peak hold, 0..1
 
-    public MeterBar(bool horizontal = false)
+    /// <summary>An upright meter at silence.</summary>
+    public MeterBar() : this(false) { }
+
+    internal MeterBar(bool horizontal)
     {
         _horizontal = horizontal;
         if (horizontal) { Height = MeterScale.StereoWidth; MinWidth = 80; }
         else { Width = MeterScale.StereoWidth; MinHeight = 40; }
-        ToolTip.SetTip(this, Loc.T("control.clear_the_peak_hold"));
+        ToolTip.SetTip(this, UiText.Get("control.clear_the_peak_hold"));
     }
 
-    /// <summary>Feed a fresh reading. The bar takes the value at once; the hold keeps the maximum.</summary>
-    public void Push(Nota.Engine.StereoMeter m) => Push(m.PeakLeft, m.PeakRight);
+    /// <summary>The left peak as a gain, 1 at 0 dBFS.</summary>
+    public double Left { get => _left; set => Push((float)value, (float)_right); }
 
-    /// <summary>Feed a fresh reading. The bar takes the value at once; the hold keeps the maximum.</summary>
+    /// <summary>The right peak as a gain, 1 at 0 dBFS.</summary>
+    public double Right { get => _right; set => Push((float)_left, (float)value); }
+
+    /// <summary>One channel, the left one, instead of two.</summary>
+    public bool Mono { get => _mono; set { _mono = value; InvalidateVisual(); } }
+
+    /// <summary>Lies on its side, louder to the right. A size the app gave stays.</summary>
+    public bool Horizontal
+    {
+        get => _horizontal;
+        set
+        {
+            if (_horizontal == value) return;
+            _horizontal = value;
+            var (across, along) = value ? (WidthProperty, HeightProperty) : (HeightProperty, WidthProperty);
+            if (GetValue(across) == MeterScale.StereoWidth) ClearValue(across);
+            if (double.IsNaN(GetValue(along))) SetValue(along, MeterScale.StereoWidth);
+            if (value) { if (MinHeight == 40) MinHeight = 0; if (MinWidth == 0) MinWidth = 80; }
+            else { if (MinWidth == 80) MinWidth = 0; if (MinHeight == 0) MinHeight = 40; }
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Show a new reading, both peaks as gains, 1 at 0 dBFS. The peak marks keep the highest.</summary>
     public void Push(float peakL, float peakR)
     {
+        SetAndRaise(LeftProperty, ref _left, peakL);
+        SetAndRaise(RightProperty, ref _right, peakR);
         double l = MeterScale.Norm(peakL), r = MeterScale.Norm(peakR);
         double hl = Math.Max(_holdL, l), hr = Math.Max(_holdR, r);
         // Readings arrive at the UI clock even in silence: repaint only when something moved,
@@ -53,10 +90,13 @@ public sealed class MeterBar : Control
     /// <summary>Clears the meter and its peak hold (e.g. on stop).</summary>
     public void Reset()
     {
+        SetAndRaise(LeftProperty, ref _left, 0);
+        SetAndRaise(RightProperty, ref _right, 0);
         _levelL = _levelR = _holdL = _holdR = 0;
         InvalidateVisual();
     }
 
+    /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
@@ -65,11 +105,18 @@ public sealed class MeterBar : Control
         e.Handled = true;
     }
 
+    /// <inheritdoc/>
     public override void Render(DrawingContext ctx)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         double across = _horizontal ? h : w;
+        if (_mono)
+        {
+            double one = Math.Min(MeterScale.ChannelW, across), at = (across - one) / 2;
+            MeterScale.DrawChannel(ctx, _horizontal ? new Rect(0, at, w, one) : new Rect(at, 0, one, h), _levelL, _holdL, _horizontal);
+            return;
+        }
         var (ch, gap, off) = MeterScale.Channels(across);
         Rect A(double o) => _horizontal ? new Rect(0, o, w, ch) : new Rect(o, 0, ch, h);
         MeterScale.DrawChannel(ctx, A(off), _levelL, _holdL, _horizontal);

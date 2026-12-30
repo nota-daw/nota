@@ -26,8 +26,8 @@ the guideline, plus the exceptions the project accepted and what is not built ye
 | `src/managed/Nota.UI/Theme/NotaTheme.axaml` | **Definitive** corner scale, sizes, spacing, type classes, control styles. Holds no colour. |
 | `Nota.UI/Theme/NotaPalette.cs` · `NotaColourTheme.cs` · `ThemeOutfit.cs` · `Nota.App/Theme/NotaThemeService.cs` | The token slots (the catalogue) and helpers (`Wash`, `InkOn`, `Ink`, `Derived`) · loading and validating themes · applying a theme: slots re-tinted, the same brushes published as `Brush.*`, every `Shadow.*` built. |
 | `Nota.UI/Theme/NotaGeometry.cs` · `NotaDepth.cs` · `NotaFonts.cs` · `NotaText.cs` · `NotaNum.cs` | Radii, sizes, spacing · groove, section and lifted depth for custom-drawn views · Geist, tabular figures, `NotaFormattedText`, the type scale · sentence-case labels · number formatting. |
-| `src/managed/Nota.UI/Controls/` | Controls any app can use (`Glyph.cs` for icons). A new one also gets a card in the Showcase (`showcase/`); its checks fail without it. Nothing device-specific goes here. |
-| `Nota.App`: `DeviceCardKit.cs`, `DeviceChainView.Shell.cs`, `Controls/` | The one card shell, the card builders and Nota's own controls; `Controls/NotaGraph.cs` for graph windows. |
+| `src/managed/Nota.UI/Controls/` | Controls any app can use (`Glyph.cs` for icons, `NotaGraph.cs` for graph windows). A new one also gets a card in the Showcase (`showcase/`); its checks fail without it. Nothing device-specific goes here. |
+| `Nota.App`: `DeviceCardKit.cs`, `DeviceChainView.Shell.cs`, `Controls/` | The one card shell, the card builders and Nota's own controls. |
 | `tests/Nota.SmokeTest/DesignTokenCheck*.cs` | The guard tests (incl. `RunStudio`, `RunThemes`, `RunLabels`, `RunIcons`) and their ratchet lists (`*AllowList.txt`, which only shrink) — run the smoke test after any UI change. |
 
 If `DESIGN.md` / `DESIGN.html` disagree with the theme files, **the theme files win** and
@@ -200,7 +200,8 @@ Examples: `specs/072-arrangement-track-sends/mockup.html` (small, one view),
 Reuse before writing: `Knob` (snaps to 34 / 36 / 44 · 24 inline · 28 flat),
 `DeviceCardKit.KnobCell`, `SwitchTrack` / `DeviceCardKit.Switch` (18 × 10),
 `DeviceCardKit.Segments`, `SliderTrack` / `DeviceCardKit.SliderRow` (the value bar),
-`VFader`, `MiniFader`, `PanBar`, `DragNumber`, `PerformWheel`, `MeterBar`,
+`VFader`, `MiniFader`, `PanBar`, `DragNumber`, `PerformWheel`, `MeterBar`, `MeterFader`,
+`GrMeter`, `ColourPicker`, `RuleSection`, `MenuParts` (in Nota: `MenuKit`), `FilterGraphBase`,
 `ValueEntry` / `ValueText`, `TrackMixKey`, `Glyph`, `NaBadge`. A value control in Nota.UI derives
 from `ValueControl` / `RangedValueControl`: `Value`, `Default`, `Label`, `StringFormat`,
 `ChangeStarted` / `ChangeCompleted`. Sizes and specs: `DESIGN.md`
