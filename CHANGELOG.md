@@ -199,6 +199,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Installing a plug-in from Downloads no longer probes the libraries inside it as VST2 plug-ins** (#1588).
 - **The platform icons in Downloads are the same size.** The macOS and Linux marks were drawn a third
   smaller than the Windows one and sat off-centre.
+- **Missing device settings are reported** (#1574). When a file in a project's `plugin-states/` is missing, for
+  example because iCloud or Dropbox hasn't downloaded it yet, a warning on open names the device that lost its settings.
 - **Audio Units on macOS** (#1586). Adding instruments such as Massive and Reaktor 6 could crash Nota during initialization.
 - **Loop record mode menu**. The hints under **Overdub** and **Replace** stay readable on the highlighted row.
 - **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
