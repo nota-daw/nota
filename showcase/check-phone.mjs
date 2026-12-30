@@ -30,8 +30,8 @@ const phones = {
     },
     picture: file => writeFileSync(file, run('adb', 'exec-out', 'screencap', '-p')),
     drag: (x, y) => run('adb', 'shell', 'input', 'swipe', x, String(y), x, String(y - 180), '700'),
-    trouble: () => run('adb', 'logcat', '-d', '-t', '150', 'AndroidRuntime:E', 'DOTNET:*', 'monodroid:W', 'mono-rt:E', 'ActivityManager:I',
-      'ActivityTaskManager:I', '*:F').toString() + run('adb', 'shell', `dumpsys activity activities | grep -iE "ResumedActivity|${id}" | head -20`),
+    trouble: () => run('adb', 'logcat', '-d', '-b', 'main,system,crash', 'AndroidRuntime:E', 'DOTNET:*', 'monodroid:W', 'mono-rt:E', 'ActivityManager:I',
+      'ActivityTaskManager:I', '*:F').toString() + run('adb', 'shell', `dumpsys activity activities | grep -iE "ResumedActivity|${id}" | head -20; true`).toString(),
     stop: () => run('adb', 'shell', 'am', 'force-stop', id),
   },
   ios: {
@@ -82,7 +82,7 @@ for await (const raw of createInterface({ input: log.stdout })) {
 clearTimeout(timer);
 if (!done) {
   try { picture('stopped'); } catch { /* the phone may be gone */ }
-  try { console.log(phone.trouble()); } catch { /* as above */ }
+  try { console.log(phone.trouble().split('\n').slice(-200).join('\n')); } catch (e) { console.log(`no log from the phone: ${e.message}`); }
 }
 check(done, 'the app got to the end of the walk');
 check(pages === 15, `all pages opened (${pages})`);

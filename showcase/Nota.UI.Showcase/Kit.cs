@@ -76,7 +76,7 @@ internal static class Kit
         private static (int Columns, double Width) Fit(double width)
         {
             int columns = Math.Max(2, (int)((width + Gap) / (Least + Gap)));
-            return (columns, (width - Gap * (columns - 1)) / columns);
+            return (columns, Math.Max(0, (width - Gap * (columns - 1)) / columns));   // no width yet: Android lays out once before the screen has a size
         }
 
         protected override Size MeasureOverride(Size available)

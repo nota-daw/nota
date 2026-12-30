@@ -154,6 +154,14 @@ Check(view.Listed.Count == Page.All.Count, "an empty search lists every page");
 view.Copy("Brush.Accent").GetAwaiter().GetResult();
 Check(view.Message == "Copied Brush.Accent", $"a copied key is confirmed ({view.Message})");
 var loose = new MainView();
+var unsized = new List<string>();
+foreach (double width in new double[] { 0, 1, 20, 40 })
+{
+    var tiny = new Window { Width = 400, Height = 400, Content = new Border { Width = width, Height = width, Child = new MainView() } };
+    try { tiny.Show(); Settle(); tiny.Close(); }
+    catch (Exception e) { unsized.Add($"{width}: {e.Message}"); }
+}
+Check(unsized.Count == 0, unsized.Count == 0 ? "a view without a size yet lays out, as when Android starts" : "without a size: " + string.Join("; ", unsized));
 loose.Copy("Brush.Accent").GetAwaiter().GetResult();
 Check(loose.Message == "Couldn’t copy Brush.Accent", $"without a clipboard it says that nothing was copied ({loose.Message})");
 
