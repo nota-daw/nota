@@ -20,10 +20,14 @@ public class AppDelegate : AvaloniaAppDelegate<App>
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder) =>
         base.CustomizeAppBuilder(builder).WithNotaFonts().AfterSetup(_ =>
         {
-            if (Environment.GetEnvironmentVariable("NOTA_SHOWCASE_TOUR") is null) return;
-            Dispatcher.UIThread.Post(() => _ = Tour.Run(
-                (MainView)((ISingleViewApplicationLifetime)Application.Current!.ApplicationLifetime!).MainView!, Console.WriteLine, Turn), DispatcherPriority.Background);
+            if (Environment.GetEnvironmentVariable("NOTA_SHOWCASE_TOUR") is not null) Dispatcher.UIThread.Post(StartTour, DispatcherPriority.Background);
         });
+
+    private static void StartTour()
+    {
+        var view = (MainView)((ISingleViewApplicationLifetime)Application.Current!.ApplicationLifetime!).MainView!;
+        _ = Tour.Run(view, Console.WriteLine, Turn);
+    }
 
     private static void Turn(bool onItsSide)
     {
