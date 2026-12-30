@@ -8,7 +8,7 @@
 - Assessment — [assessment.md](assessment.md)
 - Status — applied
 
-`JuceHostedPluginInstance` now notes when a parameter edit has not been in a block yet. `getState` delivers it before it reads the state of a VST3 plug-in:
+`JuceHostedPluginInstance` counts parameter edits, and how many of them a finished block has brought to the plug-in. Edits made in the plug-in's own editor count too. `getState` delivers waiting edits before it reads the state of a VST3 plug-in:
 
 - The plug-in rendered in the last 250 ms: wait up to 100 ms for its own next block to take the edit.
 - It is at rest, or no block came: run one silent block of up to 64 frames, with no MIDI. JUCE's process lock keeps it apart from the audio thread.

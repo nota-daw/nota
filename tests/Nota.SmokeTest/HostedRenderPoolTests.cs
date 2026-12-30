@@ -1385,6 +1385,39 @@ internal static class HostedRenderPoolTests
             var copy = engine.Tracks.Duplicate(track);
             engine.WaitForPluginLoads(60_000);
             float copied = copy?.Devices.GetPluginParameter(at, gain) ?? -1;
+            // Saved while another thread renders without a pause, and while the plug-in is held in a block.
+            engine.Transport.Play();
+            bool stop = false;
+            var render = new Thread(() =>
+            {
+                var live = new float[Block * 2];
+                while (!Volatile.Read(ref stop)) { engine.Diagnostics.RenderDeviceBlock(live, Block); Thread.Sleep(1); }
+            });
+            render.Start();
+            int wrong = 0;
+            double held;
+            try
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    float edit = 0.1f + i * 0.02f;
+                    track.Devices.SetPluginParameter(at, gain, edit);
+                    byte[] state = track.Devices.GetPluginState(at);
+                    track.Devices.SetPluginState(at, state);
+                    if (Math.Abs(track.Devices.GetPluginParameter(at, gain) - edit) > 1e-3f) wrong++;
+                }
+                int hold = Param(track, at, "Callback hold ms");
+                track.Devices.SetPluginParameter(at, hold, 1500 / 5000f);
+                Thread.Sleep(100);   // in the held block by now
+                track.Devices.SetPluginParameter(at, gain, 0.33f);
+                var clock = Stopwatch.StartNew();
+                track.Devices.GetPluginState(at);
+                held = clock.Elapsed.TotalMilliseconds;
+                track.Devices.SetPluginParameter(at, hold, 0);
+            }
+            finally { Volatile.Write(ref stop, true); render.Join(); }
+            yield return (wrong == 0, $"VST3 {what}: 40 edits saved at once during a render are all in ({wrong} missing)");
+            yield return (held < 700, $"VST3 {what}: saving does not wait for a block that does not return ({held:0} ms)");
             yield return (Math.Abs(copied - 0.9f) < 1e-3f, $"VST3 {what}: and a copy of the track has it ({copied:0.###})");
         }
     }

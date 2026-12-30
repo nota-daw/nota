@@ -301,8 +301,9 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         if (transport != nullptr) playHead_.info = *transport;
         workgroup_.update();
         rendering_.store(true, std::memory_order_seq_cst);
-        editsPending_.store(false, std::memory_order_seq_cst);
+        const uint32_t edits = edits_.load(std::memory_order_seq_cst);
         plugin_->processBlock(block, midi_);
+        delivered_.store(edits, std::memory_order_seq_cst);
         lastRenderNs_.store(steadyNowNs(), std::memory_order_relaxed);
         rendering_.store(false, std::memory_order_release);
     }
@@ -352,7 +353,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         const auto& params = plugin_->getParameters();
         if (index < 0 || index >= params.size() || params[index] == nullptr) return;
         params[index]->setValue(std::clamp(normalizedValue, 0.0f, 1.0f));
-        editsPending_.store(true, std::memory_order_seq_cst);
+        edits_.fetch_add(1, std::memory_order_seq_cst);
     }
 
     int32_t paramIndexOfId(const std::string& id) const override {
@@ -373,7 +374,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         const auto& params = plugin_->getParameters();
         if (index < 0 || index >= params.size() || params[index] == nullptr) return;
         params[index]->setValueNotifyingHost(std::clamp(normalizedValue, 0.0f, 1.0f));
-        editsPending_.store(true, std::memory_order_seq_cst);
+        edits_.fetch_add(1, std::memory_order_seq_cst);
     }
     void beginParamGesture(int32_t index) override {
         if (!plugin_) return;
@@ -414,24 +415,29 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     // would be a gap in the sound. JUCE's process lock keeps the two apart.
     void deliverPendingEdits() const {
         constexpr int64_t kRestNs = 250'000'000;
-        constexpr int kWaitMs = 100;
+        constexpr int64_t kWaitNs = 100'000'000;
         constexpr int32_t kFrames = 64;
-        if (!prepared_ || !editsPending_.load(std::memory_order_seq_cst)) return;
+        const uint32_t edits = edits_.load(std::memory_order_seq_cst);
+        // The counter wraps, so compare the distance.
+        const auto waiting = [this, edits] {
+            return static_cast<int32_t>(edits - delivered_.load(std::memory_order_seq_cst)) > 0;
+        };
+        if (!prepared_ || !waiting()) return;
         if (plugin_->getPluginDescription().pluginFormatName != "VST3") return;
         const auto busy = [this] { return rendering_.load(std::memory_order_seq_cst); };
         if (busy() || steadyNowNs() - lastRenderNs_.load(std::memory_order_relaxed) < kRestNs) {
-            for (int ms = 0; ms < kWaitMs && (busy() || editsPending_.load(std::memory_order_seq_cst)); ++ms)
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            const int64_t until = steadyNowNs() + kWaitNs;
+            while (waiting() && steadyNowNs() < until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             // Delivered, or a call that does not return: this thread must not wait for it.
-            if (busy() || !editsPending_.load(std::memory_order_seq_cst)) return;
+            if (busy() || !waiting()) return;
         }
         juce::AudioBuffer<float> silence(
             std::max(plugin_->getTotalNumInputChannels(), plugin_->getTotalNumOutputChannels()),
             std::clamp(maxBlockSize_, 1, kFrames));
         silence.clear();
         juce::MidiBuffer noMidi;
-        editsPending_.store(false, std::memory_order_seq_cst);
         plugin_->processBlock(silence, noMidi);
+        delivered_.store(edits, std::memory_order_seq_cst);
     }
 
     static int64_t steadyNowNs() noexcept {
@@ -450,6 +456,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     }
 
     void audioProcessorParameterChanged(juce::AudioProcessor*, int index, float value) override {
+        edits_.fetch_add(1, std::memory_order_seq_cst); // an edit in the plug-in's own editor comes this way alone
         if (auto* l = listener_.load(std::memory_order_acquire)) l->onParameterChanged(index, value);
     }
     void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int index) override {
@@ -474,7 +481,9 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     bool hasSidechain_ = false;
     int scChanOffset_ = -1;
     int scNumChans_ = 0;
-    mutable std::atomic<bool> editsPending_{false}; // set after the edit, cleared before the block that takes it
+    // Parameter edits made, and how many of them a finished block has brought to the processor.
+    std::atomic<uint32_t> edits_{0};
+    mutable std::atomic<uint32_t> delivered_{0};
     std::atomic<bool> rendering_{false};
     std::atomic<int64_t> lastRenderNs_{0};
     std::atomic<IHostedPluginListener*> listener_{nullptr};
