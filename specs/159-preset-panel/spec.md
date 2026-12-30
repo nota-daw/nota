@@ -103,7 +103,7 @@ The producer stars the presets they use most. In any project, they open the pane
 - **Undo while the panel is open**: the mark in the list and the name in the header follow the sound.
 - **Changed sound**: the header keeps its " *" mark. Clicking the marked preset again reloads it without the changes, and "Back to …" brings them back.
 - **Little room**: the panel opens on the side of the field that has space and stays inside the screen. The list scrolls.
-- **Typing with the computer keyboard as a piano**: while the panel's search has the focus, letters go into the search and play no notes. MIDI controllers and playback carry on.
+- **Typing with the computer keyboard as a piano**: while the panel's search has the focus, letters go into the search and play no notes. Once a preset is picked, or "Back to …" is used, the keyboard leaves the search and plays notes, so the sound can be heard, and Space plays and stops the song. In a short list, which has no search, this is so from the start. A click on the search, or Tab, goes back to it. MIDI controllers and playback carry on.
 
 ## Requirements *(mandatory)*
 
@@ -121,7 +121,7 @@ The producer stars the presets they use most. In any project, they open the pane
 
 - **FR-006**: The panel MUST list All, Favorites and My presets, then the device's own categories in library order, each with its number of presets. Init MUST NOT be counted.
 - **FR-007**: All MUST show Init first, then My presets, then the factory presets under category headings.
-- **FR-008**: The search field MUST have the focus on opening, and MUST search all presets of the device whichever category is selected. Picking a category MUST clear the search.
+- **FR-008**: The search field MUST have the focus on opening, and MUST search all presets of the device whichever category is selected. Picking a category MUST clear the search. Picking a preset MUST take the focus from the search, so the computer keyboard plays notes.
 
 **Applying**
 

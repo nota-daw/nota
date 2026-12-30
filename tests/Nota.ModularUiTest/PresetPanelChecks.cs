@@ -73,6 +73,22 @@ internal static class PresetPanelChecks
             if (panel.IsOpen) top.KeyReleaseQwerty(key, keys);
             pump();
         }
+        bool Searching() => Root().FocusManager?.GetFocusedElement() is TextBox;
+        // The pitch a note key sounds while it is down, and after it.
+        (int Down, int Up) Note(TopLevel top, PhysicalKey key)
+        {
+            int Sounding()
+            {
+                pump();
+                for (int block = 0; block < 4; block++) engine.Diagnostics.RenderDeviceBlock(new float[1024], 512);
+                track.ReadSoundingNotes(out ulong low, out ulong high);
+                return high != 0 ? 64 + System.Numerics.BitOperations.TrailingZeroCount(high) : low != 0 ? System.Numerics.BitOperations.TrailingZeroCount(low) : -1;
+            }
+            top.KeyPressQwerty(key, RawInputModifiers.None);
+            int down = Sounding();
+            top.KeyReleaseQwerty(key, RawInputModifiers.None);
+            return (down, Sounding());
+        }
         void Type(string text) { Root().KeyTextInput(text); pump(); }
         Border Field(Visual? within = null) => (within ?? chain).GetVisualDescendants().OfType<Border>()
             .First(b => b.IsEffectivelyVisible && ToolTip.GetTip(b) is string tip && (tip == Loc.T("device.card.choose_a_preset") || tip.StartsWith("Changed since", StringComparison.Ordinal)));
@@ -103,7 +119,8 @@ internal static class PresetPanelChecks
         // ---- opening
         Click(Field());
         check(panel.IsOpen && View().Bounds.Size == new Size(440, 380), $"P1 a click on the field opens the panel ({panel.View?.Bounds.Size})");
-        check(Root().FocusManager?.GetFocusedElement() is TextBox, "P1 the keyboard is in the search");
+        track.SetArmed(true);
+        check(Searching() && Note(Root(), PhysicalKey.A).Down == -1, "P1 the keyboard is in the search");
         check(Marked() == "Init" && Button("Back") is null && Button(Loc.T("device.presets.save_as")) is not null, $"P1 Init is marked and there is nothing to go back to ({Marked()})");
         var library = PresetEntry.Factory(App.Services.GetRequiredService<IFactoryPresets>(), PresetSurfaceKind.Instrument, 16).Where(e => e.Origin == PresetOrigin.Factory).ToArray();
         check(library.All(e => Rows().Any(r => r.Entry == e)), "P1 every factory preset is there");
@@ -122,6 +139,27 @@ internal static class PresetPanelChecks
         Key(PhysicalKey.ArrowDown);
         check(Name() == library[10].Name && Marked() == Name(), $"P2 the down key loads the next one ({Name()})");
         Shot("tried");
+        check(!Searching() && Note(Root(), PhysicalKey.A) == (60, -1), "P2 after a preset by key, the note keys play it");
+        Click(Row(second));
+        var played = Note(Root(), PhysicalKey.D);
+        check(!Searching() && played == (64, -1) && panel.IsOpen && Rows().Length == library.Length + 1, $"P2 and after a click ({played})");
+        // Play and Stop reach the transport with the next block.
+        void Space() { Key(PhysicalKey.Space); engine.Diagnostics.RenderDeviceBlock(new float[1024], 512); pump(); }
+        Space();
+        bool stopped = !engine.Transport.IsPlaying;
+        Space();
+        check(stopped && engine.Transport.IsPlaying && panel.IsOpen, "P2 Space stops and plays the song");
+        Root().KeyPressQwerty(PhysicalKey.A, RawInputModifiers.None);
+        Click(View().GetVisualDescendants().OfType<TextBox>().Single());
+        check(Searching() && Note(Root(), PhysicalKey.A) == (60, -1), "P2 a note held while the search takes the keyboard ends with its key");
+        Click(Row(second));
+        Click(Category(library[9].Category));
+        check(!Searching() && Note(Root(), PhysicalKey.A) == (60, -1), "P2 another category leaves the note keys playing");
+        Click(Category(Loc.T("device.presets.all")));
+        Key(PhysicalKey.Tab);
+        check(Searching(), "P2 Tab goes back to the search");
+        for (int i = 0; i < 2; i++) engine.History.Undo();   // the two clicks since the down key
+        chain.Refresh(); pump();
         check(Button("Back")?.Text == Loc.F("device.presets.back_to", "Init"), $"P2 Back names the starting preset ({Button("Back")?.Text})");
         Click(Button("Back")!);
         check(Parameters().SequenceEqual(before) && Name() == "" && Marked() == "Init" && Button("Back") is null, $"P2 Back restores the starting sound ({Name()}, {Marked()})");
@@ -135,6 +173,8 @@ internal static class PresetPanelChecks
 
         // ---- search
         string word = library[4].Name[..4];
+        Click(View().GetVisualDescendants().OfType<TextBox>().Single());
+        check(Searching(), "P3 a click on the search takes the keyboard back");
         Type(word);
         check(Rows().Length > 0 && Rows().All(r => r.Entry.Name.Contains(word, StringComparison.OrdinalIgnoreCase)), "P3 a search narrows the list");
         Shot("search");
@@ -224,6 +264,7 @@ internal static class PresetPanelChecks
         check(View().Bounds.Width == 240 && !View().GetVisualDescendants().OfType<TextBox>().Any(), "P7 a short list has no search");
         Shot("short");
         string start = Marked();
+        check(Note(Root(), PhysicalKey.A) == (60, -1), "P7 the note keys play from the start");
         Key(PhysicalKey.ArrowDown);
         check(PresetEdit.Name(track, PresetSurfaceKind.Effect, 0).Length > 0 && Marked() != start, "P7 its keys work");
         devices.RemoveAudioEffect(0);
@@ -272,6 +313,8 @@ internal static class PresetPanelChecks
         var pick = own.View!.GetVisualDescendants().OfType<PresetRow>().Where(r => r.Entry.Origin == PresetOrigin.Factory).ElementAt(1);
         Click(pick);
         check(own.IsOpen && PresetEdit.Name(track, PresetSurfaceKind.Effect, 0) == pick.Entry.Name && pick.IsCurrent, "P9 and it stays there over the rebuilt window");
+        played = Note(TopLevel.GetTopLevel(own.View!)!, PhysicalKey.A);
+        check(played == (60, -1), $"P9 the note keys play from its panel too ({played})");
         string kept = pick.Entry.Name;
         Click(own.View!.GetVisualDescendants().OfType<PresetRow>().Where(r => r.Entry.Origin == PresetOrigin.Factory).ElementAt(2));
         engine.History.Undo();
