@@ -132,6 +132,18 @@ var large = SizeOf("Lead vocal");
 Check(small != large && !(small + large).Contains("but"), $"the Type page names the size it shows ({small} → {large})");
 view.TextSize.SelectedIndex = 1;
 
+// Type in the field and click the first page found, as a user does.
+view.Open(Page.Find("knobs")!);
+view.GetVisualDescendants().OfType<SearchField>().First().Input.Focus();
+window.KeyTextInput("fader");
+Settle();
+var foundRow = view.GetVisualDescendants().OfType<ListBoxItem>().First(i => i.Tag is Page);
+var onRow = foundRow.TranslatePoint(new Point(60, foundRow.Bounds.Height / 2), window)!.Value;
+window.MouseMove(onRow);
+window.MouseDown(onRow, MouseButton.Left);
+window.MouseUp(onRow, MouseButton.Left);
+Settle();
+Check(view.Current.Name == "Sliders and faders", $"the first click on a found page opens it ({view.Current.Name})");
 view.Query = "togg";
 Check(view.Listed.Contains("Switches and segments") && !view.Listed.Contains("Colours"), $"search lists matching pages ({string.Join(", ", view.Listed)})");
 view.Query = "qqq";

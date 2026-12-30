@@ -58,7 +58,7 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/c_abi` | Optional `nota_*` C ABI wrapper (`nota_engine`) and its public interop header (`include/nota/nota_engine.h`). |
 | `src/native/nota.engine/vendor` | Vendored third-party sources (see `LICENSES/third-party.md`). |
 | `tests/Nota.SmokeTest` | End-to-end smoke test driven through the C ABI. |
-| `showcase` | `Nota.UI.Showcase.sln`: the gallery app of Nota.UI and its checks. Not part of `Nota.sln`. |
+| `showcase` | `Nota.UI.Showcase.sln`: the gallery app of Nota.UI for the desktop and the web, and its checks. `Nota.UI.EmptyApp` tries the `Nota.UI` package. Not part of `Nota.sln`. |
 | `scripts` | Per-platform build and packaging scripts. |
 
 `Nota.App` composes Application, Presentation, Infrastructure, MCP, Remote and Engine.
