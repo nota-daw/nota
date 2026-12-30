@@ -7,12 +7,12 @@
 // name, Run, Undo / Redo and Show as script, which prints the JavaScript the patch runs as
 // (read-only). Every change is one undo step and is saved at once, like a script's Save; a
 // change the patch cannot run with marks its box red and says why. A draft from the
-// Assistant shows above the board, to look at, allow or discard (FR-005).
+// Assistant shows above the board, to look at, allow or discard (FR-005). PatchModel holds the
+// patch and decides; this file draws it.
 
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -23,6 +23,7 @@ using Avalonia.Threading;
 using Nota.Application.Localization;
 using Nota.Application.Scripts;
 using Nota.Application.Patches;
+using Nota.Presentation.Scripts;
 
 namespace Nota.App.Scripting;
 
@@ -30,13 +31,8 @@ internal sealed class PatchEditor : NotaWindow
 {
     private static readonly Dictionary<Guid, PatchEditor> Open = new();
 
-    private readonly IScriptLibrary _svc;
-    private readonly ScriptItem _item;
-    private readonly Func<string, string, string, Task<bool>> _ask;
-    private PatchDocument _doc;
-    private IPatchCatalog _blocks;
+    private readonly PatchModel _model;
     private readonly PatchBoard _board;
-    private readonly Stack<string> _undo = new(), _redo = new();
     private readonly TextBox _name = new() { Classes = { "field" }, Width = 220, FontSize = NotaType.Body };
     private readonly TextBlock _meta = new() { FontSize = NotaType.Caption, Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
     private readonly Button _undoBtn, _redoBtn, _runBtn, _scriptBtn;
@@ -49,9 +45,6 @@ internal sealed class PatchEditor : NotaWindow
     private readonly Button _draftShow;
     private readonly CodeEditor _script = new();
     private readonly Border _scriptPane;
-    private bool _showingDraft;
-    private string? _runError;   // the box a failed run stopped at, and why
-    private string? _runErrorBox;
     private BlockDef? _dragging;  // a box being dragged from the browser
 
     /// <summary>Open the editor for this tool patch, or bring its window forward.</summary>
@@ -66,11 +59,7 @@ internal sealed class PatchEditor : NotaWindow
 
     private PatchEditor(IScriptLibrary svc, ScriptItem item, Func<string, string, string, Task<bool>> ask)
     {
-        _svc = svc;
-        _item = item;
-        _ask = ask;
-        _doc = PatchDocument.Parse(item.Source).Doc ?? new PatchDocument("tool", item.Name);
-        _blocks = svc.PatchBlocks();
+        _model = new PatchModel(svc, item, ask, action => Dispatcher.UIThread.Post(action));
         Title = Loc.F("patch.title", item.Name);
         Width = 1180;
         Height = 720;
@@ -79,15 +68,15 @@ internal sealed class PatchEditor : NotaWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = NotaPalette.Panel;
 
-        _board = new PatchBoard(() => _doc, () => _blocks, Edit);
-        PatchBox.Tracks = Tracks;
+        _board = new PatchBoard(() => _model.Document, () => _model.Blocks, (_, change) => _model.Edit(change));
+        PatchBox.Tracks = () => svc.TrackNames?.Invoke() ?? [];
 
         // ---- header ----------------------------------------------------------------------------
-        _name.Text = _doc.Name;
+        _name.Text = _model.Document.Name;
         _name.LostFocus += (_, _) => Rename();
         _name.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Rename(); _board.Focus(); e.Handled = true; } };
-        _undoBtn = TextButton(Loc.T("patch.undo"), Loc.T("patch.undo_tip"), Undo);
-        _redoBtn = TextButton(Loc.T("patch.redo"), Loc.T("patch.redo_tip"), Redo);
+        _undoBtn = TextButton(Loc.T("patch.undo"), Loc.T("patch.undo_tip"), _model.Undo);
+        _redoBtn = TextButton(Loc.T("patch.redo"), Loc.T("patch.redo_tip"), _model.Redo);
         _runBtn = new Button { Content = Loc.T("scripts.run"), Classes = { "ghost" }, Margin = new Thickness(6, 0, 0, 0) };
         _runBtn.Click += async (_, _) => await RunAsync();
         _scriptBtn = new Button { Content = Loc.T("patch.show_script"), Classes = { "ghost" }, Margin = new Thickness(6, 0, 0, 0) };
@@ -105,11 +94,11 @@ internal sealed class PatchEditor : NotaWindow
 
         // ---- draft and problem bars -----------------------------------------------------------
         _draftShow = new Button { Classes = { "ghost" } };
-        _draftShow.Click += (_, _) => { _showingDraft = !_showingDraft; Reload(); };
+        _draftShow.Click += (_, _) => _model.ToggleDraft();
         var allow = new Button { Content = Loc.T("scripts.draft.allow"), Classes = { "primary" } };
-        allow.Click += (_, _) => AllowDraft();
+        allow.Click += (_, _) => _model.AllowDraft();
         var discard = new Button { Content = Loc.T("scripts.draft.discard"), Classes = { "ghost" } };
-        discard.Click += (_, _) => { _svc.DiscardDraft(_item); _showingDraft = false; Reload(); };
+        discard.Click += (_, _) => _model.DiscardDraft();
         var draftButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _draftShow, discard, allow } };
         var draftGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         var draftGlyph = new Glyph { Kind = GlyphKind.Assistant, Width = 14, Height = 14, Foreground = NotaPalette.AccentBright, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -156,11 +145,13 @@ internal sealed class PatchEditor : NotaWindow
         }, handledEventsToo: true);
 
         KeyDown += OnKey;
-        _svc.Changed += OnServiceChanged;
-        _svc.ListenersChanged += OnListenersChanged;
-        Closed += (_, _) => { _svc.Changed -= OnServiceChanged; _svc.ListenersChanged -= OnListenersChanged; Rename(); };
+        _model.Changed += Show;
+        _model.BlocksChanged += RebuildBrowser;
+        _model.Gone += Close;
+        _model.Problem += text => { _problem.Text = text; _problemBar.IsVisible = true; };
+        Closed += (_, _) => { _model.Dispose(); Rename(); };
         RebuildBrowser();
-        Reload();
+        Show();
     }
 
     private bool Over(PointerEventArgs e)
@@ -177,130 +168,34 @@ internal sealed class PatchEditor : NotaWindow
         return b;
     }
 
-    private IReadOnlyList<(int Id, string Name)> Tracks() => _svc.TrackNames?.Invoke() ?? [];
-
-    // ---- the document ---------------------------------------------------------------------------
-
-    /// <summary>One change: kept for Undo, saved, the board redrawn and checked again.</summary>
-    private void Edit(string what, Action<PatchDocument> change)
-    {
-        if (_showingDraft) return;
-        string before = _doc.ToJson();
-        var next = _doc.Clone();
-        change(next);
-        string after = next.ToJson();
-        if (after == before) return;
-        _undo.Push(before);
-        _redo.Clear();
-        _doc = next;
-        Commit();
-    }
-
-    private void Undo()
-    {
-        if (_showingDraft || _undo.Count == 0) return;
-        _redo.Push(_doc.ToJson());
-        _doc = PatchDocument.Parse(_undo.Pop()).Doc!;
-        Commit();
-    }
-
-    private void Redo()
-    {
-        if (_showingDraft || _redo.Count == 0) return;
-        _undo.Push(_doc.ToJson());
-        _doc = PatchDocument.Parse(_redo.Pop()).Doc!;
-        Commit();
-    }
-
-    private void Commit()
-    {
-        _runError = null;
-        _runErrorBox = null;
-        _saving = true;
-        try { _svc.SavePatch(_item, _doc.ToJson()); }
-        finally { _saving = false; }
-        Show();
-    }
-
-    private bool _saving;
-
-    private void OnServiceChanged()
-    {
-        if (_saving) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_svc.Find(_item.Id) is null) { Close(); return; }
-            _blocks = _svc.PatchBlocks();   // the user's tools may have changed
-            // Text written to the item elsewhere (the Assistant allowed, the panel) replaces what is shown.
-            if (!_showingDraft && _item.Source != _doc.ToJson() && PatchDocument.Parse(_item.Source).Doc is { } d) _doc = d;
-            RebuildBrowser();
-            Show();
-        });
-    }
-
-    private void OnListenersChanged() => Dispatcher.UIThread.Post(Show);
-
-    private void Reload()
-    {
-        if (_showingDraft && _item.Draft is null) _showingDraft = false;
-        var source = _showingDraft ? _item.Draft!.Source : _item.Source;
-        if (PatchDocument.Parse(source).Doc is { } d) _doc = d;
-        Show();
-    }
-
     private void Rename()
     {
-        string name = _name.Text?.Trim() ?? "";
-        if (name.Length == 0 || name == _doc.Name || _showingDraft) return;
-        Edit("", d => d.Name = name);
-        _svc.Rename(_item, name);
-        Title = Loc.F("patch.title", _item.Name);
-    }
-
-    private void AllowDraft()
-    {
-        if (_svc.AllowDraft(_item) is { } clash) { _problem.Text = clash; _problemBar.IsVisible = true; return; }
-        _showingDraft = false;
-        _undo.Clear();
-        _redo.Clear();
-        Reload();
+        if (_model.Rename(_name.Text ?? "")) Title = Loc.F("patch.title", _model.Item.Name);
     }
 
     /// <summary>Draw everything again: boxes, errors, the header, the draft bar, the script.</summary>
-    private IPatchCatalog Catalog => _blocks;
-
     private void Show()
     {
-        var compiled = Catalog.Compile(_doc);
-        var errors = new Dictionary<string, string>();
-        foreach (var e in compiled.Errors)
-            if (e.Block is { } b && !errors.ContainsKey(b)) errors[b] = e.Message;
-        if (_runErrorBox is { } rb && _runError is { } re) errors[rb] = re;
+        var check = _model.Check();
+        var compiled = check.Compiled;
         _board.Rebuild();
-        _board.SetErrors(errors);
+        _board.SetErrors(check.Errors);
+        _problem.Text = check.Problem;
+        _problemBar.IsVisible = check.Problem.Length > 0;
 
-        var first = compiled.Errors.FirstOrDefault();
-        _problem.Text = first?.ToString() ?? (_runError is { } r ? Loc.F("patch.run_failed", r) : "");
-        _problemBar.IsVisible = _problem.Text.Length > 0;
+        _name.Text = _model.Document.Name;
+        _name.IsReadOnly = _model.ShowingDraft;
+        _meta.Text = _model.Meta();
+        _undoBtn.IsEnabled = _model.CanUndo;
+        _redoBtn.IsEnabled = _model.CanRedo;
+        _runBtn.IsEnabled = _model.CanRun(compiled);
+        ToolTip.SetTip(_runBtn, _model.Item.Tool is null ? Loc.T("patch.run_needs_on_run") : Loc.T("scripts.run_tip"));
 
-        _name.Text = _doc.Name;
-        _name.IsReadOnly = _showingDraft;
-        var parts = new List<string> { Loc.Plural("patch.boxes", _doc.Blocks.Count) };
-        if (_item.Tool is { } t) parts.Add(t.ToolName);
-        if (_item.Listens.Count > 0) parts.Add(_svc.Listening.Contains(_item.Id) ? Loc.T("patch.listening") : Loc.T("scripts.inspector.not_listening"));
-        parts.Add(_item.Origin == ScriptOrigin.Project ? Loc.T("scripts.in_this_project") : Loc.T("scripts.library"));
-        _meta.Text = string.Join(" · ", parts);
-        _undoBtn.IsEnabled = !_showingDraft && _undo.Count > 0;
-        _redoBtn.IsEnabled = !_showingDraft && _redo.Count > 0;
-        _runBtn.IsEnabled = !_showingDraft && _item.Tool is not null && compiled.Ok && _svc.TrustOf(_item) == ScriptTrustState.Allowed;
-        ToolTip.SetTip(_runBtn, _item.Tool is null ? Loc.T("patch.run_needs_on_run") : Loc.T("scripts.run_tip"));
-
-        _draftBar.IsVisible = _item.Draft is not null;
-        if (_item.Draft is { } draft)
+        _draftBar.IsVisible = _model.Item.Draft is not null;
+        if (_model.Item.Draft is { } draft)
         {
-            string from = draft.By == "assistant" ? Loc.T("scripts.draft.from_assistant") : Loc.T("scripts.draft.from_mcp");
-            _draftText.Text = draft.Request.Length > 0 ? $"{from} · “{draft.Request}”" : from;
-            _draftShow.Content = _showingDraft ? Loc.T("scripts.draft.show_mine") : Loc.T("scripts.draft.show_draft");
+            _draftText.Text = PatchModel.DraftText(draft);
+            _draftShow.Content = _model.ShowingDraft ? Loc.T("scripts.draft.show_mine") : Loc.T("scripts.draft.show_draft");
         }
         if (_scriptPane.IsVisible) _script.Load(compiled.Ok ? compiled.Script : string.Join("\n", compiled.Errors.Select(e => "// " + e)), readOnly: true);
     }
@@ -317,14 +212,7 @@ internal sealed class PatchEditor : NotaWindow
     private async Task RunAsync()
     {
         _runBtn.IsEnabled = false;
-        try
-        {
-            var r = await _svc.RunAsync(_item, null, what => Dispatcher.UIThread.InvokeAsync(() =>
-                _ask(Loc.T("scripts.confirm.title"), Loc.F("scripts.confirm.message", _item.Name, what), Loc.T("scripts.confirm.allow"))));
-            _runError = r.Ok ? null : r.Error;
-            _runErrorBox = r.Ok ? null : _svc.BlockAt(_item, r.ErrorLine);
-        }
-        finally { Show(); }
+        await _model.RunAsync();
     }
 
     // ---- the browser --------------------------------------------------------------------------------
@@ -335,7 +223,7 @@ internal sealed class PatchEditor : NotaWindow
     {
         _browser.Children.Clear();
         string q = _search.Text?.Trim() ?? "";
-        foreach (var group in _blocks.All.GroupBy(b => b.Group))
+        foreach (var group in _model.Blocks.All.GroupBy(b => b.Group))
         {
             var list = group.Where(b => q.Length == 0 || b.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
                                         || b.Type.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -387,13 +275,13 @@ internal sealed class PatchEditor : NotaWindow
         cell.PointerPressed += (_, e) => { if (e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) down = e.GetPosition(this); };
         cell.PointerMoved += (_, e) =>
         {
-            if (down is { } d && Point.Distance(d, e.GetPosition(this)) > 6 && _dragging is null && !_showingDraft) _dragging = def;
+            if (down is { } d && Point.Distance(d, e.GetPosition(this)) > 6 && _dragging is null && !_model.ShowingDraft) _dragging = def;
         };
         cell.PointerReleased += (_, e) =>
         {
             bool click = down is not null && _dragging is null;
             down = null;
-            if (click && !_showingDraft) Place(def, _board.Centre - new Vector(80, 30));
+            if (click && !_model.ShowingDraft) Place(def, _board.Centre - new Vector(80, 30));
         };
         return cell;
     }
@@ -401,7 +289,7 @@ internal sealed class PatchEditor : NotaWindow
     private void Place(BlockDef def, Point at)
     {
         string? id = null;
-        Edit("", d => id = d.AddBlock(def.Type, at.X, at.Y).Id);
+        _model.Edit(d => id = d.AddBlock(def.Type, at.X, at.Y).Id);
         if (id is not null) _board.Select(id);
         _board.Focus();
     }
@@ -411,8 +299,8 @@ internal sealed class PatchEditor : NotaWindow
         if (e.Source is TextBox) return;
         bool mod = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         if (!mod) return;
-        if (e.Key == Key.Z && e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.Key == Key.Y) { Redo(); e.Handled = true; }
-        else if (e.Key == Key.Z) { Undo(); e.Handled = true; }
+        if (e.Key == Key.Z && e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.Key == Key.Y) { _model.Redo(); e.Handled = true; }
+        else if (e.Key == Key.Z) { _model.Undo(); e.Handled = true; }
         else if (e.Key == Key.Enter) { _ = RunAsync(); e.Handled = true; }
     }
 }
