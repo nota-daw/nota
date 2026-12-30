@@ -4,8 +4,9 @@ name: Nota.UI Showcase
 # theme, every code example, and a page for every public control. Needs no engine.
 #
 # With each release (release.yml calls this file) and on a manual run it also builds the gallery
-# for the desktop and the web, opens the web one in four browsers, makes the Nota.UI package and
-# tries it in an empty app. Pull requests do not wait for that (specs/157 FR-022).
+# for the desktop, the web, Android and iOS, opens every page in four browsers, on an Android
+# emulator and on an iOS simulator, makes the Nota.UI package and tries it in an empty app. Pull
+# requests do not wait for that (specs/157 FR-022).
 #
 # Nothing here publishes the package. That waits for the licence (src/managed/Nota.UI/LICENSING.md)
 # and needs a maintainer's approval (FR-023).
@@ -114,6 +115,98 @@ jobs:
         with:
           name: nota-ui-showcase-web-pictures
           path: ${{ runner.temp }}/web
+          if-no-files-found: ignore
+
+  android:
+    name: Android gallery
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Use the .NET 10 SDK
+        run: dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward latestFeature
+      - name: Install the Android tools
+        run: dotnet workload install android
+      - name: Build
+        run: |
+          dotnet publish showcase/Nota.UI.Showcase.Android -c Release -o out \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME_21_X64"
+      - name: Keep the Android gallery
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-ui-showcase-android
+          path: out/*-Signed.apk
+          if-no-files-found: error
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-35;google_apis;x86_64'
+          yes | "$tools/sdkmanager" --licenses > /dev/null || true
+          "$tools/sdkmanager" emulator platform-tools "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+      - name: Open every page on the emulator
+        run: node showcase/check-phone.mjs android out/*-Signed.apk "$RUNNER_TEMP/phone"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-ui-showcase-android-pictures
+          path: ${{ runner.temp }}/phone
+          if-no-files-found: ignore
+
+  ios:
+    name: iOS gallery
+    if: github.event_name != 'pull_request'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Use the .NET 10 SDK
+        run: dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward latestFeature
+      - name: Install the iOS tools
+        run: |
+          dotnet workload install ios
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app
+      # For the simulator: an app for a real iPhone has to be signed by an Apple developer account.
+      - name: Build
+        run: |
+          dotnet build showcase/Nota.UI.Showcase.iOS -c Release -r iossimulator-arm64
+          app=$(find showcase/Nota.UI.Showcase.iOS/bin/Release -maxdepth 4 -name '*.app' | head -1)
+          mkdir out && ditto "$app" "out/$(basename "$app")"
+          ditto -c -k --keepParent "$app" nota-ui-showcase-ios-simulator.zip
+      - name: Keep the iOS gallery
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-ui-showcase-ios-simulator
+          path: nota-ui-showcase-ios-simulator.zip
+          if-no-files-found: error
+      - name: Start a simulator
+        run: |
+          phone=$(xcrun simctl list devices available | grep -oE 'iPhone[^(]*\([0-9A-F-]{36}\)' | head -1)
+          echo "$phone"
+          xcrun simctl bootstatus "$(echo "$phone" | grep -oE '[0-9A-F-]{36}')" -b
+      - name: Open every page on the simulator
+        run: node showcase/check-phone.mjs ios out/*.app "$RUNNER_TEMP/phone"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-ui-showcase-ios-pictures
+          path: ${{ runner.temp }}/phone
           if-no-files-found: ignore
 
   package:
