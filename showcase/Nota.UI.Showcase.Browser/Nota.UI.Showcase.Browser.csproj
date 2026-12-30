@@ -1,0 +1,24 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!-- The gallery as a web page (WebAssembly). Needs: dotnet workload install wasm-tools. -->
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Only assemblies that say they can be trimmed are; Nota.UI finds its colours by name. -->
+    <TrimMode>partial</TrimMode>
+    <!-- Skia is linked into the runtime when the site is made. A plain build only compiles, so it
+         needs no WebAssembly tools; its page cannot draw. -->
+    <WasmBuildNative Condition="'$(_IsPublishing)' == 'true'">true</WasmBuildNative>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Browser" Version="12.2.2" />
+    <ProjectReference Include="..\Nota.UI.Showcase\Nota.UI.Showcase.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -47,15 +47,16 @@ Each phase after the setup is one pull request (plan § Delivery). A phase start
 
 ## Phase 5: Pull request 4, web and package (US3, US4)
 
-- [ ] T026 [US3] Add `showcase/Nota.UI.Showcase.Browser/` and check it in four browsers
-- [ ] T027 [US4] Pack `Nota.UI` with both assemblies, themes, fonts, comments, README and licences; list changes in `src/managed/Nota.UI/CHANGELOG.md`
-- [ ] T028 [US4] Build the package and all Showcase platforms with each release in `.github/workflows/`, try the package in an empty app, and publish only on a maintainer's approval
+- [x] T026 [US3] Add `showcase/Nota.UI.Showcase.Browser/` and check it in four browsers
+- [x] T027 [US4] Pack `Nota.UI` with both assemblies, themes, fonts, comments, README and licences; list changes in `src/managed/Nota.UI/CHANGELOG.md`
+- [x] T028 [US4] Build the package and the desktop and web Showcase with each release in `.github/workflows/`, and try the package in an empty app
 - [ ] T029 [US4] Record the authors' answers on MIT in `src/managed/Nota.UI/LICENSING.md`
+- [ ] T032 [US4] Once the licence is settled (T029), add the publishing step: it runs only after a maintainer's approval (FR-023)
 
 ## Phase 6: Pull request 5, phones (US5)
 
 - [ ] T030 [US5] Add `showcase/Nota.UI.Showcase.Android/` and open every page on an emulator
-- [ ] T031 [US5] Add `showcase/Nota.UI.Showcase.iOS/` and open every page on a simulator
+- [ ] T031 [US5] Add `showcase/Nota.UI.Showcase.iOS/` and open every page on a simulator; build both with each release
 
 ## Dependencies
 

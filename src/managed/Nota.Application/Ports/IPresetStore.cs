@@ -24,7 +24,7 @@ public interface IPresetStore
     string ApplyInPlace(Nota.Engine.Track track, int index, string path);
 
     /// <summary>The device's sound as it is now, to bring back later (specs/159). Null when a preset
-    /// cannot hold all of it.</summary>
+    /// cannot hold all of it, or a plug-in refuses to save its state.</summary>
     IDeviceSnapshot? Snapshot(Nota.Engine.Track track, Nota.Engine.PresetSurfaceKind surface, int index);
 
     /// <summary>What a preset file is for: its type ("builtin-instrument", "builtin-effect",

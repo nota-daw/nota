@@ -55,7 +55,7 @@ internal sealed class PresetPanel
         _field = (source.Slot, paint);
         var view = new PresetPanelView(source, Close, key => _host.RaiseEvent(new KeyEventArgs
         {
-            RoutedEvent = InputElement.KeyDownEvent, Source = _host, Key = key.Key, PhysicalKey = key.PhysicalKey, KeySymbol = key.KeySymbol, KeyModifiers = key.KeyModifiers,
+            RoutedEvent = key.RoutedEvent, Source = _host, Key = key.Key, PhysicalKey = key.PhysicalKey, KeySymbol = key.KeySymbol, KeyModifiers = key.KeyModifiers,
         }));
         _popup = new Popup
         {

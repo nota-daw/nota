@@ -59,7 +59,10 @@ public sealed class PresetStore(TrackCollection tracks, EditHistory history, Sam
     }
 
     public IDeviceSnapshot? Snapshot(Track track, PresetSurfaceKind surface, int index)
-        => DeviceSnapshot.Take(track, surface, index, audio, history, samples, CustomDevices);
+    {
+        try { return DeviceSnapshot.Take(track, surface, index, audio, history, samples, CustomDevices); }
+        catch (InvalidOperationException) { return null; }   // a plug-in refused to save its state (#1578)
+    }
 
     public (string Type, int BuiltinKind)? Describe(string path)
     {

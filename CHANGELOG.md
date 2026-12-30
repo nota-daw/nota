@@ -36,7 +36,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
   search, categories and your own presets, in place of the long menu.
   - A click or **↑** / **↓** loads a preset and the panel stays open, so you can try one after another while
-    the song plays. **Back to …** restores the sound you had when you opened it, with your changes.
+    the song plays. The computer keyboard then plays notes, not the search. **Back to …** restores the sound you had when you opened it, with your changes.
   - **Favorites** keeps the presets you star, in every project. **My presets** lists the ones you saved for
     this device and loads them in place. **Save as…** is in the panel too.
   - A device with 16 presets or fewer shows a small list without search or categories.
@@ -56,8 +56,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
     playhead as before.
 - **Nota.UI** (#1557). Nota's colour themes, styles, icons, knobs, sliders, faders, number boxes,
   meters, menus, graphs and other shared controls are now a library of their own that other Avalonia apps can build on. A new gallery app, **Nota.UI Showcase**, shows the
-  palettes, type, text states, icons and each control in every state, with its code. Nota looks and
-  works as before.
+  palettes, type, text states, icons and each control in every state, with its code, on the desktop or in
+  a browser. Nota looks and works as before.
 - **Solo and Mute show what you hear** (#370). In the Arrangement, the Mixer and Session:
   - While something is soloed, **M** is tinted on every track the solo silences. Click a tinted M to clear
     every solo. A track's own mute keeps its solid colour and is not touched.
@@ -194,6 +194,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
+  moves it to the left as well as to the right; leftward drags used to leave it in place.
+- **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in
+  the preset panel and copies of a track could get the value from before the change.
 - **Session recording keeps what is already recorded.**
   - Stopping one track's slot again, or stopping a track that records nothing, no longer ends another
     track's take (#1052).

@@ -54,6 +54,12 @@ public sealed record Page(string Group, string Name, GlyphKind Icon, string Word
             "One graph window for every plot: grid, title and corner labels. Only the selected point is orange.", [], Pages.Graphs.Build),
     ];
 
+    /// <summary>The page with <paramref name="address"/>, or null.</summary>
+    public static Page? Find(string address) => All.FirstOrDefault(p => p.Address.Equals(address, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Its name in a web address, such as "tabs-and-lists".</summary>
+    public string Address => Name.ToLowerInvariant().Replace(' ', '-');
+
     private int? _count;
 
     /// <summary>How many examples it has, or icons on the page of icons.</summary>
