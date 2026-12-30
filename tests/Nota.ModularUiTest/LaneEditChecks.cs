@@ -96,6 +96,12 @@ internal static class LaneEditChecks
             host.MouseMove(edge);
             pump();
             check(!ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Stretch)), $"{label} restores trim");
+            host.KeyPressQwerty(Avalonia.Input.PhysicalKey.AltLeft, Avalonia.Input.RawInputModifiers.Alt);
+            pump();
+            check(ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Stretch)), $"{label} shows the clock when Alt goes down over a resting pointer");
+            host.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.AltLeft, Avalonia.Input.RawInputModifiers.None);
+            pump();
+            check(!ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Stretch)), $"{label} restores trim when Alt goes up");
             if (!left && midi)
             {
                 var corner = new Point(edge.X, edge.Y + y - 4);

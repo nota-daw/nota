@@ -1104,7 +1104,7 @@ public sealed partial class ArrangementView
             internal static void Update(LaneControl lane, Point p, KeyModifiers mods)
             {
                 if (lane._drag != Drag.None || lane._pending || lane._auto.IsActive || lane._adsr.IsActive
-                    || lane._o.IsRowResizing || lane._takeSwipe != null || lane.RowSeamHover(p)) return;
+                    || lane._o.IsRowResizing || lane._takeSwipe.IsActive || lane.RowSeamHover(p)) return;
                 if (lane._auto.ShowsAt(p)) lane._auto.UpdateHover(p, mods);
                 else if (!lane.UpdateAdsrHover(p, mods)) lane.UpdateEdgeHover(p, mods);
             }
