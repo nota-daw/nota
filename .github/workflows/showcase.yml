@@ -88,6 +88,10 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
+      # The runner has newer SDKs too, and without this the newest one is used. Its WebAssembly
+      # tools are not the ones a .NET 10 project needs.
+      - name: Use the .NET 10 SDK
+        run: dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward latestFeature
       - name: Install the WebAssembly tools
         run: dotnet workload install wasm-tools
       - name: Build
