@@ -185,15 +185,15 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
+  moves it to the left as well as to the right; leftward drags used to leave it in place.
+- **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in
+  the preset panel and copies of a track could get the value from before the change.
 - **Separate Stems, Freeze and Flatten keep audio on long clips** (#1549). Separated stems and
   frozen or flattened tracks longer than the disk-streaming threshold (~44 s stereo at 48 kHz)
   could save, reload or export as silence because their temporary WAV files were deleted while
   still disk-streamed. Temporary files backing disk-streamed samples now stay alive until the
   project resets or closes, and saving no longer writes silent zero buffers if a sample read fails.
-- **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
-  moves it to the left as well as to the right; leftward drags used to leave it in place.
-- **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in
-  the preset panel and copies of a track could get the value from before the change.
 - **Session recording keeps what is already recorded.**
   - Stopping one track's slot again, or stopping a track that records nothing, no longer ends another
     track's take (#1052).
