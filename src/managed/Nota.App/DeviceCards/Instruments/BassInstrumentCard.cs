@@ -227,7 +227,6 @@ internal sealed class BassInstrumentCard : IInstrumentCard
                     bool on = i == cur;
                     cells[i].Background = on ? Brass : Brushes.Transparent;
                     marks[i].Stroke = on ? OnAccent : TextTertiary;
-                    marks[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();
@@ -290,7 +289,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         // ---- the wheels rail --------------------------------------------------
         Control Wheel(string id, double def, bool spring)
         {
-            var w = new PerformWheel { Default = def, Spring = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
+            var w = new PerformWheel { Default = def, Springs = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
             w.ValueChanged += v => { SetP(id, (float)v); Refresh(); };
             w.GestureBegin += () => Begin(id);
             w.GestureEnd += () => End(id);
@@ -494,7 +493,7 @@ internal sealed class BassInstrumentCard : IInstrumentCard
         globalHead.Children.Add(globalCap);
         Grid.SetColumn(monoChips, 1); globalHead.Children.Add(monoChips);
 
-        var bendChips = Segments(BendNames, () => NearestExact(G("bendrange"), BendStops),
+        var bendChips = Segments(BendNames, () => PickedCell.NearestExact(G("bendrange"), BendStops),
             iv => { SetP("bendrange", BendStops[iv]); Refresh(); }, out var bendSync, padX: 3);
         readouts.Add(bendSync);
         if (I("bendrange") is var bri and >= 0) edit.BindLearn(bendChips, bri, "Bend Range");

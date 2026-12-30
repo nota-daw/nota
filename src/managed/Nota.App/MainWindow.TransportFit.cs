@@ -49,8 +49,8 @@ public partial class MainWindow
         ToolbarPart.Remote => [RemoteBtn],              // View ▸ Connect Phone…
         ToolbarPart.Follow => [FollowBtn],              // View ▸ Follow playhead
         ToolbarPart.Automation => [AutomationToggle],   // ⌘⇧A
-        ToolbarPart.Mixer => [MixerToggle],             // View ▸ Mixer, ⌘⇧M
-        ToolbarPart.Assistant => [ScriptsToggle, AssistantToggle],   // View ▸ Scripts, View ▸ Assistant (⌘⇧H)
+        ToolbarPart.Mixer => [MixerToggle, ControllerToggle],   // View ▸ Mixer (⌘⇧M), View ▸ Controller
+        ToolbarPart.Assistant => [ScriptsToggle, GenerateToggle, AssistantToggle],   // View ▸ Scripts, View ▸ Generate audio, View ▸ Assistant (⌘⇧H)
         ToolbarPart.MeterTrack => [MeterTrackToggle],
         ToolbarPart.TimeSignature => [TimeSigCell],     // set once per project
         ToolbarPart.MidiLearn => [RemotePanel],         // MIDI learn (the panel goes with its last chip)

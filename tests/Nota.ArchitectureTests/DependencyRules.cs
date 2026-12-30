@@ -11,15 +11,16 @@ static class DependencyRules
     internal static bool Allowed(string project, string target)
     {
         if (target == "Avalonia" || target.StartsWith("Avalonia.", StringComparison.Ordinal))
-            return project is not ("Nota.Engine" or "Nota.Application" or "Nota.Presentation");
+            return project is not ("Nota.Engine" or "Nota.Application" or "Nota.Presentation" or "Nota.UI.Core");
         if (!target.StartsWith("Nota.", StringComparison.Ordinal)) return true;
         return project switch
         {
-            "Nota.App" => target is "Nota.Presentation" or "Nota.Infrastructure" or "Nota.Mcp" or "Nota.Remote"
+            "Nota.UI" => target == "Nota.UI.Core",
+            "Nota.App" => target is "Nota.UI" or "Nota.UI.Core" or "Nota.Presentation" or "Nota.Infrastructure" or "Nota.Mcp" or "Nota.Remote"
                 or "Nota.Scripting" or "Nota.Application" or "Nota.Engine",
-            "Nota.Application" => target == "Nota.Engine",
-            "Nota.Scripting" => target is "Nota.Application" or "Nota.Engine" or "Nota.Mcp",
-            "Nota.Infrastructure" or "Nota.Presentation" or "Nota.Mcp" or "Nota.Remote" => target is "Nota.Application" or "Nota.Engine",
+            "Nota.Application" => target is "Nota.Engine" or "Nota.UI.Core",
+            "Nota.Scripting" => target is "Nota.Application" or "Nota.Engine" or "Nota.Mcp" or "Nota.UI.Core",
+            "Nota.Infrastructure" or "Nota.Presentation" or "Nota.Mcp" or "Nota.Remote" => target is "Nota.Application" or "Nota.Engine" or "Nota.UI.Core",
             _ => false
         };
     }

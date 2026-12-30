@@ -562,7 +562,8 @@ void EngineRuntime::drainLiveMidi(Graph* g, double blockStartBeat, bool playing)
             int k = 0;
             while (k < liveExprCount_ &&
                    (liveExpr_[k].pitch != e.pitch || liveExpr_[k].expr != e.expr || liveExpr_[k].trackId != e.trackId ||
-                       liveExpr_[k].source != e.source || liveExpr_[k].channel != e.channel)) // per input (specs/086)
+                       liveExpr_[k].source != e.source || liveExpr_[k].channel != e.channel ||
+                       liveExpr_[k].outputChannel != e.outputChannel)) // per input (specs/086)
                 ++k;
             if (k < liveExprCount_) liveExpr_[k].velocity = e.velocity;
             else if (liveExprCount_ < kMaxLiveExpr)

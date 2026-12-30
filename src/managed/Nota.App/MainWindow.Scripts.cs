@@ -17,11 +17,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.App.Scripting;
 using Nota.Application.Localization;
 using Nota.Scripting;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 using Nota.Scripting.Tools;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nota.Presentation;
+using Nota.Presentation.Scripts;
 using Nota.Application.Input;
 using Nota.App.Input;
 
@@ -34,9 +35,9 @@ public partial class MainWindow
     private ScriptsPanel ScriptsPanelView()
     {
         if (_scriptsPanel is not null) return _scriptsPanel;
-        var svc = App.Services.GetRequiredService<ScriptingService>();
-        _scriptsPanel = new ScriptsPanel(svc, (title, message, yes) =>
-            new ConfirmWindow(title, message, yes, Loc.T("common.cancel")).ShowDialog<bool>(this));
+        Func<string, string, string, Task<bool>> ask = (title, message, yes) =>
+            new ConfirmWindow(title, message, yes, Loc.T("common.cancel")).ShowDialog<bool>(this);
+        _scriptsPanel = new ScriptsPanel(App.Services.GetRequiredService<Func<Func<string, string, string, Task<bool>>, ScriptsModel>>()(ask), ask);
         _scriptsPanel.Status += text => { if (_vm is not null) _vm.StatusText = text; };
         _scriptsPanel.Focused += item => AssistantFocus.Script = item;
         ScriptsHost.Content = _scriptsPanel;
@@ -69,7 +70,7 @@ public partial class MainWindow
     {
         ScriptsPanelView();
         ScriptsSide.IsVisible = true;
-        LayoutSide();
+        Side.Apply();
         RememberScripts(shown: true);
         SyncScriptsToggle();
     }
@@ -79,61 +80,83 @@ public partial class MainWindow
         _scriptsPanel?.SaveIfEdited();
         ScriptsSide.IsVisible = false;
         AssistantFocus.Script = null;
-        LayoutSide();
+        Side.Apply();
         RememberScripts(shown: false);
         SyncScriptsToggle();
         Timeline.Focus();
     }
 
-    /// <summary>The side area's narrowest width: the Scripts panel needs more than the Assistant.</summary>
-    private double SideMinWidth => ScriptsSide.IsVisible ? ScriptsMinWidth : AssistantMinWidth;
+    private SideArea? _side;
+    private SideArea Side => _side ??= new(this);
 
-    /// <summary>Lay out the right-hand area for what is shown: nothing (the column closes), one
-    /// panel (full height) or both (split top and bottom at the remembered ratio).</summary>
-    private void LayoutSide()
+    /// <summary>The panels on the right of the main view: how wide they are and how they share the height.</summary>
+    private sealed class SideArea(MainWindow window)
     {
-        bool scripts = ScriptsSide.IsVisible, assistant = AssistantPanel.IsVisible;
-        var col = WorkGrid.ColumnDefinitions[2];
-        SideDock.IsVisible = scripts || assistant;
-        AssistantSplitter.IsVisible = SideDock.IsVisible;
-        SideSplitter.IsVisible = scripts && assistant;
-        if (!SideDock.IsVisible)
+        /// <summary>The side area's narrowest width: the Scripts panel needs more than the Assistant.</summary>
+        public double MinWidth => window.ScriptsSide.IsVisible ? ScriptsMinWidth : window.GenerateSide.IsVisible ? GenerateMinWidth : AssistantMinWidth;
+        private const double GenerateMinWidth = 320;
+
+        /// <summary>Lay out the right-hand area for what is shown: nothing (the column closes), one
+        /// panel (full height) or several (Scripts over the Assistant at the remembered ratio, Generate
+        /// audio under them).</summary>
+        public void Apply()
         {
-            col.MinWidth = 0;
-            col.Width = new GridLength(0);
-            return;
+            bool scripts = window.ScriptsSide.IsVisible, assistant = window.AssistantPanel.IsVisible;
+            var col = window.WorkGrid.ColumnDefinitions[2];
+            bool upper = scripts || assistant, generate = window.GenerateSide.IsVisible;
+            window.SideDock.IsVisible = upper || generate;
+            window.SideUpper.IsVisible = upper;
+            window.GenerateSplitter.IsVisible = upper && generate;
+            window.AssistantSplitter.IsVisible = window.SideDock.IsVisible;
+            window.SideSplitter.IsVisible = scripts && assistant;
+            if (!window.SideDock.IsVisible)
+            {
+                col.MinWidth = 0;
+                col.Width = new GridLength(0);
+                return;
+            }
+            col.MinWidth = MinWidth;
+            col.MaxWidth = AssistantMaxWidth;
+            col.Width = new GridLength(Math.Clamp(AssistantSettings.Current.AssistantWidth, MinWidth, AssistantMaxWidth));
+            LayoutRows(window.SideDock.RowDefinitions, upper, generate, 0.5);
+            double split = Math.Clamp(AssistantSettings.Current.ScriptsSplit, 0.2, 0.8);
+            LayoutRows(window.SideUpper.RowDefinitions, scripts, assistant, split);
+            window.FitAssistant();
         }
-        col.MinWidth = SideMinWidth;
-        col.MaxWidth = AssistantMaxWidth;
-        col.Width = new GridLength(Math.Clamp(AssistantSettings.Current.AssistantWidth, SideMinWidth, AssistantMaxWidth));
-        var rows = SideDock.RowDefinitions;
-        double split = Math.Clamp(AssistantSettings.Current.ScriptsSplit, 0.2, 0.8);
-        rows[0].Height = !scripts ? new GridLength(0) : assistant ? new GridLength(split, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
-        rows[2].Height = !assistant ? new GridLength(0) : scripts ? new GridLength(1 - split, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
-        rows[0].MinHeight = scripts && assistant ? 160 : 0;
-        rows[2].MinHeight = scripts && assistant ? 160 : 0;
-        FitAssistant();
+
+        // Two panels over each other with a splitter between; one alone takes the full height.
+        private static void LayoutRows(RowDefinitions rows, bool top, bool bottom, double split)
+        {
+            rows[0].Height = !top ? new GridLength(0) : new GridLength(bottom ? split : 1, GridUnitType.Star);
+            rows[2].Height = !bottom ? new GridLength(0) : new GridLength(top ? 1 - split : 1, GridUnitType.Star);
+            rows[0].MinHeight = rows[2].MinHeight = top && bottom ? 160 : 0;
+        }
+
+        public void Restore()
+        {
+            window.SideSplitter.DragCompleted += (_, _) =>
+            {
+                var rows = window.SideUpper.RowDefinitions;
+                double top = rows[0].ActualHeight, bottom = rows[2].ActualHeight;
+                if (top + bottom <= 0) return;
+                var settings = AssistantSettings;
+                settings.Current.ScriptsSplit = Math.Round(Math.Clamp(top / (top + bottom), 0.2, 0.8), 3);
+                settings.Save();
+                Apply();
+            };
+            window.SideSplitter.DoubleTapped += (_, _) =>
+            {
+                var settings = AssistantSettings;
+                settings.Current.ScriptsSplit = 0.55;
+                settings.Save();
+                Apply();
+            };
+        }
     }
 
     private void RestoreScripts()
     {
-        SideSplitter.DragCompleted += (_, _) =>
-        {
-            var rows = SideDock.RowDefinitions;
-            double top = rows[0].ActualHeight, bottom = rows[2].ActualHeight;
-            if (top + bottom <= 0) return;
-            var settings = AssistantSettings;
-            settings.Current.ScriptsSplit = Math.Round(Math.Clamp(top / (top + bottom), 0.2, 0.8), 3);
-            settings.Save();
-            LayoutSide();
-        };
-        SideSplitter.DoubleTapped += (_, _) =>
-        {
-            var settings = AssistantSettings;
-            settings.Current.ScriptsSplit = 0.55;
-            settings.Save();
-            LayoutSide();
-        };
+        Side.Restore();
         if (AssistantSettings.Current.ScriptsShown) ShowScripts();
         SyncScriptsToggle();
     }
@@ -158,35 +181,11 @@ public partial class MainWindow
 
     // ---- user tools in the command palette (T036) ------------------------------------------------
 
-    private sealed record UserToolPick(Guid Id);
-
-    /// <summary>The allowed, enabled user tools as palette actions under "Your tools", kept current.</summary>
     private void InitUserToolsPalette()
     {
-        var svc = App.Services.GetRequiredService<ScriptingService>();
-        void FillPalette() => _paletteIndex.Set("usertools", svc.Tools.Tools
-            .Select(t => svc.Tools.ItemOf(t.Name) is { } item ? new PaletteItem
-            {
-                Kind = PaletteKind.Action, Id = "u:" + item.Id, Name = item.Name, Sub = t.Description.Replace(" (User tool)", "", StringComparison.Ordinal).TrimEnd('.'),
-                Tag = Loc.T("scripts.palette.your_tools"), Aliases = ["tool", "script", t.Name], Payload = new UserToolPick(item.Id),
-            } : null)
-            .OfType<PaletteItem>().ToList());
-        void Fill()
-        {
-            FillPalette();
-            // Each published tool is a key action under "Your tools" in Settings › Shortcuts (T038),
-            // keyed by the item's stable id so a rename keeps the user's key.
-            Keys.Bindings.SetDynamic(svc.Tools.Tools
-                .Select(t => svc.Tools.ItemOf(t.Name))
-                .OfType<Nota.Scripting.Model.ScriptItem>()
-                .Select(item => new KeyAction
-                {
-                    Id = Nota.Application.Input.KeyBindings.DynamicPrefix + item.Id.ToString("N"), Title = item.Name,
-                    Category = Loc.T("scripts.palette.your_tools"), Scope = KeyScope.Global, Aliases = ["tool", "script"],
-                }).ToList());
-        }
-        Fill();
-        svc.Tools.Changed += () => Dispatcher.UIThread.Post(Fill);   // released by 053-external, which owns adapter wiring
+        var commands = new UserToolCommands(App.Services.GetRequiredService<ScriptingService>().Tools, _paletteIndex);
+        commands.Fill();
+        _bindings.Listen(commands.Changed, commands.Listen, commands.Unlisten);
     }
 
     /// <summary>The parameter form for a user tool that has parameters (T037); null runs it at once.</summary>
@@ -208,10 +207,10 @@ public partial class MainWindow
     /// console line goes to the status bar.</summary>
     private async Task<bool> RunUserToolAsync(Guid id, JsonObject? args = null)
     {
-        var svc = App.Services.GetRequiredService<ScriptingService>();
-        if (svc.Find(id) is not { } item || _vm is null) return false;
+        var scripts = App.Services.GetRequiredService<Func<IScriptLibrary>>()();
+        if (scripts.Find(id) is not { } item || _vm is null) return false;
         JsonElement? arguments = args is null ? null : JsonSerializer.SerializeToElement(args);
-        var result = await svc.Tools.RunAsync(item, arguments, null, what =>
+        var result = await scripts.RunToolAsync(item, arguments, what =>
             Dispatcher.UIThread.InvokeAsync(() => new ConfirmWindow(Loc.T("scripts.confirm.title"),
                 Loc.F("scripts.confirm.message", item.Name, what), Loc.T("scripts.confirm.allow"), Loc.T("common.cancel")).ShowDialog<bool>(this)));
         _vm.StatusText = result.Ok
@@ -236,15 +235,14 @@ public partial class MainWindow
         {
             var list = new System.Collections.Generic.List<(int, string)>();
             for (int i = 0; i < Engine.Tracks.Count; i++)
-                if (Engine.Tracks.TryGetSnapshot(i, out var ti)) list.Add((ti.Id, ChipTrackName(ti.Id)));
+                if (Engine.Tracks.TryGetSnapshot(i, out var ti)) list.Add((ti.Id, TrackChip.Name(Engine.Tracks, ti.Id)));
             return list;
         }, v => svc.TrackNames = v);
         if (DataContext is Nota.Presentation.MainWindowViewModel vm)
             _bindings.Assign<Func<(int Numerator, int Denominator)>>(() => (vm.Transport.TimeSigNumerator, vm.Transport.TimeSigDenominator),
                 v => hub.TimeSignature = v);
         _scriptEventsTick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
-        _scriptEventsTick.Tick += (_, _) => hub.Tick();
-        _scriptEventsTick.Start();
+        RunWhileOpen(_scriptEventsTick, hub.Tick);
         if (_learn is { } learn)
             _bindings.Listen<Action<bool, int, int, int>>((isNote, channel, number, value) =>
             {
@@ -276,6 +274,9 @@ public partial class MainWindow
         svc.SyncListening();
     }
 
+    private void RunWhileOpen(DispatcherTimer timer, Action tick)
+        => _bindings.Listen<EventHandler>((_, _) => tick(), h => { timer.Tick += h; timer.Start(); }, h => { timer.Stop(); timer.Tick -= h; });
+
     // ---- user tools from MIDI (T039) -----------------------------------------------------------
 
     private ControlRuns? _midiTools;
@@ -291,8 +292,7 @@ public partial class MainWindow
         if (_midiToolsTick is null)
         {
             _midiToolsTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-            _midiToolsTick.Tick += (_, _) => _midiTools.Poll(Environment.TickCount64);
-            _midiToolsTick.Start();
+            RunWhileOpen(_midiToolsTick, () => _midiTools.Poll(Environment.TickCount64));
         }
         _midiTools.Push(id, value, Environment.TickCount64);
     }

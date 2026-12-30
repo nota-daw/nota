@@ -36,10 +36,10 @@ Sizes are in pixels at 100 % interface scale. Text sizes are written as size / w
 
 | Rank | File | Authority |
 |---|---|---|
-| 1 | `src/managed/Nota.App/Theme/Themes/*.json` | **Definitive for colour.** One file per colour theme, one value per token. |
-| 1 | `src/managed/Nota.App/Theme/NotaTheme.axaml` | **Definitive for the rest:** corner scale, sizes, spacing, type classes, control styles. It holds no colour. |
-| 2 | `Theme/NotaPalette.cs` · `NotaColourTheme.cs` · `NotaThemeService.cs` · `NotaGeometry.cs` · `NotaFonts.cs` · `NotaText.cs` · `NotaNum.cs` | The C# side: the token slots (the catalogue), theme loading and switching, the corner scale, sizes and spacing, the typeface with tabular figures and the type scale, sentence-case labels, number setting. |
-| 3 | `DeviceCardKit.cs`, `Controls/` | The shared controls and card builders. |
+| 1 | `src/managed/Nota.UI/Theme/Themes/*.json` | **Definitive for colour.** One file per colour theme, one value per token. |
+| 1 | `src/managed/Nota.UI/Theme/NotaTheme.axaml` | **Definitive for the rest:** corner scale, sizes, spacing, type classes, control styles. It holds no colour. |
+| 2 | In `src/managed/Nota.UI/Theme/`: `NotaPalette.cs` · `NotaColourTheme.cs` · `ThemeOutfit.cs` · `NotaGeometry.cs` · `NotaFonts.cs` · `NotaText.cs` · `NotaNum.cs` | The C# side: the token slots (the catalogue), theme loading and switching, the corner scale, sizes and spacing, the typeface with tabular figures and the type scale, sentence-case labels, number setting. |
+| 3 | `src/managed/Nota.UI/Controls/`; in `Nota.App`: `DeviceCardKit.cs`, `Controls/` | The shared controls any app can use, shown live in the Showcase (`showcase/`); the card builders and Nota's own controls. |
 | 4 | `tests/Nota.SmokeTest/DesignTokenCheck*.cs` | Enforces the theme files against the catalogue and the readability bar, the wiring, and the bans in § Enforced by tests. |
 | 5 | `DESIGN.html` / this file | Documentation. If these disagree with 1–4 on a value, **these are wrong**: fix them. Where the code has not reached the target yet, § Known drift says so. |
 
@@ -125,7 +125,7 @@ Remote get. Where the accent goes does not change.
 against the catalogue and the readability bar.
 
 **User themes (skins, specs/087).** The same files in `<data>/Themes/` join the list after
-the built-ins. One validator, `Nota.Application.Themes.ThemeFile`, serves the built-ins,
+the built-ins. One validator, `Nota.UI.ThemeFile`, serves the built-ins,
 the folder, MCP and the tests. For a user theme the readability bar gives warnings and
 does not block it. Format 2 (`specs/087-user-skins/contracts/theme-file-v2.md`) adds two
 optional parts:
@@ -591,7 +591,7 @@ files are JSON and never go through it.
 
 - The unit follows a **thin space**: `4.6 s`, `−3.3 dB`, `72 %` (` ` in source).
 - **Minus is U+2212** on every number shown, scale and tick labels included (the mixer
-  scale reads `+6 · 0 · −12 · −48`). A literal typed with a hyphen-minus (`"-12"`) fails
+  scale reads `+3.5 · 0 · −12 · −48`). A literal typed with a hyphen-minus (`"-12"`) fails
   `RunNumbers`.
 - A plus only where the sign matters: `+0.8 dB`.
 - **Ranges take an en dash** (U+2013): closed between plain numbers or note names
@@ -792,6 +792,12 @@ Mute, solo and record-arm on each track, and the numbered voice buttons in devic
 - 18 × 18, corner 5, Key letter 10 / 650.
 - **Rest:** the well, ink 3; arm shows a red dot.
 - **On:** solid `Mute` amber, `Solo` blue, `Record` red, with `InkOn` ink.
+- **Tinted** (specs/156): a still wash of the same colour (alpha 0x3D) with its ink moved until it reads
+  at 4.5 : 1. On M: a solo elsewhere silences the track. On S: the track is solo safe, and a shield
+  (`GlyphKind.Shield`) takes the letter's place; soloed itself, S is solid and keeps the shield. Never
+  a pulse.
+- M and S are one control in every view, `TrackMixKey`; a view gives only the size and the resting look.
+- **Clips not heard** in the Arrangement lie under the `Veil` at 0x6B, a deactivated clip or track at 0xB0.
 - **Device number buttons** (Voices 1 to 5): 14 × 16, raised (`SurfaceHover` with the
   bevel), 9.5 / 550 in ink 2.
 - The same rule arms tracks in the arrangement, mixer and Session.
@@ -902,6 +908,11 @@ quantize strength. A flat bar with its value written inside.
   and a vertical drag still works as on a knob (up increases, full range over ~140 px);
   Shift/Ctrl/⌘ for fine, `ew-resize`, a click never jumps, double-click resets
   (track volume to 0 dB) (#1311, as the device sliders do since #115).
+- **Volume scale:** every volume fader, here and in the Mixer, places a level at the cube root
+  of its gain over the maximum (+3.5 dB): −40 dB at 19 %, −20 dB at 41 %, 0 dB at 87 %
+  (`FaderScale`, #452). The Stereo Map's volume axis shares it, and the marks
+  beside a Mixer fader (`FaderMarks`) stand level with its cap. Sends and the rest are linear;
+  a Compact strip's meter fader keeps the meter's dB scale.
 
 ### Wheels
 
@@ -926,7 +937,8 @@ wheels go. Never put in a groove.
 
 ### Meter
 
-The level meter on each track (`MeterBar`, `StereoMeter`; `GrMeter` for gain reduction).
+The level meter on each track (`MeterBar`; `MeterFader` is the meter that is also the fader).
+`GrMeter` shows gain reduction, falling from the top in orange.
 
 - Channels 3 wide, corner 2, 1.5 apart, on the well.
 - Zones, in dBFS: green (`MeterSafe`) below −6 dB, amber (`MeterHot`) from −6 dB to 0 dBFS,
@@ -939,7 +951,7 @@ The level meter on each track (`MeterBar`, `StereoMeter`; `GrMeter` for gain red
 
 About 45 custom-drawn views in `Controls/` draw what a device does, for real where
 possible (the reverb tail is an actual impulse response). All of them live in one graph
-window (`Controls/NotaGraph.cs`):
+window (`Nota.UI/Controls/NotaGraph.cs`):
 
 - `SurfaceInset` ground, a 1 px `Rule` frame, corner 6, grid in `VizGrid`.
 - Axis labels Column head 10 in ink 4, **in the corners**: never full axes with ticks. A
@@ -963,6 +975,9 @@ window (`Controls/NotaGraph.cs`):
   discrete.
 - Timeline: the playhead is a 1 px orange line with a 7 × 5 flag and no glow; the loop
   range is orange.
+- The edit cursor is ink 1, never orange: a 1 px dashed line (3 on, 3 off), solid and 2 px on
+  the track a paste lands on, with a 9 × 6 flag at the foot of the ruler pointing up. Out of
+  view it is an arrow at the ruler's end, inside the playhead's own.
 - **Room for the words.** The plot starts under the title row (`NotaGraph.PlotTop`, 22) and
   stops above the bottom corner labels (`NotaGraph.PlotFloor`, 18), so no curve, node or
   peak runs through the title or a corner label. Edge labels go through
@@ -1194,6 +1209,11 @@ The controls at the left of each track in the arrangement.
 - **Rows** default to 54; below 50 a row is compact (the name row only), from 100 large.
   The pinned Return / Master rows are one 30 px line each (name, flat slider 122, meter).
 
+A track that is off (specs/153) keeps its header, strip or column as it is and takes the unavailable
+look by colour alone (`TrackPower.DimWhenShown`): text in ink 4, the colour bar in `Rule`, lit keys back
+on the well, clips and slots under the veil of a deactivated clip. The power icon (`GlyphKind.Power`,
+ink 2) stands before the name only while the track is off.
+
 ### Clip
 
 A block of notes or audio on a track lane.
@@ -1388,11 +1408,16 @@ What the guide changes inside a card:
   Instrument Rack's "Rack · N chains" is its type tag), the generic instrument card,
   hosted plug-ins, and the Sends card (a `Utility` card with no device menu, selection or
   presets). Never build a header of your own.
-- The preset menu (‹ Name ⌄ ›) opens the factory presets and its arrows step through them,
-  wrapping. An S (260) card has no room for it beside the name: there the presets sit behind
-  an 18 × 18 `List` key at the start of the header's right side (`PresetKey`), whose menu holds
-  Previous / Next, Init and the list, and whose tooltip names the current preset. A/B, move and delete live in the header's right-click menu; drag the card by
+- The preset menu (‹ Name ⌄ ›) opens the **preset panel** (`Presets/PresetPanel.cs`) and its
+  arrows step through the presets, wrapping. An S (260) card has no room for it beside the
+  name: there an 18 × 18 `List` key at the start of the header's right side (`PresetKey`)
+  opens the same panel, and its tooltip names the current preset. A/B, move and delete live in the header's right-click menu; drag the card by
   its whole header; Delete removes it.
+- **Preset panel** (specs/159): 440 × 380, a popup with a seam ring. Search on top, 140 of
+  categories (All, Favorites, My presets, a rule, the device's own, each with its count), the
+  list with column-head group names that pin while scrolling, and a footer with *Save as…* and
+  *Back to …*. Rows are 24 high; the current preset and the picked category take the soft tint
+  with `NotaPalette.PickedInk`. 16 presets or fewer: the list and footer alone, 240 wide.
 - A **bypassed** card keeps its layout and takes the unavailable look via `Inactive`.
 - A **selected** card carries a 1.5 px orange ring outside its outline.
 - **Add device:** the end of a chain is a 28 px-wide key with a `Plus` glyph and a
@@ -1591,6 +1616,8 @@ Places where a screen's needs override a general rule, kept on purpose:
   sets script text in Geist Mono (`NotaFonts.CodeFamily`, which the values overlay leaves
   alone in every look). Syntax is told by weight and ink only — keywords and `nota.` calls
   600, strings ink 2, comments ink 3 — never by hue. Everything around the editor stays Geist.
+- **Three steps in the empty MIDI Map tab (specs/154, #1495):** other empty states are one line.
+  Here the first step is a button elsewhere in the window, so one line cannot say what to do.
 - **Primary actions by weight, not colour**: Nota has no solid-orange action button.
 - **No in-window menubar row.** macOS uses the system menu; Windows / Linux keep the native
   menu bar. The title bar is 32.
@@ -1624,10 +1651,9 @@ Places where a screen's needs override a general rule, kept on purpose:
 
 True today, not yet fixed:
 
-- **No single brush for orange text on the soft tint.** The guide uses `AccentBright` in
-  Studio Dark and `AccentPale` in Studio Light; `AccentPale` has no `Brush.*` key yet, and
-  neither has `SurfaceDeep`. Add the keys (or one derived "on soft tint" brush) when the
-  first view needs them.
+- **No XAML brush for orange text on the soft tint.** C# has `NotaPalette.PickedInk`
+  (`AccentBright` in dark themes, `AccentPale` in light ones); `AccentPale` and `SurfaceDeep`
+  have no `Brush.*` key yet. Add the keys when the first XAML view needs them.
 - **The guide's colour table names `Brush.Panel` for both "panel" and "card".** The theme
   files keep two tokens: `Panel` `#26282C` and `SurfaceCard` `#2B2D31` in Studio Dark (the
   same `#E4E5E7` in Studio Light); this file uses `SurfaceCard` for cards.

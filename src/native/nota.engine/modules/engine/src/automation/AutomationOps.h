@@ -126,6 +126,18 @@ class AutomationOps {
         int32_t trackId, int32_t laneIndex, const AutomationPointData* pts, int32_t count, bool undoCheckpoint);
     bool removeAutomationLane(int32_t trackId, int32_t laneIndex);
 
+    // Lane identity (specs/142). An id names one lane for the project's life; the index is only
+    // its position now. The setters are for project load: no undo step.
+    int32_t automationLaneId(int32_t trackId, int32_t laneIndex) const; // 0 = no such lane
+    int32_t automationLaneIndexOf(int32_t trackId, int32_t laneId) const;
+    bool setAutomationLaneId(int32_t trackId, int32_t laneIndex, int32_t laneId);
+    int32_t nextAutomationLaneId() const;
+    void setNextAutomationLaneId(int32_t next); // never below an id in use
+    // A Send lane is bound to its return's track id. It doesn't move the level (specs/069).
+    int32_t addSendAutomationLane(int32_t trackId, int32_t returnTrackId);
+    int32_t automationLaneReturn(int32_t trackId, int32_t laneIndex) const; // -1 = not a Send lane
+    int32_t returnOnBus(int32_t bus) const;
+
     // Master-volume automation (graph-level, not tied to a track). One lane applied
     // to the master gain in applyAutomation; persisted in `.nota` v5.
     int32_t masterVolumeAutomationCount() const;
@@ -224,7 +236,13 @@ class AutomationOps {
     bool buildRoutingCv(int32_t owner, const CvRouteSpec& route, CvLink& result) const;
     void remapCvLinksAfterDeviceChange(
         int32_t track, int32_t removedIndex, int32_t from, int32_t to, bool midi = false);
+    // Drops the CV links whose target or param source sits on the track's instrument (its own
+    // params or anything inside an Instrument Rack), keeping the rest of the track's links.
+    void dropInstrumentCvLinks(int32_t track);
     void remapAutomationAfterDeviceChange(Track& nt, bool midi, int32_t removedIndex, int32_t from, int32_t to);
+    // Drops the lanes aimed at the track's instrument (its plugin params and anything inside an
+    // Instrument Rack) in place; track-level, effect and MIDI-effect lanes stay.
+    void dropInstrumentLanes(Track& nt);
     void sampleAutomationWritesAt(double beat); // grow active lanes to (beat, control-value)
     void finishAllWrites();                     // clear active writes + suppressRead
     std::vector<TrackLane> deviceLanes(const Track& t, int32_t family, int32_t index) const;

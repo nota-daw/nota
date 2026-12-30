@@ -621,11 +621,8 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
             Width = 20, VerticalAlignment = VerticalAlignment.Center,
         };
         voiceNum.GestureBegin += () => voiceNumDragging = true;
-        voiceNum.GestureEnd += () =>
-        {
-            voiceNumDragging = false;
-            sliceEditor.SetVoiceLimit((int)Math.Round(voiceNum.Value));
-        };
+        voiceNum.GestureEnd += () => voiceNumDragging = false;
+        voiceNum.GestureEnd += ValueGrab.Kept(() => sliceEditor.SetVoiceLimit((int)Math.Round(voiceNum.Value)));
         var voiceBox = new Border
         {
             Height = 16, CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
@@ -698,7 +695,7 @@ internal sealed class SamplerInstrumentCard : IInstrumentCard
         // ---- the wheels rail ----------------------------------------------------------
         Control Wheel(string id, double def, bool spring)
         {
-            var w = new PerformWheel { Default = def, Spring = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
+            var w = new PerformWheel { Default = def, Springs = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
             w.ValueChanged += v => { SetP(id, v); Refresh(); };
             w.GestureBegin += () => Begin(id);
             w.GestureEnd += () => End(id);

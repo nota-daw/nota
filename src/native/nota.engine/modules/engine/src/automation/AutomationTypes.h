@@ -21,6 +21,7 @@ struct ActiveWrite {
     bool latch;
     bool sampled = false;
     float before = 0.0f;
+    int32_t laneId = 0; // finds laneIndex again after undo / redo (specs/142)
 };
 
 struct OverrideTarget {

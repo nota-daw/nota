@@ -52,6 +52,18 @@ public sealed class PresetStore(TrackCollection tracks, EditHistory history, Sam
         return PresetService.ApplyInPlace(doc, track, history, samples, -1, CustomDevices);
     }
 
+    public string ApplyInPlace(Track track, int index, string path)
+    {
+        try { return PresetService.ApplyInPlace(PresetService.Load(path), track, history, samples, index, CustomDevices); }
+        catch (Exception e) { return $"Couldn't load the preset: {e.Message}"; }
+    }
+
+    public IDeviceSnapshot? Snapshot(Track track, PresetSurfaceKind surface, int index)
+    {
+        try { return DeviceSnapshot.Take(track, surface, index, audio, history, samples, CustomDevices); }
+        catch (InvalidOperationException) { return null; }   // a plug-in refused to save its state (#1578)
+    }
+
     public (string Type, int BuiltinKind)? Describe(string path)
     {
         try

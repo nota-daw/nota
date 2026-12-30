@@ -433,6 +433,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
 
     std::vector<uint8_t> serialize() const;
     std::vector<uint8_t> serialize(bool includeEditorPreviews) const;
+    [[nodiscard]] bool trySerialize(std::vector<uint8_t>& out, bool includeEditorPreviews) const;
     void deserialize(const uint8_t* data, int32_t size);
 
     static std::shared_ptr<dsp::Instrument> makeInstrument(int32_t kind);

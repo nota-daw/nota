@@ -307,7 +307,7 @@ internal static class KeysTests
         {
             var cat = new FactoryPresetCatalog();
             var mine = cat.All().Where(p => p.IsInstrument && p.BuiltinKind == KeysModel.Kind).ToList();
-            yield return (mine.Count == 40, $"Nota Keys ships 40 factory presets (got {mine.Count})");
+            yield return (mine.Count >= 100, $"Nota Keys ships ≥ 100 factory presets (got {mine.Count})");
             using var pe = new Nota.Engine.Engine();
             var pt = pe.Tracks.AddInstrument(InstrumentKind.Keys);
             var ids = new HashSet<string>();

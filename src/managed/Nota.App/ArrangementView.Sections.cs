@@ -210,8 +210,7 @@ public sealed partial class ArrangementView
     /// what happened, for the status bar.</summary>
     public string ResetSectionNameAtPlayhead()
     {
-        var s = SectionList.LastOrDefault(x => x.StartBeat <= _playheadBeats && _playheadBeats < x.StartBeat + x.LengthBeats);
-        if (s is null) return Loc.T("arrangement.sections.no_section_at_the_playhead");
+        if (SectionAtPlayhead() is not { } s) return EditCursor.NoSection;
         if (SectionNames.IsAutomatic(s.Name)) return Loc.F("arrangement.sections.already_has_its_automatic_name", SectionDisplayName(s));
         string was = s.Name, now = SectionNames.Automatic(SectionIndex(s));
         ResetSectionName(s);
@@ -220,8 +219,9 @@ public sealed partial class ArrangementView
 
     // ---- edits that carry the arrangement (specs/073) ---------------------
 
+    // At the edit cursor when there is one (specs/158).
     private ArrangementSection? SectionAtPlayhead()
-        => SectionList.LastOrDefault(x => x.StartBeat <= _playheadBeats && _playheadBeats < x.StartBeat + x.LengthBeats);
+        => SectionList.LastOrDefault(x => x.StartBeat <= EditCursor.At && EditCursor.At < x.StartBeat + x.LengthBeats);
 
     // A section that overlaps another can't take its content anywhere: whose is the shared part?
     private bool SectionOverlapsAt(int index) => _engine is { } engine && index >= 0 && engine.Transport.SectionOverlaps(index);
@@ -297,7 +297,7 @@ public sealed partial class ArrangementView
     /// and all. Returns what happened, for the status bar.</summary>
     public string MoveSectionAtPlayhead(bool later)
     {
-        if (SectionAtPlayhead() is not { } s) return Loc.T("arrangement.sections.no_section_at_the_playhead");
+        if (SectionAtPlayhead() is not { } s) return EditCursor.NoSection;
         int i = SectionIndex(s);
         string name = SectionDisplayName(s);
         if (SectionOverlapsAt(i)) return OverlapNote(s);
@@ -310,7 +310,7 @@ public sealed partial class ArrangementView
     /// <summary>Command palette: duplicate the section under the playhead with its content.</summary>
     public string DuplicateSectionWithContentAtPlayhead()
     {
-        if (SectionAtPlayhead() is not { } s) return Loc.T("arrangement.sections.no_section_at_the_playhead");
+        if (SectionAtPlayhead() is not { } s) return EditCursor.NoSection;
         if (SectionOverlapsAt(SectionIndex(s))) return OverlapNote(s);
         string name = SectionDisplayName(s);
         return DuplicateSectionWithContent(s) ? Loc.F("arrangement.sections.duplicated_with_its_content", name) : Loc.F("arrangement.sections.couldnt_duplicate", name);
@@ -319,7 +319,7 @@ public sealed partial class ArrangementView
     /// <summary>Command palette: delete the section under the playhead with its content.</summary>
     public string DeleteSectionWithContentAtPlayhead()
     {
-        if (SectionAtPlayhead() is not { } s) return Loc.T("arrangement.sections.no_section_at_the_playhead");
+        if (SectionAtPlayhead() is not { } s) return EditCursor.NoSection;
         if (SectionOverlapsAt(SectionIndex(s))) return OverlapNote(s);
         string name = SectionDisplayName(s);
         return DeleteSectionWithContent(s) ? Loc.F("arrangement.sections.deleted_with_its_content", name) : Loc.F("arrangement.sections.couldnt_delete", name);
@@ -443,7 +443,7 @@ public sealed partial class ArrangementView
             }
 
             double beat = BeatAt(pos.X);
-            if (!_moved && Math.Abs(beat - _pressBeat) * _o._pixelsPerBeat > 3)
+            if (!_moved && Math.Abs(beat - _pressBeat) * _o._viewport.PixelsPerBeat > 3)
             {
                 _moved = true;
                 if (_overlapping && _active is not null) _o.StatusMessage?.Invoke(_o.OverlapNote(_active));

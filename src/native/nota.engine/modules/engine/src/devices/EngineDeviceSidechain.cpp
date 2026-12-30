@@ -13,13 +13,16 @@
 #include "model/Track.h"
 #include "nota/devices/racks/RackCore.h"
 #include "nota/dsp/DeviceRegistry.h"
-#include "nota/pluginhost/PluginHostModule.h"
+#include "nota/dsp/rt/SilenceGate.h"
 #include "render/HybridBufferController.h"
+#include "render/RenderTypes.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <type_traits>
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -215,12 +218,28 @@ bool DeviceOps::sidechainRouteInUse(int32_t sourceTrackId, int32_t part) const {
 void DeviceOps::openTrackEditor(int32_t trackId, int32_t deviceIndex) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;
+    rt_.editorsUsed_ = true;
     if (deviceIndex < 0) {
         if (t->instrument) t->instrument->openEditor();
     } else if (deviceIndex < static_cast<int32_t>(t->devices.size())) {
         if (t->devices[static_cast<size_t>(deviceIndex)]) t->devices[static_cast<size_t>(deviceIndex)]->openEditor();
     }
     if (rt_.hybrid_ && rt_.hybrid_->mode() == HybridBufferMode::Auto) rt_.hybrid_->invalidate(true);
+}
+
+Device* DeviceOps::editorDevice(int32_t trackId, int32_t deviceIndex) const {
+    const auto t = rt_.findTrackAuthoring(trackId);
+    if (!t || deviceIndex < 0 || deviceIndex >= static_cast<int32_t>(t->devices.size())) return nullptr;
+    return t->devices[static_cast<size_t>(deviceIndex)].get();
+}
+
+bool DeviceOps::attachTrackEditor(
+    int32_t trackId, int32_t deviceIndex, void* parentWindow, int32_t& width, int32_t& height) {
+    auto* d = editorDevice(trackId, deviceIndex);
+    const bool attached = d != nullptr && d->attachEditor(parentWindow, width, height);
+    rt_.editorsUsed_ |= attached;
+    if (attached && rt_.hybrid_ && rt_.hybrid_->mode() == HybridBufferMode::Auto) rt_.hybrid_->invalidate(true);
+    return attached;
 }
 
 void DeviceOps::closeTrackEditor(int32_t trackId, int32_t deviceIndex) {
@@ -271,14 +290,12 @@ int32_t DeviceOps::getPluginState(
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return 0;
     std::vector<uint8_t> v;
-    auto captureState = [includeEditorPreviews](const auto& device) {
-        if (!device) return std::vector<uint8_t>{};
-        const auto* rack = includeEditorPreviews ? nullptr : device->asRack();
-        return rack ? rack->serialize(false) : device->getState();
-    };
-    if (deviceIndex < 0) v = captureState(t->instrument);
-    else if (deviceIndex < static_cast<int32_t>(t->devices.size()))
-        v = captureState(t->devices[static_cast<size_t>(deviceIndex)]);
+    if (deviceIndex < 0) {
+        if (t->instrument && !t->instrument->tryGetState(v, includeEditorPreviews)) return -1;
+    } else if (deviceIndex < static_cast<int32_t>(t->devices.size())) {
+        const auto& device = t->devices[static_cast<size_t>(deviceIndex)];
+        if (device && !device->tryGetState(v, includeEditorPreviews)) return -1;
+    }
     if (out && cap >= static_cast<int32_t>(v.size())) std::copy(v.begin(), v.end(), out);
     return static_cast<int32_t>(v.size());
 }
@@ -370,6 +387,7 @@ bool DeviceOps::trackDeviceFolded(int32_t trackId, int32_t deviceIndex) const {
 // --- plugin delay compensation (M3-7) --------------------------------------
 
 int32_t DeviceOps::trackLatency(const Track& t) const {
+    if (t.off) return 0; // specs/153: nothing on it runs, so nothing waits for it
     if (t.frozen() && t.frozenBuf && t.frozenRoutingLatency >= 0) {
         const double sr = rt_.transport_.sampleRate();
         const double ratio = sr > 0 && t.frozenLatencyRate > 0 ? sr / t.frozenLatencyRate : 1.0;

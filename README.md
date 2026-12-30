@@ -46,7 +46,7 @@
   on another track.
 - **Start with 45+ built-in instruments and effects.** Load a recording into Aurora as
   a wavetable, play it as grains in Grain, or slice it in Sampler and send the hits to
-  Drum Rack. Add VST3 plug-ins on every platform or Audio Units on macOS.
+  Drum Rack. Add CLAP, VST3 or VST2 plug-ins on every platform or Audio Units on macOS.
 - **Record the whole band.** Capture several audio and MIDI tracks in one take. Send
   a separate cue mix to the musicians’ headphones through spare interface outputs.
 - **Play from your phone.** Scan a QR code to launch scenes, tap out beats, play keys
@@ -106,6 +106,8 @@ shows how the sound changes as you turn a knob.
   a controller with MIDI Learn and play external synths from instrument tracks.
 - **Audio editing** — warp recordings to the beat, convert audio to MIDI or separate
   vocals, drums, bass and other instruments locally with a downloadable model.
+- **Generate audio** — describe a loop, melody or vocal and get it in time and in key, made on
+  your computer by an optional model: V1 Flash by [ACE Music](https://acemusic.ai), or ACE-Step 1.5.
 - **Sound design** — layer instruments in racks, map controls to macros and patch LFOs
   or envelope followers to device parameters. Automate knobs and MIDI CC messages.
 - **Mixing and export** — route tracks through nested groups and returns, check

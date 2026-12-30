@@ -532,4 +532,201 @@ TEST_CASE("Engine: Built-in diagnostics self-tests") {
     CHECK(eng.history().presetTagSelfTest());
 }
 
+TEST_CASE("Engine: Empty instrument track and clearInstrument (#451)") {
+    SECTION("An empty track renders silence and takes an instrument") {
+        nota::Engine eng;
+        auto tr = eng.tracks().addEmptyInstrument();
+        REQUIRE(tr.isValid());
+        nota::engine::TrackInfo info{};
+        REQUIRE(eng.tracks().infoAt(0, info));
+        CHECK(info.type == 1); // TrackType::Instrument
+        CHECK(!tr.devices().instrument().isValid());
+
+        // Rendering an empty instrument track with a MIDI clip must produce silence safely.
+        const int32_t clip = tr.addMidiClip(0.0, 4.0);
+        auto mc = tr.clip(clip);
+        REQUIRE(mc.isValid());
+        nota::engine::NoteData note{};
+        note.pitch = 60;
+        note.startBeat = 0.0;
+        note.lengthBeats = 1.0;
+        note.velocity = 0.8f;
+        CHECK(mc.setNotes(&note, 1));
+        eng.transport().setMetronome(false);
+        eng.transport().seekBeats(0.0);
+        eng.transport().play();
+        std::vector<float> buf(512, 0.0f);
+        eng.diagnostics().renderOffline(buf.data(), 256, 48000.0);
+        CHECK(bufferRms(buf) == 0.0);
+        eng.transport().stop();
+
+        // Loading an instrument onto an empty track, clearing it, and undoing/redoing.
+        CHECK(!tr.devices().clearInstrument()); // already empty
+        CHECK(tr.devices().setInstrument("volt"));
+        CHECK(tr.devices().instrument().isValid());
+        CHECK(tr.devices().instrument().kind() == 6);
+        CHECK(tr.devices().clearInstrument());
+        CHECK(!tr.devices().instrument().isValid());
+        CHECK(eng.history().undo());
+        CHECK(tr.devices().instrument().isValid());
+        CHECK(tr.devices().instrument().kind() == 6);
+        CHECK(eng.history().redo());
+        CHECK(!tr.devices().instrument().isValid());
+    }
+
+    SECTION("Clearing the instrument drops its automation lanes and CV links") {
+        nota::Engine eng;
+        auto tr = eng.tracks().addInstrument("volt");
+        auto chain = tr.devices();
+        const int32_t fxIdx = chain.add("eq");
+        REQUIRE(fxIdx >= 0);
+        REQUIRE(tr.addAutomationLane(0 /* Volume */, -1, -1) == 0);
+        const int32_t fxLane = tr.addAutomationLane(2 /* DeviceParam */, fxIdx, 0);
+        REQUIRE(fxLane == 1);
+        const nota::engine::AutomationPointData fxPts[2] = {{0.0, 0.2f, 0.0f}, {4.0, 0.8f, 0.0f}};
+        CHECK(tr.automationLane(fxLane).setPoints(fxPts, 2));
+        REQUIRE(tr.addAutomationLane(3 /* PluginParam */, -1, 0) == 2);
+        const int32_t modId = tr.addModulator(0);
+        REQUIRE(modId > 0);
+        REQUIRE(tr.addCvLink(modId, fxIdx, 1) == 0);                              // drives the effect: stays
+        REQUIRE(tr.addCvLinkToTarget(modId, 1 /* Instrument */, -1, -1, 0) == 1); // drives the instrument: goes
+        REQUIRE(tr.automationLaneCount() == 3);
+        REQUIRE(tr.cvLinkCount() == 2);
+
+        CHECK(tr.devices().clearInstrument());
+        CHECK(tr.automationLaneCount() == 2);
+        int32_t tgt = -1, dev = -9, par = -9, pts = 0;
+        REQUIRE(tr.automationLane(0).info(&tgt, &dev, &par, &pts));
+        CHECK(tgt == 0); // the track's Volume lane stayed
+        REQUIRE(tr.automationLane(1).info(&tgt, &dev, &par, &pts));
+        CHECK((tgt == 2 && dev == fxIdx && par == 0 && pts == 2)); // the effect's lane kept its device and points
+        CHECK(tr.cvLinkCount() == 1);
+        CHECK((tr.cvLink(0).targetKind() == 0 && tr.cvLink(0).device() == fxIdx)); // the effect's link stayed
+
+        CHECK(eng.history().undo()); // puts the instrument, its lane and its link back
+        CHECK(tr.devices().instrument().isValid());
+        CHECK(tr.automationLaneCount() == 3);
+        CHECK(tr.cvLinkCount() == 2);
+        CHECK(eng.history().redo());
+        CHECK(!tr.devices().instrument().isValid());
+        CHECK(tr.automationLaneCount() == 2);
+        CHECK(tr.cvLinkCount() == 1);
+    }
+
+    SECTION("Clearing an Instrument Rack drops the lanes inside it") {
+        nota::Engine eng;
+        auto tr = eng.tracks().addInstrumentRack();
+        REQUIRE(tr.isValid());
+        auto rack = tr.devices().instrument().asRack();
+        REQUIRE(rack.isValid());
+        const int32_t c0 = rack.addChain(6); // VoltSynth
+        REQUIRE(c0 >= 0);
+        REQUIRE(tr.addAutomationLane(0 /* Volume */, -1, -1) == 0);
+        REQUIRE(tr.addNestedAutomationLane(3 /* PluginParam */, -1, c0, -1, 0, "") == 1);
+
+        CHECK(tr.devices().clearInstrument());
+        CHECK(tr.automationLaneCount() == 1);
+        int32_t tgt = -1, dev = -9, par = -9, pts = 0;
+        CHECK(tr.automationLane(0).info(&tgt, &dev, &par, &pts));
+        CHECK(tgt == 0);
+        CHECK(eng.history().undo());
+        CHECK(tr.automationLaneCount() == 2);
+        CHECK(eng.history().redo());
+        CHECK(tr.automationLaneCount() == 1);
+    }
+
+    SECTION("A dropped param-source link returns its surviving target to its base") {
+        nota::Engine eng;
+        eng.transport().setMetronome(false);
+        auto tr = eng.tracks().addInstrumentRack();
+        REQUIRE(tr.isValid());
+        auto rack = tr.devices().instrument().asRack();
+        REQUIRE(rack.isValid());
+        const int32_t c0 = rack.addChain(6); // VoltSynth
+        REQUIRE(c0 >= 0);
+        auto rChain = rack.chain(c0);
+        REQUIRE(rChain.isValid());
+        const int32_t rackFx = rChain.addDevice(0); // EQ inside the rack: its param is the link's source
+        REQUIRE(rackFx == 0);
+        rChain.deviceParamSet(rackFx, 1, rChain.deviceParamMax(rackFx, 1)); // source at max: mv = 1
+        const int32_t fxIdx = tr.devices().add("eq"); // EQ on the track: survives the rack and is the target
+        REQUIRE(fxIdx == 0);
+        auto fx = tr.devices().device(fxIdx);
+        REQUIRE(fx.isValid());
+        const float base = 0.25f;
+        fx.parameter(1).set(base);
+
+        nota::engine::ModulatorSettings settings{};
+        settings.waveform = 3; // square: +depth from the first beat
+        settings.depth = 1.0f;
+        const int32_t modId = tr.addModulator(0 /* LFO */, settings);
+        REQUIRE(modId > 0);
+        REQUIRE(tr.addNestedCvLink(
+                    1 /* Param source */, 0, -1, c0, rackFx, 1, 0 /* Device target */, -1, fxIdx, -1, -1, 1) == 0);
+
+        // One block of playback drives the target away from its base through the link.
+        eng.transport().seekBeats(0.0);
+        eng.transport().play();
+        std::vector<float> buf(256, 0.0f);
+        eng.diagnostics().renderOffline(buf.data(), 128, 48000.0);
+        eng.transport().stop();
+        REQUIRE(std::fabs(fx.parameter(1).get() - base) > 1e-3f);
+
+        CHECK(tr.devices().clearInstrument());
+        CHECK(tr.cvLinkCount() == 0);
+        CHECK_THAT(fx.parameter(1).get(), Catch::Matchers::WithinAbs(base, 1e-4f));
+    }
+
+    SECTION("MIDI effects group into a rack on an empty instrument track") {
+        nota::Engine eng;
+        auto tr = eng.tracks().addEmptyInstrument();
+        auto chain = tr.devices();
+        REQUIRE(chain.addMidiEffect("arpeggiator") == 0);
+        REQUIRE(chain.addMidiEffect("arpeggiator") == 1);
+        CHECK(chain.groupDevices(0, 2, true, -1, 0) == -2);     // there is no instrument to take in
+        CHECK(chain.groupDevices(0, 2, false, -1, 0) == -1000); // kMidiRackBase - 0
+        CHECK(chain.midiEffectCount() == 1);
+        CHECK(!chain.instrument().isValid());
+        auto rackDev = chain.midiEffect(0);
+        CHECK((rackDev.isValid() && rackDev.asRack().isValid() && rackDev.asRack().chainCount() == 1));
+
+        // The MIDI rack still renders silence safely on a track with no instrument.
+        eng.transport().setMetronome(false);
+        eng.transport().seekBeats(0.0);
+        eng.transport().play();
+        std::vector<float> buf(256, 0.0f);
+        eng.diagnostics().renderOffline(buf.data(), 128, 48000.0);
+        CHECK(bufferRms(buf) == 0.0);
+        eng.transport().stop();
+
+        int32_t dropped = 0;
+        CHECK(chain.ungroupRack(nota::engine::DeviceFamily::MidiEffect, 0, &dropped) == 2);
+        CHECK(chain.midiEffectCount() == 2);
+    }
+
+    SECTION("Session clips keep advancing after clearing the instrument") {
+        nota::Engine eng;
+        auto sess = eng.session();
+        const int32_t scIdx = sess.addScene();
+        REQUIRE(scIdx >= 0);
+        auto tr = eng.tracks().addInstrument("volt");
+        auto slot = sess.slot(tr.id(), scIdx);
+        REQUIRE(slot.addMidiClip(4.0));
+        eng.transport().setBpm(120.0);
+        eng.transport().setMetronome(false);
+        slot.launch();
+        std::vector<float> buf(512, 0.0f);
+        eng.diagnostics().renderOffline(buf.data(), 256, 48000.0);
+        REQUIRE(slot.playingSlotOnTrack() == scIdx);
+        const double beforeClear = slot.positionOnTrack();
+        CHECK(beforeClear > 0.0);
+
+        // Clearing the instrument while playing must not freeze the Session clock.
+        REQUIRE(tr.devices().clearInstrument());
+        for (int i = 0; i < 4; ++i) eng.diagnostics().renderOffline(buf.data(), 256, 48000.0);
+        CHECK(slot.positionOnTrack() > beforeClear);
+        eng.transport().stop();
+    }
+}
+
 } // namespace

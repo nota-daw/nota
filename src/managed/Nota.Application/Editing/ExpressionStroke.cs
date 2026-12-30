@@ -71,6 +71,14 @@ public sealed class ExpressionStroke
         Add(end);
     }
 
+    /// <summary>Moves the whole stroke in time: the clip it is drawn on begins somewhere else now.</summary>
+    public void Shift(double beats)
+    {
+        for (var node = _samples.First; node is not null; node = node.Next)
+            node.Value = (node.Value.Beat + beats, node.Value.Value);
+        _pressed.Beat += beats;
+    }
+
     /// <summary>The stroke in beat order.</summary>
     public List<(double Beat, float Value)> Samples() => new(_samples);
 }

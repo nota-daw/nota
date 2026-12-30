@@ -11,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Presentation;
@@ -22,7 +23,7 @@ public sealed partial class PreferencesWindow
     private Control McpPane()
     {
         var settings = App.Services.GetService<ISettingsService>();
-        var mcp = App.Services.GetService<McpService>();
+        var mcp = App.Services.GetService<IToolServer>();
 
         var portBox = new TextBox
         {

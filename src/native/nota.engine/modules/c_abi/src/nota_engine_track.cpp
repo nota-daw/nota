@@ -14,11 +14,13 @@
 #include "nota/dsp/capabilities/ILfoPreview.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -73,6 +75,32 @@ NotaResult nota_track_set_mute_before_solo(NotaEngine* e, int32_t id, int32_t on
     if (!e) return NOTA_ERR_INVALID_ARG;
     nota::c_abi::trackHandle(nota::c_abi::eng(e), id).setMuteBeforeSolo(on != 0);
     return NOTA_OK;
+}
+
+NotaResult nota_track_set_solo_safe(NotaEngine* e, int32_t id, int32_t on) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    return nota::c_abi::trackHandle(nota::c_abi::eng(e), id).setSoloSafe(on != 0) ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+}
+
+int32_t nota_track_get_solo_safe(const NotaEngine* e, int32_t id) {
+    return e && nota::c_abi::trackHandle(nota::c_abi::ceng(e), id).soloSafe() ? 1 : 0;
+}
+
+int32_t nota_engine_read_track_mix(const NotaEngine* e, NotaTrackMix* out, int32_t cap) {
+    using nota::engine::TrackMixInfo;
+    static_assert(sizeof(NotaTrackMix) == sizeof(TrackMixInfo));
+    static_assert(TrackMixInfo::kMuted == NOTA_TRACK_MIX_MUTED && TrackMixInfo::kSoloed == NOTA_TRACK_MIX_SOLOED &&
+                  TrackMixInfo::kSoloSafe == NOTA_TRACK_MIX_SOLO_SAFE &&
+                  TrackMixInfo::kSoloSilenced == NOTA_TRACK_MIX_SOLO_SILENCED &&
+                  TrackMixInfo::kClipsUnheard == NOTA_TRACK_MIX_CLIPS_UNHEARD);
+    if (!e) return 0;
+    const auto tracks = nota::c_abi::ceng(e).tracks();
+    if (!out || cap <= 0) return tracks.count();
+    std::vector<TrackMixInfo> mix(static_cast<size_t>(cap));
+    const int32_t n = tracks.readMix(mix.data(), cap);
+    for (int32_t i = 0; i < n && i < cap; ++i)
+        out[i] = {mix[static_cast<size_t>(i)].trackId, mix[static_cast<size_t>(i)].flags};
+    return n;
 }
 
 int32_t nota_track_get_mute_before_solo(const NotaEngine* e, int32_t id) {
@@ -156,6 +184,12 @@ int32_t nota_track_return_index(const NotaEngine* e, int32_t id) {
 }
 
 // ---- Built-in instrument tracks --------------------------------------------
+
+int32_t nota_engine_add_empty_instrument_track(NotaEngine* e) {
+    if (!e) return 0;
+    const int32_t id = nota::c_abi::eng(e).tracks().addEmptyInstrument().id();
+    return id > 0 ? id : 0;
+}
 
 int32_t nota_engine_add_instrument_track(NotaEngine* e) {
     return addInstrumentOrZero(e, "synth");
@@ -487,6 +521,16 @@ int32_t nota_track_grain_play_positions(const NotaEngine* e, int32_t track_id, f
 
 int32_t nota_track_active_voices(const NotaEngine* e, int32_t track_id) {
     return e ? nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).devices().instrument().activeVoices() : -1;
+}
+
+int32_t nota_track_sounding_notes(const NotaEngine* e, int32_t track_id, uint64_t out_bits[2]) {
+    if (!out_bits) return 0;
+    out_bits[0] = out_bits[1] = 0;
+    if (!e) return 0;
+    const auto bits = nota::c_abi::trackHandle(nota::c_abi::ceng(e), track_id).soundingNotes();
+    out_bits[0] = bits[0];
+    out_bits[1] = bits[1];
+    return std::popcount(bits[0]) + std::popcount(bits[1]);
 }
 
 int32_t nota_track_held_notes(const NotaEngine* e, int32_t track_id, int32_t* out, int32_t max_n) {

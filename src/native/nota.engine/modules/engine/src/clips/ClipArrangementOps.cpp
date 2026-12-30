@@ -369,7 +369,7 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves, bool copy, bo
 
     // Automation follows (req 8.3.1/8.3.4): lift every source span first, then re-land, so
     // one clip's landing never gets erased by another's lift. Cross-track moves between
-    // differing device layouts carry only Volume/Pan; device/plugin points stay behind.
+    // differing device layouts carry only Volume, Pan and sends; device/plugin points stay behind.
     constexpr double eps = 1e-6;
     for (auto& it : items) {
         if (copy || it.snips.empty()) continue;
@@ -578,10 +578,11 @@ bool ClipOps::stretchAudioClip(int32_t trackId, int32_t clipIndex, double newSta
         const bool trimmed = c.warpPlayStart > 0.0 || (c.warpPlayEnd > 0.0 && c.warpPlayEnd < c.warpBeats);
         c.warpBeats = trimmed ? c.warpBeats * warpScale : newLengthBeats;
         if (c.warpMarkers.size() >= 2) {
-            for (auto& m : c.warpMarkers) m.beat *= warpScale;
-            c.warpMarkers.back().beat = c.warpBeats;
+            auto& markers = c.warpMarkers.write();
+            for (auto& m : markers) m.beat *= warpScale;
+            markers.back().beat = c.warpBeats;
         } else {
-            c.warpMarkers = {{srcStart, 0.0}, {srcEnd, c.warpBeats}};
+            c.warpMarkers.replace({{srcStart, 0.0}, {srcEnd, c.warpBeats}});
         }
         if (trimmed) {
             c.warpPlayStart = std::clamp(c.warpPlayStart * warpScale, 0.0, c.warpBeats);
@@ -595,7 +596,7 @@ bool ClipOps::stretchAudioClip(int32_t trackId, int32_t clipIndex, double newSta
         c.warpOffRegionOffset = -1.0;
         c.warpOffRegionLength = -1;
         c.warpBeats = newLengthBeats;
-        c.warpMarkers = {{srcStart, 0.0}, {srcEnd, newLengthBeats}};
+        c.warpMarkers.replace({{srcStart, 0.0}, {srcEnd, newLengthBeats}});
         c.warpPlayStart = 0.0;
         c.warpPlayEnd = 0.0;
     }

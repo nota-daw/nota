@@ -67,16 +67,19 @@ public partial class MainWindow
         B("edit.copyToOtherView", () => OnMenuCopyToOtherView(this, e));
         B("edit.delete", () => OnMenuDeleteSel(this, e));
         B("edit.selectAll", () => Timeline.SelectAllClips());
-        B("edit.toggleClipActive", () => { if (Timeline.ToggleSelectedClipsActive()) { _session?.Refresh(); if (_vm is not null) _vm.StatusText = Loc.T("main.toggled_clip_s"); } },
-            c => Need(c.SelectedClips > 0, Loc.T("main.commands.select_a_clip_first")));
+        B("edit.toggleClipActive", ToggleClipsOrTracksActive,
+            c => Need(c.SelectedClips > 0 || (_trackHeadersFocused && Timeline.SelectedTrackIds().Count > 0), Loc.T("main.commands.select_a_clip_or_track_first")));
 
         // ---- View
         B("view.arrangement", () => SetView(MainView.Arrangement));
         B("view.session", () => SetView(MainView.Session));
         B("view.modular", () => SetView(MainView.Modular));
         B("view.mixer", ToggleMixer);
+        B("view.controller", OnScreen.Toggle);
+        B("view.controllerFloat", OnScreen.ToggleFloating);
         B("view.assistant", ToggleAssistant);
         B("view.scripts", ToggleScripts);
+        B("view.generateAudio", Generate.Toggle);
         B("view.mixerFloat", () => SetMixerFloating(!MixerFloating));
         B("view.midiRoutes", ToggleMidiRoutes);   // specs/115
         B("view.connectPhone", ShowConnectPhone);
@@ -210,7 +213,7 @@ public partial class MainWindow
         foreach (var w in OwnedWindows)
             if (w is PreferencesWindow open) { open.ShowPage(page); open.Activate(); return; }
         var settings = App.Services.GetRequiredService<ISettingsService>();
-        var win = new PreferencesWindow(settings, _vm);
+        var win = new PreferencesWindow(settings, _vm) { Generation = Generation };
         win.ShowPage(page);
         win.Show(this);
     }

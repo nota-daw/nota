@@ -324,12 +324,12 @@ int32_t RecordingOps::trackMidiInputChannel(int32_t trackId) const {
     return 0;
 }
 
-void RecordingOps::trackController(int32_t trackId, int32_t ctl, float value) {
+void RecordingOps::trackController(int32_t trackId, int32_t ctl, float value, int32_t channel) {
     if (ctlIsReserved(ctl) || !std::isfinite(value)) return;
     value = ctlClamp(ctl, value);
     rt_.noteLiveController(ctl, value, -1, 0, trackId);
     std::lock_guard<std::mutex> lk(remoteMidiMx_);
-    rt_.remoteMidi_.push(MidiEvent{false, -1, value, trackId, kCtlDimBase + ctl});
+    rt_.remoteMidi_.push(MidiEvent{false, -1, value, trackId, kCtlDimBase + ctl, -1, 0, static_cast<int8_t>(channel)});
 }
 
 void RecordingOps::trackNoteOn(int32_t trackId, int32_t pitch, float velocity) {

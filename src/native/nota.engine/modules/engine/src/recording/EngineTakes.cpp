@@ -279,6 +279,7 @@ bool RecordingOps::compTake(int32_t trackId, int32_t takeId, double startBeat, d
     clip.sourceOffsetFrames = f0;
     clip.lengthFrames = static_cast<int64_t>(f1 - f0);
     clip.takeId = k->id;
+    clip.ara = k->ara;
     clipsW.push_back(std::move(clip));
     rt_.republishWithTrack(trackId, nt);
     return true;
@@ -528,7 +529,7 @@ int32_t RecordingOps::takeRecordTestArmed(const float* interleaved, int32_t chan
     if (!interleaved || channels <= 0 || frames <= 0 || rt_.audioRecording_ || !rt_.authoring_) return 0;
     std::vector<int32_t> ids;
     for (auto& t : rt_.authoring_->tracks)
-        if (t->armed() && t->type() == TrackType::Audio) ids.push_back(t->id());
+        if (t->armActs() && t->type() == TrackType::Audio) ids.push_back(t->id());
     inputTestMode_ = true; // never open a real device
     takeStartOverride_ = startBeat;
     takePlayingOverride_ = 1;

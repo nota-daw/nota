@@ -97,7 +97,7 @@ public sealed partial class SessionView : UserControl
 
     private void LaunchSlotHere(int trackId, int scene, float velocity = 1f)
     {
-        if (_engine.Tracks.FindById(trackId) is not { } track) return;
+        if (_engine.Tracks.FindById(trackId) is not { IsOff: false } track) return;   // specs/153: nothing launches on a track that is off
         if (velocity >= 1f) _engine.Session.LaunchSlot(track, scene);
         else _engine.Session.LaunchSlot(track, scene, velocity);
         SlotLaunched?.Invoke(trackId, scene);
@@ -158,7 +158,7 @@ public sealed partial class SessionView : UserControl
     public SessionView(Nota.Engine.Engine engine)
     {
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
-        Launches = new SessionLaunches(this);
+        Launches = new SessionLaunches(this).FollowPointer();
         _engine = engine;
         _tracks = engine.Tracks;
         // The inspector's buttons name their keys (specs/096): redraw them when a key changes.
@@ -240,6 +240,7 @@ public sealed partial class SessionView : UserControl
         public int ColorIndex;
         public bool IsInstrument;
         public bool IsAudio;
+        public bool Off;                    // it, or a group above it, is deactivated (specs/153)
         public int GroupId = -1;
         public List<int> Children = new();  // group: every launchable track below it
         public double Width;
@@ -258,6 +259,7 @@ public sealed partial class SessionView : UserControl
 
     public void Refresh()
     {
+        ClipTransfer.LookAtSlots(Launches.Slots);
         _headerRow.Children.Clear();
         _cellsRow.Children.Clear();
         _footerRow.Children.Clear();
@@ -317,6 +319,7 @@ public sealed partial class SessionView : UserControl
                 ColorIndex = ArrangementView.EffectiveColorIndex(_tracks, ti.Id),
                 GroupId = ti.GroupId,
                 Width = TrackColW,
+                Off = _tracks.FindById(ti.Id)?.IsOff == true,
             };
             if (ti.Kind == TrackKind.Group)
             {
@@ -425,6 +428,7 @@ public sealed partial class SessionView : UserControl
     // inspector: false while the inspector itself is being edited (a drag would lose its control).
     private void RefreshSlot(int trackId, int scene, bool inspector = true)
     {
+        ClipTransfer.LookAtSlots(Launches.Slots);
         if (ColumnFor(trackId) is not { Kind: ColKind.Track } c || scene < 0 || scene >= c.Cells.Count) { Refresh(); return; }
         ReplaceCell(c.Cells, scene, new SlotCell(this, c, scene));
         foreach (var g in _cols)
@@ -557,34 +561,29 @@ public sealed partial class SessionView : UserControl
         => (_recTrack == trackId && _recScene == scene) || (_recScene >= 0 && SlotStateAt(trackId, scene) == SlotState.Recording);
 
     /// <summary>⌘C on the selected slot.</summary>
-    public bool CopySelection()
-    {
-        if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
-        if (_sel.Kind != SelKind.Slot || !SlotFilled(_sel.TrackId, _sel.Scene)) return false;
-        ClipTransfer.TookSlot(_sel.TrackId, _sel.Scene, cut: false);
-        Say(Loc.T("session.copied_clip"));
-        return true;
-    }
+    public bool CopySelection() => TakeSelection(cut: false);
 
     /// <summary>⌘X: the clip moves to where it is pasted next.</summary>
-    public bool CutSelection()
+    public bool CutSelection() => TakeSelection(cut: true);
+
+    private bool TakeSelection(bool cut)
     {
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (_sel.Kind != SelKind.Slot || !SlotFilled(_sel.TrackId, _sel.Scene)) return false;
-        ClipTransfer.TookSlot(_sel.TrackId, _sel.Scene, cut: true);
-        Say(Loc.T("session.cut_clip_paste_to_move"));
+        ClipTransfer.TookSlot(Launches.Slots, _sel.TrackId, _sel.Scene, cut);
+        Say(cut ? Loc.T("session.cut_clip_paste_to_move") : Loc.T("session.copied_clip"));
         return true;
     }
 
     /// <summary>True when ⌘V has something to paste: a slot, or clips copied in the arrangement.</summary>
-    private bool CanPaste => ClipTransfer.FromArrangement(_engine.Tracks) || ClipTransfer.Slot is not null;
+    private bool CanPaste => ClipTransfer.FromArrangement(_engine.Tracks) || ClipTransfer.SlotOf(Launches.Slots) is not null;
 
     /// <summary>⌘V onto the selected slot (clips copied in the arrangement: also onto a scene row).</summary>
     public bool PasteSelection()
     {
         if (_sel.Kind == SelKind.Bus) return true;   // a Return / Master has no clip to act on; keep it from reaching the Arrangement
         if (ClipTransfer.FromArrangement(_engine.Tracks)) return PasteFromArrangement();
-        if (_sel.Kind != SelKind.Slot || ClipTransfer.Slot is not { } src) return false;
+        if (_sel.Kind != SelKind.Slot || ClipTransfer.SlotOf(Launches.Slots) is not { } src) return false;
         if (ColumnFor(_sel.TrackId) is not { Kind: ColKind.Track }) return false;
         bool move = src.Cut && (src.TrackId, src.Scene) != (_sel.TrackId, _sel.Scene);
         if (!MoveOrCopySlot(src.TrackId, src.Scene, _sel.TrackId, _sel.Scene, move))
@@ -592,7 +591,7 @@ public sealed partial class SessionView : UserControl
             Say(Loc.T("session.paste_a_midi_clip_onto"));
             return true;
         }
-        if (move) ClipTransfer.SlotMoved((_sel.TrackId, _sel.Scene));
+        if (move) ClipTransfer.SlotMoved(Launches.Slots, _sel.TrackId, _sel.Scene);
         Say(move ? Loc.T("session.moved_clip") : Loc.T("session.pasted_clip"));
         return true;
     }
@@ -631,6 +630,7 @@ public sealed partial class SessionView : UserControl
         }
         finally { _engine.History.EndGroup(); }
         if (!ok) return false;
+        if ((fromTrack, fromScene) != (toTrack, toScene)) ClipTransfer.SlotReplaced(toTrack, toScene);
         if (move) RefreshSlot(fromTrack, fromScene);
         RefreshSlot(toTrack, toScene);
         return true;

@@ -17,6 +17,7 @@
 #include "nota/dsp/rt/RtAttributes.h"
 #include "session/SessionPlayer.h"
 #include "session/SessionOps.h"
+#include "session/SessionHelpers.h"
 #include "session/SessionPass.h"
 
 #include <algorithm>
@@ -24,6 +25,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <set>
 #include <tuple>
 #include <vector>
@@ -39,12 +42,18 @@ double SessionOps::launchQuant() const {
 // applied in it (a launch or stop, at its beat and slot position), a one-shot that ran out in it
 // (at the beat its content ended), or — the first segment of a pass or of its retry — what already
 // plays. No allocation: a fixed-size push.
+// Each launch carries the clip it played, read from the graph this block renders: an edit may have
+// published another one meanwhile (#1024).
 NOTA_NOINLINE void SessionOps::reportPassEvents(Graph* g, double segBeat, double segBeats) {
     const uint32_t ps = rt_.passSerial_.load(std::memory_order_acquire);
     if (ps == 0) return;
     const bool opening = rt_.rtPassSerial_ != ps;
     rt_.rtPassSerial_ = ps;
     rt_.rtPassEndBeat_ = segBeat + segBeats;
+    auto clipIn = [](const Track& t, int32_t slot) {
+        const SessionSlot* s = session_helpers::slotAt(t, slot);
+        return s ? s->contentId : 0u;
+    };
     for (auto& tp : g->tracks) {
         SessionPlayer* sp = tp->sessionPlayer.get();
         if (!sp) continue;
@@ -57,11 +66,13 @@ NOTA_NOINLINE void SessionOps::reportPassEvents(Graph* g, double segBeat, double
             // Read back from the end of the segment (a monitored track's clock stands still: 0).
             if (now >= 0)
                 pushPassEvent({LaunchEvent::Launch, tp->id(), now, segBeat, std::max(0.0, sp->localBeats - segBeats),
-                    sp->gain, ps});
+                    sp->gain, ps, clipIn(*tp, now)});
         } else if (applied) {
             // A quantized launch is written on its grid beat, the slot's beat 0 (or the Legato
             // carry) there.
-            pushPassEvent({LaunchEvent::Launch, tp->id(), now, sp->appliedBeat, sp->appliedPos, sp->gain, ps});
+            const int32_t slot = now < 0 ? -1 : sp->appliedSlot;
+            pushPassEvent({LaunchEvent::Launch, tp->id(), slot, sp->appliedBeat, sp->appliedPos, sp->gain, ps,
+                clipIn(*tp, slot)});
         } else if (now < 0 && was >= 0) {
             // A one-shot ran out: its clock passed the slot's end during this segment.
             double end = segBeat + segBeats;
@@ -93,15 +104,15 @@ int32_t SessionOps::sessionPassSpans(PassSpan* out, int32_t cap) const {
         if (out && n < cap) {
             PassSpan& o = out[n];
             o.trackId = s.trackId;
-            o.slot = s.slot;
+            o.slot = s.kept >= 0 ? kPassClipBase - s.kept : s.slot;
             o.startBeat = s.start;
             // A loop wrap not drained yet can put the playhead before the span: hold it at its start.
             o.endBeat = s.open() ? std::max(s.start, now) : s.end;
             o.slotPos = s.slotPos;
             o.open = s.open() ? 1 : 0;
             o.warped = 0;
-            if (t && s.slot >= 0 && s.slot < static_cast<int32_t>(t->sessionSlots.size())) {
-                const AudioClip& a = t->sessionSlots[static_cast<size_t>(s.slot)].audio;
+            if (const SessionSlot* slot = readableSlot(s.trackId, o.slot)) {
+                const AudioClip& a = slot->audio;
                 o.warped = a.sample && a.warpEnabled && a.warpBeats > 0.0 ? 1 : 0;
             }
         }
@@ -123,17 +134,60 @@ void SessionOps::beginSessionPass(bool performanceOnly) {
     passGraph_ = rt_.authoring_;
     passArmed_.clear();
     for (const auto& t : passBase_)
-        if (t && t->armed()) passArmed_.push_back(t->id());
+        if (t && t->armActs()) passArmed_.push_back(t->id());
     rt_.passUndoBase_ = rt_.undoStack_.size();
     passDropped_.store(0, std::memory_order_relaxed);
     rt_.passSerial_.store(rt_.sessionPass_.serial, std::memory_order_release);
 }
 
 void SessionOps::drainSessionPass() {
+    const auto live = [this](int32_t trackId, int32_t row) -> std::optional<uint32_t> {
+        const auto t = rt_.findTrackAuthoring(trackId);
+        const SessionSlot* s = t ? session_helpers::slotAt(*t, row) : nullptr;
+        return s && s->hasClip ? std::optional(s->contentId) : std::nullopt;
+    };
     LaunchEvent e;
     while (launchEvents_.pop(e))
-        if (rt_.sessionPass_.active && e.serial == rt_.sessionPass_.serial) rt_.sessionPass_.onEvent(e);
+        if (rt_.sessionPass_.active && e.serial == rt_.sessionPass_.serial)
+            rt_.sessionPass_.onReport(e, live, rt_.authoring_->sceneCount);
+    rt_.sessionPass_.settle(live);
     rt_.sessionPass_.dropped = passDropped_.load(std::memory_order_relaxed);
+}
+
+const SessionSlot* SessionOps::readableSlot(int32_t trackId, int32_t scene) const {
+    if (scene <= kPassClipBase) {
+        const auto& kept = rt_.sessionPass_.kept;
+        const auto k = static_cast<size_t>(kPassClipBase - scene);
+        return k < kept.size() && kept[k].trackId == trackId ? kept[k].clip.get() : nullptr;
+    }
+    const auto t = rt_.findTrackAuthoring(trackId);
+    return t ? session_helpers::slotAt(*t, scene) : nullptr;
+}
+
+void SessionOps::keepPassSlot(int32_t trackId, int32_t scene) {
+    if (!rt_.sessionPass_.active) return;
+    drainSessionPass(); // launches so far belong to the clip that is there now
+    const auto t = rt_.findTrackAuthoring(trackId);
+    const SessionSlot* s = t ? session_helpers::slotAt(*t, scene) : nullptr;
+    if (!s || !s->hasClip) return;
+    rt_.sessionPass_.keep(
+        {trackId, s->contentId, scene, std::make_shared<const SessionSlot>(*s)}, rt_.transport_.uiPositionBeats());
+}
+
+// Undo and Redo swap the whole graph: a slot may hold another clip after it, or none.
+void SessionOps::keepPassOverHistory(const Graph& next) {
+    if (!rt_.sessionPass_.active) return;
+    for (const auto& t : rt_.authoring_->tracks) {
+        const auto same = std::find_if(
+            next.tracks.begin(), next.tracks.end(), [&](const auto& n) { return n && n->id() == t->id(); });
+        if (same == next.tracks.end() || *same == t) continue; // the track goes, or it does not change
+        for (int32_t row = 0; row < static_cast<int32_t>(t->sessionSlots.size()); ++row) {
+            const SessionSlot* was = session_helpers::slotAt(*t, row);
+            if (!was->hasClip) continue;
+            const SessionSlot* after = session_helpers::slotAt(**same, row);
+            if (!after || !after->hasClip || after->contentId != was->contentId) keepPassSlot(t->id(), row);
+        }
+    }
 }
 
 void SessionOps::abandonSessionPass() {
@@ -203,7 +257,7 @@ NoteKey keyOf(int32_t ctl, const AutomationPoint& p, double clipStart) {
 
 bool SessionOps::passRecordsInput(const Track& t) const {
     if (rt_.sessionPass_.performanceOnly) return false;
-    return t.armed() || std::find(passArmed_.begin(), passArmed_.end(), t.id()) != passArmed_.end();
+    return t.armActs() || std::find(passArmed_.begin(), passArmed_.end(), t.id()) != passArmed_.end();
 }
 
 void SessionOps::writePassTrack(int32_t trackId, const std::vector<const PlayedSpan*>& spans) {
@@ -261,9 +315,10 @@ void SessionOps::writePassTrack(int32_t trackId, const std::vector<const PlayedS
     const double spb = rt_.authoringSamplesPerBeat();
     bool changed = false;
     for (const PlayedSpan* sp : spans) {
-        if (sp->slot < 0 || sp->slot >= static_cast<int32_t>(nt->sessionSlots.size())) continue;
-        const SessionSlot& s = nt->sessionSlots[static_cast<size_t>(sp->slot)];
-        if (!s.hasClip) continue;
+        const SessionSlot* played = sp->kept >= 0 ? rt_.sessionPass_.kept[static_cast<size_t>(sp->kept)].clip.get()
+                                                  : session_helpers::slotAt(*nt, sp->slot);
+        if (!played || !played->hasClip) continue;
+        const SessionSlot& s = *played;
         const double L = s.lengthBeats > 0 ? s.lengthBeats : 4.0;
         const double a = sp->start, b = sp->end;
         if (nt->type() == TrackType::Instrument) {

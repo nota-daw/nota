@@ -37,7 +37,7 @@ internal static partial class DeviceTabsChecks
             };
             bool Has(Control root, string caption) => root.GetVisualDescendants().OfType<TextBlock>()
                 .Any(t => t.IsEffectivelyVisible && t.Text == caption);
-            window.Show();
+            CardStage.ShowWithoutTips(window);
             try
             {
                 Refresh();

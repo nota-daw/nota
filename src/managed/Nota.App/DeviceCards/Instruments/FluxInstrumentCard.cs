@@ -172,8 +172,8 @@ internal sealed class FluxInstrumentCard : IInstrumentCard
         // ⌥-click types the vector, X then Y (specs/035); double-click keeps its own reset.
         if (I("vecx") is var vx and >= 0 && I("vecy") is var vy and >= 0)
             ValueEntry.AttachAll(pad,
-                ValueEntry.InstrumentParam(edit, vx, "vecx", "Vector X", NotaNum.Pct, Refresh) with { Default = null },
-                ValueEntry.InstrumentParam(edit, vy, "vecy", "Vector Y", NotaNum.Pct, Refresh) with { Default = null });
+                ParamFields.Instrument(edit, vx, "vecx", "Vector X", NotaNum.Pct, Refresh) with { Default = null },
+                ParamFields.Instrument(edit, vy, "vecy", "Vector Y", NotaNum.Pct, Refresh) with { Default = null });
         pad.Reset = () =>
         {
             Begin("vecx"); Begin("vecy");

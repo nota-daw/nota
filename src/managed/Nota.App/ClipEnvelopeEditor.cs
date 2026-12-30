@@ -360,10 +360,10 @@ internal sealed class ClipEnvelopeEditor
             if (tool == EditTool.Line) return view.EditCursor(EditIcon.Line);
             if (tool == EditTool.Erase) return editor._hover >= 0 ? view.EditCursor(EditIcon.Eraser) : Cursor.Default;
             if (tool == EditTool.Split) return Cursor.Default;
+            if (tool != EditTool.Draw && editor.MovesRange(p, f, mods)) return Vertical;   // first, as in a press: a point inside goes with its range
             if (editor._hover >= 0) return MoveCursor;
             if (tool != EditTool.Draw)
             {
-                if (editor.MovesRange(p, f, mods)) return Vertical;
                 if (editor._hot is EnvelopeHandle.Left or EnvelopeHandle.Right) return Horizontal;
                 if (editor._hot != EnvelopeHandle.None) return Vertical;
                 if (editor.OnAnchor(p, f)) return MoveCursor;

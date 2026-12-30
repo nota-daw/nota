@@ -7,6 +7,7 @@
 // with undo, trust and a project saved and opened again.
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --custom-devices`.
 
+using Nota.Application.Tools;
 using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Scripting.Devices;
@@ -686,7 +687,7 @@ internal static class CustomDeviceTests
         var (e, t, d) = Make(dir);
         using var _ = e;
         var service = new CustomDeviceService(e.CustomDevices, e.Tracks, new TrustStore(Path.Combine(dir, "trust-e")));
-        Nota.Mcp.ICustomDeviceAuthoring ai = service;
+        ICustomDeviceAuthoring ai = service;
         service.Apply(t, d, CustomDeviceService.StarterScript);
         yield return (ai.Library().Any(f => f.Name == "lowpass" && f.Args.Contains("q=0.7071")), "list_dsp_library names the functions and their defaults");
         var read = ai.Read(t, d);

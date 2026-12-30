@@ -219,7 +219,7 @@ public sealed partial class PianoRollView
     private static ExpressionPoint[] ComposeLilt(ExpressionPoint[] source, LiltState? old, LiltState state,
         LiltAction action, LiltTake? take, double secondsPerBeat, float? end = null)
     {
-        var result = source.Where(p => !IsPitchData((Dim)p.Dimension)).ToList();
+        var result = source.Where(p => !ExpressionCurve.IsPitchData((Dim)p.Dimension)).ToList();
         var terms = new List<(ExpressionPoint[] Curve, int Sign)>();
         var bend = source.Where(p => p.Dimension == (int)Dim.Bend).ToArray();
         if (bend.Length != 0) terms.Add((bend, 1));

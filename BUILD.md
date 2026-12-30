@@ -22,6 +22,11 @@ All native third-party code (JUCE included) is fetched by CPM into the build
 dir — nothing is vendored or submoduled, so a plain `git clone` is enough.
 See "CMake dependencies (CPM)" below for the cache story.
 
+The CLAP scanner, host and `nota-clap-probe` test plug-in use the pinned MIT headers
+from free-audio/clap 1.2.11. Build the probe with `NOTA_BUILD_RENDER_PROBE=ON` (default).
+The platform build scripts scan it from `nota-clap-probe_artefacts/Release/CLAP` in a
+temporary profile and check audio, delay compensation and project recall.
+
 ## CMake dependencies (CPM)
 
 Small header-only libs are fetched by [CPM](https://github.com/cpm-cmake/CPM.cmake) into the build dir (`_deps`)
@@ -53,6 +58,13 @@ entry is added. For spelling exceptions, add a Git name and its preferred displa
 name to `ALIASES` at the top of [scripts/about_contributors.py](scripts/about_contributors.py).
 These pairs take precedence. Shared email addresses also connect names. Each
 person gets one credit per commit, including co-authored commits.
+
+## Programs for Generate audio
+
+The models behind **Generate audio** run in separate programs, `am-server` and `ace-server`, that the app
+downloads with a model. `.github/workflows/generators.yml` builds them from pinned commits for
+macOS arm64, Linux x64 and Windows x64; they are not part of a Nota build. To use your own build, put
+the programs in one folder and start Nota with `NOTA_GENERATOR_DIR` set to it.
 
 ## Using `Nota.Engine` in a C# tool
 
@@ -160,9 +172,12 @@ src/managed/Nota.Application/  # ports (interfaces) and use cases
 src/managed/Nota.Infrastructure/  # App adapters, .nota persistence, device services
 src/managed/Nota.Engine/       # standalone managed engine API and C ABI bindings
 src/managed/Nota.Presentation/ # view-models
+src/managed/Nota.UI.Core/      # theme files, accent and text-size rules (no Avalonia)
+src/managed/Nota.UI/           # colour themes, styles and shared controls
 src/managed/Nota.App/          # Avalonia application
 src/managed/Nota.Mcp/          # MCP server
 tests/Nota.SmokeTest/          # end-to-end check: C# -> C ABI -> engine -> audio device
+showcase/                      # Nota.UI.Showcase.sln: the gallery of Nota.UI
 ```
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these fit together and the rules that
@@ -172,6 +187,41 @@ under `modules/<name>/src/` with hidden symbol visibility, explicit export macro
 SPDX two-line header on every file), and CMake-generated symbol export filters
 (`NotaModuleHelpers.cmake`). `nota_pluginhost` and `pluginscanner/src/backends/juce/` own
 the private static JUCE linkages while exporting `0` JUCE symbols.
+
+## The Nota.UI Showcase
+
+The gallery shows the themes, type, icons and every shared control of `Nota.UI`. It has its
+own solution and needs only the .NET SDK, not the engine:
+
+```bash
+dotnet run --project showcase/Nota.UI.Showcase.Desktop -c Release
+```
+
+Its checks open every page in every theme and load every code example. Give them a folder to
+also save pictures of the pages:
+
+```bash
+dotnet run --project showcase/Nota.UI.Showcase.Tests -c Release -- <folder>
+```
+
+The same gallery as a web page needs the WebAssembly tools once (`dotnet workload install
+wasm-tools`). Without them the project compiles, but publishing it fails. The result is plain
+files for any web server; `index.html#meters` opens a page directly:
+
+```bash
+dotnet publish showcase/Nota.UI.Showcase.Browser -c Release -o out   # the site is in out/wwwroot
+```
+
+This makes the `Nota.UI` package in `dist/nota-ui/`, checks its contents and tries it in an empty
+app that follows the package's README. It publishes nothing:
+
+```bash
+scripts/pack-nota-ui.sh
+```
+
+CI runs the gallery's checks when the library or the gallery changes (`showcase.yml`). With each
+release, and on a manual run, it also builds the desktop and web galleries and the package, and
+opens every page of the web gallery in Chrome, Edge, Firefox and Safari's engine.
 
 ## Building the parts by hand
 

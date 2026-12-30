@@ -41,20 +41,27 @@ using Nota.Application.Samples;
 
 namespace Nota.App;
 
+/// <summary>What a Drum Rack's card shows, kept when it is built again.</summary>
+internal sealed class DrumState
+{
+    public int View;    // 0 Pads, 1 Mixer, 2 Chain, 3 Macro
+    public int Macro;   // Macro: the selected macro, 0..7
+    public int Bank;    // 0..3 → C1..C4 (notes 36 + bank × 16)
+    public bool Fold;   // Pads: hide the empty pads
+    public static readonly CardState<DrumState> Kept = new();
+}
+
 internal sealed partial class RackCardView
 {
-    private static int _drumView;          // 0 Pads, 1 Mixer, 2 Chain, 3 Macro
-    private static int _drumMacro;         // Macro: the selected macro, 0..7
-    private static int _drumBank;          // 0..3 → C1..C4 (notes 36 + bank × 16)
-    private static bool _drumFold;         // Pads: hide the empty pads
+    private DrumState _ds = new();
 
     private static readonly string[] DrumViews = { "Pads", "Mixer", "Chain", "Macro" };
     private static readonly string[] BankNames = { "C1", "C2", "C3", "C4" };
     private static readonly string[] ChokeNames = { "Off", "1", "2", "3", "4" };
     private const double DrumPadW = 186, DrumTabH = 20, DrumStripH = 22, DrumStatusH = 18, MixRowH = 13;
 
-    private static int BankBase => 36 + _drumBank * 16;
-    private static bool InBank(int note) => note >= BankBase && note < BankBase + 16;
+    private int BankBase => 36 + _ds.Bank * 16;
+    private bool InBank(int note) => note >= BankBase && note < BankBase + 16;
 
     private Nota.Engine.EffectRack DrumPads => _drumPads ??= _ctx.NestedDrumRack ?? _ctx.TargetTrack!.Devices.EffectRackAt(-1);
     private Nota.Engine.EffectRack? _drumPads;
@@ -66,6 +73,8 @@ internal sealed partial class RackCardView
     public Control BuildDrumRackBody(out int padCount)
     {
         var a = NewInstrumentRackAccess();
+        _ds = DrumState.Kept.At(_ctx.NestedDrumRack is { ParentChain: int parent }
+            ? _ctx.PlaceOf(-1) with { Chain = _ctx.TargetTrack!.Devices.EffectRackAt(-1).GetChainId(parent) } : _ctx.PlaceOf(-1));
         _irTick.Clear();
         var pads = LoadedPads(a);
         padCount = pads.Count;
@@ -75,19 +84,19 @@ internal sealed partial class RackCardView
         readout.Margin = new Thickness(0, 0, 8, 0);
         readout.HorizontalAlignment = HorizontalAlignment.Right;
         var macros = new DrumMacroSurface(this, a);
-        Control view = _drumView switch
+        Control view = _ds.View switch
         {
             1 => DrumMixer(a, readout),
             2 => DrumChain(a),
-            3 => MacroPanel.Grid(_ctx, macros, _drumMacro, m => { _drumMacro = m; DeferRebuild(); }, _irTick, stacked: true),
+            3 => MacroPanel.Grid(_ctx, macros, _ds.Macro, m => { _ds.Macro = m; DeferRebuild(); }, _irTick, stacked: true),
             _ => DrumGrid(a),
         };
-        if (_drumView == 3)
+        if (_ds.View == 3)
             readout.Text = Loc.F("device.rack.drum.slots_assigned", MacroPanel.Count, MacroPanel.Assigned(macros));
-        else if (_drumView != 1)
+        else if (_ds.View != 1)
         {
             int inBank = pads.Count(c => InBank(a.ChainTriggerNote(c)));
-            readout.Text = Loc.F("device.rack.drum.16_loaded", BankNames[_drumBank], inBank);
+            readout.Text = Loc.F("device.rack.drum.16_loaded", BankNames[_ds.Bank], inBank);
         }
 
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
@@ -96,7 +105,7 @@ internal sealed partial class RackCardView
         Grid.SetRow(strip, 1); left.Children.Add(strip);
         Grid.SetRow(view, 2); left.Children.Add(view);
 
-        var panel = DrumBox(_drumView == 3 ? MacroPanel.Detail(_ctx, macros, _drumMacro, _irTick) : DrumPadPanel(a));
+        var panel = DrumBox(_ds.View == 3 ? MacroPanel.Detail(_ctx, macros, _ds.Macro, _irTick) : DrumPadPanel(a));
         panel.Width = DrumPadW;
 
         var body = new Grid
@@ -122,7 +131,7 @@ internal sealed partial class RackCardView
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         for (int i = 0; i < DrumViews.Length; i++)
         {
-            int iv = i; bool on = i == _drumView;
+            int iv = i; bool on = i == _ds.View;
             var tb = new TextBlock
             {
                 Text = DrumViews[i], FontSize = NotaType.DeviceSection, VerticalAlignment = VerticalAlignment.Center,
@@ -138,7 +147,7 @@ internal sealed partial class RackCardView
             {
                 if (!e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                if (_drumView != iv) { _drumView = iv; DeferRebuild(); }
+                if (_ds.View != iv) { _ds.View = iv; DeferRebuild(); }
             };
             row.Children.Add(cell);
         }
@@ -152,10 +161,10 @@ internal sealed partial class RackCardView
 
     private Control DrumStrip(IRackAccess a)
     {
-        var bank = Segments(BankNames, () => _drumBank, i =>
+        var bank = Segments(BankNames, () => _ds.Bank, i =>
         {
-            if (i == _drumBank) return;
-            _drumBank = i;
+            if (i == _ds.Bank) return;
+            _ds.Bank = i;
             // Follow the bank with the selection, so the pad panel shows a pad you can see.
             int first = FirstPadInBank(a);
             if (first >= 0) Sel = first;
@@ -171,9 +180,9 @@ internal sealed partial class RackCardView
         ToolTip.SetTip(humanize, Loc.T("device.rack.drum.nudge_every_hits_timing_at"));
         _irTick.Add(swingSync); _irTick.Add(humSync);
 
-        var fold = DrumButton("Fold", _drumFold, () => { _drumFold = !_drumFold; DeferRebuild(); });
-        ToolTip.SetTip(fold, _drumFold ? Loc.T("device.rack.drum.show_every_pad_of_the") : Loc.T("device.rack.drum.hide_the_empty_pads"));
-        if (_drumView != 0) fold.AttachedToVisualTree += (_, _) => Inactive.Set(fold, true);   // Fold is a Pads view setting
+        var fold = DrumButton("Fold", _ds.Fold, () => { _ds.Fold = !_ds.Fold; DeferRebuild(); });
+        ToolTip.SetTip(fold, _ds.Fold ? Loc.T("device.rack.drum.show_every_pad_of_the") : Loc.T("device.rack.drum.hide_the_empty_pads"));
+        if (_ds.View != 0) fold.AttachedToVisualTree += (_, _) => Inactive.Set(fold, true);   // Fold is a Pads view setting
 
         var g = new Grid
         {
@@ -200,7 +209,7 @@ internal sealed partial class RackCardView
         // Folded, the loaded pads close up in the same order.
         var notes = new List<int>();
         for (int n = BankBase; n < BankBase + 16; n++)
-            if (!_drumFold || ChainForNote(a, n) >= 0) notes.Add(n);
+            if (!_ds.Fold || ChainForNote(a, n) >= 0) notes.Add(n);
 
         var grid = new Grid
         {
@@ -215,7 +224,7 @@ internal sealed partial class RackCardView
         }
         if (notes.Count == 0)
         {
-            var empty = DrumHint(Loc.F("device.rack.drum.no_pads_in_bank", BankNames[_drumBank]));
+            var empty = DrumHint(Loc.F("device.rack.drum.no_pads_in_bank", BankNames[_ds.Bank]));
             Grid.SetRowSpan(empty, 4); Grid.SetColumnSpan(empty, 4);
             grid.Children.Add(empty);
         }
@@ -337,7 +346,7 @@ internal sealed partial class RackCardView
         f.Items.Add(chokeMenu);
 
         var open = new MenuItem { Header = Loc.T("device.rack.drum.open_chain") };
-        open.Click += (_, _) => _drumView = 2;
+        open.Click += (_, _) => _ds.View = 2;
         f.Items.Add(open);
         f.Items.Add(new Separator());
         f.Items.Add(MenuKit.Danger(Loc.T("device.rack.drum.remove_pad"), GlyphKind.Trash, () => { a.RemoveChain(chain); _ctx.NotifyChanged(); }));
@@ -390,8 +399,8 @@ internal sealed partial class RackCardView
         Control list;
         if (pads.Count == 0)
         {
-            list = DrumHint(Loc.F("device.rack.drum.no_pads_in_bank_drop", BankNames[_drumBank]));
-            readout.Text = Loc.F("device.rack.drum.empty", BankNames[_drumBank]);
+            list = DrumHint(Loc.F("device.rack.drum.no_pads_in_bank_drop", BankNames[_ds.Bank]));
+            readout.Text = Loc.F("device.rack.drum.empty", BankNames[_ds.Bank]);
         }
         else
         {
@@ -404,11 +413,11 @@ internal sealed partial class RackCardView
                 int shown = Math.Max(1, (int)Math.Floor((scroll.Viewport.Height - 2) / rowH));
                 int last = Math.Min(pads.Count, first + shown);
                 readout.Text = last - first >= pads.Count
-                    ? Loc.F("common.pattern_n", BankNames[_drumBank], Loc.Plural("device.rack.drum.pads", pads.Count))
-                    : $"{BankNames[_drumBank]} · {first + 1}–{last} of {pads.Count}";
+                    ? Loc.F("common.pattern_n", BankNames[_ds.Bank], Loc.Plural("device.rack.drum.pads", pads.Count))
+                    : $"{BankNames[_ds.Bank]} · {first + 1}–{last} of {pads.Count}";
             }
             scroll.ScrollChanged += (_, _) => Visible();
-            readout.Text = Loc.F("common.pattern_n", BankNames[_drumBank], Loc.Plural("device.rack.drum.pads", pads.Count));
+            readout.Text = Loc.F("common.pattern_n", BankNames[_ds.Bank], Loc.Plural("device.rack.drum.pads", pads.Count));
             list = scroll;
         }
         DockPanel.SetDock(headBar, Dock.Top);
@@ -575,15 +584,15 @@ internal sealed partial class RackCardView
         var hue = PadHue(c);
 
         // header (20): dot · name · note · Open chain
-        var link = new TextBlock { Text = _drumView == 2 ? Loc.T("device.rack.drum.back_to_pads") : Loc.T("device.rack.drum.open_chain"), FontSize = 7, Foreground = NotaPalette.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+        var link = new TextBlock { Text = _ds.View == 2 ? Loc.T("device.rack.drum.back_to_pads") : Loc.T("device.rack.drum.open_chain"), FontSize = 7, Foreground = NotaPalette.TextMuted, VerticalAlignment = VerticalAlignment.Center };
         var linkHost = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = link };
-        ToolTip.SetTip(linkHost, _drumView == 2 ? Loc.T("device.rack.drum.show_the_pads") : Loc.T("device.rack.drum.show_the_pads_instrument_and"));
+        ToolTip.SetTip(linkHost, _ds.View == 2 ? Loc.T("device.rack.drum.show_the_pads") : Loc.T("device.rack.drum.show_the_pads_instrument_and"));
         linkHost.PointerEntered += (_, _) => link.Foreground = TextPrimary;
         linkHost.PointerExited += (_, _) => link.Foreground = NotaPalette.TextMuted;
         linkHost.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(linkHost).Properties.IsLeftButtonPressed) return;
-            e.Handled = true; _drumView = _drumView == 2 ? 0 : 2; DeferRebuild();
+            e.Handled = true; _ds.View = _ds.View == 2 ? 0 : 2; DeferRebuild();
         };
         var head = new Grid { Height = DrumTabH, ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*"), ColumnSpacing = 5, Margin = new Thickness(8, 0) };
         head.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = NotaRadius.Field, Background = hue, VerticalAlignment = VerticalAlignment.Center });
@@ -692,9 +701,9 @@ internal sealed partial class RackCardView
         }
         string Summary()
         {
-            string bank = Loc.F("device.rack.drum.bank", BankNames[_drumBank]);
-            if (_drumView == 3) return MacroPanel.Status(macros, _drumMacro);
-            if (_drumView == 1)
+            string bank = Loc.F("device.rack.drum.bank", BankNames[_ds.Bank]);
+            if (_ds.View == 3) return MacroPanel.Status(macros, _ds.Macro);
+            if (_ds.View == 1)
             {
                 var inBank = pads.Where(c => InBank(a.ChainTriggerNote(c))).ToList();
                 var chokes = inBank.GroupBy(c => DrumPads.GetChainChoke(c)).Where(gr => gr.Key > 0).OrderBy(gr => gr.Key)
@@ -702,7 +711,7 @@ internal sealed partial class RackCardView
                 return Loc.F("common.pattern_n", bank, Loc.Plural("device.rack.drum.pads", inBank.Count)) + (chokes.Count > 0 ? " · " + string.Join(" · ", chokes) : Loc.T("device.rack.drum.no_choke_groups"));
             }
             if (!IsPad(a, Sel)) return Loc.F("device.rack.drum.no_pad_selected", bank, Timing());
-            if (_drumView == 2)
+            if (_ds.View == 2)
             {
                 int d = a.ChainDeviceCount(Sel);
                 return Loc.F("device.rack.drum.pad_volume_pan", PadName(a, Sel), NoteName(a.ChainTriggerNote(Sel)), a.ChainInstrumentName(Sel), Loc.Plural("device.rack.drum.effects", d));
@@ -733,13 +742,13 @@ internal sealed partial class RackCardView
     private static List<int> LoadedPads(IRackAccess a)
         => Nota.Presentation.PadLookup.Loaded(a.ChainCount(), a.ChainTriggerNote);
 
-    private static int FirstPadInBank(IRackAccess a)
+    private int FirstPadInBank(IRackAccess a)
     {
         foreach (int c in LoadedPads(a)) if (InBank(a.ChainTriggerNote(c))) return c;
         return -1;
     }
 
-    private static int FirstPad(IRackAccess a, List<int> pads)
+    private int FirstPad(IRackAccess a, List<int> pads)
     {
         int inBank = FirstPadInBank(a);
         return inBank >= 0 ? inBank : pads.Count > 0 ? pads[0] : -1;

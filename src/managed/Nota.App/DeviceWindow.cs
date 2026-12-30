@@ -24,13 +24,11 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Nota.App.Presets;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
-
-/// <summary>A device's presets for the window's picker: names, the current one (-1 = none
-/// applied yet, shown as Init) and how to apply one.</summary>
-internal sealed record DeviceWindowPresets(IReadOnlyList<string> Names, int Current, Action<int> Apply);
 
 /// <summary>A device that comes in two sizes: whether it is at S, and how to switch.</summary>
 internal sealed record DeviceWindowSize(bool Mini, Action<bool> SetMini);
@@ -41,7 +39,7 @@ internal sealed record DeviceWindowBypass(Func<bool> Get, Action<bool> Set);
 /// <summary>One build of the window's content. <see cref="BodyHeight"/> NaN = the body's
 /// own height (the param grid); a device body is the card body height.</summary>
 internal sealed record DeviceWindowPage(Control Body, double BodyWidth, double BodyHeight,
-    DeviceWindowPresets? Presets = null, DeviceWindowSize? Size = null);
+    IPresetSource? Presets = null, DeviceWindowSize? Size = null);
 
 internal sealed class DeviceWindow : NotaWindow
 {
@@ -55,10 +53,12 @@ internal sealed class DeviceWindow : NotaWindow
     private readonly Func<Action<Action>, DeviceWindowPage> _build;
     private readonly DeviceWindowBypass? _bypass;
     private readonly Func<string>? _status;
-    private readonly List<Action> _ticks = new();
+    private CardRefresh _live = new();   // the shown content's callbacks; Refill ends them
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private TextBlock _statusText = MonoText(10, NotaPalette.TextMuted);
 
+    private readonly Decorator _content = new();   // stays while Refill replaces what is in it: the preset panel hangs off it
+    private readonly PresetPanel _presetPanel;
     private SwitchTrack? _switch;
     private Control? _bypassTag, _bodyHost;
     private bool? _shownBypassed;   // null = not yet painted for the current body
@@ -75,6 +75,8 @@ internal sealed class DeviceWindow : NotaWindow
     {
         _name = name; _context = context; _badge = NotaText.Label(badge);
         _build = build; _bypass = bypass; _status = status;
+        _presetPanel = new(_content);
+        SetBody(_content);
         Title = context.Length > 0 ? $"{name} · {context}" : name;
         if (resizable)
         {
@@ -91,7 +93,7 @@ internal sealed class DeviceWindow : NotaWindow
 
         _timer.Tick += (_, _) => Tick();
         Opened += (_, _) => { _timer.Start(); NotaUiScale.Changed += Refill; };
-        Closed += (_, _) => { _timer.Stop(); NotaUiScale.Changed -= Refill; };
+        Closed += (_, _) => { _timer.Stop(); NotaUiScale.Changed -= Refill; _live.Retire(); };
         // (Refill on a scale change: whether the preset picker fits in the title row depends
         // on the room the OS window buttons take, which is fixed on screen — spec 027.)
         Refill();
@@ -100,12 +102,14 @@ internal sealed class DeviceWindow : NotaWindow
     /// <summary>Rebuild the content (fresh ticks) so every control shows the current values.</summary>
     public void Refill()
     {
-        _ticks.Clear();
-        var page = _build(_ticks.Add);
-        SetBody(Layout(page));
+        _live.Retire();
+        _live = new CardRefresh();
+        var page = _build(_live.Add);
+        _content.Child = Layout(page);
         _shownBypassed = null;
         SyncBypass();
         SyncStatus();
+        _presetPanel.Sync();
     }
 
     /// <summary>Show over the window that holds <paramref name="anchor"/>; over the main
@@ -116,7 +120,7 @@ internal sealed class DeviceWindow : NotaWindow
         if (owner is MainWindow mw)
         {
             EnableMidiLearn(mw.LearnService);
-            AddHandler(KeyDownEvent, (_, e) => mw.HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+            mw.TakeKeysFrom(this);
             KeyDown += (_, e) => { if (!e.Handled) mw.HandleFloatingKeyDown(e); };
             KeyUp += (_, e) => { if (!e.Handled) mw.HandleKeyUp(e); };
             MainWindow.ReleaseTextFocusOnOutsidePress(this);
@@ -126,7 +130,9 @@ internal sealed class DeviceWindow : NotaWindow
 
     private void Tick()
     {
-        for (int i = 0; i < _ticks.Count; i++) _ticks[i]();
+        if (!VisibleViews.Has(this)) return;   // minimized: nobody sees the graphs (#55)
+        _live.Tick();
+        _presetPanel.Follow();
         SyncBypass();
         SyncStatus();
     }
@@ -220,13 +226,11 @@ internal sealed class DeviceWindow : NotaWindow
         };
     }
 
-    private Control Picker(DeviceWindowPresets p, bool stretch)
+    private Control Picker(IPresetSource p, bool stretch)
     {
-        int n = p.Names.Count;
-        void Step(int dir) => p.Apply(p.Current < 0 ? (dir > 0 ? 0 : n - 1) : ((p.Current + dir) % n + n) % n);
         // The picker's frame + two step cells (20 each, with a rule) leave the rest for the name.
-        var picker = DeviceCardKit.PresetPicker(p.Names, p.Current, p.Current >= 0 ? p.Names[p.Current] : "", p.Apply, Step,
-            nameWidth: stretch ? double.NaN : PickerW - 2 * PickerH - 4, height: PickerH);
+        var picker = DeviceCardKit.PresetPicker(p, _presetPanel,
+            nameWidth: stretch ? double.NaN : PickerW - 2 * PickerH - 4, height: PickerH, addLive: _live.Add);
         if (!stretch) picker.Width = PickerW;
         return picker;
     }

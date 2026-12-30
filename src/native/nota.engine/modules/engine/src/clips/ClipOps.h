@@ -52,6 +52,9 @@ class ClipOps {
     int32_t getClipPeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
         float* outRms = nullptr, bool useOverview = false,
         engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
+    // The same for a clip that is not on a track any more (one a Session pass keeps).
+    int32_t clipPeaks(const AudioClip& clip, float* outMinMax, int32_t maxPoints, float* outRms = nullptr,
+        bool useOverview = false, engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t getClipSourcePeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
         float* outRms = nullptr, bool useOverview = false,
         engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
@@ -108,6 +111,7 @@ class ClipOps {
     double duplicateClipBlock(const std::vector<std::pair<int32_t, int32_t>>& sel);
     bool copyRange(const std::vector<int32_t>& trackIds, double start, double end);
     bool cutRange(const std::vector<int32_t>& trackIds, double start, double end);
+    void dropClipboardSendLanes(); // a new project: the copied envelopes' returns are gone (specs/142)
     int32_t clipboardBlockCount() const { return static_cast<int32_t>(clipboardBlock_.size()); }
     const std::vector<std::pair<int32_t, int32_t>>& lastPlaced() const { return lastPlaced_; }
     const std::vector<BlockClip>& clipboardBlock() const { return clipboardBlock_; }

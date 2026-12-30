@@ -31,6 +31,7 @@ class MidiFanIn {
         std::array<uint16_t, 128> notes{};
         std::array<PitchExpression, 128> expression{};
         std::array<float, kCtlCount> controls{};
+        std::array<uint16_t, 6> channelPedals{}; // CC64-69, one bit per explicitly addressed channel
         std::array<uint64_t, kCtlCount> stamps{};
     };
     struct Sources {
@@ -53,7 +54,7 @@ class MidiFanIn {
         return false;
     }
     float effectiveControl(int ctl) const { return effective_[ctl]; }
-    bool pendingOutput() const { return pending_; } // offs or controllers a full buffer held back
+    bool pendingOutput() const { return pending_ || pendingChannelUps_; } // offs or controllers a full buffer held back
     bool pendingExpression() const { return (pendingPitches_[0] | pendingPitches_[1]) != 0; }
     void setMerged(bool enabled) { enabled_ = enabled; } // audio thread, from its graph snapshot
     Owner local;
@@ -70,6 +71,9 @@ class MidiFanIn {
         pendingOff_.fill(0);
         effective_.fill(0);
         pendingControl_.fill(false);
+        channelHolds_ = {};
+        channelUps_ = {};
+        pendingChannelUps_ = false;
         pending_ = false;
         serial_ = 0;
         enabled_ = false;
@@ -166,6 +170,45 @@ class MidiFanIn {
                 flushExpression(static_cast<int>(word * 64 + std::countr_zero(bits)), emit);
     }
 
+    // A source can hold each addressed pedal once. An up reaches the receiver only
+    // after the last holder on that channel lets go, including route removal.
+    template <class Emit> void channelControl(Owner& owner, int ctl, int channel, float value, Emit&& emit) {
+        if (ctl < 64 || ctl > 69 || channel < 1 || channel > 16) {
+            emit();
+            return;
+        }
+        const int p = ctl - 64, ch = channel - 1;
+        const auto bit = static_cast<uint16_t>(1u << ch);
+        auto& held = owner.channelPedals[p];
+        auto& count = channelHolds_[p][ch];
+        if (value >= 0.5f) {
+            if (!emit()) return;
+            if (!(held & bit)) ++count;
+            held |= bit;
+            channelUps_[p] &= ~bit;
+        } else {
+            if (held & bit) --count;
+            held &= ~bit;
+            if (!count && !emit()) {
+                channelUps_[p] |= bit;
+                pendingChannelUps_ = true;
+            }
+        }
+    }
+
+    template <class Emit> void drainChannelUps(Emit&& emit) {
+        if (!pendingChannelUps_) return;
+        for (int p = 0; p < 6; ++p) {
+            auto& bits = channelUps_[p];
+            while (bits) {
+                const int ch = std::countr_zero(bits);
+                if (!emit(p + 64, ch + 1)) return;
+                bits &= bits - 1;
+            }
+        }
+        pendingChannelUps_ = false;
+    }
+
     template <class Emit> void control(Owner& owner, int ctl, float value, Emit&& emit) {
         if (ctl < 0 || ctl >= kCtlCount) return;
         owner.controls[ctl] = value;
@@ -186,6 +229,14 @@ class MidiFanIn {
                 owner.notes[p] = 0;
                 if (expressionOwner_[p] == &owner) chooseExpressionOwner(p, mostRecentOwner(p));
                 if (totals_[p] == 0) releaseVoices(p, 0, false, note);
+            }
+        for (int p = 0; p < 6; ++p)
+            for (auto bits = owner.channelPedals[p]; bits; bits &= bits - 1) {
+                const int ch = std::countr_zero(bits);
+                if (--channelHolds_[p][ch] == 0) {
+                    channelUps_[p] |= static_cast<uint16_t>(1u << ch);
+                    pendingChannelUps_ = true;
+                }
             }
         auto oldStamps = owner.stamps;
         owner = {};
@@ -271,6 +322,9 @@ class MidiFanIn {
     std::atomic<Sources*> sources_{nullptr};
     std::array<uint32_t, 128> totals_{}, voices_{}, pendingOff_{};
     std::array<float, kCtlCount> effective_{};
+    std::array<std::array<uint16_t, 16>, 6> channelHolds_{};
+    std::array<uint16_t, 6> channelUps_{};
+    bool pendingChannelUps_ = false;
     std::array<bool, kCtlCount> pendingControl_{};
     bool pending_ = false; // any pendingOff_ / pendingControl_ set: drain() has work
     std::array<Owner*, 128> expressionOwner_{};

@@ -15,6 +15,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -69,19 +70,18 @@ public sealed partial class ArrangementView
 
     /// <summary>Beats currently visible in the lane column.</summary>
     internal double ViewportBeats
-        => _lanes.Bounds.Width > 0 && _pixelsPerBeat > 0 ? XToBeat(_lanes.Bounds.Width) - XToBeat(0) : _totalBeats;
+        => _lanes.Bounds.Width > 0 && _viewport.PixelsPerBeat > 0 ? XToBeat(_lanes.Bounds.Width) - XToBeat(0) : _totalBeats;
 
     /// <summary>The beat span the strip maps onto its width: the project length, stretched
     /// if the viewport somehow reaches past it (very low zoom) so the window always fits.</summary>
-    internal double OverviewSpan => Math.Max(16, Math.Max(_totalBeats, _scrollBeats + ViewportBeats));
+    internal double OverviewSpan => Math.Max(16, Math.Max(_totalBeats, _viewport.ScrollBeats + ViewportBeats));
 
     /// <summary>Scroll + zoom in one step, as the strip's drags author them. Both are clamped
     /// (zoom to the toolbar's range, scroll to the scrollbar's) before the views repaint.</summary>
     internal void ApplyOverviewView(double pixelsPerBeat, double startBeat)
     {
-        _pixelsPerBeat = Math.Clamp(pixelsPerBeat, MinPixelsPerBeat, MaxPixelsPerBeat);
-        if (Math.Abs(Math.Max(0, startBeat) - _scrollBeats) > 1e-9) NoteManualScroll();
-        _scrollBeats = Math.Max(0, startBeat);
+        if (Math.Abs(Math.Max(0, startBeat) - _viewport.ScrollBeats) > 1e-9) NoteManualScroll();
+        _viewport.Show(pixelsPerBeat, startBeat);
         SyncScroll(_lanes.Bounds.Width);   // clamps the scroll to range + syncs the scrollbar
         Redraw();
     }
@@ -101,8 +101,8 @@ public sealed partial class ArrangementView
     {
         if (_overviewRange is null) return;
         int bpb = Math.Max(1, _beatsPerBar);
-        int first = (int)Math.Floor(_scrollBeats / bpb) + 1;
-        int last = Math.Max(first, (int)Math.Ceiling((_scrollBeats + ViewportBeats) / bpb));
+        int first = (int)Math.Floor(_viewport.ScrollBeats / bpb) + 1;
+        int last = Math.Max(first, (int)Math.Ceiling((_viewport.ScrollBeats + ViewportBeats) / bpb));
         int total = Math.Max(last, (int)Math.Ceiling(OverviewSpan / bpb));
         _overviewRange.Text = Loc.F("arrangement.overview.bar", first, last, total);
     }
@@ -184,24 +184,24 @@ public sealed partial class ArrangementView
             if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
             var p = e.GetPosition(this);
             double vb = _o.ViewportBeats;
-            double x0 = BeatToX(_o._scrollBeats), x1 = BeatToX(_o._scrollBeats + vb);
+            double x0 = BeatToX(_o._viewport.ScrollBeats), x1 = BeatToX(_o._viewport.ScrollBeats + vb);
 
             if (e.ClickCount == 2) { _o.ZoomToFitProject(); e.Handled = true; return; }
 
             _pressX = p.X;
             _pressY = p.Y;
-            _pressPpb = _o._pixelsPerBeat;
+            _pressPpb = _o._viewport.PixelsPerBeat;
             _axis = Axis.Undecided;
 
             if (Math.Abs(p.X - x0) <= EdgeGrab && x1 - x0 > 3 * EdgeGrab)
             {
                 _drag = Drag.EdgeLeft;
-                _fixedBeat = _o._scrollBeats + vb;          // the right edge stays put
+                _fixedBeat = _o._viewport.ScrollBeats + vb;          // the right edge stays put
             }
             else if (Math.Abs(p.X - x1) <= EdgeGrab && x1 - x0 > 3 * EdgeGrab)
             {
                 _drag = Drag.EdgeRight;
-                _fixedBeat = _o._scrollBeats;               // the left edge stays put
+                _fixedBeat = _o._viewport.ScrollBeats;               // the left edge stays put
             }
             else
             {
@@ -210,7 +210,7 @@ public sealed partial class ArrangementView
                 _drag = Drag.Pan;
                 bool inside = p.X >= x0 && p.X <= x1;
                 _grabFrac = inside && x1 > x0 ? Math.Clamp((p.X - x0) / (x1 - x0), 0, 1) : 0.5;
-                if (!inside) _o.ApplyOverviewView(_o._pixelsPerBeat,
+                if (!inside) _o.ApplyOverviewView(_o._viewport.PixelsPerBeat,
                     _o.ScrollBeatForX(BeatAt(p.X), _o._lanes.Bounds.Width * 0.5));
             }
             Cursor = _drag == Drag.Pan ? this.EditCursor(EditIcon.Grabbing) : EdgeCursor;
@@ -243,7 +243,7 @@ public sealed partial class ArrangementView
                 Cursor = this.EditCursor(_axis != Axis.Vertical ? EditIcon.Grabbing
                     : p.Y > _pressY ? EditIcon.ZoomIn : EditIcon.ZoomOut);
                 double ppb = _axis == Axis.Vertical
-                    ? Math.Clamp(_pressPpb * Math.Pow(1.012, p.Y - _pressY), MinPixelsPerBeat, MaxPixelsPerBeat)
+                    ? Math.Clamp(_pressPpb * Math.Pow(1.012, p.Y - _pressY), TimelineViewport.MinPixelsPerBeat, TimelineViewport.MaxPixelsPerBeat)
                     : _pressPpb;
                 _o.ApplyOverviewView(ppb, _o.ScrollBeatForX(BeatAt(p.X), _grabFrac * laneW, ppb));
                 return;
@@ -253,10 +253,10 @@ public sealed partial class ArrangementView
             // follows the cursor. A minimum span keeps it from collapsing to nothing.
             double beat = BeatAt(p.X);
             double span = _drag == Drag.EdgeLeft ? _fixedBeat - beat : beat - _fixedBeat;
-            span = Math.Max(laneW / MaxPixelsPerBeat, span);
+            span = Math.Max(laneW / TimelineViewport.MaxPixelsPerBeat, span);
             double newPpb = _o.TempoAxis
-                ? Math.Clamp(laneW / Math.Max(1e-9, 2 * Math.Abs(_o.TempoSeconds(_fixedBeat) - _o.TempoSeconds(beat))), MinPixelsPerBeat, MaxPixelsPerBeat)
-                : Math.Clamp(laneW / span, MinPixelsPerBeat, MaxPixelsPerBeat);
+                ? Math.Clamp(laneW / Math.Max(1e-9, 2 * Math.Abs(_o.TempoSeconds(_fixedBeat) - _o.TempoSeconds(beat))), TimelineViewport.MinPixelsPerBeat, TimelineViewport.MaxPixelsPerBeat)
+                : Math.Clamp(laneW / span, TimelineViewport.MinPixelsPerBeat, TimelineViewport.MaxPixelsPerBeat);
             // Left edge: derive the start from the pinned right edge and the clamped zoom, so the
             // pinned edge stays put once the zoom limit is reached.
             double start = _drag == Drag.EdgeLeft ? _o.ScrollBeatForX(_fixedBeat, laneW, newPpb) : _fixedBeat;
@@ -265,7 +265,7 @@ public sealed partial class ArrangementView
 
         private void Hover(Point p)
         {
-            double x0 = BeatToX(_o._scrollBeats), x1 = BeatToX(_o._scrollBeats + _o.ViewportBeats);
+            double x0 = BeatToX(_o._viewport.ScrollBeats), x1 = BeatToX(_o._viewport.ScrollBeats + _o.ViewportBeats);
             bool edge = x1 - x0 > 3 * EdgeGrab && (Math.Abs(p.X - x0) <= EdgeGrab || Math.Abs(p.X - x1) <= EdgeGrab);
             Cursor = edge ? EdgeCursor : p.X >= x0 && p.X <= x1 ? this.EditCursor(EditIcon.Grab) : Cursor.Default;
         }
@@ -343,7 +343,7 @@ public sealed partial class ArrangementView
             }
 
             // The viewport window: a neutral frame over a faint lift (its edges still grab).
-            double x0 = BeatToX(_o._scrollBeats), x1 = BeatToX(_o._scrollBeats + _o.ViewportBeats);
+            double x0 = BeatToX(_o._viewport.ScrollBeats), x1 = BeatToX(_o._viewport.ScrollBeats + _o.ViewportBeats);
             // Keep the window at least 2px wide, and never past the right end (a 2px window
             // at the very end is pushed left, not clamped to nothing).
             x0 = Math.Clamp(x0, 0, Math.Max(0, w - 2));

@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -31,6 +32,8 @@
 namespace nota::detail {
 
 using namespace nota::detail::session_helpers;
+
+static constexpr double kNoBeat = std::numeric_limits<double>::quiet_NaN();
 
 void SessionOps::finalizeSessionRecord(bool relaunch) {
     if (rt_.recordSessionScene_ < 0 && !rt_.recordSessionAudio_) return; // not a session record
@@ -68,14 +71,18 @@ void SessionOps::finalizeSessionRecord(bool relaunch) {
     }
     // Audio take: materialise into the slot (reads recordSession* + clears the audio flags).
     if (rt_.recordSessionAudio_) {
-        std::vector<std::pair<int32_t, int32_t>> slots; // every slot the take records (specs/086)
+        struct LandedSlot {
+            int32_t trackId, scene;
+            double endBeat;
+        };
+        std::vector<LandedSlot> slots; // every slot the take records (specs/086)
         for (const auto& l : rt_.captureLanes_)
-            if (l.scene >= 0) slots.emplace_back(l.trackId, l.scene);
+            if (l.scene >= 0) slots.push_back({l.trackId, l.scene, rt_.recorder().laneEndBeat(l)});
         if (slots.empty() && rt_.recordSessionTrackId_ > 0 && rt_.recordSessionScene_ >= 0)
-            slots.emplace_back(rt_.recordSessionTrackId_, rt_.recordSessionScene_);
+            slots.push_back({rt_.recordSessionTrackId_, rt_.recordSessionScene_, kNoBeat});
         rt_.recorder().stopAudioRecording();
         if (relaunch)
-            for (auto [tid, sc] : slots) launchSlot(tid, sc);
+            for (const auto& s : slots) relaunchTake(s.trackId, s.scene, s.endBeat);
     }
     // Notes still queued go into the take first (a note-off since the last poll()), so a take with
     // notes is never taken for an empty one when it lands (#481). Then the take's last controller
@@ -181,6 +188,7 @@ bool SessionOps::arrangementClipToSession(int32_t trackId, int32_t clipIndex, in
     if (!old || old->type() != TrackType::Instrument) return false;
     if (clipIndex < 0 || clipIndex >= static_cast<int32_t>(old->midiClips.size())) return false;
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return false;
+    keepPassSlot(trackId, scene);
     auto nt = rt_.cloneTrack(*old);
     {
         auto& slots = nt->sessionSlots.write();
@@ -199,6 +207,7 @@ bool SessionOps::arrangementAudioClipToSession(int32_t trackId, int32_t clipInde
     if (clipIndex < 0 || clipIndex >= static_cast<int32_t>(old->clips.size())) return false;
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return false;
     if (!old->clips[static_cast<size_t>(clipIndex)].sample) return false;
+    keepPassSlot(trackId, scene);
     auto nt = rt_.cloneTrack(*old);
     {
         auto& slots = nt->sessionSlots.write();
@@ -252,6 +261,7 @@ bool SessionOps::addSessionMidiClip(int32_t trackId, int32_t scene, double lengt
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || old->type() != TrackType::Instrument) return false;
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return false;
+    keepPassSlot(trackId, scene);
     auto nt = rt_.cloneTrack(*old);
     {
         auto& slots = nt->sessionSlots.write();
@@ -259,6 +269,7 @@ bool SessionOps::addSessionMidiClip(int32_t trackId, int32_t scene, double lengt
             slots.resize(static_cast<size_t>(rt_.authoring_->sceneCount));
         SessionSlot& s = slots[static_cast<size_t>(scene)];
         s.hasClip = true;
+        s.contentId = nextSlotContentId();
         s.lengthBeats = lengthBeats > 0 ? lengthBeats : 4.0;
         s.midi.lengthBeats = s.lengthBeats;
         s.midi.notes.clear();
@@ -268,10 +279,8 @@ bool SessionOps::addSessionMidiClip(int32_t trackId, int32_t scene, double lengt
 }
 
 double SessionOps::sessionSlotLength(int32_t trackId, int32_t scene) const {
-    auto t = rt_.findTrackAuthoring(trackId);
-    if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 0.0;
-    const SessionSlot& s = t->sessionSlots[static_cast<size_t>(scene)];
-    return s.hasClip ? s.lengthBeats : 0.0;
+    const SessionSlot* s = readableSlot(trackId, scene);
+    return s && s->hasClip ? s->lengthBeats : 0.0;
 }
 
 bool SessionOps::setSessionSlotLength(int32_t trackId, int32_t scene, double lengthBeats) {
@@ -293,10 +302,8 @@ bool SessionOps::setSessionSlotLength(int32_t trackId, int32_t scene, double len
 }
 
 float SessionOps::sessionSlotGain(int32_t trackId, int32_t scene) const {
-    auto t = rt_.findTrackAuthoring(trackId);
-    if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 1.0f;
-    const SessionSlot& s = t->sessionSlots[static_cast<size_t>(scene)];
-    return (s.hasClip && s.audio.sample) ? s.audio.gain : 1.0f;
+    const SessionSlot* s = readableSlot(trackId, scene);
+    return s && s->hasClip && s->audio.sample ? s->audio.gain : 1.0f;
 }
 
 bool SessionOps::setSessionSlotGain(int32_t trackId, int32_t scene, float gain) {
@@ -316,17 +323,17 @@ int32_t SessionOps::sessionSlotState(int32_t trackId, int32_t scene) const {
     if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 0;
     if (sessionSlotRecording(trackId, scene) &&
         !(rt_.recordSessionTrackId_ == trackId && rt_.recordSessionScene_ == scene)) {
-        // Another slot of the Session take (specs/086); a MIDI one waits for its launch first.
-        if (!rt_.recordSessionAudio_ && t->sessionPlayer &&
-            t->sessionPlayer->playing.load(std::memory_order_relaxed) != scene)
-            return 5;
+        // Another slot of the Session take (specs/086): an audio one waits for the take's boundary,
+        // a MIDI one for its launch.
+        if (rt_.recordSessionAudio_) return rt_.recorder().takeWaitsForBoundary() ? 5 : 4;
+        if (t->sessionPlayer && t->sessionPlayer->playing.load(std::memory_order_relaxed) != scene) return 5;
         return 4;
     }
     if (rt_.recording_.load(std::memory_order_relaxed) && rt_.recordSessionTrackId_ == trackId &&
         rt_.recordSessionScene_ == scene) {
         // Not capturing yet (specs/078): a retried take before the boundary it records from, or a
         // MIDI take whose slot waits for a launch quantum (unquantized, it starts next block).
-        if (!std::isnan(rt_.retryStartBeat_) && rt_.transport_.uiPositionBeats() < rt_.retryStartBeat_) return 5;
+        if (rt_.recorder().takeWaitsForBoundary()) return 5;
         if (auto* sp = rt_.recordSlotPlayer_.load(std::memory_order_acquire);
             !rt_.recordSessionAudio_ && launchQuant() > 0.0 && sp &&
             sp->playing.load(std::memory_order_relaxed) != scene && sp->pendingSlot() == scene) {
@@ -361,18 +368,17 @@ bool SessionOps::setSessionNotes(int32_t trackId, int32_t scene, const NoteData*
 }
 
 int32_t SessionOps::getSessionNotes(int32_t trackId, int32_t scene, NoteData* out, int32_t maxNotes) const {
-    auto t = rt_.findTrackAuthoring(trackId);
-    if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 0;
-    const MidiClip& clip = t->sessionSlots[static_cast<size_t>(scene)].midi;
+    const SessionSlot* s = readableSlot(trackId, scene);
+    if (!s) return 0;
+    const MidiClip& clip = s->midi;
     const int32_t n = std::min<int32_t>(maxNotes, static_cast<int32_t>(clip.notes.size()));
     for (int32_t i = 0; i < n; ++i) rt_.clips().noteToData(clip.notes[static_cast<size_t>(i)], out[i]);
     return n;
 }
 
 int32_t SessionOps::sessionNoteCount(int32_t trackId, int32_t scene) const {
-    auto t = rt_.findTrackAuthoring(trackId);
-    if (!t || scene < 0 || scene >= static_cast<int32_t>(t->sessionSlots.size())) return 0;
-    return static_cast<int32_t>(t->sessionSlots[static_cast<size_t>(scene)].midi.notes.size());
+    const SessionSlot* s = readableSlot(trackId, scene);
+    return s ? static_cast<int32_t>(s->midi.notes.size()) : 0;
 }
 
 // --- Session audio slots as clips (S-06) ------------------------------------------
@@ -403,8 +409,7 @@ void SessionOps::syncSessionAudioSlot(Track& t, int32_t clipIndex) const {
 // --- Session P0: clip + scene properties --------------------------------------
 
 bool SessionOps::sessionClipProps(int32_t trackId, int32_t scene, SessionClipProps* out) const {
-    auto t = rt_.findTrackAuthoring(trackId);
-    const SessionSlot* s = t ? slotAt(*t, scene) : nullptr;
+    const SessionSlot* s = readableSlot(trackId, scene);
     if (!s || !s->hasClip || !out) return false;
     out->color = s->color;
     out->launchMode = static_cast<int32_t>(s->launchMode);
@@ -450,8 +455,7 @@ bool SessionOps::setSessionClipProps(int32_t trackId, int32_t scene, const Sessi
 }
 
 bool SessionOps::sessionClipName(int32_t trackId, int32_t scene, std::string& out) const {
-    auto t = rt_.findTrackAuthoring(trackId);
-    const SessionSlot* s = t ? slotAt(*t, scene) : nullptr;
+    const SessionSlot* s = readableSlot(trackId, scene);
     if (!s || !s->hasClip) return false;
     out = s->name;
     return true;
@@ -550,6 +554,7 @@ double SessionOps::sessionSlotTakeBeats(int32_t trackId, int32_t scene) const {
 void SessionOps::replaceSlotContent(SessionSlot& dst, SessionSlot src) {
     src.nextTake = dst.nextTake;
     src.landing = dst.landing; // the landing rule belongs to the slot too (#481)
+    if (src.hasClip) src.contentId = nextSlotContentId();
     dst = std::move(src);
 }
 
@@ -678,6 +683,7 @@ bool SessionOps::copySessionSlot(int32_t srcTrack, int32_t srcScene, int32_t dst
     if (!from || !from->hasClip || dstScene < 0 || dstScene >= rt_.authoring_->sceneCount) return false;
     if (srcTrack == dstTrack && srcScene == dstScene) return true;
     const SessionSlot copy = *from; // before cloning: src may be dst
+    keepPassSlot(dstTrack, dstScene);
     auto nt = rt_.cloneTrack(*dst);
     {
         auto& slots = nt->sessionSlots.write();

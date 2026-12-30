@@ -156,7 +156,7 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
                 Text = fmt(G(id)), FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily,
                 Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center,
             };
-            var knob = new Nota.App.Knob(G(id), 1.0)
+            var knob = new Nota.UI.Knob(G(id), 1.0)
             {
                 Accent = true, ArcColor = arc, Default = edit.Default(pi),
                 Width = NotaSize.KnobSecondary, Height = NotaSize.KnobSecondary, VerticalAlignment = VerticalAlignment.Center,
@@ -227,10 +227,8 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
                 {
                     bool on = i == cur;
                     cells[i].Background = on ? NotaPalette.AccentSoft : Brushes.Transparent;
-                    if (on) cells[i].BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
-                    else cells[i].BoxShadow = default;
+                    PickedCell.Lift(cells[i], on);
                     icons[i].Stroke = on ? AccentBright : TextTertiary;
-                    icons[i].InvalidateVisual();
                 }
             }
             readouts.Add(Paint); Paint();
@@ -269,7 +267,7 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
         // ---- the wheels rail --------------------------------------------------
         Control Wheel(string id, double def, bool spring, out Func<bool> dragging)
         {
-            var w = new PerformWheel { Default = def, Spring = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id) };
+            var w = new PerformWheel { Default = def, Springs = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id) };
             w.ValueChanged += v => { SetP(id, (float)v); Refresh(); };
             w.GestureBegin += () => Begin(id);
             w.GestureEnd += () => End(id);
@@ -628,7 +626,7 @@ internal sealed class OperatorInstrumentCard : IInstrumentCard
         var tabPanel = SectionBox(tabGrid);
 
         // ---- rail · Global ----------------------------------------------------
-        var bendChips = Segments(BendNames, () => NearestExact(G("bendrange"), BendStops),
+        var bendChips = Segments(BendNames, () => PickedCell.NearestExact(G("bendrange"), BendStops),
             iv => { SetP("bendrange", BendStops[iv]); Refresh(); }, out var bendSync);
         readouts.Add(bendSync);
         if (I("bendrange") is var bri and >= 0) edit.BindLearn(bendChips, bri, "Bend Range");

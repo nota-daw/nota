@@ -9,6 +9,7 @@
 #include "nota/dsp/Export.h"
 #include "nota/dsp/MacroTargets.h"
 #include "nota/dsp/MidiTypes.h"
+#include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/rt/AutomationTypes.h"
 #include "nota/dsp/rt/DeviceTelemetry.h"
 #include "nota/dsp/rt/MidiControllerTypes.h"
@@ -82,8 +83,14 @@ class NOTA_DSP_API Instrument {
 
     virtual void noteExpression(int32_t /*pitch*/, int32_t /*dim*/, float /*value*/) {}
     virtual bool supportsMpe() const { return false; }
+    // The MIDI channel (1-16) a controller sent with this eventChannel leaves on, or 0 when the
+    // instrument doesn't tell channels apart: then a pedal is one pedal on every channel.
+    virtual int32_t controllerChannel(int32_t /*eventChannel*/) const { return 0; }
 
     std::atomic<float> deliveredCtl[kCtlCount];
+    // Audio thread only. Explicitly addressed pedals must reset on their original channels.
+    uint16_t channelPedals[6]{};     // CC64-69, one bit per MIDI channel away from rest
+    uint16_t channelPedalsDown[6]{}; // CC64-69, one bit per MIDI channel held down (>= 0.5)
     bool folded = false;
     int32_t presetTag = 0;
     EditorPreview editorPreview;
@@ -241,6 +248,10 @@ class NOTA_DSP_API Instrument {
     virtual int32_t pluginLoadReasonCode() const { return 0; }
     virtual std::string pluginLoadReasonArg() const { return {}; }
     virtual void pluginLoadAction(int32_t /*action*/) {}
+    // specs/153, message thread: a hosted plug-in on a track that is off gives its instance back.
+    // It keeps its settings and loads again, in the background, when it is wanted.
+    virtual PluginResidency setPluginResident(bool /*resident*/) { return PluginResidency::Settled; }
+    virtual bool releasePlugin() { return false; } // true when an instance was let go
 
     virtual void openEditor() {}
     virtual void closeEditor() {}
@@ -248,6 +259,11 @@ class NOTA_DSP_API Instrument {
     virtual void setEditorOpenForTest(bool /*open*/) {}
 
     virtual std::vector<uint8_t> getState() const { return {}; }
+    // A successful capture may be empty. A failed child aborts the enclosing rack capture.
+    [[nodiscard]] virtual bool tryGetState(std::vector<uint8_t>& out, bool /*includeEditorPreviews*/ = true) const {
+        out = getState();
+        return true;
+    }
     virtual void setState(const uint8_t* /*data*/, int32_t /*size*/) {}
 
     virtual void action(int32_t /*id*/, int32_t /*iarg*/, float /*farg*/) {}

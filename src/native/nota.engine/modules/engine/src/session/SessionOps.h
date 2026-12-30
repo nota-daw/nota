@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -141,6 +142,12 @@ class SessionOps {
     void noteMidiLaneLanded(const MidiTakeLane& l);
     void beginSessionPass(bool performanceOnly);
     void drainSessionPass();
+    // A slot to read: a row of the track, or (<= kPassClipBase) a clip the running pass keeps.
+    const SessionSlot* readableSlot(int32_t trackId, int32_t scene) const;
+    // The running pass keeps what this slot played before an edit clears or replaces it (#1024).
+    // Call before the edit is published.
+    void keepPassSlot(int32_t trackId, int32_t scene);
+    void keepPassOverHistory(const Graph& next); // the same before Undo / Redo publishes `next`
     bool finishSessionPass(double stopBeat);
     void abandonSessionPass();
     bool sessionPlayingOrQueued() const;
@@ -154,8 +161,9 @@ class SessionOps {
   private:
     std::shared_ptr<Graph> rebuildScenes(
         int32_t newCount, const std::function<void(std::vector<SessionSlot>&)>& mutate);
-    void launchSlotImpl(
-        Track& t, int32_t scene, float velocity, bool fromScene, int32_t gen = 0, double quantOverride = -1.0);
+    void launchSlotImpl(Track& t, int32_t scene, float velocity, bool fromScene, int32_t gen = 0,
+        double quantOverride = -1.0, double startBeat = std::numeric_limits<double>::quiet_NaN());
+    void relaunchTake(int32_t trackId, int32_t scene, double endBeat);
     template <typename Match> bool aimLaunchCancel(bool wholeScene, Match match);
     SessionSlot slotFromMidiClip(const MidiClip& m) const;
     SessionSlot slotFromAudioClip(const AudioClip& a);
@@ -164,6 +172,7 @@ class SessionOps {
     void serviceLandingRules();
     void remapSceneTargets(Graph& g, const std::function<int32_t(int32_t)>& map);
     int32_t landBlockInSession(const std::vector<BlockClip>& items, int32_t startScene);
+    void publishRows(std::shared_ptr<Graph> g, const std::function<int32_t(int32_t)>& map);
     void remapPlayers(const std::function<int32_t(int32_t)>& map);
     int32_t insertSceneRow(int32_t at, int32_t copyFrom, bool capturePlaying);
     void applySceneTempo();

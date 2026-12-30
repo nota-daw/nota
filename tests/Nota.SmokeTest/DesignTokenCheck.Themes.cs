@@ -35,7 +35,7 @@ internal static partial class DesignTokenCheck
         var root = RepoRoot();
         if (root is null) { yield return (false, "repo root located"); yield break; }
         var app = Path.Combine(root, "src/managed/Nota.App");
-        var palette = File.ReadAllText(Path.Combine(app, "Theme/NotaPalette.cs"));
+        var palette = File.ReadAllText(Ui(app, "Theme/NotaPalette.cs"));
 
         // The catalogue: every slot NotaPalette declares by name, plus the non-slot tokens.
         var catalogue = Regex.Matches(palette, @"\bT\((?:nameof\((?<n>\w+)\)|""(?<n>\w+)"")\)").Select(m => m.Groups["n"].Value)
@@ -46,10 +46,10 @@ internal static partial class DesignTokenCheck
         var cat = catalogue.ToHashSet();
 
         // Built-in order names exactly the files there are (FR-012: file + one line).
-        var themeSrc = File.ReadAllText(Path.Combine(app, "Theme/NotaColourTheme.cs"));
+        var themeSrc = File.ReadAllText(Ui(app, "Theme/NotaColourTheme.cs"));
         var order = Regex.Match(themeSrc, @"BuiltInOrder\s*=\s*\{(?<b>[^}]*)\}").Groups["b"].Value;
         var ordered = Regex.Matches(order, @"""(?<id>[a-z0-9-]+)""").Select(m => m.Groups["id"].Value).ToList();
-        var files = Directory.EnumerateFiles(Path.Combine(app, "Theme/Themes"), "*.json").OrderBy(f => f).ToList();
+        var files = Directory.EnumerateFiles(Ui(app, "Theme/Themes"), "*.json").OrderBy(f => f).ToList();
         var fileIds = files.Select(Path.GetFileNameWithoutExtension).ToList();
         var unlisted = fileIds.Except(ordered).ToArray();
         var noFile = ordered.Except(fileIds).ToArray();

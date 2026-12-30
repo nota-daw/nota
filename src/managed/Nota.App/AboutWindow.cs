@@ -137,7 +137,7 @@ public sealed class AboutWindow : NotaWindow
         return button;
     }
 
-    private static Control Credits()
+    private Control Credits()
     {
         var links = new WrapPanel { Margin = new Thickness(-8, 12, 0, 0) };
         var content = new StackPanel();
@@ -180,8 +180,19 @@ public sealed class AboutWindow : NotaWindow
                     Text = Loc.T("about.free_software_under_the_gnu"), Foreground = NotaPalette.TextMuted,
                     TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
                 },
-                links, content,
+                Maker(), links, content,
             },
+        };
+    }
+
+    // Nota offers ACE Music's model, and its license asks for the link (specs/152 FR-033).
+    private Control Maker()
+    {
+        var link = Generation.GeneratePanel.Maker(url => _ = Launcher.LaunchUriAsync(new Uri(url)), model: false);
+        return new WrapPanel
+        {
+            Margin = new Thickness(0, 4, 0, 0),
+            Children = { new TextBlock { Text = Loc.T("about.generate_audio_with"), Foreground = NotaPalette.TextMuted, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center }, link },
         };
     }
 

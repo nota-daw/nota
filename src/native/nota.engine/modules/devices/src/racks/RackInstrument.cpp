@@ -11,6 +11,7 @@
 #include "nota/dsp/rt/ScratchArena.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/math/StereoOps.h"
+#include "nota/dsp/rt/AutomationTypes.h"
 
 #include <algorithm>
 #include <array>
@@ -20,6 +21,7 @@
 #include <cstring>
 #include <string>
 #include <memory>
+#include <vector>
 
 namespace nota::devices {
 
@@ -697,9 +699,10 @@ std::string RackInstrument::partName(int32_t index) const {
 }
 
 std::shared_ptr<Instrument> RackInstrument::clone() const {
+    std::vector<uint8_t> blob;
+    if (!tryGetState(blob)) return nullptr;
     auto r = std::make_shared<RackInstrument>();
     r->setSampleRate(sampleRate_);
-    auto blob = serialize();
     r->setState(blob.data(), static_cast<int32_t>(blob.size()));
     r->ensureBlockCapacity(arena_.capacityFrames());
     return r;

@@ -72,6 +72,20 @@ TEST_CASE("C ABI: Lifecycle transport and self-tests") {
     }
 }
 
+TEST_CASE("C ABI: Sounding notes of nothing are empty") {
+    uint64_t bits[2] = {~uint64_t{0}, ~uint64_t{0}};
+    CHECK(nota_track_sounding_notes(nullptr, 1, bits) == 0);
+    CHECK((bits[0] | bits[1]) == 0);
+
+    NotaEngine* eng = nota_engine_create();
+    REQUIRE(eng != nullptr);
+    CHECK(nota_track_sounding_notes(eng, 1, nullptr) == 0);
+    bits[0] = bits[1] = ~uint64_t{0};
+    CHECK(nota_track_sounding_notes(eng, 987654, bits) == 0);
+    CHECK((bits[0] | bits[1]) == 0);
+    nota_engine_destroy(eng);
+}
+
 TEST_CASE("C ABI: CV topology writes both buffers together") {
     std::unique_ptr<NotaEngine, decltype(&nota_engine_destroy)> engine(nota_engine_create(), nota_engine_destroy);
     REQUIRE(engine != nullptr);
@@ -243,7 +257,7 @@ TEST_CASE("C ABI: Plugin formats and per-format scan paths") {
         const int32_t fmtCount = nota_pluginhost_format_count();
         CHECK(fmtCount >= 2);
         bool sawVst3 = false;
-        bool sawVst2 = false;
+        bool sawVst2 = false, sawClap = false;
         for (int32_t i = 0; i < fmtCount; ++i) {
             const char* id = nota_pluginhost_format_id(i);
             CHECK(id != nullptr);
@@ -253,6 +267,7 @@ TEST_CASE("C ABI: Plugin formats and per-format scan paths") {
                     sawVst3 = true;
                     CHECK(nota_pluginhost_format_is_file_based(id) == 1);
                 }
+                if (s == "CLAP") sawClap = nota_pluginhost_format_is_file_based(id) == 1;
                 if (s == "VST2") {
                     sawVst2 = true;
                     CHECK(nota_pluginhost_format_is_file_based(id) == 1);
@@ -260,7 +275,7 @@ TEST_CASE("C ABI: Plugin formats and per-format scan paths") {
                 CHECK(nota_pluginhost_format_display_name(id) != nullptr);
             }
         }
-        CHECK((sawVst3 && sawVst2));
+        CHECK((sawVst3 && sawVst2 && sawClap));
         CHECK(nota_pluginhost_format_id(fmtCount) == nullptr);
     }
 
@@ -272,7 +287,8 @@ TEST_CASE("C ABI: Plugin formats and per-format scan paths") {
         CHECK(nota_pluginhost_add_scan_path_for("VST2", extraVst2.c_str()) == NOTA_OK);
         CHECK(nota_pluginhost_scan_path_count_for("VST2") == vst2Before + 1);
         CHECK(nota_pluginhost_scan_path_count_for("VST3") == vst3Before);
-        CHECK(nota_pluginhost_add_scan_path_for("CLAP", extraVst2.c_str()) == NOTA_ERR_INVALID_ARG);
+        CHECK(nota_pluginhost_add_scan_path_for("CLAP", extraVst2.c_str()) == NOTA_OK);
+        CHECK(nota_pluginhost_add_scan_path_for("unknown", extraVst2.c_str()) == NOTA_ERR_INVALID_ARG);
     }
 
     std::filesystem::remove_all(tmp);

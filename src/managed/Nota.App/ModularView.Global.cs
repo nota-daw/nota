@@ -107,7 +107,7 @@ public sealed partial class ModularView
         // Host ticks at 30 Hz. Avoid replacing pointer-captured controls mid-gesture;
         // the next eligible poll catches every authoritative change, including undo
         // and edits made through Mixer, another window or MCP.
-        if (!_global || _connecting || _nodeDrag || _panning || ++_globalPollTicks < 8) return;
+        if (!_global || _connecting || _nodeDrag.IsActive || _panning || ++_globalPollTicks < 8) return;
         _globalPollTicks = 0;
         var next = GlobalProjection();
         if (_globalGraph is not null && _globalGraph.HasSameTopologyAs(next))

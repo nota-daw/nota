@@ -11,7 +11,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Scripting;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 
 namespace Nota.App;
 

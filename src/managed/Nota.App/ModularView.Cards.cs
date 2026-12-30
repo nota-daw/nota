@@ -20,6 +20,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nota.Application;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -36,7 +37,7 @@ public sealed partial class ModularView
     private readonly DeviceCardFactory _cardFactory = new();
     private readonly InstrumentCardFactory _instrumentFactory = new();
     private readonly MidiDeviceCardFactory _midiFactory = new();
-    private readonly List<Action> _instLiveViz = new();
+    private readonly CardRefreshHost _cardRefresh = new();   // the nodes' device cards
 
     /// <summary>The shipped presets, for cards that list them inside their body (rack chains).
     /// Set by the host; null leaves those lists empty.</summary>
@@ -112,21 +113,17 @@ public sealed partial class ModularView
     {
         int t = _trackId;
         string key = PosKey(n);
+        var card = _cardRefresh.Open();
         return new DeviceCardContext(
             t,
-            _liveKnobs.Add,
+            card.Add,
             () => Changed?.Invoke(),
-            (i, knob, val, fmt) => _liveKnobs.Add(() =>
-            {
-                if (knob.Dragging) return;
-                float v = _tracks.FindById(t)?.Devices.GetPluginParameter(-1, i) ?? 0f;
-                if (Math.Abs(v - knob.Value) > 1e-3) { knob.Value = v; val.Text = (fmt ?? DeviceCardKit.Pct)(v); }
-            }),
-            viz => { if (viz is not null) _instLiveViz.Add(viz); },
+            (i, knob, val, fmt) => card.Add(() => DeviceChainView.FollowInstrument(_tracks.FindById(t), i, knob, val, fmt)),
+            card.SetVisual,
             _ => { },                                   // presets are saved from Detail's header
             () => _rackChain.TryGetValue(key, out int c) ? c : 0,
             c => _rackChain[key] = c,
-            _liveKnobs.Add,
+            card.Add,
             () => { },
             () => Dispatcher.UIThread.Post(() => { Rebuild(); Changed?.Invoke(); }),
             _ => { },

@@ -14,6 +14,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Samples;
 using Nota.Application.Assistant;

@@ -1,0 +1,136 @@
+name: Nota.UI Showcase
+
+# Builds the gallery of Nota.UI (its own solution) and runs its checks: every page in every
+# theme, every code example, and a page for every public control. Needs no engine.
+#
+# With each release (release.yml calls this file) and on a manual run it also builds the gallery
+# for the desktop and the web, opens the web one in four browsers, makes the Nota.UI package and
+# tries it in an empty app. Pull requests do not wait for that (specs/157 FR-022).
+#
+# Nothing here publishes the package. That waits for the licence (src/managed/Nota.UI/LICENSING.md)
+# and needs a maintainer's approval (FR-023).
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'src/managed/Nota.UI/**'
+      - 'src/managed/Nota.UI.Core/**'
+      - 'showcase/**'
+      - 'Directory.*.props'
+      - 'Directory.*.targets'
+      - 'VERSION'
+      - '.github/workflows/showcase.yml'
+  workflow_dispatch:
+  workflow_call:
+
+env:
+  DOTNET_SDK: '10.0.100'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: showcase-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  showcase:
+    name: Showcase
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Build
+        run: dotnet build showcase/Nota.UI.Showcase.sln -c Release
+      - name: Check
+        run: dotnet run --project showcase/Nota.UI.Showcase.Tests -c Release --no-build -- "$RUNNER_TEMP/showcase"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: showcase-pictures
+          path: ${{ runner.temp }}/showcase
+          if-no-files-found: ignore
+
+  desktop:
+    name: Desktop gallery (${{ matrix.rid }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [win-x64, osx-arm64, linux-x64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Build
+        run: dotnet publish showcase/Nota.UI.Showcase.Desktop -c Release -r ${{ matrix.rid }} --self-contained -o out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nota-ui-showcase-${{ matrix.rid }}
+          path: out
+          if-no-files-found: error
+
+  web:
+    name: Web gallery
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      # The runner has newer SDKs too, and without this the newest one is used. Its WebAssembly
+      # tools are not the ones a .NET 10 project needs.
+      - name: Use the .NET 10 SDK
+        run: dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward latestFeature
+      - name: Install the WebAssembly tools
+        run: dotnet workload install wasm-tools
+      - name: Build
+        run: dotnet publish showcase/Nota.UI.Showcase.Browser -c Release -o out
+      - name: Keep the web gallery
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-ui-showcase-web
+          path: out/wwwroot
+          if-no-files-found: error
+      - name: Install the browsers
+        run: |
+          npm install --no-save --no-package-lock playwright@1.66.1
+          npx playwright install --with-deps chrome msedge firefox webkit
+      - name: Open every page in four browsers
+        run: node showcase/check-web.mjs out/wwwroot "$RUNNER_TEMP/web"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-ui-showcase-web-pictures
+          path: ${{ runner.temp }}/web
+          if-no-files-found: ignore
+
+  package:
+    name: Package
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - name: Make the package and try it in an empty app
+        run: bash scripts/pack-nota-ui.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nota-ui-package
+          path: |
+            dist/nota-ui/*.nupkg
+            dist/nota-ui/empty-app.png
+          if-no-files-found: error

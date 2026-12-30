@@ -14,6 +14,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Nota.App.Presets;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -172,12 +173,15 @@ internal static class DeviceCardKit
         if (label.Length > 0 || liveLabel is not null) row.Children.Add(txt);
         var host = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = row };
         track.Bind(AutomationMarker.StateProperty, host.GetObservable(AutomationMarker.StateProperty));
+        (bool, bool)? shown = null;
         void Paint()
         {
             bool on = get(), d = dim?.Invoke() ?? false;
+            if (liveLabel is not null) txt.Text = NotaText.Label(liveLabel());
+            if (shown == (on, d)) return;   // painted again on every tick; the ink of an inactive section stays
+            shown = (on, d);
             track.IsOn = on; track.IsDim = d;
             txt.Foreground = d ? TextDisabled : on ? TextPrimary : TextSecondary;
-            if (liveLabel is not null) txt.Text = NotaText.Label(liveLabel());
         }
         host.PointerPressed += (_, e) =>
         {
@@ -189,78 +193,23 @@ internal static class DeviceCardKit
         return host;
     }
 
-    // Segments inside a device: a groove (1 padding, corner 5) holding cells (6 × 1 padding,
-    // corner 3, 9 in ink 3); the picked cell rises out of the groove in the soft tint with
-    // orange text. Two to four choices; more than four is a dropdown. `current` returns the
-    // picked index, or −1 when the value sits between choices. An inactive strip (`dim` —
-    // e.g. a shelf band's slope) draws every cell in ink 4, never faded; the picked cell still
-    // rises in a plain grey (SurfaceRaised) with ink-3 text, so the value stays readable.
-    // `fill` spreads the cells over the full width; `padX` narrows each cell's side padding
-    // where a strip must fit a tight column; `fontSize` drops (never below 7) for a dense strip.
-    // Left button picks; right-click bubbles. `sync` repaints — register it with the card.
+    // Segments inside a device: Nota.UI's strip over a parameter. Two to four choices; more than four
+    // is a dropdown. `current` returns the picked index, or −1 when the value sits between choices.
+    // `dim` — e.g. a shelf band's slope — draws it inactive. `fill` spreads the cells over the full
+    // width; `padX` narrows each cell's side padding where a strip must fit a tight column; `fontSize`
+    // drops (never below 7) for a dense strip. `sync` repaints — register it with the card.
     internal static Border Segments(string[] names, Func<int> current, Action<int> pick, out Action sync,
         bool fill = false, double minSegWidth = 0, Func<bool>? dim = null, double padX = 6, double fontSize = NotaType.RowLabel, IBrush? pickedBackground = null, IBrush? pickedForeground = null)
     {
-        int n = names.Length;
-        var cells = new Border[n];
-        var texts = new TextBlock[n];
-        Panel row = fill ? new Grid() : new StackPanel { Orientation = Orientation.Horizontal };
-        for (int i = 0; i < n; i++)
+        Segments strip = null!;
+        void Paint() => (strip.SelectedIndex, strip.IsDim) = (current(), dim?.Invoke() ?? false);
+        strip = new Segments(fill, minSegWidth, padX, fontSize, pickedBackground, pickedForeground)
         {
-            int iv = i;
-            var tb = new TextBlock
-            {
-                Text = NotaText.Label(names[i]), FontSize = Math.Max(7, fontSize), HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-            };
-            var c = new Border
-            {
-                CornerRadius = NotaRadius.Switch, Padding = new Thickness(padX, 1), MinWidth = minSegWidth,
-                Cursor = new Cursor(StandardCursorType.Hand), Background = Brushes.Transparent, Child = tb,
-            };
-            c.PointerPressed += (_, e) =>
-            {
-                if (!e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) return;
-                pick(iv); Paint(); e.Handled = true;
-            };
-            if (fill)
-            {
-                ((Grid)row).ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-                Grid.SetColumn(c, i);
-            }
-            cells[i] = c; texts[i] = tb; row.Children.Add(c);
-        }
-        void Paint()
-        {
-            int cur = current();
-            bool d = dim?.Invoke() ?? false;
-            for (int i = 0; i < n; i++)
-            {
-                bool picked = i == cur, on = picked && !d;
-                cells[i].Background = on ? pickedBackground ?? NotaPalette.AccentSoft : picked ? NotaPalette.SurfaceRaised : Brushes.Transparent;
-                if (picked) cells[i].BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
-                else cells[i].BoxShadow = default;
-                texts[i].Foreground = on ? pickedForeground ?? AccentBright : picked ? TextSecondary : d ? TextDisabled : TextTertiary;
-            }
-        }
-        sync = Paint;
-        Paint();
-        var host = new Border
-        {
-            Background = NotaPalette.Groove, CornerRadius = NotaRadius.Cell, Padding = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center, Child = row,
+            ItemsSource = Array.ConvertAll(names, NotaText.Label), Pick = i => { pick(i); Paint(); },
         };
-        host.BindResource(Border.BoxShadowProperty, "Shadow.Groove");
-        if (!fill) host.HorizontalAlignment = HorizontalAlignment.Left;
-        return host;
-    }
-
-    /// <summary>The index of the nearest of <paramref name="values"/>, or −1 when none is within 0.02.</summary>
-    internal static int NearestExact(float v, float[] values)
-    {
-        int best = 0;
-        for (int i = 1; i < values.Length; i++) if (Math.Abs(values[i] - v) < Math.Abs(values[best] - v)) best = i;
-        return Math.Abs(values[best] - v) < 0.02f ? best : -1;
+        Paint();
+        sync = Paint;
+        return strip;
     }
 
     // A slider row: its name (9, ink 3, sentence case) · a 9px value bar in a groove · the
@@ -366,10 +315,8 @@ internal static class DeviceCardKit
     }
 
     /// <summary>A card section, pressed into the card (corner 7, a darker grey with a thin inner
-    /// edge). <paramref name="edges"/> is kept for older call sites; a pressed-in section has
-    /// no dividing rules. Graph windows keep their own frame — they are not sections.</summary>
-    internal static Decorator Section(Control body, SectionEdge edges = SectionEdge.Auto)
-        => new RuleSection { Edges = edges, Child = body };
+    /// edge). Graph windows keep their own frame — they are not sections.</summary>
+    internal static Decorator Section(Control body) => new RuleSection { Child = body };
 
     internal static Control Hint(string text) => new TextBlock
     {
@@ -384,7 +331,7 @@ internal static class DeviceCardKit
         {
             Width = 12, Height = 14, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center,
             Cursor = enabled ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
-            Child = new Nota.App.Glyph(glyph, 8) { Foreground = enabled ? TextSecondary : TextDisabled },
+            Child = new Glyph(glyph, 8) { Foreground = enabled ? TextSecondary : TextDisabled },
         };
         if (enabled) host.PointerPressed += (_, e) =>
         {
@@ -426,7 +373,7 @@ internal static class DeviceCardKit
     internal static Control ChipRow(string[] options, Func<int> get, Action<int> set)
         => Segments(options, () => Math.Clamp(get(), 0, options.Length - 1), set, out _);
 
-    private static (Border Box, TextBlock Text, Nota.App.Glyph Chevron) DropdownFrame(
+    private static (Border Box, TextBlock Text, Glyph Chevron) DropdownFrame(
         Control? leading, string tip, double height, double minWidth, bool rightAlignText = false)
     {
         var txt = new TextBlock
@@ -435,7 +382,7 @@ internal static class DeviceCardKit
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         if (rightAlignText) { txt.HorizontalAlignment = HorizontalAlignment.Right; txt.TextAlignment = TextAlignment.Right; }
-        var chev = new Nota.App.Glyph(GlyphKind.ChevronDown, 6)
+        var chev = new Glyph(GlyphKind.ChevronDown, 6)
         {
             Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center,
         };
@@ -495,7 +442,7 @@ internal static class DeviceCardKit
     internal static (Border Button, Action Sync) Dropdown(
         Func<string> getText, Action<MenuFlyout> populateMenu, string tip,
         Control? leading = null, Func<bool>? disabled = null,
-        Action<TextBlock, Nota.App.Glyph>? paint = null,
+        Action<TextBlock, Glyph>? paint = null,
         double height = DropdownH, double minWidth = 0)
     {
         var (btn, txt, chev) = DropdownFrame(leading, tip, height, minWidth);
@@ -542,21 +489,16 @@ internal static class DeviceCardKit
     }
 
     // Preset picker "‹ Name ▾ ›" — the name a raised dropdown (22 high, corner 6, 11.5) between
-    // two bare arrows, in a device header: the
-    // name opens the factory presets for this kind with the current one checked — under an
-    // "Init" entry when the caller can reset to defaults (init); ‹ › step to the previous /
-    // next preset (from Init, › is the first and ‹ the last). Clicks are handled so they
-    // neither select nor start dragging the card. Shared by the card shell and the rack chain
-    // full-UI popups.
-    internal static Control PresetPicker(IReadOnlyList<string> presets, int cur, string current,
-        Action<int> apply, Action<int> step, double nameWidth = 132, double height = NotaSize.Dropdown, Action? init = null,
-        Func<bool>? modified = null, Action<Action>? addLive = null, double fontSize = NotaType.DeviceValue)
+    // two bare arrows, in a device header: the name opens the preset panel (specs/159); ‹ › step to
+    // the previous / next of the device's own presets. Clicks are handled so they neither select nor
+    // start dragging the card. Shared by the card shell and the device windows.
+    internal static Control PresetPicker(IPresetSource presets, PresetPanel panel, double nameWidth = 132,
+        double height = NotaSize.Dropdown, Action<Action>? addLive = null, double fontSize = NotaType.DeviceValue)
     {
         double H = height;   // 22: the device window's title bar; 18 in a card header (#531)
         var label = new TextBlock
         {
-            Text = string.IsNullOrEmpty(current) ? Loc.T("device.card.init") : current, FontSize = fontSize,
-            Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+            FontSize = fontSize, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
         };
         var chevron = new Glyph(GlyphKind.ChevronDown, 7) { Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
         DockPanel.SetDock(chevron, Dock.Right);
@@ -568,42 +510,25 @@ internal static class DeviceCardKit
             Child = new DockPanel { Children = { chevron, label } },
         };
         name.BindResource(Border.BoxShadowProperty, "Shadow.Lifted");
-        ToolTip.SetTip(name, Loc.T("device.card.choose_a_preset"));
-        // A sound parameter moved away from the loaded preset (specs/048): "Name *", read live.
-        if (modified != null && !string.IsNullOrEmpty(current))
+        FollowPreset(presets, addLive, (title, modified) =>
         {
-            bool shown = false;
-            void Mark()
-            {
-                bool m = modified();
-                if (m == shown) return;
-                shown = m;
-                label.Text = m ? current + " *" : current;
-                ToolTip.SetTip(name, m ? Loc.F("device.card.changed_since_you_loaded_choose", current) : Loc.T("device.card.choose_a_preset"));
-            }
-            Mark();
-            addLive?.Invoke(Mark);
+            label.Text = modified ? title + " *" : title;
+            string tip = modified ? Loc.F("device.card.changed_since_you_loaded_choose", title) : Loc.T("device.card.choose_a_preset");
+            ToolTip.SetTip(name, tip);
+            Avalonia.Automation.AutomationProperties.SetName(name, tip + ": " + label.Text);
+        });
+        void Paint(bool open)
+        {
+            name.Background = open ? NotaPalette.AccentSoft : NotaPalette.SurfaceHover;
+            label.Foreground = open ? NotaPalette.PickedInk : TextPrimary;
+            chevron.Foreground = open ? NotaPalette.PickedInk : TextTertiary;
         }
+        panel.Attach(presets.Slot, Paint);
         name.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(name).Properties.IsLeftButtonPressed) return;
             e.Handled = true;
-            var flyout = new MenuFlyout();
-            if (init != null)
-            {
-                var mi = new MenuItem { Header = Loc.T("device.card.init"), ToggleType = MenuItemToggleType.Radio, IsChecked = cur < 0 && string.IsNullOrEmpty(current) };
-                mi.Click += (_, _) => init();
-                flyout.Items.Add(mi);
-                flyout.Items.Add(new Separator());
-            }
-            for (int i = 0; i < presets.Count; i++)
-            {
-                int iv = i;
-                var mi = new MenuItem { Header = presets[i], ToggleType = MenuItemToggleType.Radio, IsChecked = i == cur };
-                mi.Click += (_, _) => apply(iv);
-                flyout.Items.Add(mi);
-            }
-            flyout.ShowAt(name);
+            panel.Open(name, presets, Paint);
         };
 
         Border Step(int dir)
@@ -618,11 +543,11 @@ internal static class DeviceCardKit
             {
                 if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                step(dir);
+                presets.Step(dir);
             };
             return b;
         }
-        var picker = new Border
+        return new Border
         {
             Height = H, VerticalAlignment = VerticalAlignment.Center,
             Child = new Grid
@@ -631,57 +556,44 @@ internal static class DeviceCardKit
                 Children = { Step(-1), At(name, 1), At(Step(+1), 2) },
             },
         };
-        return picker;
         static Control At(Control c, int col) { Grid.SetColumn(c, col); return c; }
     }
 
-    /// <summary>The preset picker of a mini (S) card header (#540): a small list key in place of
-    /// the "‹ Name ⌄ ›" field, so the device name keeps the room. Its menu holds Previous / Next,
-    /// Init and the list; its tooltip names the current preset (with " *" once it changed).</summary>
-    internal static Border PresetKey(IReadOnlyList<string> presets, int cur, string current,
-        Action<int> apply, Action<int> step, Action? init = null, Func<bool>? modified = null, Action<Action>? addLive = null)
+    // The preset's name, and whether a sound parameter moved away from it (specs/048), read live.
+    // The check walks every parameter: a few times a second is plenty for a label.
+    private static void FollowPreset(IPresetSource presets, Action<Action>? addLive, Action<string, bool> show)
     {
-        string name = string.IsNullOrEmpty(current) ? Loc.T("device.card.init") : current;
-        Border key = null!;
-        key = IconKey(GlyphKind.List, Loc.F("device_chain.shell.preset", name), () =>
+        string holds = presets.Holds;
+        bool modified = presets.IsModified;
+        void Show() => show(presets.Title is { Length: > 0 } name ? name : Loc.T("device.card.init"), modified);
+        Show();
+        int tick = 0;
+        addLive?.Invoke(() =>
         {
-            var flyout = new MenuFlyout();
-            var prev = new MenuItem { Header = Loc.T("device.card.previous_preset"), Icon = MenuKit.Icon(GlyphKind.ChevronLeft) };
-            prev.Click += (_, _) => step(-1);
-            var next = new MenuItem { Header = Loc.T("device.card.next_preset"), Icon = MenuKit.Icon(GlyphKind.ChevronRight) };
-            next.Click += (_, _) => step(+1);
-            flyout.Items.Add(prev); flyout.Items.Add(next); flyout.Items.Add(new Separator());
-            if (init != null)
-            {
-                var mi = new MenuItem { Header = Loc.T("device.card.init"), ToggleType = MenuItemToggleType.Radio, IsChecked = cur < 0 && string.IsNullOrEmpty(current) };
-                mi.Click += (_, _) => init();
-                flyout.Items.Add(mi);
-                flyout.Items.Add(new Separator());
-            }
-            for (int i = 0; i < presets.Count; i++)
-            {
-                int iv = i;
-                var mi = new MenuItem { Header = presets[i], ToggleType = MenuItemToggleType.Radio, IsChecked = i == cur };
-                mi.Click += (_, _) => apply(iv);
-                flyout.Items.Add(mi);
-            }
-            flyout.ShowAt(key);
+            if (++tick % 6 != 0 || !presets.IsAvailable) return;
+            bool another = presets.Holds != holds;   // an undo: a device window is not rebuilt for it
+            if (another) { holds = presets.Holds; presets.Refresh(); }
+            if (!another && presets.IsModified == modified) return;
+            modified = presets.IsModified;
+            Show();
         });
-        if (modified != null && !string.IsNullOrEmpty(current))
+    }
+
+    /// <summary>The preset picker of a mini (S) card header (#540): a small list key in place of
+    /// the "‹ Name ⌄ ›" field, so the device name keeps the room. It opens the same panel; its
+    /// tooltip names the current preset (with " *" once it changed).</summary>
+    internal static Border PresetKey(IPresetSource presets, PresetPanel panel, Action<Action>? addLive = null)
+    {
+        Border key = null!;
+        void Paint(bool open) => key.Background = open ? NotaPalette.AccentSoft : Brushes.Transparent;
+        key = IconKey(GlyphKind.List, "", () => panel.Open(key, presets, Paint));
+        FollowPreset(presets, addLive, (title, modified) =>
         {
-            bool shown = false;
-            void Mark()
-            {
-                bool m = modified();
-                if (m == shown) return;
-                shown = m;
-                string tip = Loc.F("device_chain.shell.preset", m ? current + " *" : current);
-                ToolTip.SetTip(key, tip);
-                Avalonia.Automation.AutomationProperties.SetName(key, tip);
-            }
-            Mark();
-            addLive?.Invoke(Mark);
-        }
+            string tip = Loc.F("device_chain.shell.preset", modified ? title + " *" : title);
+            ToolTip.SetTip(key, tip);
+            Avalonia.Automation.AutomationProperties.SetName(key, tip);
+        });
+        panel.Attach(presets.Slot, Paint);
         return key;
     }
 

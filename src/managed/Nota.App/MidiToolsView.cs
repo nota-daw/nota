@@ -61,6 +61,8 @@ public sealed class MidiToolsView
     // every clip that has selected notes, or the active clip when none is selected, each run
     // on its own so what a tool adds stays in that clip.
     private List<(ClipNotes Clip, HashSet<int> Scope, double Length)> _work = new();
+    private (int Track, int Clip) _workFor;   // the active clip it was read for
+    private (int, int) ActiveClip => (_roll.ActiveClip.TrackId, _roll.ActiveClip.ClipIndex);
     private int SourceCount => _work.Sum(w => w.Clip.Notes.Count);
     private bool _suppressResync;
 
@@ -153,6 +155,7 @@ public sealed class MidiToolsView
     {
         var (clips, selected) = _roll.SourceByClip();
         var set = _roll.Clips;
+        _workFor = ActiveClip;
         _work = new();
         for (int k = 0; k < clips.Count; k++)
             if (selected[k].Count > 0) _work.Add((clips[k], selected[k], set.Clips[k].LengthBeats));
@@ -184,6 +187,13 @@ public sealed class MidiToolsView
     private void Preview()
     {
         if (_tool is null) { _roll.CancelPreview(); PaintResult(null); return; }
+        // Without a selection a tool works on the active clip. When that is another one now, the
+        // result pending in the clip that was left is dropped first.
+        if (_roll.Previewing && _workFor != ActiveClip && _work.All(w => w.Scope.Count == 0))
+        {
+            _roll.CancelPreview();
+            Resync();
+        }
         // A tool must not build on notes still stacked under a pending placement: let it go
         // first (its Changed re-reads the working set through OnRollChanged).
         if (!_roll.Previewing) _roll.SettlePlacement();

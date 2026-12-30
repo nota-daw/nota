@@ -228,7 +228,7 @@ public sealed partial class SessionView
             return;
         }
         int id = session.RecordScene(_sel.Scene);
-        if (id == 0) { Say(Loc.T("session.toolbar.arm_a_track_with_an")); return; }
+        if (id == 0) { Say(SessionSlotRecording.Refusal(_engine.Recorder) ?? Loc.T("session.toolbar.arm_a_track_with_an")); return; }
         Refresh();
     }
 

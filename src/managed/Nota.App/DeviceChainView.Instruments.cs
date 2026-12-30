@@ -7,19 +7,97 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Linq;
+using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
+using Nota.App.Presets;
 using Nota.Application.Localization;
+using Nota.Application.Presets;
 
 namespace Nota.App;
 
 public sealed partial class DeviceChainView
 {
+    private Control EmptyInstrumentCard()
+    {
+        var dash = new Rectangle
+        {
+            Stroke = BorderStrong, StrokeThickness = 1,
+            StrokeDashArray = new AvaloniaList<double>(4, 3),
+            RadiusX = NotaRadius.CardValue, RadiusY = NotaRadius.CardValue,
+            IsHitTestVisible = false,
+        };
+        var icon = new Glyph(GlyphKind.Device, 16)
+        {
+            Foreground = TextTertiary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var title = new TextBlock
+        {
+            Text = Loc.T("device_chain.drop_instrument_here"),
+            FontSize = NotaType.DeviceName, FontWeight = FontWeight.SemiBold,
+            Foreground = TextSecondary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var sub = new TextBlock
+        {
+            Text = Loc.T("device_chain.click_to_browse_instruments"),
+            FontSize = NotaType.Caption,
+            Foreground = TextTertiary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var content = new StackPanel
+        {
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(16, 0),
+            Children = { icon, title, sub },
+        };
+        var card = new Border
+        {
+            Width = 196, Height = CardH,
+            Background = Brushes.Transparent,
+            CornerRadius = NotaRadius.Card,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = new Grid { Children = { dash, content } },
+        };
+        card.PointerEntered += (_, _) =>
+        {
+            card.BindResource(Border.BackgroundProperty, "Brush.SurfaceHover");
+            icon.BindResource(Nota.UI.Glyph.ForegroundProperty, "Brush.TextSecondary");
+        };
+        card.PointerExited += (_, _) =>
+        {
+            card.Background = Brushes.Transparent;
+            icon.Foreground = TextTertiary;
+        };
+        card.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            AddInstrumentRequested?.Invoke();
+            e.Handled = true;
+        };
+        ToolTip.SetTip(card, Loc.T("device_chain.drop_instrument_here"));
+        return card;
+    }
+
     private Control InstrumentCard()
     {
         if (CurrentDevices is not { } d) return new Border();
         int kind = d.InstrumentKind;
+        if (kind == -2) return EmptyInstrumentCard();
         // Folded: just the strip, whatever the instrument (no body is built), with the
         // instrument's on/off switch on top like any other device's.
         if (d.IsDeviceFolded(-1)) return FoldedStrip(ChainKind.Instrument, -1, d.GetAudioEffectName(-1), bypassable: true, d.IsAudioEffectBypassed(-1));
@@ -52,9 +130,7 @@ public sealed partial class DeviceChainView
     {
         if (_kits is not { } k || _tracks.FindById(_trackId) is not { } track
             || App.Services?.GetService(typeof(Nota.Application.Samples.SampleProvenance)) is not Nota.Application.Samples.SampleProvenance samples) return null;
-        var items = new System.Collections.Generic.List<(string, string)>();
-        foreach (var kit in k.All()) items.Add((kit.Id, kit.Name));
-        return new CardPresets(items, () => track.IsAvailable ? k.Identify(track) : "", id =>
+        return new CardPresets(KitEntries(k), () => track.IsAvailable ? k.Identify(track) : "", id =>
         {
             if (!track.IsAvailable) return "";
             k.LoadInto(track, App.Services.GetRequiredService<Nota.Engine.EditHistory>(), samples, id, out string warn);
@@ -62,6 +138,9 @@ public sealed partial class DeviceChainView
             return warn;
         });
     }
+
+    internal static System.Collections.Generic.IReadOnlyList<PresetEntry> KitEntries(IDrumKits kits) =>
+        [.. kits.All().Select(k => new PresetEntry(k.Id, k.Name, "", PresetOrigin.Factory, UserPresets.FactoryKey(k.Id)))];
 
     private CardPresets MosaicPresets()
     {
@@ -77,23 +156,22 @@ public sealed partial class DeviceChainView
     internal static CardPresets MosaicPresetsFor(IFactoryPresets factory, IMosaicPacks? packs,
         Func<string> readProgram, Func<string, string> applyFactory, Func<string, string> applyFile, Func<string> init)
     {
-        var items = new System.Collections.Generic.List<(string, string)>();
+        var items = new System.Collections.Generic.List<PresetEntry>();
         foreach (var p in factory.All())
             // The factory "Init" keeps the loaded program, so here it would read as the program's
             // name again: the card's own Init (every default, no program) takes its place (#165).
-            if (p.IsInstrument && p.BuiltinKind == Nota.Application.MosaicModel.Kind && p.DisplayName != "Init") items.Add(("factory:" + p.Id, p.DisplayName));
+            if (p.IsInstrument && p.BuiltinKind == Nota.Application.MosaicModel.Kind && p.DisplayName != "Init") items.Add(new("factory:" + p.Id, p.DisplayName, p.Category, PresetOrigin.Factory, UserPresets.FactoryKey(p.Id)));
         if (packs is not null)
-            foreach (var p in packs.Presets()) items.Add((p.Path, $"{p.Folder} / {p.Name}"));
+            foreach (var p in packs.Presets()) items.Add(new(p.Path, p.Name, p.Folder, PresetOrigin.Factory, UserPresets.FactoryKey(p.Path), $"{p.Folder} / {p.Name}"));
         // A program that is no preset (an SFZ, dropped files) still names itself in the picker.
         string held = Nota.Application.Mosaic.MosaicProgram.Parse(readProgram()).Name;
-        if (held.Length > 0 && !items.Exists(i => i.Item2 == held || i.Item2.EndsWith(" / " + held, StringComparison.Ordinal)))
-            items.Insert(0, ("program:", held));
+        if (held.Length > 0 && !items.Exists(i => i.Name == held))
+            items.Insert(0, new("program:", held, "", PresetOrigin.Factory));
         string Current()
         {
             string name = Nota.Application.Mosaic.MosaicProgram.Parse(readProgram()).Name;
             if (name.Length == 0) return "";
-            foreach (var (id, n) in items) if (n == name || n.EndsWith(" / " + name, StringComparison.Ordinal)) return id;
-            return "";
+            return items.Find(i => i.Name == name)?.Id ?? "";
         }
         return new CardPresets(items, Current, id =>
         {
@@ -136,18 +214,8 @@ public sealed partial class DeviceChainView
     /// and <paramref name="trackGone"/> is called to clear the panel (#1410).</summary>
     public void RefreshSynthLive(Action? trackGone = null)
     {
-        if (CurrentDevices is not { } d) { if (_trackId > 0) trackGone?.Invoke(); return; }
-        // Device-param knobs + compressor GR/curve, then rack chain/macro knobs — all
-        // read the engine each tick so automation (and macro) moves show live.
-        for (int i = 0; i < _deviceLiveRefreshers.Count; i++) _deviceLiveRefreshers[i]();
-        for (int i = 0; i < _rackParamRefreshers.Count; i++) _rackParamRefreshers[i]();
-        _instLiveViz?.Invoke();   // synth/physical/aurora graphs (null for device-only cards)
-        foreach (var (i, fader, val, fmt) in _instFaders)   // instrument / rack-macro knobs follow automation
-        {
-            if (fader.Dragging) continue;
-            float v = d.GetPluginParameter(-1, i);
-            if (Math.Abs(v - fader.Value) > 1e-3) { fader.Value = v; val.Text = (fmt ?? Pct)(v); }
-        }
+        if (CurrentDevices is null) { if (_trackId > 0) trackGone?.Invoke(); return; }
+        _refresh.Tick();
     }
 
 }

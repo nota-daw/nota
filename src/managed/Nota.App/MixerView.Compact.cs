@@ -24,14 +24,14 @@ using Nota.Engine;
 
 public sealed partial class MixerView
 {
-    private const double CompactInset = 4;
+    internal const double CompactInset = 4;
 
     private Border CompactStrip(TrackSnapshot ti, IBrush color, int returns, StripEntry entry)
     {
         int id = ti.Id;
         bool isReturn = ti.Kind == TrackKind.Return;
         var col = new StackPanel();
-        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null));
+        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null, entry.Off ? id : -1));
 
         Control io;
         if (ti.Kind == TrackKind.Instrument) io = MidiIoRow(id, compact: true);
@@ -43,16 +43,13 @@ public sealed partial class MixerView
                       : Loc.T("mixer.monitor_in");
             io = CompactIoRow(from + " " + to);
         }
-        io.IsVisible = IoShown;
-        _ioSections.Add(io);
-        col.Children.Add(io);
+        col.Children.Add(_io.Add(io));
 
         var sends = isReturn ? EmptySlot(SendsH, top: false) : CompactSendsRow(id, returns);
-        sends.IsVisible = SendsShown;
-        _sendSections.Add(sends);
-        col.Children.Add(sends);
+        col.Children.Add(_sends.Add(sends));
 
         col.Children.Add(CompactPanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
+        col.Children.Add(_devices.Add(_deviceList.Build(id, _compact, DevicesH)));
         col.Children.Add(CompactLevel(id, ti.Volume, out var db));
         col.Children.Add(db);
         col.Children.Add(CompactButtons(id, ti, isReturn));
@@ -70,14 +67,13 @@ public sealed partial class MixerView
         col.Children.Add(Header(Loc.T("common.master"), NotaPalette.Master, MasterBg));
         _mainOutputShown = MainOutputText();   // specs/089
         var io = CompactIoRow(Loc.T("mixer.sum_bus") + " " + _mainOutputShown);
-        io.IsVisible = IoShown;
-        _ioSections.Add(io);
-        col.Children.Add(io);
+        col.Children.Add(_io.Add(io));
         var sends = EmptySlot(SendsH, top: false);
-        sends.IsVisible = SendsShown;
-        _sendSections.Add(sends);
-        col.Children.Add(sends);
+        col.Children.Add(_sends.Add(sends));
         col.Children.Add(CompactPanRow(_tracks.Master.Id, _mixer.MasterPan, false, master: true));
+        // No Devices section on the master (no device chain); a blank of its height keeps the
+        // level aligned with the compact strips that have one.
+        col.Children.Add(_devices.Add(EmptySlot(DevicesH, top: false)));
         col.Children.Add(CompactLevel(-1, GetMasterVolume?.Invoke() ?? 1f, out var db));
         col.Children.Add(db);
         col.Children.Add(EmptySlot(ButtonsH, top: true));   // the master has no M / S / Arm
@@ -206,14 +202,14 @@ public sealed partial class MixerView
     {
         var stack = new StackPanel { Spacing = 2, Margin = new Thickness(CompactInset) };
         var sync = SyncOf(id);
-        var mute = Toggle("M", false, ti.IsMuted, v => { _tracks.FindById(id)?.SetMute(v); FollowStrips(); }, out sync.Mute);
-        var solo = Toggle("S", false, ti.IsSoloed, v => { _tracks.FindById(id)?.SetSolo(v); FollowStrips(); }, out sync.Solo);
+        var mute = sync.Mute = MixKey(solo: false, id);
+        var solo = sync.Solo = MixKey(solo: true, id);
         MidiLearn.Bind(mute, MidiTarget.TrackMute(id), "Mute");
         MidiLearn.Bind(solo, MidiTarget.TrackSolo(id), "Solo");
         stack.Children.Add(Wide(mute));
         stack.Children.Add(Wide(solo));
         if (_builtCueShown) stack.Children.Add(Wide(CueToggle(id, out sync.Cue)));
-        if (!isReturn) stack.Children.Add(Wide(ArmToggle(ti.IsArmed, (v, additive) => TrackArming.Set(_tracks, _engine.Recorder, id, v, additive), out sync.Arm)));
+        if (!isReturn) stack.Children.Add(Wide(ArmKey(id, ti.IsArmed, out sync.Arm)));
         if (ti.Kind == TrackKind.Group) { stack.Children.Add(Wide(LinkKey(id, out var linkSync))); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = ButtonsH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = stack };

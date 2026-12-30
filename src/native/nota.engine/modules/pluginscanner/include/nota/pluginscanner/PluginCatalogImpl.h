@@ -48,9 +48,17 @@ class NOTA_PLUGINSCANNER_API PluginCatalogImpl final : public dsp::IPluginCatalo
     int32_t failedCount() const override;
     void clearFailed() override;
 
+    struct ClapBundleUpdate {
+        std::string path;
+        std::vector<dsp::PluginDescriptor> products;
+        int64_t stamp = 0;
+    };
+
     // Coordinator operations
     std::vector<std::string> defaultScanPathsFor(const char* format) const;
     void addDescriptor(const dsp::PluginDescriptor& desc);
+    void replaceProducts(const std::string& path, const std::vector<dsp::PluginDescriptor>& products, int64_t stamp);
+    void reconcileClapProducts(const std::vector<ClapBundleUpdate>& updates);
     void removeMissingByBackends();
     std::vector<std::string> unknownCandidates(
         const std::string& formatId, const std::vector<std::string>& discovered) const;

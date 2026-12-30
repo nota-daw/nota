@@ -122,6 +122,8 @@ class Transport {
     // Reset the playhead to the loop start (called at a sample-accurate wrap).
     void wrapToLoopStart() {
         playheadSamples_ = samplesAtBeat(loopStartBeat_);
+        uiLoopWraps_.store(uiLoopWraps_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release); // counted before the playhead shows it
         publish();
     }
 
@@ -164,6 +166,12 @@ class Transport {
 
     // Atomic mirror for the UI (poll these; never touch the private fields).
     double uiPositionBeats() const { return uiBeats_.load(std::memory_order_relaxed); }
+    // How often the loop has wrapped the playhead: tells a wrap from a seek back. Read after
+    // uiPositionBeats(), it counts at least every wrap that position has been through.
+    uint32_t uiLoopWraps() const {
+        std::atomic_thread_fence(std::memory_order_acquire);
+        return uiLoopWraps_.load(std::memory_order_relaxed);
+    }
     bool uiIsPlaying() const { return uiPlaying_.load(std::memory_order_relaxed); }
     // The transport plays on past the loop end (#981): a running loop take must stop folding.
     bool uiPastLoopEnd() const { return uiPastLoopEnd_.load(std::memory_order_relaxed); }
@@ -212,6 +220,7 @@ class Transport {
     bool metronome_ = false;
 
     std::atomic<double> uiBeats_{0.0};
+    std::atomic<uint32_t> uiLoopWraps_{0};
     std::atomic<double> uiBpm_{120.0};
     std::atomic<bool> uiPlaying_{false};
     std::atomic<bool> uiPastLoopEnd_{false};

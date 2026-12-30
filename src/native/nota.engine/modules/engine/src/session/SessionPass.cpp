@@ -13,6 +13,8 @@
 #include <memory>
 #include <cstdint>
 #include <cstddef>
+#include <functional>
+#include <optional>
 
 namespace nota::detail {
 
@@ -30,7 +32,7 @@ void SessionPass::prune() {
         spans.end());
 }
 
-void SessionPass::onEvent(const LaunchEvent& e) {
+void SessionPass::onEvent(const LaunchEvent& e, int32_t keptClip) {
     switch (e.kind) {
     case LaunchEvent::Launch: {
         for (auto it = spans.rbegin(); it != spans.rend(); ++it)
@@ -45,6 +47,7 @@ void SessionPass::onEvent(const LaunchEvent& e) {
             s.start = e.beat;
             s.slotPos = e.slotPos;
             s.gain = e.gain;
+            s.kept = keptClip;
             spans.push_back(s);
         }
         break;
@@ -75,6 +78,59 @@ void SessionPass::closeAll(double beat) {
     for (auto& s : spans)
         if (s.open()) close(s, beat);
     prune();
+}
+
+void SessionPass::onReport(const LaunchEvent& e, const LiveClip& live, int32_t rows) {
+    if (e.kind != LaunchEvent::Launch || e.slot < 0 || e.clip == 0 || live(e.trackId, e.slot) == e.clip) {
+        onEvent(e);
+        return;
+    }
+    LaunchEvent at = e;
+    for (size_t k = kept.size(); k-- > 0;)
+        if (kept[k].trackId == e.trackId && kept[k].id == e.clip) {
+            if (kept[k].row >= 0) at.slot = kept[k].row;
+            onEvent(at, static_cast<int32_t>(k));
+            return;
+        }
+    for (int32_t row = 0; row < rows; ++row)
+        if (live(e.trackId, row) == e.clip) at.slot = row;
+    onEvent(at);
+}
+
+void SessionPass::settle(const LiveClip& live) {
+    for (auto& s : spans) {
+        if (!s.open() || s.kept < 0) continue;
+        const KeptClip& k = kept[static_cast<size_t>(s.kept)];
+        const auto now = live(k.trackId, k.row);
+        if (!now || *now == k.id) continue; // cleared, or its edit is not published yet
+        s.kept = -1;
+        s.slot = k.row;
+    }
+}
+
+void SessionPass::keep(KeptClip clip, double now) {
+    const auto index = static_cast<int32_t>(kept.size());
+    const size_t n = spans.size();
+    for (size_t i = 0; i < n; ++i) {
+        PlayedSpan& s = spans[i];
+        if (s.trackId != clip.trackId || s.slot != clip.row || s.kept >= 0) continue;
+        s.kept = index;
+        if (!s.open() || now - s.start <= kEps) continue; // just launched: settle() decides
+        PlayedSpan next = s;
+        next.kept = -1;
+        next.slotPos = s.slotPos + (now - s.start);
+        next.start = now;
+        close(s, now);
+        spans.push_back(next);
+    }
+    kept.push_back(std::move(clip));
+}
+
+void SessionPass::moveRows(const std::function<int32_t(int32_t)>& map) {
+    for (auto& s : spans)
+        if (s.slot >= 0) s.slot = map(s.slot);
+    for (auto& k : kept)
+        if (k.row >= 0) k.row = map(k.row);
 }
 
 std::vector<double> slotRepetitions(double L, bool loop, const PlayedSpan& span) {
@@ -223,6 +279,57 @@ int32_t sessionPassSelfTest() {
         if (!near(p.spans[0].end, 8.0) || !near(p.spans[1].start, 0.0) || !near(p.spans[1].slotPos, 6.0) ||
             !near(p.spans[1].end, 3.0))
             return 6;
+    }
+    { // a clip leaving its slot: closed spans keep it, an open one is split, rows are followed
+        SessionPass p;
+        p.onEvent({LaunchEvent::Launch, 1, 0, 0.0, 0.0, 1.0f, 1});
+        p.onEvent({LaunchEvent::Launch, 1, 1, 4.0, 0.0, 1.0f, 1});
+        p.onEvent({LaunchEvent::Launch, 1, 0, 8.0, 1.0, 1.0f, 1});
+        p.moveRows([](int32_t x) { return x + 1; });
+        p.keep({1, 7, 1, nullptr}, 10.0);
+        p.closeAll(12.0);
+        if (p.spans.size() != 4) return 30;
+        if (p.spans[0].kept != 0 || p.spans[1].kept >= 0 || p.spans[1].slot != 2) return 31;
+        if (p.spans[2].kept != 0 || !near(p.spans[2].end, 10.0)) return 32;
+        if (p.spans[3].kept >= 0 || p.spans[3].slot != 1 || !near(p.spans[3].start, 10.0) ||
+            !near(p.spans[3].slotPos, 3.0) || !near(p.spans[3].end, 12.0))
+            return 33;
+    }
+    { // a report from a block that rendered the slots before an edit goes to the clip it names
+        std::vector<std::optional<uint32_t>> row = {7u, 8u};
+        const SessionPass::LiveClip live = [&](int32_t, int32_t r) {
+            return r >= 0 && r < static_cast<int32_t>(row.size()) ? row[static_cast<size_t>(r)] : std::nullopt;
+        };
+        const auto launch = [&](SessionPass& p, int32_t slot, uint32_t clip) {
+            p.onReport({LaunchEvent::Launch, 1, slot, 4.0, 0.0, 1.0f, 1, clip}, live, 2);
+            p.settle(live);
+        };
+        SessionPass cleared; // slot 0 cleared, then its launch arrives
+        cleared.keep({1, 7, 0, nullptr}, 4.0);
+        row[0] = std::nullopt;
+        launch(cleared, 0, 7);
+        if (cleared.spans.size() != 1 || cleared.spans[0].kept != 0) return 34;
+        SessionPass replaced; // clip 9 took its place: the player goes on with it
+        replaced.keep({1, 7, 0, nullptr}, 4.0);
+        row[0] = 9u;
+        launch(replaced, 0, 7);
+        if (replaced.spans.size() != 1 || replaced.spans[0].kept >= 0 || replaced.spans[0].slot != 0) return 35;
+        SessionPass over; // the same, but it had stopped by then: what was heard is clip 7
+        over.keep({1, 7, 0, nullptr}, 4.0);
+        over.onReport({LaunchEvent::Launch, 1, 0, 4.0, 0.0, 1.0f, 1, 7}, live, 2);
+        over.onReport({LaunchEvent::Launch, 1, -1, 5.0, 0.0, 1.0f, 1}, live, 2);
+        over.settle(live);
+        if (over.spans.size() != 1 || over.spans[0].kept != 0) return 36;
+        SessionPass moved; // its row moved from 0 to 1
+        row = {8u, 7u};
+        launch(moved, 0, 7);
+        if (moved.spans.size() != 1 || moved.spans[0].kept >= 0 || moved.spans[0].slot != 1) return 37;
+        SessionPass removed; // its row was removed and another took the number
+        removed.keep({1, 7, 0, nullptr}, 4.0);
+        removed.moveRows([](int32_t x) { return x - 1; });
+        row = {8u, std::nullopt};
+        launch(removed, 0, 7);
+        if (removed.spans.size() != 1 || removed.spans[0].kept != 0) return 38;
     }
     { // unroll: a 2-beat slot with a note on 0 and 1, played from position 1 for 4 beats
         MidiClip s;

@@ -23,15 +23,6 @@ using Nota.Engine;
 
 namespace Nota.App;
 
-/// <summary>The Mixer fader's value ↔ position mapping (linear gain, 0 … <see cref="Max"/>),
-/// shared by the strip fader and the Stereo Map so a handle and its fader always agree.</summary>
-internal static class FaderScale
-{
-    public const double Max = 1.5;
-    public static double Frac(double gain) => Math.Clamp(gain / Max, 0, 1);
-    public static double Gain(double frac) => Math.Clamp(frac, 0, 1) * Max;
-}
-
 public sealed class StereoMapView : Control, IValueEntryHost
 {
     // Panel geometry (contract): header and bottom rows, the well's inset and the plot padding.
@@ -159,19 +150,23 @@ public sealed class StereoMapView : Control, IValueEntryHost
         RequestFrame();
     }
 
-    private void RequestFrame()
+    /// <summary>Goes on drawing a frame at a time while the map can be seen. The Mixer's tick calls
+    /// this, so a map that was hidden starts again.</summary>
+    public void RequestFrame()
     {
-        if (_frameRequested) return;
-        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        if (_frameRequested || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top) return;
         _frameRequested = true;
         top.RequestAnimationFrame(_ =>
         {
             _frameRequested = false;
-            if (TopLevel.GetTopLevel(this) is null) return;   // detached: the loop ends
-            if (IsEffectivelyVisible) { Pull(); InvalidateVisual(); }
+            if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is null) return;   // hidden or detached: the loop ends
+            Pull();
+            InvalidateVisual();
             RequestFrame();
         });
     }
+
+    private readonly TrackMixReading _mix = new();   // what a solo silences (specs/156)
 
     /// <summary>Re-reads tracks and measurements now (the frame loop does this every frame).</summary>
     public void Pull()
@@ -189,9 +184,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
         bool refreshLooks = _frame % 30 == 1;   // names / colours: twice a second is plenty
         _items.Clear();
         int n = _tracks.Count;
-        bool anySolo = false;
-        for (int i = 0; i < n; i++)
-            if (_tracks.TryGetSnapshot(i, out var t) && t.Kind != TrackKind.Group && t.IsSoloed) { anySolo = true; break; }
+        _mix.Refresh(_tracks);
 
         int rows = _mixer.ReadStereoMeasures(_measures);
         if (rows > _measures.Length) { _measures = new StereoMeasureReading[rows + 16]; rows = _mixer.ReadStereoMeasures(_measures); }
@@ -207,7 +200,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
             var item = new Item
             {
                 Id = t.Id, Name = look.name, Color = look.color, Pan = t.Pan, Volume = t.Volume,
-                Muted = t.IsMuted, Dimmed = anySolo && !t.IsSoloed && t.Kind != TrackKind.Return,
+                Muted = t.IsMuted, Dimmed = _mix[t.Id].HasFlag(TrackMixFlags.SoloSilenced),
             };
             if (_measureAt.TryGetValue(t.Id, out int mi)) { item.M = _measures[mi]; item.Has = true; }
             _items.Add(item);

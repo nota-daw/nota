@@ -108,7 +108,9 @@ internal sealed class LengthGateViz : Control
 
     public void Set(Note[] notes, double nowBeats, double bpm, bool bypassed)
     {
-        _notes = notes; _now = nowBeats; _bpm = bpm > 0 ? bpm : 120; _off = bypassed;
+        if (bpm <= 0) bpm = 120;
+        if ((nowBeats, bpm, bypassed) == (_now, _bpm, _off) && notes.AsSpan().SequenceEqual(_notes)) return;
+        (_notes, _now, _bpm, _off) = (notes, nowBeats, bpm, bypassed);
         InvalidateVisual();
     }
 

@@ -6,6 +6,7 @@
 // click to switch the knob mode from Nota (FR-016a) — and the overlay that marks the focused
 // device's page on its card and the controls waiting to pick up (FR-017, FR-020).
 
+using Nota.Presentation.OnScreenController;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,8 +43,14 @@ public partial class MainWindow
         };
     }
 
+    // The on-screen controller, and the notes typed on the computer keyboard (specs/151).
+    private ControllerHost? _onScreen;
+    private ControllerHost OnScreen => _onScreen ??= new(this);
+    private TypedNotePlayer TypedNotes => OnScreen.Typed;
+
     private void InitControllerUi()
     {
+        OnScreen.Init();
         if (_controllers is null) return;
         // Edited device pages (FR-018): the user's global file now, the project's copy on open.
         _devicePages = App.Services.GetRequiredService<DevicePagesStore>();
@@ -70,7 +77,7 @@ public partial class MainWindow
         _bindings.Provide<Func<int, bool>>(StepControllerDevice, () => _controllers!.StepDevice, v => _controllers!.StepDevice = v);
         _bindings.Provide<Func<(string Kind, int Track, int Scene)>>(() =>
         {
-            var sel = ((Nota.Remote.IRemoteHost)this).SessionSelection;
+            var sel = _phoneHost?.SessionSelection ?? default;
             return sel.Slot ? ("slot", sel.TrackId, sel.Scene) : sel.Row ? ("scene", 0, sel.Scene) : ("none", 0, 0);
         }, () => _controllers!.SessionSelection, v => _controllers!.SessionSelection = v);
         var pages = _devicePages;

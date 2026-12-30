@@ -7,7 +7,7 @@
 // exports — keep it to long-standing ABI).
 //
 //   engine-bench idle
-//   engine-bench <audio|inst|bend|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|cv> <tracks> <offline|rt|export> <clip.wav> [block]
+//   engine-bench <audio|inst|bend|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|prism|cv> <tracks> <offline|rt|export> <clip.wav> [block]
 //
 // idle     — engine created, nothing playing: process CPU over 5 s (% of one core).
 // audio    — <tracks> audio tracks, each a WAV clip + Reverb.
@@ -21,6 +21,7 @@
 // ceiling  — audio tracks with Nota Ceiling in True Peak mode.
 // eq       — audio tracks with Nota EQ-8 (4 active bands).
 // dyneq    — audio tracks with Nota Dynamic EQ-8 (4 active dynamic bands).
+// prism    — audio tracks with Nota Prism (active 3-band upward + downward dynamics, soft clip).
 // cv       — audio tracks as in audio, each with an LFO modulating its Reverb (Modular CV
 //            renders the graph on a 64-frame control grid).
 // offline  — 10 s rendered back-to-back in <block>-frame blocks (default 512; a bounce).
@@ -83,9 +84,9 @@ void* engineSymbol(const char* name) {
 #endif
 
 int usage() {
-    std::fprintf(stderr,
-        "usage: engine-bench idle | engine-bench <audio|inst|bend|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|cv> "
-        "<tracks> <offline|rt|export> <clip.wav> [block]\n");
+    std::fprintf(stderr, "usage: engine-bench idle | engine-bench "
+                         "<audio|inst|bend|flux|consort|pentad|keyed|rack|ceiling|eq|dyneq|prism|cv> "
+                         "<tracks> <offline|rt|export> <clip.wav> [block]\n");
     return 2;
 }
 
@@ -117,7 +118,7 @@ int main(int argc, char** argv) {
     const bool sleepWake = scenario == "consort" || scenario == "pentad";
     if ((!sleepWake && scenario != "audio" && scenario != "inst" && scenario != "flux" && scenario != "keyed" &&
             scenario != "rack" && scenario != "ceiling" && scenario != "eq" && scenario != "dyneq" &&
-            scenario != "cv" && scenario != "bend") ||
+            scenario != "prism" && scenario != "cv" && scenario != "bend") ||
         (mode != "offline" && mode != "rt" && mode != "export") || tracks <= 0)
         return usage();
 
@@ -140,7 +141,7 @@ int main(int argc, char** argv) {
     int32_t key = -1; // keyed: the first track
     for (int i = 0; i < tracks; ++i) {
         if (scenario == "audio" || scenario == "keyed" || scenario == "rack" || scenario == "ceiling" ||
-            scenario == "eq" || scenario == "dyneq" || scenario == "cv") {
+            scenario == "eq" || scenario == "dyneq" || scenario == "prism" || scenario == "cv") {
             const int32_t t = nota_engine_add_audio_track(e);
             nota_track_add_audio_clip(e, t, clip, 0.0);
             if (scenario == "rack") {
@@ -181,6 +182,17 @@ int main(int argc, char** argv) {
                     nota_device_set_param(e, t, dyn, o + 7, -6.0f);
                     nota_device_set_param(e, t, dyn, o + 8, 10.0f);
                     nota_device_set_param(e, t, dyn, o + 9, 120.0f);
+                }
+            } else if (scenario == "prism") {
+                const int32_t prism = nota_track_add_builtin_device(e, t, 21);
+                nota_device_set_param(e, t, prism, 8, 1.0f); // Soft Clip
+                for (int b = 0; b < 3; ++b) {
+                    const int o = 13 + b * 13;
+                    nota_device_set_param(e, t, prism, o + 0, 0.55f); // Above Thresh
+                    nota_device_set_param(e, t, prism, o + 1, 0.88f); // Above Ratio
+                    nota_device_set_param(e, t, prism, o + 5, 1.0f);  // Below On
+                    nota_device_set_param(e, t, prism, o + 6, 0.52f); // Below Thresh
+                    nota_device_set_param(e, t, prism, o + 7, 0.0f);  // Below Ratio (4:1 lift)
                 }
             } else {
                 const int32_t reverb = nota_track_add_builtin_device(e, t, 2); // Reverb

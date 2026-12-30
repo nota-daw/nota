@@ -427,6 +427,10 @@ bool pluginDescriptorFromXmlNode(const XmlNode& node, dsp::PluginDescriptor& out
     out.numInputChannels = parseInt32(node.attr("numInputs", "0"));
     out.numOutputChannels = parseInt32(node.attr("numOutputs", "0"));
     out.hasSharedContainer = parseInt32(node.attr("isShell", "0")) != 0;
+    out.hasAra = parseInt32(node.attr("hasARAExtension", "0")) != 0;
+    if (const auto stamp = node.attr("notaScanStamp"); !stamp.empty()) {
+        std::from_chars(stamp.data(), stamp.data() + stamp.size(), out.scanStampMs);
+    }
     out.deprecatedUid = parseHex32(node.attr("uid", "0"));
     out.uniqueId = parseHex32(node.attr("uniqueId", "0"));
 
@@ -455,6 +459,7 @@ XmlNode pluginDescriptorToXmlNode(const dsp::PluginDescriptor& desc) {
 
     node = XmlNode{};
     node.tag = "PLUGIN";
+    if (desc.scanStampMs) node.setAttr("notaScanStamp", std::to_string(desc.scanStampMs));
     node.setAttr("name", desc.name);
     if (!desc.descriptiveName.empty() && desc.descriptiveName != desc.name) {
         node.setAttr("descriptiveName", desc.descriptiveName);
@@ -472,6 +477,7 @@ XmlNode pluginDescriptorToXmlNode(const dsp::PluginDescriptor& desc) {
     node.setAttrInt("numInputs", desc.numInputChannels);
     node.setAttrInt("numOutputs", desc.numOutputChannels);
     node.setAttrBool("isShell", desc.hasSharedContainer);
+    node.setAttrBool("hasARAExtension", desc.hasAra);
     node.setAttr("uid", toHexString32(desc.deprecatedUid));
     if (!desc.identifier.empty() && desc.identifier != computePluginIdentifier(desc)) {
         node.setAttr("notaId", desc.identifier);

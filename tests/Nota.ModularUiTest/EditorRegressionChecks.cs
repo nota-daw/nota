@@ -38,7 +38,70 @@ internal static class EditorRegressionChecks
         Hints(Check, pump);
         Length(Check, pump);
         PointerGaps(Check, pump);
+        LoopMove(Check, pump);
         return ran;
+    }
+
+    // Loop brace on the ruler: dragging its middle moves the loop both ways, keeps its length
+    // and its on/off state, snaps to the grid unless Alt is held, and stops at beat 0.
+    private static void LoopMove(Action<bool, string> check, Action pump)
+    {
+        var saved = EditorGrids.Shared.Get(EditorKind.Arrangement);
+        try
+        {
+            EditorGrids.Shared.Set(EditorKind.Arrangement, saved with { Adaptive = false, FixedIndex = 3, SnapOn = true });   // 1 beat
+            using var engine = new Engine();
+            engine.Audio.Stop();
+            engine.Tracks.AddInstrument();
+            engine.Transport.SetLoop(true, 8, 12);
+            var view = new ArrangementView(engine);
+            var window = new Window { Width = 1200, Height = 500, Content = view };
+            window.Show();
+            view.Refresh();
+            view.SetPlayhead(0);
+            pump();
+            window.UpdateLayout();
+            var ruler = Prop<Control>(view, "_ruler");
+            double X(double beat) => (double)Invoke(view, "BeatToX", beat)!;
+            Point AtBeat(double beat) => ruler.TranslatePoint(new Point(X(beat), ruler.Bounds.Height / 2), window)!.Value;
+            bool LoopAt(double s, double e) => engine.Transport.LoopEnabled
+                && Math.Abs(engine.Transport.LoopStart - s) < 1e-6 && Math.Abs(engine.Transport.LoopEnd - e) < 1e-6;
+            void Reset(double s, double e)
+            {
+                engine.Transport.SetLoop(true, s, e);
+                view.SetPlayhead(0);
+                pump();
+            }
+            void DragBrace(double fromBeat, double toBeat, RawInputModifiers mods = RawInputModifiers.None)
+            {
+                window.MouseDown(AtBeat(fromBeat), MouseButton.Left, mods);
+                window.MouseMove(AtBeat(toBeat), mods | RawInputModifiers.LeftMouseButton);
+                pump();
+                window.MouseUp(AtBeat(toBeat), MouseButton.Left, mods);
+                pump();
+            }
+
+            bool fits = X(16) < ruler.Bounds.Width - 20 && X(1) > 20;
+            check(fits && LoopAt(8, 12), "loop brace fixture: the loop and its drag targets are on the ruler");
+            Reset(8, 12);
+            DragBrace(10, 7);
+            check(LoopAt(5, 9), $"a snapped brace drag to the left moves the loop left (→ {engine.Transport.LoopStart:0.###}–{engine.Transport.LoopEnd:0.###})");
+            Shot(window, "loop-move-left.png");
+            Reset(8, 12);
+            DragBrace(10.5, 14.5);
+            check(LoopAt(12, 16), $"a snapped brace drag to the right still moves the loop right (→ {engine.Transport.LoopStart:0.###}–{engine.Transport.LoopEnd:0.###})");
+            Reset(8.5, 12.5);
+            DragBrace(11, 9.75);
+            check(LoopAt(7, 11), $"a snapped brace drag from an off-grid start snaps its start to the grid (→ {engine.Transport.LoopStart:0.###}–{engine.Transport.LoopEnd:0.###})");
+            Reset(8, 12);
+            DragBrace(10.25, 8.85, RawInputModifiers.Alt);
+            check(LoopAt(6.6, 10.6), $"Alt+brace drag still moves off the grid to the left and keeps the length (→ {engine.Transport.LoopStart:0.###}–{engine.Transport.LoopEnd:0.###})");
+            Reset(3, 7);
+            DragBrace(5, 1);
+            check(LoopAt(0, 4), $"a brace drag past beat 0 stops at 0 without changing length (→ {engine.Transport.LoopStart:0.###}–{engine.Transport.LoopEnd:0.###})");
+            window.Close();
+        }
+        finally { EditorGrids.Shared.Set(EditorKind.Arrangement, saved); }
     }
 
     // ---- #1452 ----
@@ -295,7 +358,7 @@ internal static class EditorRegressionChecks
     }
 
     // Two seconds of a 220 Hz tone, 16-bit mono.
-    private static void WriteTone(string path)
+    internal static void WriteTone(string path)
     {
         const int rate = 48000, frames = rate * 2;
         using var w = new BinaryWriter(File.Create(path));

@@ -5,7 +5,7 @@
 // declares one slot per token by name and re-tints it from the active theme, and
 // NotaThemeService publishes those same brushes to XAML under their Brush.* keys
 // (NotaPalette.KeyMap). So instead of keeping two copies of a palette in step, these
-// checks keep the *wiring* honest — read as text, with no reference to Nota.App, no
+// checks keep the *wiring* honest — read as text, with no reference to Nota.App or Nota.UI, no
 // Avalonia and no UI thread:
 //
 //   1. NotaTheme.axaml holds no colour at all (no brush, colour or shadow resource);
@@ -31,9 +31,9 @@ internal static partial class DesignTokenCheck
         }
 
         var app = Path.Combine(root, "src/managed/Nota.App");
-        var theme = File.ReadAllText(Path.Combine(app, "Theme/NotaTheme.axaml"));
-        var palette = File.ReadAllText(Path.Combine(app, "Theme/NotaPalette.cs"));
-        var service = File.ReadAllText(Path.Combine(app, "Theme/NotaThemeService.cs"));
+        var theme = File.ReadAllText(Ui(app, "Theme/NotaTheme.axaml"));
+        var palette = File.ReadAllText(Ui(app, "Theme/NotaPalette.cs"));
+        var outfit = File.ReadAllText(Ui(app, "Theme/ThemeOutfit.cs"));
 
         // 1. A colour in the XAML would be a second copy that no theme switch reaches.
         var inXaml = Regex.Matches(theme, """<(?<t>SolidColorBrush|Color|BoxShadows)\s+x:Key="(?<k>[^"]+)">""")
@@ -55,7 +55,7 @@ internal static partial class DesignTokenCheck
                                    : $"references to unpublished brush keys: {string.Join(", ", referenced)}");
 
         // 3. Shadows are values built from theme colours on every switch.
-        var built = Regex.Matches(service, @"res\[""(?<k>Shadow\.\w+)""\]").Select(m => m.Groups["k"].Value).ToHashSet();
+        var built = Regex.Matches(outfit, @"res\[""(?<k>Shadow\.\w+)""\]").Select(m => m.Groups["k"].Value).ToHashSet();
         var shadowRefs = Files(app, "*.*", SearchOption.AllDirectories)
             .Where(f => (f.EndsWith(".cs") || f.EndsWith(".axaml")) && !f.Contains("/obj/") && !f.Contains("/bin/"))
             .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"(?:DynamicResource |"")(?<key>Shadow\.\w+)[}""]").Select(m => m.Groups["key"].Value))
@@ -81,8 +81,8 @@ internal static partial class DesignTokenCheck
         var root = RepoRoot();
         if (root is null) { yield return (false, "repo root located"); yield break; }
         var app = Path.Combine(root, "src/managed/Nota.App");
-        var theme = File.ReadAllText(Path.Combine(app, "Theme/NotaTheme.axaml"));
-        var geo = File.ReadAllText(Path.Combine(app, "Theme/NotaGeometry.cs"));
+        var theme = File.ReadAllText(Ui(app, "Theme/NotaTheme.axaml"));
+        var geo = File.ReadAllText(Ui(app, "Theme/NotaGeometry.cs"));
 
         // XAML side: <CornerRadius x:Key="Radius.Field">2</CornerRadius>, <sys:Double x:Key="Space.Tile">8</sys:Double>
         var xaml = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -94,8 +94,8 @@ internal static partial class DesignTokenCheck
         var cs = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (Match m in Regex.Matches(geo, @"\b(?<name>\w+)Value\s*=\s*(?<v>[0-9.]+)"))
             cs["Radius." + m.Groups["name"].Value] = double.Parse(m.Groups["v"].Value, System.Globalization.CultureInfo.InvariantCulture);
-        foreach (var step in Enum.GetValues<Nota.Application.Themes.RadiusStep>())
-            cs["Radius." + step] = Nota.Application.Themes.SkinGeometry.Design(step);
+        foreach (var step in Enum.GetValues<RadiusStep>())
+            cs["Radius." + step] = SkinGeometry.Design(step);
         foreach (var (cls, prefix) in new[] { ("NotaSize", "Control."), ("NotaSpace", "Space.") })
         {
             var body = Regex.Match(geo, $@"class {cls}\s*\{{(?<b>.*?)\n\}}", RegexOptions.Singleline).Groups["b"].Value;
@@ -182,8 +182,8 @@ internal static partial class DesignTokenCheck
         var root = RepoRoot();
         if (root is null) { yield return (false, "repo root located"); yield break; }
         var app = Path.Combine(root, "src/managed/Nota.App");
-        var theme = File.ReadAllText(Path.Combine(app, "Theme/NotaTheme.axaml"));
-        var fonts = File.ReadAllText(Path.Combine(app, "Theme/NotaFonts.cs"));
+        var theme = File.ReadAllText(Ui(app, "Theme/NotaTheme.axaml"));
+        var fonts = File.ReadAllText(Ui(app, "Theme/NotaFonts.cs"));
 
         string XamlFont(string key) => Regex.Match(theme, $"""<FontFamily x:Key="{key}">(?<v>[^<]+)</FontFamily>""").Groups["v"].Value;
         string CsFont(string name) => Regex.Match(fonts, $@"const string {name}\s*=\s*""(?<v>[^""]+)""").Groups["v"].Value;
@@ -199,7 +199,7 @@ internal static partial class DesignTokenCheck
         yield return (XamlFont("Font.Measure") == ui, $"the new look is one typeface: Font.Measure defaults to Geist ({XamlFont("Font.Measure")})");
         var monoUris = Regex.Matches(fonts, @"const string (?<n>\w+Uri)\s*=\s*""(?<v>[^""]*Mono[^""]*)""")
             .Select(m => m.Groups["n"].Value + "=" + m.Groups["v"].Value).ToArray();
-        yield return (monoUris.SequenceEqual(new[] { "MeasureMonoUri=avares://Nota.App/Assets/Fonts#Geist Mono" }),
+        yield return (monoUris.SequenceEqual(new[] { "MeasureMonoUri=avares://Nota.UI/Assets/Fonts#Geist Mono" }),
             $"Geist Mono is named once, as NotaFonts.MeasureMonoUri ({string.Join(", ", monoUris)})");
         yield return (fonts.Contains("\"+tnum\""), "tabular figures are on (NotaFonts.Tabular)");
 
@@ -276,16 +276,16 @@ internal static partial class DesignTokenCheck
             offenders.Count == 0 ? "no icon glyphs typed as text (Glyph draws them)"
                                  : $"icon glyphs typed as text: {string.Join(", ", offenders.Take(10))}");
 
-        var knob = File.ReadAllText(Path.Combine(app, "Controls/Knob.cs"));
+        var knob = File.ReadAllText(Ui(app, "Controls/Knob.cs"));
         yield return (knob.Contains("SizeSecondary = NotaSize.KnobSecondary") && knob.Contains("SizeInline = NotaSize.KnobInline")
                       && knob.Contains("WidthProperty.OverrideMetadata<Knob>"),
             "Knob is coerced onto its sizes (34 / 36 / 44 device, 24 inline, 28 flat)");
-        var sw = File.ReadAllText(Path.Combine(app, "Controls/SwitchTrack.cs"));
+        var sw = File.ReadAllText(Ui(app, "Controls/SwitchTrack.cs"));
         yield return (Regex.IsMatch(sw, @"W = 18, H = 10, KnobD = 7, Inset = 1\.5\b"), "SwitchTrack is 18×10 with a 7px knob inset 1.5");
-        var sl = File.ReadAllText(Path.Combine(app, "Controls/SliderTrack.cs"));
+        var sl = File.ReadAllText(Ui(app, "Controls/SliderTrack.cs"));
         yield return (Regex.IsMatch(sl, @"LineW = 3, Height0 = 16, DeviceH = 9\b") && sl.Contains("NotaDepth.Groove"), "SliderTrack is a 9px value bar in a groove with a 3px line (16 in the shell)");
 
-        var theme = File.ReadAllText(Path.Combine(app, "Theme/NotaTheme.axaml"));
+        var theme = File.ReadAllText(Ui(app, "Theme/NotaTheme.axaml"));
         var sbTheme = Regex.Match(theme, """<ControlTheme x:Key="\{x:Type ScrollBar\}" TargetType="ScrollBar">(?<body>.*?)</ControlTheme>""", RegexOptions.Singleline);
         var sbBody = sbTheme.Groups["body"].Value;
         yield return (sbTheme.Success
@@ -307,7 +307,7 @@ internal static partial class DesignTokenCheck
         if (root is null) { yield return (false, "repo root located"); yield break; }
         var app = Path.Combine(root, "src/managed/Nota.App");
 
-        var num = File.ReadAllText(Path.Combine(app, "Theme/NotaNum.cs"));
+        var num = File.ReadAllText(Ui(app, "Theme/NotaNum.cs"));
         var boot = File.ReadAllText(Path.Combine(app, "App.axaml.cs"));
         yield return (num.Contains("NegativeSign = Minus") && num.Contains("Minus = \"\\u2212\"") && boot.Contains("NotaNum.Install()"),
             "the app installs the display culture (point, U+2212 minus)");
@@ -392,7 +392,7 @@ internal static partial class DesignTokenCheck
         yield return (ballistics.Length == 0,
             ballistics.Length == 0 ? "meters and spectra have no release ballistics" : $"meter/spectrum ballistics in: {string.Join(", ", ballistics)}");
 
-        var meter = File.ReadAllText(Path.Combine(app, "Controls/MeterBar.cs"));
+        var meter = File.ReadAllText(Ui(app, "Controls/MeterBar.cs"));
         yield return (Regex.IsMatch(meter, @"ChannelW = 3, Step = 1\.5") && Regex.IsMatch(meter, @"CautionDb = -6, AlertDb = 0;"),
             "level meter channels are 3px, 1.5 apart, amber from −6 dBFS, red from 0 dBFS");
 
@@ -434,7 +434,8 @@ internal static partial class DesignTokenCheck
         foreach (var f in Files(app, "*.*", SearchOption.AllDirectories)
                      .Where(f => (f.EndsWith(".cs") || f.EndsWith(".axaml")) && !f.Contains("/obj/") && !f.Contains("/bin/")
                               && !f.EndsWith("Theme/NotaPalette.cs") && !f.EndsWith("Theme/NotaTheme.axaml")
-                              && !f.EndsWith("Theme/NotaColourTheme.cs")))   // the theme loader parses colour values by definition
+                              && !f.EndsWith("Theme/NotaColourTheme.cs")
+                              && !f.Contains("/Nota.UI.Core/")))   // the file format, no Avalonia: it writes and reads colours as text   // the theme loader parses colour values by definition
         {
             var rel = Rel(app, f);
             int n = 0;
@@ -492,7 +493,7 @@ internal static partial class DesignTokenCheck
         var root = RepoRoot();
         if (root is null) { yield return (false, "repo root located"); yield break; }
         var app = Path.Combine(root, "src/managed/Nota.App");
-        var theme = File.ReadAllText(Path.Combine(app, "Theme/NotaTheme.axaml"));
+        var theme = File.ReadAllText(Ui(app, "Theme/NotaTheme.axaml"));
         var inv = System.Globalization.CultureInfo.InvariantCulture;
 
         // Radius (spec 038): 0 docked · 2 fine parts · 3 switch · 4 value bar · 5 cell · 6 field ·
@@ -507,8 +508,8 @@ internal static partial class DesignTokenCheck
         // than 2px; the device-card depth (groove, section, switch, lifted part) is a 1–2px
         // shadow and every other shadow is a bevel or an edge. They are built from the theme
         // in NotaThemeService, one res["Shadow.*"] = … statement each.
-        var service = File.ReadAllText(Path.Combine(app, "Theme/NotaThemeService.cs"));
-        var blurred = Regex.Matches(service, @"res\[""(?<k>Shadow\.\w+)""\]\s*=(?<v>[^;]+);")
+        var outfit = File.ReadAllText(Ui(app, "Theme/ThemeOutfit.cs"));
+        var blurred = Regex.Matches(outfit, @"res\[""(?<k>Shadow\.\w+)""\]\s*=(?<v>[^;]+);")
             .Where(m => Regex.Matches(m.Groups["v"].Value, @"Blur = (?<b>[0-9]+)").Any(b => int.Parse(b.Groups["b"].Value) > 2)
                         && m.Groups["k"].Value is not ("Shadow.Popover" or "Shadow.Modal"))
             .Select(m => m.Groups["k"].Value).ToList();
@@ -529,7 +530,7 @@ internal static partial class DesignTokenCheck
         yield return (tracked == 0, tracked == 0 ? "no tracked (letter-spaced) text class in the theme" : $"{tracked} text style(s) still set LetterSpacing");
         // …nor do views: a positive LetterSpacing anywhere in the app is tracking by the back door.
         // The one exception is data, not a label: the Remote pairing code, spaced to be read aloud.
-        var viewTracking = Directory.EnumerateFiles(app, "*.*", SearchOption.AllDirectories)
+        var viewTracking = Files(app, "*.*", SearchOption.AllDirectories).Select(Path.GetFullPath)
             .Where(f => (f.EndsWith(".cs") || f.EndsWith(".axaml")) && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
                         && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
             .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"LetterSpacing\s*=\s*""?(?<v>[0-9.]+)")
@@ -538,32 +539,32 @@ internal static partial class DesignTokenCheck
             .Where(r => r.Replace('\\', '/') != "Remote/ConnectPhoneView.cs").Distinct().ToArray();
         yield return (viewTracking.Length == 0,
             viewTracking.Length == 0 ? "no view sets a positive LetterSpacing" : $"positive LetterSpacing in: {string.Join(", ", viewTracking)}");
-        var fonts = File.ReadAllText(Path.Combine(app, "Theme/NotaFonts.cs"));
+        var fonts = File.ReadAllText(Ui(app, "Theme/NotaFonts.cs"));
         var trackConsts = Regex.Matches(fonts, @"(?<n>\w+Tracking)\s*=\s*(?<v>[0-9.]+)").Where(m => double.Parse(m.Groups["v"].Value, inv) != 0).Select(m => m.Groups["n"].Value).ToArray();
         yield return (trackConsts.Length == 0, trackConsts.Length == 0 ? "NotaType tracking constants are 0" : $"tracking left in NotaType: {string.Join(", ", trackConsts)}");
-        var shouters = new[] { "DeviceCardKit.cs", "Controls/NotaGraph.cs", "ClipEditorKit.cs", "DeviceChainView.Shell.cs", "../Nota.Application/Palette/PaletteSearch.cs" }
+        var shouters = new[] { "DeviceCardKit.cs", "../Nota.UI/Controls/NotaGraph.cs", "ClipEditorKit.cs", "DeviceChainView.Shell.cs", "../Nota.Application/Palette/PaletteSearch.cs" }
             .Where(f => File.ReadAllText(Path.Combine(app, f)).Contains("ToUpperInvariant()")).ToArray();
         yield return (shouters.Length == 0,
             shouters.Length == 0 ? "the shared label builders do not upper-case (NotaText.Label)" : $"upper-casing label builders: {string.Join(", ", shouters)}");
 
         // Orange's third job: values inside a device are orange lines (knob arcs, value-bar
         // lines); a graph curve stays Viz ink, and a flat knob outside a device is grey at rest.
-        var knob = File.ReadAllText(Path.Combine(app, "Controls/Knob.cs"));
-        var graph = File.ReadAllText(Path.Combine(app, "Controls/NotaGraph.cs"));
-        var slider = File.ReadAllText(Path.Combine(app, "Controls/SliderTrack.cs"));
+        var knob = File.ReadAllText(Ui(app, "Controls/Knob.cs"));
+        var graph = File.ReadAllText(Ui(app, "Controls/NotaGraph.cs"));
+        var slider = File.ReadAllText(Ui(app, "Controls/SliderTrack.cs"));
         yield return (knob.Contains("DeviceArc = NotaPalette.Accent") && knob.Contains("GreyArc = NotaPalette.TextTertiary")
                       && graph.Contains("PrimaryPen = new Pen(NotaPalette.VizInk") && slider.Contains("Line = NotaPalette.Accent"),
             "device knob arcs and value-bar lines are orange; graph curves are Viz ink; flat knobs are grey at rest");
 
         // The docked shell: a 44px toolbar whose transport keys sit in a 32px well (28px icon
         // buttons in 2px of well), panels on a 1px seam.
-        var geo = File.ReadAllText(Path.Combine(app, "Theme/NotaGeometry.cs"));
+        var geo = File.ReadAllText(Ui(app, "Theme/NotaGeometry.cs"));
         yield return (Regex.IsMatch(geo, @"TransportBar = 44;") && Regex.IsMatch(geo, @"Console = 32;") && Regex.IsMatch(geo, @"Gutter = 1;"),
             "toolbar 44 · transport well 32 · panels meet on a 1px seam");
 
         // No value of the earlier Ember palette is in a Studio theme (the Ember themes are
         // Ember by definition — spec 011 FR-016).
-        var studio = string.Join("\n", Directory.EnumerateFiles(Path.Combine(app, "Theme/Themes"), "studio-*.json").Select(File.ReadAllText));
+        var studio = string.Join("\n", Directory.EnumerateFiles(Ui(app, "Theme/Themes"), "studio-*.json").Select(File.ReadAllText));
         var left = EmberHexes.Where(h => studio.Contains(h, StringComparison.OrdinalIgnoreCase)).ToArray();
         yield return (studio.Length > 0 && left.Length == 0,
             left.Length == 0 ? "no Ember palette value in the Studio themes" : $"Ember values in Studio themes: {string.Join(", ", left)}");
@@ -697,7 +698,7 @@ internal static partial class DesignTokenCheck
     private static string RelManaged(string root, string file) => Norm(Path.GetRelativePath(Path.Combine(root, "src/managed"), file));
 
     private static IEnumerable<string> SourceFiles(string dir, params string[] exts) =>
-        Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+        WithLibrary(dir).SelectMany(d => Directory.EnumerateFiles(d, "*.*", SearchOption.AllDirectories))
             .Where(f => exts.Any(e => f.EndsWith(e)) && !Norm(f).Contains("/obj/") && !Norm(f).Contains("/bin/"))
             .OrderBy(f => f, StringComparer.Ordinal);
 
@@ -769,9 +770,23 @@ internal static partial class DesignTokenCheck
     // The rules match paths written with '/' ("/obj/", "Theme/NotaPalette.cs"); Windows
     // hands back '\', so every path is normalised on the way in.
     private static IEnumerable<string> Files(string dir, string pattern, SearchOption option = SearchOption.TopDirectoryOnly)
-        => Directory.EnumerateFiles(dir, pattern, option).Select(f => f.Replace('\\', '/'));
+        => (option == SearchOption.AllDirectories ? WithLibrary(dir) : [dir])
+            .SelectMany(d => Directory.EnumerateFiles(d, pattern, option)).Select(f => f.Replace('\\', '/'));
 
-    private static string Rel(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
+    // The app's shared look is in Nota.UI (specs/157), so a rule for the app's sources holds there too.
+    private static string[] WithLibrary(string dir) => Path.GetFileName(dir) switch
+    {
+        "Nota.App" => [dir, Ui(dir, ""), Path.Combine(Path.GetDirectoryName(dir)!, "Nota.UI.Core")],
+        "Theme" => [dir, Ui(Path.GetDirectoryName(dir)!, "Theme")],
+        _ => [dir],
+    };
+
+    /// <summary>A path in Nota.UI, beside the app's own folder.</summary>
+    private static string Ui(string app, string path) =>
+        Path.TrimEndingDirectorySeparator(Path.Combine(Path.GetDirectoryName(app)!, "Nota.UI", path));
+
+    private static string Rel(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/')
+        .Replace("../Nota.UI/", "");   // Theme/NotaPalette.cs, wherever it lives
 
     /// <summary>Walk up from the test binary until the solution file appears.</summary>
     private static string? RepoRoot()

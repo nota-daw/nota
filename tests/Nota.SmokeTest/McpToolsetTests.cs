@@ -7,6 +7,7 @@ using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Nota.Application.Assistant;
+using Nota.Application.Tools;
 using Nota.Mcp;
 
 namespace Nota.SmokeTest;
@@ -26,9 +27,10 @@ internal static class McpToolsetTests
             Task.FromResult("true");
     }
 
-    // The full tool list as clients receive it: 175,142 bytes after specs/143 part A, plus 2 % (research R9).
+    // The full tool list as clients receive it: 175,142 bytes after specs/143 part A, plus 2 % (research R9),
+    // and 1,276 for generate_audio (specs/152).
     // Raise it only on purpose: every byte is context each client pays for on every connect.
-    internal const int ToolListBudgetBytes = 178_645;
+    internal const int ToolListBudgetBytes = 179_921;
 
     public static IEnumerable<(bool, string)> Run()
     {

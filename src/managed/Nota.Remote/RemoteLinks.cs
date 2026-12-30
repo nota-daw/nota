@@ -13,11 +13,6 @@ using System.Runtime.InteropServices;
 
 namespace Nota.Remote;
 
-/// <summary>One address a phone could open. <paramref name="Name"/> says what it is ("USB",
-/// "Wi-Fi") for the popup's rows; <paramref name="Interface"/> is the system's name for its
-/// network interface (en0, eth0, "Wi-Fi"), which a chosen address is remembered by (#85).</summary>
-public readonly record struct RemoteLink(string Address, bool Usb, string Name, string Interface);
-
 public static class RemoteLinks
 {
     /// <summary>Every usable address, USB first (it is the better link when it exists), then

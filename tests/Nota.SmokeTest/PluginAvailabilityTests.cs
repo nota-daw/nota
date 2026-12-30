@@ -20,9 +20,10 @@ internal static class PluginAvailabilityTests
             "Ambiguous | VST2 | fx | Vendor",
             "Unknown | VST3 | fx | ?",
             "Unknown | VST2 | fx | ?",
-            "Synth | VST2 | inst | Another vendor")
+            "Synth | VST2 | inst | Another vendor",
+            "Piano | CLAP | inst | Vendor")
         {
-            Formats = [new("VST2", "VST2", true), new("VST3", "VST3", true)],
+            Formats = [new("VST2", "VST2", true), new("AudioUnit", "Audio Unit", false), new("VST3", "VST3", true), new("CLAP", "CLAP", true)],
         };
         var work = Directory.CreateTempSubdirectory("nota-plugin-availability-");
         try
@@ -34,6 +35,10 @@ internal static class PluginAvailabilityTests
             var browser = new BrowserViewModel(catalog, new EmptyPresetLibrary(), new FactoryPresetCatalog(), settings, plugins: plugins);
             string vst3 = catalog.Id(0)!;
             string vst2 = catalog.Id(1)!;
+
+            var defaultOrder = plugins.FormatPriority().Select(f => f.Id).ToArray();
+            yield return (defaultOrder.SequenceEqual(["VST3", "CLAP", "VST2", "AudioUnit"]),
+                $"plugin availability: default priority places CLAP above VST2 and AU ({string.Join(" > ", defaultOrder)})");
 
             var initial = plugins.ReviewDuplicates();
             yield return (plugins.Entries().Count() == catalog.Count && initial.Count == 1
@@ -50,7 +55,7 @@ internal static class PluginAvailabilityTests
 
             plugins.SetEnabled(vst3, true);
             plugins.SetEnabled(catalog.Id(4)!, false);
-            plugins.MoveFormat(1, 0);
+            plugins.MoveFormat(2, 0);
             var revised = plugins.ReviewDuplicates();
             yield return (browser.InstrumentTree.Any(e => e.PluginId == vst3) && revised.Count == 1
                 && revised[0].Disabled.Id == vst3 && revised[0].Preferred.Id == vst2 && plugins.IsEnabled(vst3),
@@ -65,6 +70,15 @@ internal static class PluginAvailabilityTests
             yield return (!restarted.IsEnabled(vst3) && restarted.IsEnabled(vst2)
                 && restarted.FormatPriority()[0].Id == "VST2" && !browser.InstrumentTree.Any(e => e.PluginId == vst3),
                 "plugin availability: disabled IDs and format priority survive rescanning and settings reload");
+
+            string clap = catalog.Id(9)!;
+            bool visible = browser.InstrumentTree.Any(e => e.PluginId == clap);
+            plugins.MoveFormat(2, 0);
+            plugins.SetEnabled(clap, false);
+            var reloaded = new PluginAvailability(catalog, new SettingsService(path));
+            yield return (visible && !browser.InstrumentTree.Any(e => e.PluginId == clap)
+                && !reloaded.IsEnabled(clap) && reloaded.FormatPriority()[0].Id == "CLAP",
+                "plugin availability: CLAP follows the same visibility and priority settings");
         }
         finally { work.Delete(recursive: true); }
     }

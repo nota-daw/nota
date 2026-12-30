@@ -7,6 +7,8 @@
 #include "nota/devices/racks/MidiRack.h"
 #include "RackRender.h"
 #include "common/DeviceMath.h"
+#include "nota/dsp/rt/AutomationRender.h"
+#include "nota/dsp/rt/AutomationTypes.h"
 
 #include <algorithm>
 #include <atomic>
@@ -17,6 +19,7 @@
 #include <cstring>
 #include <string>
 #include <memory>
+#include <vector>
 
 namespace nota::devices {
 
@@ -48,9 +51,10 @@ const char* MidiRack::paramName(int32_t index) const {
 }
 
 std::shared_ptr<MidiDevice> MidiRack::clone() const {
+    std::vector<uint8_t> blob;
+    if (!tryGetState(blob)) return nullptr;
     auto r = std::make_shared<MidiRack>();
     r->setRates(sampleRate_, maxBlock_);
-    const auto blob = serialize();
     r->deserialize(blob.data(), static_cast<int32_t>(blob.size()));
     r->setBypassed(bypassed());
     return r;

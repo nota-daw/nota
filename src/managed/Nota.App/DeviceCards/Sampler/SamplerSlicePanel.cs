@@ -149,7 +149,8 @@ internal sealed class SamplerSlicePanel : Grid
 
         _bpm = new DragNumber(120, 20, 400, 0.5, "0.0", fontSize: NotaType.KnobValue) { Width = 34, VerticalAlignment = VerticalAlignment.Center };
         _bpm.GestureBegin += () => _bpmDragging = true;
-        _bpm.GestureEnd += () => { _bpmDragging = false; SetBpm(_bpm.Value); };
+        _bpm.GestureEnd += () => _bpmDragging = false;
+        _bpm.GestureEnd += ValueGrab.Kept(() => SetBpm(_bpm.Value));
         _bpmUnknown = new TextBlock
         {
             Text = "—", FontSize = NotaType.KnobValue, FontFamily = NotaFonts.ValuesFamily, Foreground = TextTertiary,
@@ -230,11 +231,8 @@ internal sealed class SamplerSlicePanel : Grid
             Width = 42, VerticalAlignment = VerticalAlignment.Center,
         };
         _formant.GestureBegin += () => _formantDragging = true;
-        _formant.GestureEnd += () =>
-        {
-            _formantDragging = false;
-            Apply(_program with { FormantShift = (float)Math.Clamp(_formant.Value, -12, 12) });
-        };
+        _formant.GestureEnd += () => _formantDragging = false;
+        _formant.GestureEnd += ValueGrab.Kept(() => Apply(_program with { FormantShift = (float)Math.Clamp(_formant.Value, -12, 12) }));
         _formantBox = new Border
         {
             Height = 17, CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1),
@@ -325,7 +323,7 @@ internal sealed class SamplerSlicePanel : Grid
             Format = FormatFade,
         };
         _fadeInKnob.ValueChanged += v => _fadeInVal.Text = FormatFade(v);
-        _fadeInKnob.GestureEnd += () => Apply(_program with { FadeInSec = (float)(Math.Clamp(_fadeInKnob.Value, 0, 1) * 0.5) });
+        _fadeInKnob.GestureEnd += ValueGrab.Kept(() => Apply(_program with { FadeInSec = (float)(Math.Clamp(_fadeInKnob.Value, 0, 1) * 0.5) }));
         var fadeInCell = KnobCell(Loc.T("device.sampler.fade_in"), _fadeInKnob, _fadeInVal, 38);
         fadeInCell.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(fadeInCell, Loc.T("device.sampler.fade_in_tip"));
@@ -337,7 +335,7 @@ internal sealed class SamplerSlicePanel : Grid
             Format = FormatFade,
         };
         _fadeOutKnob.ValueChanged += v => _fadeOutVal.Text = FormatFade(v);
-        _fadeOutKnob.GestureEnd += () => Apply(_program with { FadeOutSec = (float)(Math.Clamp(_fadeOutKnob.Value, 0, 1) * 0.5) });
+        _fadeOutKnob.GestureEnd += ValueGrab.Kept(() => Apply(_program with { FadeOutSec = (float)(Math.Clamp(_fadeOutKnob.Value, 0, 1) * 0.5) }));
         var fadeOutCell = KnobCell(Loc.T("device.sampler.fade_out"), _fadeOutKnob, _fadeOutVal, 38);
         fadeOutCell.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(fadeOutCell, Loc.T("device.sampler.fade_out_tip"));
@@ -656,7 +654,7 @@ internal sealed class SamplerSlicePanel : Grid
         };
         k.Format = fmt;
         k.ValueChanged += v => { commit(v); value.Text = fmt(v); };
-        if (release is not null) k.GestureEnd += release;
+        if (release is not null) k.GestureEnd += ValueGrab.Kept(release, () => { _cutDirty = false; ShowProgram(); });   // the cuts as they are
         knob = k;
         var cell = KnobCell(label, k, value, 40, emphasised: true);
         cell.VerticalAlignment = VerticalAlignment.Center;

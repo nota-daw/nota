@@ -63,7 +63,7 @@ tests/
   Nota.ModularUiTest/       retained Avalonia integration checks
 ~~~
 
-**Structure decision.** Keep the existing production assemblies. Organize changed files by feature. Avoid moving an untouched tree or renaming public types to satisfy a directory convention. A feature has one owner for a decision, even when multiple views consume it. Pure views can remain views.
+**Structure decision.** Keep the existing production assemblies. One exception: shared controls and the theme move to `Nota.UI` and `Nota.UI.Core` ([spec 157](../157-nota-ui/spec.md)), one group per pull request, beside this work. Organize changed files by feature. Avoid moving an untouched tree or renaming public types to satisfy a directory convention. A feature has one owner for a decision, even when multiple views consume it. Pure views can remain views.
 
 ## Dependency and lifetime design
 

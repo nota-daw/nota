@@ -226,6 +226,11 @@ uint8_t ExternalMidi::master() const {
     return channel_ == kKeepChannels ? 0 : static_cast<uint8_t>(channel_ - 1);
 }
 
+int32_t ExternalMidi::controllerChannel(int32_t channel) const {
+    if (channel >= 1 && channel <= 16) return channel; // an addressed or articulation channel
+    return channel_ == kKeepChannels ? 1 : channel_;   // master(): MPE's master is channel 1
+}
+
 uint8_t ExternalMidi::chanFor(int32_t pitch) const {
     if (channel_ != kKeepChannels || eventChannel != 0) return master();
     const uint8_t c = pitch >= 0 && pitch < 128 ? mpeChan_[static_cast<size_t>(pitch)] : 0;
