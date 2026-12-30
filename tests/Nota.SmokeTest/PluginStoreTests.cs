@@ -313,6 +313,21 @@ internal static class PluginStoreTests
                       && !Directory.Exists(Path.Combine(root, ".replaced-moved")),
             "…and goes through once nothing is in the way");
 
+        // Nota quit in the middle of a change of format: before the new copy was recorded, then after.
+        string aside = Path.Combine(root, ".replaced-moved"), clap = Path.Combine(root, "CLAP", "moved"), lv2 = Path.Combine(root, "LV2", "moved");
+        Directory.Move(clap, aside);
+        Directory.CreateDirectory(lv2);
+        File.WriteAllText(Path.Combine(lv2, "new.txt"), "placed, not recorded");
+        var restarted = new PluginStore(root, index, [plat]);
+        yield return (restarted.Installed.Any(i => i.Id == "moved" && i.Format == "CLAP") && File.Exists(At("CLAP", "moved", "Multi.clap"))
+                      && !Directory.Exists(lv2) && !Directory.Exists(aside),
+            "a change of format cut short by quitting is undone at the next start");
+        Directory.CreateDirectory(aside);
+        File.WriteAllText(Path.Combine(aside, "old.txt"), "the replaced copy");
+        restarted = new PluginStore(root, index, [plat]);
+        yield return (restarted.Installed.Any(i => i.Id == "moved" && i.Format == "CLAP") && File.Exists(At("CLAP", "moved", "Multi.clap")) && !Directory.Exists(aside),
+            "…and one that was recorded only loses its replaced copy");
+
         foreach (var i in store.Installed) store.Uninstall(i.Id);
         yield return (store.Installed.Count == 0 && PluginStoreFormats.All.All(f => !Directory.EnumerateFileSystemEntries(Path.Combine(root, f)).Any()),
             "uninstall empties every format's folder, the old record's included");

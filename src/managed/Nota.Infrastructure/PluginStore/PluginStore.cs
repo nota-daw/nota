@@ -12,7 +12,8 @@
 //   installed.json            what was installed from where
 // An install unpacks into a temp dir, copies the bundles into <format>/.staging-<id>, then
 // swaps that folder in — a failed install never leaves a half-copied plugin behind. An update that
-// changes the format first moves the old copy to .replaced-<id>, and back if the install fails.
+// changes the format moves the old copy to .replaced-<id> once the new one is staged, and back if the
+// swap fails; a swap cut short by quitting is undone at the next start.
 // NOTA_PLUGIN_REGISTRY overrides the index URL (or points at a local index.json).
 
 using System.Text.Json;
@@ -112,8 +113,17 @@ public sealed class PluginStore : IPluginStore
                 lock (_files)
                 {
                     var before = Installed.FirstOrDefault(i => i.Id == plugin.Id);
-                    if (before is null || before.Format == plugin.Format) PlaceAndRecord(plugin, asset, bundleRoot, ct);
-                    else ReplaceFormat(before.Format, plugin, asset, bundleRoot, ct);
+                    var staged = Stage(plugin, asset, bundleRoot, ct);
+                    try
+                    {
+                        if (before is null || before.Format == plugin.Format) PlaceAndRecord(plugin, asset, staged);
+                        else ReplaceFormat(before.Format, plugin, asset, staged);
+                    }
+                    catch
+                    {
+                        try { DeleteFiles(StagingDir(plugin)); } catch (PluginStoreException) { /* best-effort */ }
+                        throw;
+                    }
                 }
             }, ct).ConfigureAwait(false);
         }
@@ -123,9 +133,11 @@ public sealed class PluginStore : IPluginStore
         }
     }
 
-    private void PlaceAndRecord(StorePlugin plugin, StoreAsset asset, string bundleRoot, CancellationToken ct)
+    private void PlaceAndRecord(StorePlugin plugin, StoreAsset asset, List<string> bundles)
     {
-        var bundles = Place(plugin, asset, bundleRoot, ct);
+        var final = PluginDir(plugin.Format, plugin.Id);
+        if (Directory.Exists(final)) Directory.Delete(final, recursive: true);
+        Directory.Move(StagingDir(plugin), final);
         var record = new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow) { Format = plugin.Format };
         lock (_gate) SaveInstalled([.. _installed.Where(i => i.Id != plugin.Id), record]);
     }
@@ -133,21 +145,44 @@ public sealed class PluginStore : IPluginStore
     // The registry moved the plugin to another format. The old copy steps aside in one move, which
     // Windows refuses while a project has it loaded: nothing has changed then. Whatever fails after
     // that puts it back, so there is always one copy, the one installed.json names.
-    private void ReplaceFormat(string oldFormat, StorePlugin plugin, StoreAsset asset, string bundleRoot, CancellationToken ct)
+    private void ReplaceFormat(string oldFormat, StorePlugin plugin, StoreAsset asset, List<string> bundles)
     {
         var old = PluginDir(oldFormat, plugin.Id);
         var placed = PluginDir(plugin.Format, plugin.Id);
-        var aside = Path.Combine(_root, ".replaced-" + plugin.Id);   // outside every format's folder: never scanned
+        var aside = AsideDir(plugin.Id);
         DeleteFiles(aside);
         ChangeFiles(() => { if (Directory.Exists(old)) Directory.Move(old, aside); });
-        try { PlaceAndRecord(plugin, asset, bundleRoot, ct); }
+        try { PlaceAndRecord(plugin, asset, bundles); }
         catch
         {
             try { DeleteFiles(placed); } catch (PluginStoreException) { /* best-effort; the old copy still goes back */ }
             if (Directory.Exists(aside)) Directory.Move(aside, old);
             throw;
         }
-        try { DeleteFiles(aside); } catch (PluginStoreException) { /* the next change of format clears it */ }
+        try { DeleteFiles(aside); } catch (PluginStoreException) { /* the next start clears it */ }
+    }
+
+    // Outside every format's folder, so it is never scanned.
+    private string AsideDir(string id) => Path.Combine(_root, ".replaced-" + id);
+
+    // Nota quit inside ReplaceFormat. The record is written last, so it tells how far that got: its folder
+    // is missing when the swap didn't finish (the old copy goes back, an unrecorded new one goes), and
+    // there when only the old copy was left to delete.
+    private void RecoverSwap(InstalledStorePlugin plugin)
+    {
+        if (!RegistryClient.IsValidId(plugin.Id) || !Directory.Exists(AsideDir(plugin.Id))) return;
+        try
+        {
+            var recorded = PluginDir(plugin.Format, plugin.Id);
+            if (Directory.Exists(recorded)) { DeleteFiles(AsideDir(plugin.Id)); return; }
+            ChangeFiles(() =>
+            {
+                Directory.CreateDirectory(FormatDir(plugin.Format));
+                Directory.Move(AsideDir(plugin.Id), recorded);
+            });
+            foreach (var other in PluginStoreFormats.All.Where(f => f != plugin.Format)) DeleteFiles(PluginDir(other, plugin.Id));
+        }
+        catch (PluginStoreException) { /* in use: the next start tries again */ }
     }
 
     public void Uninstall(string id)
@@ -203,13 +238,15 @@ public sealed class PluginStore : IPluginStore
         return innerRoot;
     }
 
-    // Copies the manifest's bundles into <format>/.staging-<id>, then swaps it in as <format>/<id>.
-    private List<string> Place(StorePlugin plugin, StoreAsset asset, string bundleRoot, CancellationToken ct)
+    private string StagingDir(StorePlugin plugin) => Path.Combine(FormatDir(plugin.Format), ".staging-" + plugin.Id);
+
+    // Copies the manifest's bundles into <format>/.staging-<id>, ready to be moved to <format>/<id>.
+    private List<string> Stage(StorePlugin plugin, StoreAsset asset, string bundleRoot, CancellationToken ct)
     {
-        var final = PluginDir(plugin.Format, plugin.Id);
+        _ = PluginDir(plugin.Format, plugin.Id);   // refuses a bad id or format before anything is written
         if (asset.Bundles.FirstOrDefault(b => !PluginStoreFormats.IsBundle(plugin.Format, b)) is { } other)
             throw new PluginStoreException($"{other} is not a {plugin.Format} plugin.");
-        var staging = Path.Combine(FormatDir(plugin.Format), ".staging-" + plugin.Id);
+        var staging = StagingDir(plugin);
         if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
         Directory.CreateDirectory(staging);
         try
@@ -225,8 +262,6 @@ public sealed class PluginStore : IPluginStore
                 ArchiveUnpacker.CopyBundle(src, Path.Combine(staging, name), ct);
                 placed.Add(name);
             }
-            if (Directory.Exists(final)) Directory.Delete(final, recursive: true);
-            Directory.Move(staging, final);
             return placed;
         }
         catch
@@ -246,8 +281,10 @@ public sealed class PluginStore : IPluginStore
         {
             if (!File.Exists(InstalledPath)) return [];
             var list = JsonSerializer.Deserialize<InstalledFile>(File.ReadAllText(InstalledPath), Json)?.Plugins ?? [];
+            var known = list.Where(i => PluginStoreFormats.All.Contains(i.Format)).ToList();
+            known.ForEach(RecoverSwap);
             // Drop entries whose files were deleted by hand.
-            return list.Where(i => PluginStoreFormats.All.Contains(i.Format) && Directory.Exists(Path.Combine(_root, i.Format, i.Id))).ToList();
+            return known.Where(i => Directory.Exists(Path.Combine(_root, i.Format, i.Id))).ToList();
         }
         catch (Exception e) when (e is JsonException or IOException)
         {

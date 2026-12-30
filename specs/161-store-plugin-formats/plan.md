@@ -24,9 +24,10 @@ folders already exist (`PluginStoreScanPaths`). The pane gets the agreed filter 
    and by the assistant's catalog ids: same format, then identifier for CLAP and LV2, name for
    VST2 and VST3.
 3. **Folders.** Install, update and removal use the installed copy's format. When a plug-in
-   changes format, the old folder is moved aside first (Windows refuses that while the plug-in is
-   loaded, and nothing has changed then), and moved back if the install fails. It is deleted
-   once the new copy is in place and recorded.
+   changes format, the new copy is staged first. Then the old folder is moved aside (Windows
+   refuses that while the plug-in is loaded, and nothing has changed then), and moved back if the
+   swap fails. It is deleted once the new copy is in place and recorded. A swap cut short by
+   quitting is undone at the next start.
 4. **Bundle suffix is checked** before anything is copied: `.vst3`, `.clap`, `.lv2`, and
    `.vst` / `.dll` / `.so` for VST2.
 5. **Rescan by format.** Only the folders of the affected formats are scanned, one after another.
