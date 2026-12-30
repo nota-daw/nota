@@ -48,6 +48,13 @@ internal static class AutomationLaneChecks
             engine.History.Clear();
         }
 
+        // Alt bends a segment. With Shift too, a press selects a time range, so no bend is offered.
+        Reset();
+        mouse.Over(P(6, 0), RawInputModifiers.Alt);
+        bool bend = ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Curve));
+        mouse.Over(P(6.1, 0), RawInputModifiers.Alt | RawInputModifiers.Shift);
+        check(bend && !ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Curve)), $"the curve cursor shows for Alt and not for Alt+Shift (Alt {bend})");
+
         foreach (var (name, from, to, keys) in new[]
         {
             ("point drag", P(4, 0.2), P(4, 0.7), RawInputModifiers.None),

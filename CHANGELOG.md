@@ -24,6 +24,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- Editing cursors show the active note tool, clip loop and stretch handles, curve bends, Ratchet steps, pan and zoom (#1473).
 - **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
   search, categories and your own presets, in place of the long menu.
   - A click or **↑** / **↓** loads a preset and the panel stays open, so you can try one after another while

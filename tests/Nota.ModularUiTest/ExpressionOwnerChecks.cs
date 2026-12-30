@@ -34,6 +34,7 @@ internal static class ExpressionOwnerChecks
         try
         {
             Strokes(Check, pump);
+            Hovers(Check, pump);
             Extended(Check, pump);
             Boxes(Check, pump);
             Menus(Check, pump);
@@ -88,6 +89,22 @@ internal static class ExpressionOwnerChecks
             r.Finish();
             check(r.Thrown is null && r.CurveOf(60, ExpressionDimension.Slide).Length == 0,
                 $"a Bend stroke does not land in the Slide lane when the lane changes under it ({r})");
+        }
+    }
+
+    // Moving over the lane shows the tool's cursor and picks nothing: the press does that.
+    private static void Hovers(Action<bool, string> check, Action pump)
+    {
+        foreach (var tool in new[] { EditTool.Draw, EditTool.Line, EditTool.Paint })
+        foreach (var keys in new[] { RawInputModifiers.None, RawInputModifiers.Shift })
+        {
+            using var r = new Rig(pump);
+            var selection = EnvelopeEditingChecks.Prop<HashSet<int>>(r.Roll, "_selection");
+            selection.Clear();
+            r.Hover(tool, keys);
+            bool offered = ReferenceEquals(r.Lane.Cursor, r.Lane.LaneCursor(tool, false));
+            check(r.Thrown is null && offered && selection.Count == 0 && r.Commits == 0,
+                $"{tool}, {keys}: hovering a note's curve offers the tool and picks no note (cursor {offered}, {selection.Count} selected; {r})");
         }
     }
 
@@ -340,6 +357,13 @@ internal static class ExpressionOwnerChecks
             _pump();
             _host.MouseMove(At(1.6, 0.5f), RawInputModifiers.LeftMouseButton);
             _pump();
+        }
+
+        internal void Hover(EditTool tool, RawInputModifiers keys)
+        {
+            ClipToolPrefs.State.SetPrimary(tool);
+            Try(() => _host.MouseMove(At(1.4, 0.2f), keys));
+            Try(() => _host.MouseMove(At(1.6, 0.5f), keys));
         }
 
         internal void Finish(double shift = 0)

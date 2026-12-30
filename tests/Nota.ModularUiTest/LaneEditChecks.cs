@@ -90,6 +90,29 @@ internal static class LaneEditChecks
                     $"{label} renders only the markers inside the {(shortened ? 2 : 3)}-beat preview at their song positions");
             }
             var edge = At(left ? 2.01 : 5.99);
+            host.MouseMove(edge, Avalonia.Input.RawInputModifiers.Alt);
+            pump();
+            check(ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Stretch)), $"{label} shows the clock at an Alt edge");
+            host.MouseMove(edge);
+            pump();
+            check(!ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Stretch)), $"{label} restores trim");
+            host.KeyPressQwerty(Avalonia.Input.PhysicalKey.AltLeft, Avalonia.Input.RawInputModifiers.Alt);
+            pump();
+            check(ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Stretch)), $"{label} shows the clock when Alt goes down over a resting pointer");
+            host.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.AltLeft, Avalonia.Input.RawInputModifiers.None);
+            pump();
+            check(!ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Stretch)), $"{label} restores trim when Alt goes up");
+            if (!left && midi)
+            {
+                var corner = new Point(edge.X, edge.Y + y - 4);
+                host.MouseMove(corner);
+                pump();
+                check(ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Loop)), "lower-right corner loops");
+                host.MouseMove(corner, Avalonia.Input.RawInputModifiers.Alt);
+                pump();
+                check(ReferenceEquals(lanes.Cursor, lanes.EditCursor(EditIcon.Stretch)), "Alt overrides the loop corner");
+                host.MouseMove(edge);
+            }
             var target = At(left ? 3.01 : 4.99);
             const Avalonia.Input.MouseButton button = Avalonia.Input.MouseButton.Left;
             const Avalonia.Input.RawInputModifiers held = Avalonia.Input.RawInputModifiers.LeftMouseButton;
@@ -127,6 +150,26 @@ internal static class LaneEditChecks
             check((bool)Invoke(lanes, "CancelGesture")! && Visible(4) && Committed(4)
                 && timeline.FindClipVM(partner.Id, other)?.LengthBeats == 4, $"{label} cancels after refresh");
             host.MouseUp(At(4), button);
+            if (midi && left)
+            {
+                timeline.ShowOverview = true;
+                pump();
+                var bar = Prop<Control>(timeline, "_overview");
+                double middle = bar.Bounds.Width * timeline.ViewportBeats / timeline.OverviewSpan / 2;
+                var inside = bar.TranslatePoint(new Point(middle, bar.Bounds.Height / 2), host)!.Value;
+                bool Shows(EditIcon icon) => ReferenceEquals(bar.Cursor, bar.EditCursor(icon));
+                host.MouseMove(inside);
+                check(Shows(EditIcon.Grab), "viewport interior offers a grab");
+                host.MouseDown(inside, button);
+                check(Shows(EditIcon.Grabbing), "grabbing closes the hand");
+                host.MouseMove(inside + new Vector(0, 10), held);
+                check(Shows(EditIcon.ZoomIn), "downward overview drag zooms in");
+                host.MouseMove(inside - new Vector(0, 10), held);
+                check(Shows(EditIcon.ZoomOut), "upward overview drag zooms out");
+                host.MouseUp(inside, button);
+                pump();
+                check(Shows(EditIcon.Grab), "release restores the open hand");
+            }
             host.Close();
         }
     }
