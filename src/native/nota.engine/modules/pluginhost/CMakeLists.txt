@@ -183,6 +183,42 @@ target_link_libraries(nota_pluginhost
         nota_pluginhost_clap
 )
 if(APPLE)
+    set(NOTA_LV2_EDITOR_VIEW src/backends/lv2/Lv2EditorView_mac.mm)
+    set(NOTA_LV2_VIEW_LIBS "-framework AppKit")
+    set_source_files_properties(src/backends/lv2/Lv2EditorView_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+elseif(WIN32)
+    set(NOTA_LV2_EDITOR_VIEW src/backends/lv2/Lv2EditorView_win.cpp)
+    set(NOTA_LV2_VIEW_LIBS user32)
+else()
+    find_package(X11 REQUIRED)
+    set(NOTA_LV2_EDITOR_VIEW src/backends/lv2/Lv2EditorView_x11.cpp)
+    set(NOTA_LV2_VIEW_LIBS X11::X11)
+endif()
+add_library(nota_pluginhost_lv2 STATIC
+    src/backends/lv2/Lv2HostBackend.cpp
+    src/backends/lv2/Lv2PluginInstance.cpp
+    src/backends/lv2/Lv2Process.cpp
+    src/backends/lv2/Lv2Editor.cpp
+    ${NOTA_LV2_EDITOR_VIEW}
+)
+nota_apply_common_target_settings(nota_pluginhost_lv2)
+nota_enable_strict_cxx(nota_pluginhost_lv2)
+set_target_properties(nota_pluginhost_lv2 PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_include_directories(nota_pluginhost_lv2 PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../lv2shared"
+)
+target_compile_definitions(nota_pluginhost_lv2 PRIVATE NOTA_PLUGINHOST_EXPORTS)
+target_link_libraries(nota_pluginhost_lv2 PRIVATE nota::core nota::dsp nota_lilv ${NOTA_LV2_VIEW_LIBS})
+target_link_libraries(nota_pluginhost PRIVATE nota_pluginhost_lv2)
+target_compile_definitions(nota_pluginhost PRIVATE NOTA_HAS_LV2)
+
+if(APPLE)
     target_link_libraries(nota_pluginhost PRIVATE
         "-framework CoreAudioKit"
         "-framework AppKit"

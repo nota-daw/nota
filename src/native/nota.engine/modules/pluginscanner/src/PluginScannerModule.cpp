@@ -5,6 +5,9 @@
 
 #include "backends/clap/ClapScanBackend.h"
 #include "backends/juce/JucePluginFormatBackend.h"
+#ifdef NOTA_HAS_LV2
+#include "backends/lv2/Lv2ScanBackend.h"
+#endif
 #include "backends/vst2/Vst2ScanBackend.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/core/ConfigFile.h"
@@ -41,6 +44,9 @@ namespace {
 void registerBuiltinFormats(PluginFormatRegistry& registry, std::optional<std::string_view> only = std::nullopt) {
     detail::registerJuceFormatBackends(registry, only);
     if (!only || *only == dsp::clapFormatDescriptor().id) detail::registerClapFormatBackend(registry);
+#ifdef NOTA_HAS_LV2
+    if (!only || *only == dsp::lv2FormatDescriptor().id) detail::registerLv2FormatBackend(registry);
+#endif
     if (!only || *only == dsp::vst2FormatDescriptor().id) detail::registerVst2FormatBackend(registry);
 }
 

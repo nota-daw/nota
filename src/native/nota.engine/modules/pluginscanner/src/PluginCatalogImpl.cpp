@@ -76,8 +76,13 @@ bool pathIsInsideDir(std::string_view filePath, std::string_view dir) {
     return dir.back() == '/' || dir.back() == '\\' || sep == '/' || sep == '\\';
 }
 
+// Formats whose products carry their own persistent ID, several of which can share one bundle.
+bool identifiedByProduct(std::string_view format) noexcept {
+    return format == "CLAP" || format == "LV2";
+}
+
 bool descriptorsMatchDuplicate(const dsp::PluginDescriptor& a, const dsp::PluginDescriptor& b) noexcept {
-    if (a.formatName == "CLAP" || b.formatName == "CLAP")
+    if (identifiedByProduct(a.formatName) || identifiedByProduct(b.formatName))
         return a.formatName == b.formatName && a.identifier == b.identifier;
     return a.fileOrIdentifier == b.fileOrIdentifier && a.deprecatedUid == b.deprecatedUid && a.uniqueId == b.uniqueId;
 }
@@ -185,7 +190,7 @@ int32_t PluginCatalogImpl::indexOfIdLocked(const char* identifier) const {
         if (entries_[i].identifier == want) return static_cast<int32_t>(i);
     }
 
-    if (want.starts_with("CLAP:")) return -1;
+    if (want.starts_with("CLAP:") || want.starts_with("LV2:")) return -1;
     const size_t uidDash = want.rfind('-');
     if (uidDash == std::string_view::npos || uidDash == 0) return -1;
     const size_t hashDash = want.substr(0, uidDash).rfind('-');
@@ -402,7 +407,7 @@ void PluginCatalogImpl::addDescriptor(const dsp::PluginDescriptor& desc) {
     entries_.push_back(std::move(normalized));
 }
 
-// A shared binary can lose products on an update. Reconcile updated CLAP bundles
+// A shared binary can lose products on an update. Reconcile updated CLAP and LV2 bundles
 // together under one lock so worker completion order cannot hide a surviving copy.
 void PluginCatalogImpl::replaceProducts(
     const std::string& path, const std::vector<dsp::PluginDescriptor>& products, int64_t stamp) {
@@ -412,25 +417,27 @@ void PluginCatalogImpl::replaceProducts(
 void PluginCatalogImpl::reconcileClapProducts(const std::vector<ClapBundleUpdate>& updates) {
     if (updates.empty()) return;
     std::unique_lock lock(mutex_);
-    const auto& roots = scanStates_["CLAP"].scanPaths;
-    auto rank = [&](const std::string& file) {
-        return std::find_if(roots.begin(), roots.end(), [&](const auto& dir) { return pathIsInsideDir(file, dir); });
+    auto rank = [&](const std::string& format, const std::string& file) {
+        const auto& roots = scanStates_[format].scanPaths;
+        return std::find_if(roots.begin(), roots.end(), [&](const auto& dir) { return pathIsInsideDir(file, dir); }) -
+               roots.begin();
     };
     for (const auto& update : updates) {
-        std::erase_if(entries_,
-            [&](const auto& entry) { return entry.formatName == "CLAP" && entry.fileOrIdentifier == update.path; });
+        std::erase_if(entries_, [&](const auto& entry) {
+            return identifiedByProduct(entry.formatName) && entry.fileOrIdentifier == update.path;
+        });
     }
     for (const auto& update : updates) {
-        const auto priority = rank(update.path);
         for (auto product : update.products) {
-            if (product.formatName != "CLAP" || product.fileOrIdentifier != update.path) continue;
+            if (!identifiedByProduct(product.formatName) || product.fileOrIdentifier != update.path) continue;
+            const auto priority = rank(product.formatName, update.path);
             product.scanStampMs = update.stamp;
             product.serializedXml.clear();
             auto it = std::find_if(
                 entries_.begin(), entries_.end(), [&](const auto& d) { return descriptorsMatchDuplicate(d, product); });
             if (it == entries_.end()) entries_.push_back(std::move(product));
             else {
-                const auto prior = rank(it->fileOrIdentifier);
+                const auto prior = rank(it->formatName, it->fileOrIdentifier);
                 if (priority < prior || (priority == prior && update.path <= it->fileOrIdentifier))
                     *it = std::move(product);
             }
@@ -484,7 +491,7 @@ std::vector<std::string> PluginCatalogImpl::unknownCandidates(
         bool known = false;
         for (const auto& entry : entries_) {
             if (entry.formatName == formatId && entry.fileOrIdentifier == candidate) {
-                known = formatId != "CLAP" || !backend ||
+                known = !identifiedByProduct(formatId) || !backend ||
                         (entry.scanStampMs != 0 && entry.scanStampMs == backend->candidateTimestampMs(candidate));
                 break;
             }

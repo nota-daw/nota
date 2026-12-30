@@ -20,10 +20,19 @@ the GitHub release and the news posts — comes from the curated, summarised
 
 Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
+### Fixed
+
+- **VST2 plug-in windows on scaled displays** (#74): the window now matches the size of the plug-in's
+  editor instead of being enlarged a second time by the display scale.
+
 ## [Unreleased]
 
 ### Added
 
+- **LV2 plug-ins** (#74) — on Windows, macOS and Linux, scan installed instruments and effects in
+  **Settings → Plug-ins → LV2** and use them like other plug-ins, with automation and saved settings. A
+  plug-in's native editor (Win32, Cocoa or X11) opens in a window; plug-ins with other editors show Nota's
+  parameter view. Searches `LV2_PATH` or the standard folders.
 - **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
   search, categories and your own presets, in place of the long menu.
   - A click or **↑** / **↓** loads a preset and the panel stays open, so you can try one after another while

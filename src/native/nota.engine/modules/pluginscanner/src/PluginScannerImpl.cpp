@@ -211,7 +211,7 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
         std::string detail;
         const auto descs =
             (finalAttempt ? patient : worker).scanDescriptions(probe.formatId, probe.candidateId, &outcome, &detail);
-        if (probe.formatId == "CLAP") {
+        if (probe.formatId == "CLAP" || probe.formatId == "LV2") {
             if (outcome == Outcome::Ok) {
                 const auto stamp = probe.backend->candidateTimestampMs(probe.candidateId);
                 std::lock_guard<std::mutex> lock(clapUpdatesMutex);

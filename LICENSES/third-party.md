@@ -56,6 +56,12 @@ Build tools and optional downloads have their own sections.
 | Steinberg ASIO SDK | 2.3.4 (2025-10-15) | ASIO driver I/O (Windows). Uses the GPLv3 option of the proprietary / GPLv3 dual license. | **GPL-3.0** | ✅ in use — CPM pinned zip, headers only, Windows only — see note 8 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |
 | [CLAP](https://github.com/free-audio/clap/tree/1.2.11) | 1.2.11 | Native CLAP scanner, host and test probe | **MIT** | CPM, headers only. [Notice](clap-MIT.txt) |
+| [lilv](https://github.com/lv2/lilv/tree/v0.24.26) | 0.24.26 | LV2 plug-in discovery and hosting | **ISC** | CPM, static. [Notice](lv2-ISC.txt) |
+| [lv2](https://github.com/lv2/lv2/tree/v1.18.10) | 1.18.10 | LV2 specification headers | **ISC** | CPM, static. [Notice](lv2-ISC.txt) |
+| [serd](https://github.com/drobilla/serd/tree/v0.32.4) | 0.32.4 | Turtle reading for lilv | **ISC** | CPM, static. [Notice](lv2-ISC.txt) |
+| [sord](https://github.com/drobilla/sord/tree/v0.16.18) | 0.16.18 | RDF store for lilv | **ISC** | CPM, static. [Notice](lv2-ISC.txt) |
+| [sratom](https://github.com/lv2/sratom/tree/v0.6.18) | 0.6.18 | LV2 state serialisation | **ISC** | CPM, static. [Notice](lv2-ISC.txt) |
+| [zix](https://github.com/drobilla/zix/tree/v0.6.2) | 0.6.2 | Data structures for lilv | **ISC** | CPM, static. [Notice](lv2-ISC.txt) |
 | Xaymar vst2sdk | v0.4.0 (2025-08-18; commit `339d4f3`) | Clean-room VST 2.x interface headers | **BSD-3-Clause** | ✅ in use — CPM release tarball, headers only — see note 9 |
 
 ### Nota Remote

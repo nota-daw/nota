@@ -235,6 +235,9 @@ the document before anything else is asked of its instance. Edits belong to a cl
 audio plus the edits), which split parts share. In the app `PluginEditorSlot` hosts the editor's
 native window, which lies over everything Nota draws in the same window.
 
+LV2 follows the same split: scanner and host link a static lilv and share the header-only
+`modules/lv2shared` inspection code. The catalog key is `LV2:<plug-in URI>`.
+
 CLAP has independent scanner and host backends. The worker enumerates each factory and
 records one product per descriptor ID. The catalog key is `CLAP:<descriptor-id>` and the
 file path is only a location. The host resolves the same ID through the factory and shares
