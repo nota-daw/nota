@@ -3826,7 +3826,8 @@ NOTA_API int32_t nota_pluginhost_pump(void);
 NOTA_API int32_t nota_pluginhost_scan(const char* worker_path);
 
 /* nota_pluginhost_scan with options. `only_dir` (UTF-8, may be NULL): search just
- * this folder for VST3 bundles instead of every location — e.g. after a store
+ * this folder instead of every location, for the file-based formats whose scan
+ * paths contain it, or for all of them when none does — e.g. after a store
  * install. `flags`: NOTA_SCAN_RETRY_FAILED probes the remembered failures again. */
 #define NOTA_SCAN_RETRY_FAILED 1
 NOTA_API int32_t nota_pluginhost_scan_ex(const char* worker_path, const char* only_dir, int32_t flags);

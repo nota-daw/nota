@@ -55,10 +55,11 @@ public sealed class DenyingInstallApproval : IInstallApproval
         Task.FromResult<IReadOnlyList<InstallItem>>([]);
 }
 
-/// <summary>Rescans Nota's own plug-in folder after a store install or removal, so the catalog lists
+/// <summary>Rescans Nota's own plug-in folders after a store install or removal, so the catalog lists
 /// the change (specs/143 FR-022). Implemented in Nota.App over the plug-in scan; false when it
 /// could not scan (no window, or the scan worker is missing).</summary>
 public interface IPluginRescan
 {
-    Task<bool> RescanStoreFolderAsync();
+    /// <param name="formats">The formats whose folder changed.</param>
+    Task<bool> RescanStoreFoldersAsync(IReadOnlyCollection<string> formats);
 }

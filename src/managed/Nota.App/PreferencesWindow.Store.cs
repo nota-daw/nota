@@ -40,6 +40,7 @@ public sealed partial class PreferencesWindow
     private readonly IPluginStore _store = App.Services.GetRequiredService<IPluginStore>();
     private IReadOnlyList<StorePlugin>? _storePlugins;
     private int _storeFilter;
+    private int _storeFormat;                         // 0 = every format, else PluginStoreFormats.All[_storeFormat - 1]
     private string _storeSearch = "";
     private static DownloadJobs Jobs => DownloadJobs.Shared;   // the running install / removal, app-wide
     private string? _storeMessage;                    // registry loading / error, shown under the toolbar
@@ -48,6 +49,8 @@ public sealed partial class PreferencesWindow
     private ContentControl? _storeList;               // null while another pane is showing
     private ItemsControl? _storeItems;                // the virtualized rows inside _storeList
     private TextBlock[]? _storeCounts;                // mono counts on the filter segments
+    private TextBlock[]? _storeFormatCounts;          // the same on the format segments
+    private TextBlock? _storeWhere;                   // "Installed to …", of the picked format
     private TextBlock? _storeStatus;
     private Button? _storeRefresh;
     private ProgressBar? _storeLoadBar;               // over the list while a refresh runs
@@ -63,39 +66,15 @@ public sealed partial class PreferencesWindow
     private Button _dockCancel = null!;
     private Control _dockClose = null!;
 
-    private static readonly string StoreIntro = Loc.T("preferences.store.open_source_vst3_plugins_from");
+    private static readonly string StoreIntro = Loc.T("preferences.store.intro");
 
     // The Plug-ins half of Downloads (PreferencesWindow.Downloads.cs): its toolbar pins to the
     // top while the body scrolls.
     private (Control Toolbar, Control Body) StoreParts()
     {
-        // Filter segments carry a mono count; RenderStoreList keeps the counts current.
-        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        var segs = new List<ToggleButton>();
-        _storeCounts = new TextBlock[StoreFilters.Length];
-        for (int i = 0; i < StoreFilters.Length; i++)
-        {
-            int idx = i;
-            var count = new TextBlock { FontSize = 8.5, FontFamily = NotaFonts.ValuesFamily, VerticalAlignment = VerticalAlignment.Center };
-            _storeCounts[i] = count;
-            var b = new ToggleButton
-            {
-                Classes = { "seg" }, FontSize = 11, IsChecked = i == _storeFilter,
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 6,
-                    Children = { new TextBlock { Text = StoreFilters[i], VerticalAlignment = VerticalAlignment.Center }, count },
-                },
-            };
-            b.Click += (_, _) =>
-            {
-                for (int k = 0; k < segs.Count; k++) segs[k].IsChecked = k == idx;
-                _storeFilter = idx;
-                RenderStoreList();
-            };
-            segs.Add(b);
-            strip.Children.Add(b);
-        }
+        var kinds = CountedSegments.Build(StoreFilters, _storeFilter, i => { _storeFilter = i; RenderStoreList(); }, out _storeCounts);
+        var formats = CountedSegments.Build([Loc.T("preferences.store.all_formats"), .. PluginStoreFormats.All], _storeFormat, i => { _storeFormat = i; RenderStoreList(); }, out _storeFormatCounts);
+        formats.HorizontalAlignment = HorizontalAlignment.Left;
         var search = new TextBox { PlaceholderText = Loc.T("preferences.search"), Text = _storeSearch, Classes = { "search" }, FontSize = 11 };
         search.TextChanged += (_, _) => { _storeSearch = search.Text ?? ""; RenderStoreList(); };
         var refresh = new Button { Content = Loc.T("preferences.refresh"), Classes = { "ghost" }, Height = 30, FontSize = 11, Padding = new Thickness(12, 0), Foreground = TextSecondary };
@@ -104,7 +83,7 @@ public sealed partial class PreferencesWindow
         _storeRefresh = refresh;
 
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
-        toolbar.Children.Add(new Border { Classes = { "segmented" }, Child = strip });
+        toolbar.Children.Add(kinds);
         var searchField = SearchField(search, double.PositiveInfinity);
         searchField.MinWidth = 140;
         Grid.SetColumn(searchField, 1); toolbar.Children.Add(searchField);
@@ -114,6 +93,7 @@ public sealed partial class PreferencesWindow
         _storeStatus = Caption("");
         _storeLoadBar = new ProgressBar { IsIndeterminate = true, Height = 3, MinWidth = 0, IsVisible = false };
         _storeItems = StoreItems();
+        var where = _storeWhere = Caption("");
 
         var body = new StackPanel
         {
@@ -122,7 +102,7 @@ public sealed partial class PreferencesWindow
             {
                 _storeStatus,
                 new StackPanel { Spacing = 6, Children = { _storeLoadBar, _storeList } },
-                Caption(Loc.F("preferences.installed_to", _store.PluginsDir)),
+                where,
             },
         };
         // Only forget the controls if they are still these: switching to Sample Packs and back
@@ -130,11 +110,11 @@ public sealed partial class PreferencesWindow
         body.DetachedFromVisualTree += (_, _) =>
         {
             if (_storeList != list) return;
-            _storeList = null; _storeItems = null; _storeStatus = null; _storeCounts = null; _storeRefresh = null; _storeLoadBar = null;
+            _storeList = null; _storeItems = null; _storeStatus = null; _storeCounts = null; _storeFormatCounts = null; _storeWhere = null; _storeRefresh = null; _storeLoadBar = null;
         };
         EnsureStoreLoading();
         RenderStoreList();
-        return (toolbar, body);
+        return (new StackPanel { Spacing = 8, Children = { toolbar, formats } }, body);
     }
 
     // The registry index is cached on disk, so the window starts this on open: the sidebar's
@@ -213,6 +193,9 @@ public sealed partial class PreferencesWindow
         UpdateStoreBadge();
         if (_storeList is null || _storeItems is null) return;
         UpdateStoreStatus();
+        var query = StoreQuery;
+        if (_storeWhere is not null)
+            _storeWhere.Text = Loc.F("preferences.installed_to", query.FormatName is { } format ? _store.PluginsDirFor(format) : _store.PluginsRootDir);
         if (_storeRefresh is not null)
         {
             _storeRefresh.IsEnabled = !_storeLoading;
@@ -228,20 +211,13 @@ public sealed partial class PreferencesWindow
 
         var installed = _store.Installed.ToDictionary(i => i.Id);
         UpdateStoreCounts(installed);
-        var q = _storeSearch.Trim();
-        var shown = _storePlugins.Where(p => MatchesFilter(p, _storeFilter, installed))
-            .Where(p => q.Length == 0
-                        || p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                        || p.Developer.Contains(q, StringComparison.OrdinalIgnoreCase)
-                        || p.Description.Contains(q, StringComparison.OrdinalIgnoreCase)
-                        || p.Tags.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+        var shown = _storePlugins.Where(p => query.Matches(p, installed)).ToList();
 
         if (shown.Count == 0)
         {
             var empty = new TextBlock
             {
-                Text = _storeFilter == 3 && q.Length == 0 ? Loc.T("preferences.store.nothing_installed_from_the_registry") : Loc.T("preferences.nothing_matches"),
+                Text = query.NothingInstalled ? Loc.T("preferences.store.nothing_installed_from_the_registry") : Loc.T("preferences.nothing_matches"),
                 FontSize = 11, Foreground = TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(28),
             };
             _storeList.Content = Table(new List<Control> { empty });
@@ -270,22 +246,22 @@ public sealed partial class PreferencesWindow
         };
     }
 
-    private static bool MatchesFilter(StorePlugin p, int filter, IReadOnlyDictionary<string, InstalledStorePlugin> installed) => filter switch
-    {
-        1 => p.Kind is "instrument",
-        2 => p.Kind is "effect" or "midi" or "bundle",
-        3 => installed.ContainsKey(p.Id),
-        _ => true,
-    };
+    private StorePluginQuery StoreQuery => new(_storeFilter, _storeFormat, _storeSearch.Trim());
 
+    // Each row counts within the choice made in the other.
     private void UpdateStoreCounts(IReadOnlyDictionary<string, InstalledStorePlugin>? installed)
     {
-        if (_storeCounts is null) return;
-        for (int i = 0; i < _storeCounts.Length; i++)
+        Fill(_storeCounts, _storeFilter, (p, i) => (StoreQuery with { Kind = i }).InSegments(p, installed!));
+        Fill(_storeFormatCounts, _storeFormat, (p, i) => (StoreQuery with { Format = i }).InSegments(p, installed!));
+
+        void Fill(TextBlock[]? counts, int picked, Func<StorePlugin, int, bool> matches)
         {
-            _storeCounts[i].Text = _storePlugins is null || installed is null ? "" : _storePlugins.Count(p => MatchesFilter(p, i, installed)).ToString();
-            // On the brass segment the count drops to the brass edge; off it, Ink 6.
-            _storeCounts[i].Foreground = i == _storeFilter ? NotaPalette.TextPrimary : TextDisabled;
+            for (int i = 0; i < counts?.Length; i++)
+            {
+                counts[i].Text = _storePlugins is null || installed is null ? "" : _storePlugins.Count(p => matches(p, i)).ToString();
+                // On the picked segment the count takes the primary ink; off it, Ink 6.
+                counts[i].Foreground = i == picked ? NotaPalette.TextPrimary : TextDisabled;
+            }
         }
     }
 
@@ -381,7 +357,7 @@ public sealed partial class PreferencesWindow
                     Children =
                     {
                         new TextBlock { Text = p.Name, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = here ? TextPrimary : TextSecondary, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center },
-                        new TextBlock { Text = DownloadLabels.PluginKind(p.Kind), FontSize = 8.5, FontFamily = NotaFonts.ValuesFamily, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = $"{DownloadLabels.PluginKind(p.Kind)} · {p.Format}", FontSize = 8.5, FontFamily = NotaFonts.ValuesFamily, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center },
                         PlatformIcons(p.Platforms),
                     },
                 },
@@ -509,13 +485,13 @@ public sealed partial class PreferencesWindow
     private void InstallFromStore(StorePlugin p)
     {
         var main = _main;
-        var dir = _store.PluginsDir;
+        var store = _store;
         Jobs.Install(p.Id, source: 0, p.Name, p.Asset?.Size ?? 0, new StoreProgress(0, Loc.F("preferences.downloading", p.Name)),
             (progress, ct) => _store.InstallAsync(p, progress, ct),
             async () =>
             {
                 Jobs.Report(new StoreProgress(-1, Loc.F("preferences.store.scanning", p.Name)));
-                return await RescanAfterStoreChange(main, dir, Loc.F("preferences.store.scanning", p.Name))
+                return await RescanAfterStoreChange(main, store, p.Format, Loc.F("preferences.store.scanning", p.Name))
                     ? Loc.F("preferences.store.is_installed_find_it_in", p.Name, p.Version)
                     : Loc.F("preferences.store.is_installed_rescan_plugins_to", p.Name);
             });
@@ -529,22 +505,22 @@ public sealed partial class PreferencesWindow
             Loc.T("preferences.remove"), Loc.T("common.cancel")).ShowDialog<bool>(this);
         if (!ok) return;
         var main = _main;
-        var dir = _store.PluginsDir;
+        var store = _store;
+        var format = store.Installed.FirstOrDefault(i => i.Id == p.Id)?.Format ?? p.Format;
         Jobs.Remove(p.Id, source: 0, Loc.F("preferences.removing", p.Name), async () =>
         {
             _store.Uninstall(p.Id);
-            await RescanAfterStoreChange(main, dir, Loc.F("preferences.removing", p.Name));
+            await RescanAfterStoreChange(main, store, format, Loc.F("preferences.removing", p.Name));
             return Loc.F("preferences.was_removed", p.Name);
         });
     }
 
-    // Static: the job can outlive this window. Only the store's folder is searched — a store
-    // install must not set off a scan of every plugin on the machine (nota-daw/nota#220).
-    private static async Task<bool> RescanAfterStoreChange(MainWindowViewModel? main, string storeDir, string label)
+    // Static: the job can outlive this window. Only the format's store folder is searched.
+    private static async Task<bool> RescanAfterStoreChange(MainWindowViewModel? main, IPluginStore store, string format, string label)
     {
         if (main is null) return false;
         var progress = new Progress<PluginScanProgress>(s =>
             Jobs.Report(new StoreProgress(PluginScan.Fraction(s), s.Total > 1 ? $"{label} {s.Done} of {s.Total}" : label)));
-        return await PluginScan.RescanAsync(main, progress, onlyDir: storeDir) is not null;
+        return await PluginScan.RescanStoreAsync(main, store, [format], progress) is not null;
     }
 }

@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// Get Plug-ins: installs open-source VST3 plugins listed in the Nota plugin registry
-// (github.com/nota-daw/nota-plugins-registry). The registry is one static index.json on
-// GitHub Pages; assets download straight from each plugin's GitHub release and must match
+// Get Plug-ins: installs open-source VST3, CLAP, LV2 and VST2 plugins listed in the Nota plugin
+// registry (github.com/nota-daw/nota-plugins-registry). The registry is one static index-2.json
+// on GitHub Pages (index.json there is the VST3-only list of Nota 0.64 and older); assets download straight from each plugin's GitHub release and must match
 // the size + sha256 pinned in the index before anything is unpacked (RegistryClient).
 //
 // Layout under <data>/plugins:
-//   VST3/<id>/<Bundle>.vst3   installed bundles, one folder per plugin (the scan path)
+//   <format>/<id>/<bundle>    installed bundles, one folder per plugin (<format> is a scan path)
 //   registry-index-<source>.json   last index fetched from that source (offline fallback, 24 h freshness)
 //   installed.json            what was installed from where
-// An install unpacks into a temp dir, copies the bundles into VST3/.staging-<id>, then
+// An install unpacks into a temp dir, copies the bundles into <format>/.staging-<id>, then
 // swaps that folder in — a failed install never leaves a half-copied plugin behind.
 // NOTA_PLUGIN_REGISTRY overrides the index URL (or points at a local index.json).
 
@@ -21,7 +21,7 @@ namespace Nota.Infrastructure;
 
 public sealed class PluginStore : IPluginStore
 {
-    public const string DefaultIndexUrl = "https://nota-daw.github.io/nota-plugins-registry/index.json";
+    public const string DefaultIndexUrl = "https://nota-daw.github.io/nota-plugins-registry/index-2.json";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     private readonly string _root;
@@ -86,9 +86,9 @@ public sealed class PluginStore : IPluginStore
 
     public StorePlugin? FindProvider(string pluginIdentifier)
     {
-        if (RegistryIndex.ParseIdentifier(pluginIdentifier) is not { Format: "VST3" } id) return null;
+        if (RegistryIndex.ParseIdentifier(pluginIdentifier) is not { } id) return null;
         lock (_gate)
-            return _plugins.FirstOrDefault(p => p.Provides.Contains(id.Name, StringComparer.OrdinalIgnoreCase));
+            return _plugins.FirstOrDefault(p => p.Supplies(id.Format, id.Key));
     }
 
     // ---- install / uninstall ----------------------------------------------------------
@@ -110,11 +110,14 @@ public sealed class PluginStore : IPluginStore
             {
                 lock (_files)
                 {
-                    var bundles = Place(plugin.Id, asset, bundleRoot, ct);
+                    var bundles = Place(plugin, asset, bundleRoot, ct);
+                    // The registry moved it to another format: the copy in the old one's folder goes.
+                    var before = Installed.FirstOrDefault(i => i.Id == plugin.Id);
+                    if (before is not null && before.Format != plugin.Format) DeleteFiles(PluginDir(before.Format, plugin.Id));
                     lock (_gate)
                     {
                         _installed.RemoveAll(i => i.Id == plugin.Id);
-                        _installed.Add(new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow));
+                        _installed.Add(new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow) { Format = plugin.Format });
                         SaveInstalled();
                     }
                 }
@@ -128,19 +131,12 @@ public sealed class PluginStore : IPluginStore
 
     public void Uninstall(string id)
     {
-        var dir = PluginDir(id);
+        var dir = PluginDir(Installed.FirstOrDefault(i => i.Id == id)?.Format ?? PluginStoreFormats.Default, id);
         // Called on the UI thread: say so rather than wait for an install to finish copying.
         if (!Monitor.TryEnter(_files)) throw new PluginStoreException(Loc.T("registry.client.store_busy"));
         try
         {
-            try
-            {
-                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                throw new PluginStoreException("Couldn't remove the plugin's files — close any project that uses it and try again.", e);
-            }
+            DeleteFiles(dir);
             lock (_gate)
             {
                 if (_installed.RemoveAll(i => i.Id == id) > 0) SaveInstalled();
@@ -149,12 +145,27 @@ public sealed class PluginStore : IPluginStore
         finally { Monitor.Exit(_files); }
     }
 
-    private string PluginDir(string id)
+    private static void DeleteFiles(string dir)
+    {
+        try
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new PluginStoreException("Couldn't remove the plugin's files — close any project that uses it and try again.", e);
+        }
+    }
+
+    private string PluginDir(string format, string id)
     {
         if (!RegistryClient.IsValidId(id))
             throw new PluginStoreException($"Invalid plugin id \"{id}\".");
-        return Path.Combine(PluginsDir, id);
+        return Path.Combine(FormatDir(format), id);
     }
+
+    private string FormatDir(string format) => PluginStoreFormats.All.Contains(format) && PluginsDirFor(format) is { } dir
+        ? dir : throw new PluginStoreException($"Unknown plugin format \"{format}\".");
 
     private static string Expand(StoreAsset asset, string file, string work, CancellationToken ct)
     {
@@ -171,11 +182,13 @@ public sealed class PluginStore : IPluginStore
         return innerRoot;
     }
 
-    // Copies the manifest's bundles into VST3/.staging-<id>, then swaps it in as VST3/<id>.
-    private List<string> Place(string id, StoreAsset asset, string bundleRoot, CancellationToken ct)
+    // Copies the manifest's bundles into <format>/.staging-<id>, then swaps it in as <format>/<id>.
+    private List<string> Place(StorePlugin plugin, StoreAsset asset, string bundleRoot, CancellationToken ct)
     {
-        var final = PluginDir(id);
-        var staging = Path.Combine(PluginsDir, ".staging-" + id);
+        var final = PluginDir(plugin.Format, plugin.Id);
+        if (asset.Bundles.FirstOrDefault(b => !PluginStoreFormats.IsBundle(plugin.Format, b)) is { } other)
+            throw new PluginStoreException($"{other} is not a {plugin.Format} plugin.");
+        var staging = Path.Combine(FormatDir(plugin.Format), ".staging-" + plugin.Id);
         if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
         Directory.CreateDirectory(staging);
         try
@@ -213,7 +226,7 @@ public sealed class PluginStore : IPluginStore
             if (!File.Exists(InstalledPath)) return [];
             var list = JsonSerializer.Deserialize<InstalledFile>(File.ReadAllText(InstalledPath), Json)?.Plugins ?? [];
             // Drop entries whose files were deleted by hand.
-            return list.Where(i => Directory.Exists(Path.Combine(PluginsDir, i.Id))).ToList();
+            return list.Where(i => PluginStoreFormats.All.Contains(i.Format) && Directory.Exists(Path.Combine(_root, i.Format, i.Id))).ToList();
         }
         catch (Exception e) when (e is JsonException or IOException)
         {

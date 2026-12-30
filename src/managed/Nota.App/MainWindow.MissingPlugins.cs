@@ -54,8 +54,8 @@ public partial class MainWindow
                 catch (StoreException e) { error ??= e.Message; }
             }
             prog.Report(ProgressReport.Indeterminate(Loc.T("main.missing_plugins.scanning_plugins")));
-            await PluginScan.RescanAsync(_vm, new Progress<PluginScanProgress>(s =>
-                prog.Report(new ProgressReport(PluginScan.Fraction(s), PluginScan.Describe(s)))), onlyDir: store.PluginsDir);
+            await PluginScan.RescanStoreAsync(_vm, store, offers.Select(p => p.Format), new Progress<PluginScanProgress>(s =>
+                prog.Report(new ProgressReport(PluginScan.Fraction(s), PluginScan.Describe(s)))));
         });
 
         if (error is not null) { _vm.StatusText = error; return; }

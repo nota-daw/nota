@@ -266,7 +266,7 @@ You can [make a one-time donation](https://boosty.to/notadaw/donate) or
 
 Nota has its own plugin registry —
 **[nota-daw/nota-plugins-registry](https://github.com/nota-daw/nota-plugins-registry)** —
-the list of open-source VST3 plugins that Nota installs from **Settings → Downloads**.
+the list of open-source VST3, CLAP, LV2 and VST2 plugins that Nota installs from **Settings → Downloads**.
 Add yours with a pull request and every Nota user can install it in one click; the
 registry's [README](https://github.com/nota-daw/nota-plugins-registry#readme) explains
 what gets in and how.

@@ -7,18 +7,92 @@
 #include "fixtures/TempDir.h"
 
 #include "nota/dsp/PluginContracts.h"
+#include "nota/pluginscanner/IPluginFormatBackend.h"
 #include "nota/pluginscanner/PluginFormatRegistry.h"
 #include "nota/pluginscanner/PluginScannerModule.h"
 #include "nota/pluginscanner/wire/ScanWireCodec.h"
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 namespace {
+
+// A file-based format that finds nothing and remembers which folders it was asked to search.
+class RecordingBackend final : public nota::pluginscanner::IPluginFormatBackend {
+  public:
+    RecordingBackend(nota::dsp::PluginFormatKind kind, std::string id) : kind_(kind), id_(std::move(id)) {}
+
+    nota::dsp::PluginFormatDescriptor descriptor() const override { return {kind_, id_, id_, true, true}; }
+    std::vector<std::string> defaultSearchPaths() const override { return {}; }
+    std::vector<std::string> discoverCandidates(
+        const std::vector<std::string>&, const std::string& onlyDir) const override {
+        asked.push_back(onlyDir);
+        return {};
+    }
+    bool candidateExists(const std::string&) const override { return true; }
+    int64_t candidateTimestampMs(const std::string&) const override { return 0; }
+    std::string candidateDisplayName(const std::string& candidateId) const override { return candidateId; }
+    bool probeInWorker(const std::string&, std::vector<nota::dsp::PluginDescriptor>&) const override { return true; }
+
+    mutable std::vector<std::string> asked;
+
+  private:
+    nota::dsp::PluginFormatKind kind_;
+    std::string id_;
+};
+
+TEST_CASE("Pluginscanner: A single-folder scan asks only the formats that own the folder") {
+    const auto tmp = nota::test::makeTempDir("nota-test-pluginscanner-onlydir");
+    const auto lv2Dir = tmp / "plugins" / "LV2";
+    const auto vst2Dir = tmp / "plugins" / "VST2";
+    const auto elsewhere = tmp / "elsewhere";
+    for (const auto& dir : {lv2Dir / "synth", vst2Dir, elsewhere}) std::filesystem::create_directories(dir);
+    const auto worker = tmp / "worker";
+    std::ofstream(worker) << "never started: nothing is found";
+
+    auto lv2 = std::make_shared<RecordingBackend>(nota::dsp::PluginFormatKind::Lv2, "LV2");
+    auto vst2 = std::make_shared<RecordingBackend>(nota::dsp::PluginFormatKind::Vst2, "VST2");
+    nota::pluginscanner::PluginFormatRegistry registry;
+    registry.registerBackend(lv2);
+    registry.registerBackend(vst2);
+    auto cat = nota::pluginscanner::createCatalog(&registry, tmp.string());
+    REQUIRE(cat != nullptr);
+    cat->loadScanPathsOnce();
+    REQUIRE(cat->addScanPathFor("LV2", lv2Dir.string()));
+    REQUIRE(cat->addScanPathFor("VST2", vst2Dir.string()));
+    auto scanner = nota::pluginscanner::createScanner(cat, &registry, worker.string());
+    REQUIRE(scanner != nullptr);
+
+    SECTION("A format's own folder") {
+        CHECK(scanner->scanEx(worker.string(), lv2Dir.string().c_str(), 0) >= 0);
+        CHECK(lv2->asked.size() == 1);
+        CHECK(vst2->asked.empty());
+    }
+    SECTION("A folder inside it") {
+        CHECK(scanner->scanEx(worker.string(), (lv2Dir / "synth").string().c_str(), 0) >= 0);
+        CHECK(lv2->asked.size() == 1);
+        CHECK(vst2->asked.empty());
+    }
+    SECTION("A folder no format owns") {
+        CHECK(scanner->scanEx(worker.string(), elsewhere.string().c_str(), 0) >= 0);
+        CHECK(lv2->asked.size() == 1);
+        CHECK(vst2->asked.size() == 1);
+    }
+    SECTION("Every folder") {
+        CHECK(scanner->scanEx(worker.string(), nullptr, 0) >= 0);
+        CHECK(lv2->asked.size() == 1);
+        CHECK(vst2->asked.size() == 1);
+    }
+
+    std::filesystem::remove_all(tmp);
+}
 
 TEST_CASE("Pluginscanner: Scan wire codec round-trip with noisy output") {
     nota::dsp::PluginDescriptor vst3;

@@ -6,8 +6,11 @@
 // shipped beside the app; the native catalog tolerates a scan off the UI thread.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using Nota.Application;
 using Nota.Engine;
 using Nota.Presentation;
 using Nota.Application.Localization;
@@ -28,17 +31,32 @@ internal static class PluginScan
     }
 
     /// <summary>Rescans off the UI thread, then rebuilds the browser lists. Returns the number
-    /// of known plugins, or null when the scan worker is missing. <paramref name="onlyDir"/>
-    /// limits the search to one folder (a store install); <paramref name="retryFailed"/>
+    /// of known plugins, or null when the scan worker is missing. <paramref name="onlyDirs"/>
+    /// limits the search to these folders, one after another (a store install); <paramref name="retryFailed"/>
     /// probes plugins that failed before again (an explicit Rescan). While the scan runs,
     /// <paramref name="progress"/> gets its state a few times a second on the calling thread.</summary>
     public static Task<int?> RescanAsync(MainWindowViewModel main, IProgress<PluginScanProgress>? progress = null,
-        string? onlyDir = null, bool retryFailed = false)
+        IReadOnlyList<string>? onlyDirs = null, bool retryFailed = false)
         => Nota.Presentation.Preferences.PluginRescan.RunAsync(
-            WorkerPath is { } worker ? () => ScanAsync(worker, progress, onlyDir, retryFailed) : null,
+            WorkerPath is { } worker ? () => ScanAsync(worker, progress, onlyDirs, retryFailed) : null,
             () => main.Browser.RefreshPluginCatalog());
 
+    /// <summary>Rescans only Nota's store folders of these formats, after a store install or removal: it
+    /// must not set off a scan of every plugin on the machine (nota-daw/nota#220).</summary>
+    public static Task<int?> RescanStoreAsync(MainWindowViewModel main, IPluginStore store, IEnumerable<string> formats,
+        IProgress<PluginScanProgress>? progress = null)
+        => RescanAsync(main, progress, [.. formats.Distinct().Select(store.PluginsDirFor).OfType<string>()]);
+
     private static async Task<int> ScanAsync(string worker, IProgress<PluginScanProgress>? progress,
+        IReadOnlyList<string>? onlyDirs, bool retryFailed)
+    {
+        if (onlyDirs is null) return await ScanDirAsync(worker, progress, null, retryFailed);
+        int known = 0;
+        foreach (var dir in onlyDirs) known = await ScanDirAsync(worker, progress, dir, retryFailed);
+        return known;
+    }
+
+    private static async Task<int> ScanDirAsync(string worker, IProgress<PluginScanProgress>? progress,
         string? onlyDir, bool retryFailed)
     {
         var scan = Task.Run(() => PluginHost.Scan(worker, onlyDir, retryFailed));

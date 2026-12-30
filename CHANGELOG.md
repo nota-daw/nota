@@ -24,6 +24,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **CLAP, LV2 and VST2 plug-ins in Downloads** (#1588). Settings → Downloads → Plug-ins lists plug-ins of
+  all four formats from the registry, not only VST3.
+  - Each row names the format, and a second row of filters shows one format at a time.
+  - Install, update and remove work the same for every format. VST3 plug-ins you already have stay as they are.
+  - A project that misses a CLAP, LV2 or VST2 plug-in offers to install it, as it did for VST3.
+  - The assistant sees each plug-in's format and can install all of them.
 - Editing cursors show the active note tool, clip loop and stretch handles, curve bends, Ratchet steps, pan and zoom (#1473).
 - **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
   search, categories and your own presets, in place of the long menu.
@@ -190,6 +196,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Installing a plug-in from Downloads no longer probes the libraries inside it as VST2 plug-ins** (#1588).
+- **The platform icons in Downloads are the same size.** The macOS and Linux marks were drawn a third
+  smaller than the Windows one and sat off-centre.
 - **Loop record mode menu**. The hints under **Overdub** and **Replace** stay readable on the highlighted row.
 - **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
   moves it to the left as well as to the right; leftward drags used to leave it in place.
