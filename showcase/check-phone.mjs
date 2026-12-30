@@ -49,7 +49,7 @@ if (!phone || !app || !pictures) { console.error('usage: check-phone.mjs android
 mkdirSync(pictures, { recursive: true });
 let failures = 0, pages = 0, done = false;
 const check = (ok, what) => { if (!ok) failures++; console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${what}`); };
-const still = 3000;   // how long the app holds a page for its picture (Tour.Still)
+const pose = 6000;   // how long the app holds a page for its picture (Tour.Pose)
 const picture = name => phone.picture(join(pictures, `${platform}-${name}.png`));
 
 picture('before');   // the first picture after a phone starts can take ten seconds and would show a later page
@@ -66,7 +66,7 @@ for await (const raw of createInterface({ input: log.stdout })) {
     const began = Date.now();
     picture(rest[0]);
     const took = Date.now() - began;
-    if (took > still) check(false, `the picture ${rest[0]} came too late to show its page (${took} ms)`);
+    if (took > pose) check(false, `the picture ${rest[0]} came too late to show its page (${took} ms)`);
   }
   else if (word === 'FINGER' && phone.drag) phone.drag(rest[1], Number(rest[2]));
   else if (word === 'AFTER' && phone.drag) {

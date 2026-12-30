@@ -61,6 +61,49 @@ internal static class Kit
         return panel;
     }
 
+    /// <summary>Cards of one width that fill the row: at least 196 wide, and two in a row on a phone.</summary>
+    public static Panel Cards(params Control[] children)
+    {
+        var panel = new CardGrid();
+        panel.Children.AddRange(children);
+        return panel;
+    }
+
+    private sealed class CardGrid : Panel
+    {
+        private const double Gap = 10, Least = 196;
+
+        private static (int Columns, double Width) Fit(double width)
+        {
+            int columns = Math.Max(2, (int)((width + Gap) / (Least + Gap)));
+            return (columns, (width - Gap * (columns - 1)) / columns);
+        }
+
+        protected override Size MeasureOverride(Size available)
+        {
+            double width = double.IsInfinity(available.Width) ? Least * 2 + Gap : available.Width;
+            var (columns, card) = Fit(width);
+            foreach (var child in Children) child.Measure(new Size(card, double.PositiveInfinity));
+            return new Size(width, Rows(columns).Sum(r => r + Gap) - (Children.Count > 0 ? Gap : 0));
+        }
+
+        protected override Size ArrangeOverride(Size final)
+        {
+            var (columns, card) = Fit(final.Width);
+            double y = 0;
+            int i = 0;
+            foreach (double height in Rows(columns).ToArray())
+            {
+                for (int column = 0; column < columns && i < Children.Count; column++, i++)
+                    Children[i].Arrange(new Rect(column * (card + Gap), y, card, height));
+                y += height + Gap;
+            }
+            return final;
+        }
+
+        private IEnumerable<double> Rows(int columns) => Children.Chunk(columns).Select(row => row.Max(c => c.DesiredSize.Height));
+    }
+
     /// <summary>A panel on the page: the ground, a seam around it and the group's corners.</summary>
     public static Border Panel(Control child, double padding = 0) =>
         new Border { Child = child, Padding = new Thickness(padding), ClipToBounds = true, BorderThickness = new Thickness(1) }

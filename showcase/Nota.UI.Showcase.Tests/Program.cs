@@ -177,6 +177,15 @@ foreach (var page in Page.All)
     foreach (var text in view.Scroller.GetVisualDescendants().OfType<TextBlock>())
         if (text.Parent is Grid && !string.IsNullOrEmpty(text.Text) && (text.Bounds.Width < 1 || text.TextLayout.Width > text.Bounds.Width + 1)) wide.Add($"{page.Name}: “{text.Text}” is cut off");
 }
+view.Open(Page.Find("overview")!);
+Settle();
+var cards = view.Scroller.GetVisualDescendants().OfType<Button>().Where(b => b.Parent is Panel { Parent: StackPanel } && b.Bounds.Height > 80).ToArray();
+double row = cards[0].Bounds.Width + cards[1].Bounds.Width + 10;
+Check(cards.All(c => c.Bounds.Width == cards[0].Bounds.Width) && cards[4].Bounds.Height == cards[5].Bounds.Height && cards[1].Bounds.X > 0 && Math.Abs(row - ((Control)cards[0].Parent!).Bounds.Width) < 1,
+    $"on a phone two cards fill a row ({string.Join(", ", cards.Select(c => FormattableString.Invariant($"{c.Bounds.Width:0.##}")).Distinct())} of {((Control)cards[0].Parent!).Bounds.Width:0.##})");
+var cut = cards.SelectMany(c => c.GetVisualDescendants().OfType<TextBlock>()).Where(t => t.TextLayout.Width > t.Bounds.Width + 1).Select(t => t.Text).ToArray();
+Check(cut.Length == 0, cut.Length == 0 ? "no card cuts its text off" : "cards cut off: " + string.Join(", ", cut));
+Shot("phone-overview");
 Check(wide.Count == 0, wide.Count == 0 ? "nothing is wider than a phone" : "wider than a phone: " + string.Join(", ", wide));
 window.Width = 1180;
 Settle();
