@@ -148,6 +148,13 @@ TEST_CASE("LV2 effect processes, reports latency and tempo, and runs its worker"
     CHECK_FALSE(copy->restoreState(reinterpret_cast<const uint8_t*>(junk.data()), static_cast<int32_t>(junk.size())));
 }
 
+TEST_CASE("LV2 plug-in starts with the default state its bundle carries") {
+    const auto state = create("LV2:urn:nota:probe:gain")->getState(); // the probe saves what it was given
+    const std::string text(state.begin(), state.end());
+    INFO(text);
+    CHECK(text.find("555") != std::string::npos);
+}
+
 TEST_CASE("LV2 sample-rate controls follow the rate the plug-in runs at") {
     auto plugin = create("LV2:urn:nota:probe:gain");
     const int32_t cutoff = plugin->paramIndexOfId("cutoff");

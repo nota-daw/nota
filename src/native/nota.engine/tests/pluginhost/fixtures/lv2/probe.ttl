@@ -11,6 +11,7 @@
 @prefix ui: <http://lv2plug.in/ns/extensions/ui#> .
 @prefix urid: <http://lv2plug.in/ns/ext/urid#> .
 @prefix work: <http://lv2plug.in/ns/ext/worker#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
 <urn:nota:probe:ui>
     lv2:requiredFeature <http://lv2plug.in/ns/ext/instance-access>, urid:map .
@@ -19,6 +20,8 @@
     a lv2:Plugin, lv2:AmplifierPlugin ;
     doap:name "Nota LV2 Gain" ;
     lv2:requiredFeature urid:map, work:schedule ;
+    lv2:optionalFeature state:loadDefaultState ;
+    state:state [ <urn:nota:probe#factory> "555.0"^^xsd:float ] ;
     lv2:extensionData work:interface, state:interface ;
     ui:ui <urn:nota:probe:ui> ;
     lv2:port

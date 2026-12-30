@@ -254,10 +254,10 @@ bool Lv2PluginInstance::instantiate(std::string& error) {
         lilv_instance_connect_port(instance_, i, buffer);
     }
 
-    // Plug-ins asking for their default state expect it before the first run.
-    const lv2model::Nodes required(lilv_plugin_get_required_features(plugin_));
-    const auto defaultState = lv2model::uri(world_.get(), LV2_STATE__loadDefaultState);
-    if (required && lilv_nodes_contains(required.get(), defaultState.get())) {
+    // Every plug-in is offered loadDefaultState, so one that bundles a default state expects it before the
+    // first run, whether it requires the feature or not.
+    const auto defaultState = lv2model::uri(world_.get(), LV2_STATE__state);
+    if (lilv_world_ask(world_.get(), lilv_plugin_get_uri(plugin_), defaultState.get(), nullptr)) {
         if (LilvState* state = lilv_state_new_from_world(world_.get(), &u.mapFeature, lilv_plugin_get_uri(plugin_))) {
             lilv_state_restore(state, instance_, nullptr, nullptr, 0, featureList_.data());
             lilv_state_free(state);
