@@ -8,13 +8,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Nota.Application.Editing.EditTools;
+using Nota.UI;
 
 namespace Nota.App;
-
-internal enum EditIcon
-{
-    Pencil, Eraser, Brush, Line, Scissors, Loop, Stretch, Ratchet, Mute, Curve, Grab, Grabbing, ZoomIn, ZoomOut
-}
 
 /// <summary>UI-thread native cursors. The 32-unit artwork and hotspots scale together.</summary>
 internal static class EditCursors

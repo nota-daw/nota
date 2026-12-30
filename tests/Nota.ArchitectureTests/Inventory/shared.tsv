@@ -375,5 +375,3 @@ src/managed/Nota.Engine/InstrumentPlace.cs	InstrumentPlace	057-synth-views	added
 src/managed/Nota.App/Theme/NotaAway.cs	NotaAway	060-themes	added	verified	NotaAway	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	moved:src/managed/Nota.UI/Theme/NotaAway.cs#NotaAway
 src/managed/Nota.App/Theme/ThemeOutfit.cs	ThemeOutfit	060-themes	added	verified	ThemeOutfit	--themes	specs/128-avalonia-ui-refactor/evidence/themes.md	moved:src/managed/Nota.UI/Theme/ThemeOutfit.cs#ThemeOutfit
 src/managed/Nota.App/Controls/EditCursors.cs	EditCursors	063-primitives	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/EditCursors.cs	EditIcon	063-primitives	added	unreviewed	-	-	-	-
-src/managed/Nota.App/Controls/CursorGlyphs.cs	CursorGlyphs	063-primitives	added	unreviewed	-	-	-	-
