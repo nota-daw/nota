@@ -54,6 +54,8 @@ class NOTA_ENGINE_CORE_API Engine::Track {
     void setPan(float pan);
     void setMute(bool muted);
     void setSolo(bool soloed);
+    bool soloSafe() const; // heard while others are soloed (specs/156)
+    bool setSoloSafe(bool on);
     bool muteBeforeSolo() const;
     void setMuteBeforeSolo(bool m);
     bool setCue(bool on);

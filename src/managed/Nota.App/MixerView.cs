@@ -112,10 +112,12 @@ public sealed partial class MixerView : UserControl
         public DragNumber? Db;
         public PanKnob? Pan;
         public PanBar? PanBar;           // compact strips
-        public Action<bool>? Mute, Solo, Arm, Link;   // Link: a group's Link key (specs/076)
+        public TrackMixKey? Mute, Solo;
+        public Action<bool>? Arm, Link;   // Link: a group's Link key (specs/076)
         public Action<bool>? Cue;                     // the Cue key (specs/089)
     }
     private readonly Dictionary<int, StripSync> _syncs = new();
+    private readonly TrackMixReading _mix = new();   // what M and S show (specs/156)
     private StripSync SyncOf(int id) => _syncs.TryGetValue(id, out var s) ? s : _syncs[id] = new StripSync();
     // The master volume lives in TransportViewModel.MasterVolume (saved with the project, shown
     // in the MST module and the arrangement's Master row); the master strip goes through these.
@@ -334,6 +336,7 @@ public sealed partial class MixerView : UserControl
 
     public void Refresh()
     {
+        _mix.Refresh(_tracks);
         _row.Children.Clear();
         _meters.Clear();
         _sendFaders.Clear();
@@ -596,6 +599,7 @@ public sealed partial class MixerView : UserControl
     // left to the hand on it.
     private void FollowStrips()
     {
+        _mix.Refresh(_tracks);
         int n = _tracks.Count;
         for (int i = 0; i < n; i++)
         {
@@ -614,8 +618,8 @@ public sealed partial class MixerView : UserControl
             }
             if (s.Pan is { Dragging: false } k && Math.Abs(k.Pan - ti.Pan) > 1e-3) k.SetPanExternal(ti.Pan);
             if (s.PanBar is { Dragging: false } pb && Math.Abs(pb.Pan - ti.Pan) > 1e-3) pb.Pan = ti.Pan;
-            s.Mute?.Invoke(ti.IsMuted);
-            s.Solo?.Invoke(ti.IsSoloed);
+            s.Mute?.Show(_mix[ti.Id]);
+            s.Solo?.Show(_mix[ti.Id]);
             s.Arm?.Invoke(ti.IsArmed);
             s.Cue?.Invoke(_tracks.At(i)?.IsCued == true);
             if (ti.Kind == TrackKind.Group) s.Link?.Invoke(_tracks.At(i)?.IsEditLinked == true);
@@ -1163,56 +1167,32 @@ public sealed partial class MixerView : UserControl
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var sync = SyncOf(id);
-        var mute = Toggle("M", false, ti.IsMuted, v => { _tracks.FindById(id)?.SetMute(v); FollowStrips(); }, out sync.Mute);
-        var solo = Toggle("S", false, ti.IsSoloed, v => { _tracks.FindById(id)?.SetSolo(v); FollowStrips(); }, out sync.Solo);
+        var mute = sync.Mute = MixKey(solo: false, id);
+        var solo = sync.Solo = MixKey(solo: true, id);
         MidiLearn.Bind(mute, MidiTarget.TrackMute(id), "Mute");
         MidiLearn.Bind(solo, MidiTarget.TrackSolo(id), "Solo");
         row.Children.Add(mute);
         row.Children.Add(solo);
         if (_builtCueShown) row.Children.Add(CueToggle(id, out sync.Cue));
-        if (!isReturn) row.Children.Add(ArmToggle(ti.IsArmed, (v, additive) => TrackArming.Set(_tracks, _engine.Recorder, id, v, additive), out sync.Arm));
+        if (!isReturn) row.Children.Add(ArmKey(id, ti.IsArmed, out sync.Arm));
         if (ti.Kind == TrackKind.Group) { row.Children.Add(LinkKey(id, out var linkSync)); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = 28, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = row };
     }
 
-    // Record-arm: neutral with a red disc at rest, solid record red with a pale disc when armed.
-    private Border ArmToggle(bool initial, Action<bool, KeyModifiers> set, out Action<bool> sync)   // (armed, modifiers) — #332, specs/076
+    private TrackMixKey ArmKey(int id, bool armed, out Action<bool> sync)
     {
-        bool on = initial;
-        var disc = new Glyph(GlyphKind.Record, 7);
-        var b = new Border { Width = 20, Height = 17, CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1), Child = disc };
-        ToolTip.SetTip(b, TrackArming.Tip);
-        void Paint()
-        {
-            b.Background = on ? NotaPalette.Record : MasterBg;
-            b.BorderBrush = on ? NotaPalette.Record : NotaPalette.Seam;
-            disc.Foreground = on ? NotaPalette.RecordInk : NotaPalette.Record;
-        }
-        b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; e.Handled = true; on = !on; set(on, e.KeyModifiers); Paint(); };
-        sync = v => { if (v == on) return; on = v; Paint(); };
-        Paint();
-        return b;
+        var key = TrackMixKeys.Arm(TrackMixLook.Strip, armed, (v, keys) => TrackArming.Set(_tracks, _engine.Recorder, id, v, keys));
+        sync = v => key.IsChecked = v;
+        return key;
     }
 
-    private Border Toggle(string label, bool danger, bool initial, Action<bool> set, out Action<bool> sync)
+    // M or S (specs/156), kept current by FollowStrips.
+    private TrackMixKey MixKey(bool solo, int id) => TrackMixKeys.Create(solo, TrackMixLook.Strip, _mix[id], _tracks.FindById(id)?.IsOff == true, keys =>
     {
-        bool on = initial;
-        var t = new TextBlock { Text = label, FontSize = 8.5, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var b = new Border { Width = 20, Height = 17, CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1), Child = t };
-        void Paint()
-        {
-            // On: mute amber, solo blue, with derived ink.
-            var fill = danger ? NotaPalette.Danger : label == "S" ? NotaPalette.Solo : NotaPalette.Mute;
-            b.Background = on ? fill : NotaPalette.SurfaceRaised;
-            b.BorderBrush = on ? fill : NotaPalette.Seam;
-            t.Foreground = on ? NotaPalette.InkOn(fill) : TextSecondary;
-        }
-        b.PointerPressed += (_, e) => { e.Handled = true; on = !on; set(on); Paint(); };
-        sync = v => { if (v == on) return; on = v; Paint(); };
-        Paint();
-        return b;
-    }
+        if (solo) TrackMix.PressSolo(_tracks, id, keys); else TrackMix.PressMute(_tracks, id);
+        FollowStrips();
+    });
 
     private TextBlock Mono(string text, IBrush fg)
     {

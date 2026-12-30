@@ -254,9 +254,8 @@ Nota.App/Controls/SynthViz.cs	resonance	# data: device parameter, port and value
 Nota.App/Controls/SynthViz.cs	sustain	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/TwinViews.cs	$"{NotaNum.Pct((float)rt)} parallel"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/UtilityViews.cs	Stereo field	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueBar.cs	Value	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueEntry.cs	Scope	# data: device parameter, port and value names and live readouts of their values (FR-004)
-Nota.App/Controls/ValueText.cs	C D EF G A B	# data: note-letter lookup table for typed pitches, not interface text
+Nota.UI/Controls/ValueEntry.cs	Scope	# data: device parameter, port and value names and live readouts of their values (FR-004)
+Nota.UI/Controls/ValueText.cs	C D EF G A B	# data: note-letter lookup table for typed pitches, not interface text
 Nota.App/Controls/VintageViews.cs	Harmonics	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/VintageViews.cs	Pitch drift	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.App/Controls/VintageViews.cs	Transfer curve	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -2031,7 +2030,7 @@ Nota.App/MainWindow.axaml.cs	Play	# data: name a MIDI mapping is saved under, in
 Nota.App/MainWindow.axaml.cs	Record	# data: name a MIDI mapping is saved under, in English; translated when drawn (MidiMapView.Shown)
 Nota.App/MainWindow.axaml.cs	Stop	# data: name a MIDI mapping is saved under, in English; translated when drawn (MidiMapView.Shown)
 Nota.App/Mcp/McpAppServices.cs	Note	# data: MCP tools are not translated
-Nota.App/MenuKit.cs	Trailing	# data: key name as the keyboard spells it, or attached-property name
+Nota.UI/Controls/MenuTrailing.cs	Content	# data: attached property name
 Nota.App/MidiLearn.cs	Binding	# data: property name
 Nota.App/MidiLearnService.cs	MIDI in: {0} (unmapped)	# data: log text (stays English)
 Nota.App/MidiLearnService.cs	MIDI in: {0} → {1} mapping(s)	# data: log text (stays English)
@@ -2067,26 +2066,26 @@ Nota.App/PreferencesWindow.cs	Return	# data: key name shown on a key cap (the ke
 Nota.App/PreferencesWindow.cs	Shortcuts	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Updates	# data: stable page id (Page.Id); the shown title is translated
 Nota.App/PreferencesWindow.cs	Experimental	# data: stable page id (Page.Id); the shown title is translated
-Nota.App/Scripting/ScriptsPanel.cs	Tempo is	# data: JavaScript of the new-script template (code, not interface text)
 Nota.App/SessionView.Mixer.cs	Ext Out 1/2	# data: hardware output name
-Nota.App/Theme/NotaColourTheme.cs	$"{id}: file declares id '{theme.Id}'"	# data: diagnostics for people writing a theme file
-Nota.App/Theme/NotaColourTheme.cs	$"{id}: no theme file"	# data: diagnostics for people writing a theme file
-Nota.App/Theme/NotaColourTheme.cs	$"{id}: no classic palette"	# data: diagnostics for people writing a theme file
-Nota.App/Theme/NotaColourTheme.cs	Bevel	# data: theme token name
-Nota.App/Theme/NotaColourTheme.cs	Well	# data: theme token name
-Nota.App/Theme/NotaTextSize.cs	Fixed	# data: attached property name
+Nota.UI/Theme/NotaColourTheme.cs	$"{id}: file declares id '{theme.Id}'"	# data: diagnostics for people writing a theme file
+Nota.UI/Theme/NotaColourTheme.cs	$"{id}: no theme file"	# data: diagnostics for people writing a theme file
+Nota.App/Theme/ClassicThemes.cs	$"{id}: file declares id '{theme.Id}'"	# data: diagnostics for people writing a theme file
+Nota.App/Theme/ClassicThemes.cs	$"{id}: no classic palette"	# data: diagnostics for people writing a theme file
+Nota.UI/Theme/NotaColourTheme.cs	Bevel	# data: theme token name
+Nota.UI/Theme/NotaColourTheme.cs	Well	# data: theme token name
+Nota.UI/Theme/NotaTextSize.cs	Fixed	# data: attached property name
 Nota.App/WelcomeWindow.cs	$"  ·  {NotaNum.Unit(p.Fraction * 100, "	# data: numbers and units only
 Nota.App/WelcomeWindow.cs	$"{(p.Fraction * size).ToString("	# data: numbers and units only
-Nota.Application/Accent.cs	$"T3.4 AccentBright/{s}"	# data: readability-rule diagnostics for the smoke test (spec 084), never shown
-Nota.Application/Accent.cs	$"ΔE Accent/Track{i}"	# data: readability-rule diagnostics for the smoke test (spec 084), never shown
-Nota.Application/Accent.cs	$"ΔE Accent/{s}"	# data: readability-rule diagnostics for the smoke test (spec 084), never shown
-Nota.Application/Accent.cs	$"Δab Accent/{s}"	# data: readability-rule diagnostics for the smoke test (spec 084), never shown
-Nota.Application/Accent.cs	Accent	# data: colour token name (theme-file key, spec 084)
-Nota.Application/Accent.cs	Mute	# data: colour token name (theme-file key, spec 084)
-Nota.Application/Accent.cs	Panel	# data: colour token name (theme-file key, spec 084)
-Nota.Application/Accent.cs	Record	# data: colour token name (theme-file key, spec 084)
-Nota.Application/Accent.cs	Solo	# data: colour token name (theme-file key, spec 084)
-Nota.Application/Accent.cs	Success	# data: colour token name (theme-file key, spec 084)
+Nota.UI.Core/Accent.cs	$"T3.4 AccentBright/{s}"	# data: readability-rule diagnostics for the smoke test (spec 084), never shown
+Nota.UI.Core/Accent.cs	$"ΔE Accent/Track{i}"	# data: readability-rule diagnostics for the smoke test (spec 084), never shown
+Nota.UI.Core/Accent.cs	$"ΔE Accent/{s}"	# data: readability-rule diagnostics for the smoke test (spec 084), never shown
+Nota.UI.Core/Accent.cs	$"Δab Accent/{s}"	# data: readability-rule diagnostics for the smoke test (spec 084), never shown
+Nota.UI.Core/Accent.cs	Accent	# data: colour token name (theme-file key, spec 084)
+Nota.UI.Core/Accent.cs	Mute	# data: colour token name (theme-file key, spec 084)
+Nota.UI.Core/Accent.cs	Panel	# data: colour token name (theme-file key, spec 084)
+Nota.UI.Core/Accent.cs	Record	# data: colour token name (theme-file key, spec 084)
+Nota.UI.Core/Accent.cs	Solo	# data: colour token name (theme-file key, spec 084)
+Nota.UI.Core/Accent.cs	Success	# data: colour token name (theme-file key, spec 084)
 Nota.Application/Controllers/ControlParams.cs	$"Device {deviceIndex + 1}"	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Controllers/ControlParams.cs	Drum Rack	# data: device parameter, port and value names and live readouts of their values (FR-004)
 Nota.Application/Controllers/ControlParams.cs	Instrument	# data: device parameter, port and value names and live readouts of their values (FR-004)
@@ -2651,6 +2650,7 @@ Nota.Presentation/PaletteProviders.cs	group folder	# data: search keyword or ali
 Nota.Presentation/PaletteProviders.cs	midi instrument	# data: search keyword or alias of the palette and the browser, not shown
 Nota.Presentation/PaletteProviders.cs	return send bus aux	# data: view / category id or search keyword, not shown
 Nota.Presentation/Preferences/ShortcutConfirmation.cs	Return	# data: a key token (the key's own name), not a sentence
+Nota.Presentation/Scripts/ScriptsModel.cs	Tempo is	# data: JavaScript of the new-script template (code, not interface text)
 Nota.Presentation/ViewModels/BrowserViewModel.cs	Audio Effects	# data: identifier compared in code
 Nota.Presentation/ViewModels/BrowserViewModel.cs	Instruments	# data: identifier compared in code
 Nota.Presentation/ViewModels/BrowserViewModel.cs	MIDI Effects	# data: identifier compared in code
@@ -2683,12 +2683,12 @@ Nota.App/Skins/SkinPreviewRenderer.cs	Preferences → Appearance: the theme card
 Nota.App/Skins/SkinPreviewRenderer.cs	The browser as it is now: categories, the list and the search field (the user's library)	# data: MCP tools are not translated
 Nota.App/Skins/SkinPreviewRenderer.cs	The main window as it is now: top bar, browser, arrangement and the detail panel (the user's open project)	# data: MCP tools are not translated
 Nota.App/Skins/SkinPreviewRenderer.cs	The transport row: transport keys, position, tempo, view switches, CPU (live values)	# data: MCP tools are not translated
-Nota.Application/Themes/ThemeFile.cs	Accent	# data: theme token name
-Nota.Application/Themes/ThemeFile.cs	Mute	# data: theme token name
-Nota.Application/Themes/ThemeFile.cs	Panel	# data: theme token name
-Nota.Application/Themes/ThemeFile.cs	Record	# data: theme token name
-Nota.Application/Themes/ThemeFile.cs	Solo	# data: theme token name
-Nota.Application/Themes/ThemeFile.cs	Success	# data: theme token name
+Nota.UI.Core/ThemeFile.cs	Accent	# data: theme token name
+Nota.UI.Core/ThemeFile.cs	Mute	# data: theme token name
+Nota.UI.Core/ThemeFile.cs	Panel	# data: theme token name
+Nota.UI.Core/ThemeFile.cs	Record	# data: theme token name
+Nota.UI.Core/ThemeFile.cs	Solo	# data: theme token name
+Nota.UI.Core/ThemeFile.cs	Success	# data: theme token name
 Nota.App/MainWindow.AudioFormat.cs	Inputs	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Editing	# data: page id passed to ShowPreferencesPage
 Nota.App/MainWindow.Commands.cs	Inputs	# data: page id passed to ShowPreferencesPage
@@ -3228,3 +3228,18 @@ Nota.Application/Generation/PromptIdeas.cs	Latin pop	# data: genre name, goes in
 Nota.Application/Generation/PromptIdeas.cs	Motown	# data: genre name, goes into the description the model reads
 Nota.Application/Generation/PromptIdeas.cs	More	# data: genre family, in English like the genre names under it
 Nota.Application/Palette/CommandCatalog.cs	ai loop melody vocal voice lyrics make create music	# data: search keywords, device and node names, category ids (FR-004; what is drawn goes through Loc)
+Nota.Application/Remote/RemoteContracts.cs	$"Control {id}"	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	$"Macro {id}"	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	Tilt ←→	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	Tilt ↑↓	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	XY ←→	# data: the phone controls' names, as the phone shows them
+Nota.Application/Remote/RemoteContracts.cs	XY ↑↓	# data: the phone controls' names, as the phone shows them
+Nota.Application/Scripts/ScriptItem.cs	$"A name is at most {MaxNameLength} characters"	# data: errors of the scripting API, in English like its operations
+Nota.Application/Scripts/ScriptItem.cs	A name is needed	# data: errors of the scripting API, in English like its operations
+Nota.Application/Scripts/ScriptItem.cs	New script	# data: the default name in the scripting API; the app always names its new items
+Nota.Application/Scripts/ToolDeclaration.cs	(User tool)	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Clip index	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Device index	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Milliseconds	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Percent	# data: parameter descriptions published to MCP and the Assistant
+Nota.Application/Scripts/ToolDeclaration.cs	Track id	# data: parameter descriptions published to MCP and the Assistant

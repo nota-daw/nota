@@ -277,8 +277,12 @@ int32_t ClipOps::getClipPeaks(int32_t trackId, int32_t clipIndex, float* outMinM
     if (!outMinMax || maxPoints <= 0) return 0;
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t || !audioClipRef(*t, clipIndex)) return 0;
-    const AudioClip& clip = (*audioClipRef(*t, clipIndex));
-    if (!clip.sample) return 0;
+    return clipPeaks(*audioClipRef(*t, clipIndex), outMinMax, maxPoints, outRms, useOverview, channel);
+}
+
+int32_t ClipOps::clipPeaks(const AudioClip& clip, float* outMinMax, int32_t maxPoints, float* outRms, bool useOverview,
+    engine::ClipPeakChannel channel) const {
+    if (!outMinMax || maxPoints <= 0 || !clip.sample) return 0;
     const SampleBuffer& sb = *clip.sample;
 
     // Warped clips: the waveform is drawn in the beat domain (0..warpBeats). With the
@@ -291,8 +295,8 @@ int32_t ClipOps::getClipPeaks(int32_t trackId, int32_t clipIndex, float* outMinM
 
     if (warped) { // peaks over the PLAYED window (what the arrangement shows/plays)
         if (clip.retainedTiming)
-            return warpPeaksRange(clip, outMinMax, outRms, maxPoints, 0.0, 1.0, useOverview, 2048,
-                clip.retainedTiming.get(), channel);
+            return warpPeaksRange(
+                clip, outMinMax, outRms, maxPoints, 0.0, 1.0, useOverview, 2048, clip.retainedTiming.get(), channel);
         const int32_t n = warpPeaksRange(clip, outMinMax, outRms, maxPoints, clip.warpPlayStart, clip.warpPlayEndEff(),
             useOverview, 2048, nullptr, channel);
         if (clip.reversed) reversePeaks(outMinMax, outRms, n);
@@ -351,8 +355,7 @@ int32_t ClipOps::getClipWarpFullPeaks(int32_t trackId, int32_t clipIndex, float*
     if (!t || !audioClipRef(*t, clipIndex)) return 0;
     const AudioClip& clip = (*audioClipRef(*t, clipIndex));
     if (!(clip.warpEnabled && clip.warpBeats > 0.0)) return 0;
-    return warpPeaksRange(
-        clip, outMinMax, outRms, maxPoints, 0.0, clip.warpBeats, useOverview, 2048, nullptr, channel);
+    return warpPeaksRange(clip, outMinMax, outRms, maxPoints, 0.0, clip.warpBeats, useOverview, 2048, nullptr, channel);
 }
 
 // The clip editor's zoomed-in detail: peaks over just the visible slice, so zooming

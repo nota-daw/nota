@@ -19,6 +19,7 @@ set(NOTA_SCANNER_JUCE_DEFS
     JUCE_WEB_BROWSER=0
     JUCE_MODAL_LOOPS_PERMITTED=0
     JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_ARA=1
 )
 if(APPLE)
     list(APPEND NOTA_SCANNER_JUCE_DEFS JUCE_PLUGINHOST_AU=1)
@@ -93,6 +94,21 @@ set(NOTA_PLUGINSCANNER_SOURCES
     src/PluginScannerModule.cpp
 )
 
+add_library(nota_pluginscanner_clap STATIC src/backends/clap/ClapScanBackend.cpp)
+nota_apply_common_target_settings(nota_pluginscanner_clap)
+nota_enable_strict_cxx(nota_pluginscanner_clap)
+set_target_properties(nota_pluginscanner_clap PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_include_directories(nota_pluginscanner_clap PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_definitions(nota_pluginscanner_clap PRIVATE NOTA_PLUGINSCANNER_EXPORTS)
+target_link_libraries(nota_pluginscanner_clap PRIVATE nota::core nota::dsp nota_clap_headers)
+
 nota_add_shared_module(nota_pluginscanner
     ALIAS         pluginscanner
     OUTPUT_NAME   nota_pluginscanner
@@ -108,6 +124,7 @@ target_link_libraries(nota_pluginscanner
         nota::core
         nota_pluginscanner_juce
         nota_pluginscanner_vst2
+        nota_pluginscanner_clap
 )
 if(APPLE)
     target_link_libraries(nota_pluginscanner PRIVATE "-framework CoreAudioKit")

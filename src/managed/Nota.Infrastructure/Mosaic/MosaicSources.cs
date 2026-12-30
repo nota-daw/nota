@@ -11,6 +11,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Nota.Infrastructure.Kits;
 
 namespace Nota.Infrastructure.Mosaic;
@@ -29,7 +30,7 @@ public sealed record MosaicSource(string Id, string Name, int[] Roots, string[] 
     public int Files => Roots.Length * Layers.Length * Math.Max(1, RoundRobin) + (Releases ? Roots.Length : 0);
 }
 
-public static class MosaicSources
+public static partial class MosaicSources
 {
     public const int Rate = 48000;
     private const double Tau = 2 * Math.PI;
@@ -51,7 +52,7 @@ public static class MosaicSources
             "a detuned saw pad with a looping sustain") { Render = Pad, Loop = (1.2, 3.6) },
         new("music-box", "Music Box", Steps(60, 96, 4), new[] { "mf" }, 2, false, 1,
             "a music-box comb, two slightly different teeth per note") { Render = MusicBox },
-    };
+    }.Concat(More()).ToList();
 
     public static MosaicSource? ById(string id)
     {

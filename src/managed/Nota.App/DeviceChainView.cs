@@ -129,6 +129,7 @@ public sealed partial class DeviceChainView : UserControl
         Nota.Engine.Mixer? mixer = null, Nota.Engine.EditHistory? history = null,
         Nota.Application.Samples.SampleProvenance? samples = null, Action? servicePluginLoads = null)
     {
+        _presetPanel = new(this);
         _tracks = tracks;
         _audio = audio;
         _midi = midi;
@@ -183,11 +184,11 @@ public sealed partial class DeviceChainView : UserControl
         HookBrowserDrop();
     }
 
-    public void Show(int trackId) { _trackId = trackId; _rackSelChain = 0; ClearDeviceSelection(); _rackSel = null; _rackCmds = null; Rebuild(); }
+    public void Show(int trackId) { if (trackId != _trackId) _presetPanel.Close(); _trackId = trackId; _rackSelChain = 0; ClearDeviceSelection(); _rackSel = null; _rackCmds = null; Rebuild(); }
 
     /// <summary>Forgets every card's remembered preset label + A/B slots (a project was
     /// opened / created, so track ids no longer mean the same tracks).</summary>
-    public void ForgetCardState() { _cardExtra.Clear(); CloseDeviceWindows(); }
+    public void ForgetCardState() { _cardExtra.Clear(); Ara.CloseEditor(); CloseDeviceWindows(); _presetPanel.Close(); }
 
     /// <summary>Forgets the instrument card's remembered preset label + A/B slots on a
     /// track (its instrument was just swapped in place, possibly for one of the same kind).</summary>
@@ -231,6 +232,7 @@ public sealed partial class DeviceChainView : UserControl
             do { _rebuildAgain = false; RebuildRow(); } while (_rebuildAgain);
         }
         finally { _rebuilding = false; }
+        _presetPanel.Sync();
         RaiseControllerFocus();
     }
 
@@ -242,7 +244,7 @@ public sealed partial class DeviceChainView : UserControl
         _instrumentRackView = null;
         _refresh.Clear();
         int devCount = CurrentDevices?.AudioEffectCount ?? 0;
-        _xlIndex = ResolveXl();
+        Ara.ResolvePanel();
         BuildXl(devCount);
         if (_trackId <= 0) { _row.Children.Add(Hint(Loc.T("device_chain.select_a_track"))); return; }
 
@@ -282,6 +284,7 @@ public sealed partial class DeviceChainView : UserControl
         bool bypassed = d.IsAudioEffectBypassed(index);
         string name = d.GetAudioEffectName(index);
         if (d.IsDeviceFolded(index)) return FoldedStrip(ChainKind.Effect, index, name, bypassable: true, bypassed);   // built-in or plug-in
+        if (index == Ara.Index) return Ara.Card(index, count, name, bypassed);   // its editor is in the card, the panel or its own window (specs/155)
         if (index == _xlIndex) return XlPlaceholder(index, count, kind, name, bypassed);   // its editor is in the XL panel (specs/085)
         if (kind >= 0 && InWindow(index)) return WindowPlaceholder(index, count, kind, name, bypassed);   // ... or in its own window
 
@@ -340,7 +343,7 @@ public sealed partial class DeviceChainView : UserControl
                SelectRackDevice,
                RackCopied,
                canXl: true, editBeat: EditBeat, targetTrack: track, tracks: _tracks, midi: _midi, transport: _transport, audio: _audio, samples: _samples,
-               mixer: _mixer, history: _history, servicePluginLoads: _servicePluginLoads);
+               mixer: _mixer, history: _history, servicePluginLoads: _servicePluginLoads, userPresets: UserPresets);
     }
 
     // An instrument knob follows automation unless it is being dragged.
@@ -451,7 +454,7 @@ public sealed partial class DeviceChainView : UserControl
             CornerRadius = NotaRadius.Field, Cursor = new Cursor(StandardCursorType.Hand),
         };
         // A real button (#97): a click opens the browser on Audio effects, typing into its search.
-        card.PointerEntered += (_, _) => { card.BindResource(Border.BackgroundProperty, "Brush.SurfaceHover"); plus.BindResource(Glyph.ForegroundProperty, "Brush.TextSecondary"); };
+        card.PointerEntered += (_, _) => { card.BindResource(Border.BackgroundProperty, "Brush.SurfaceHover"); plus.BindResource(Nota.UI.Glyph.ForegroundProperty, "Brush.TextSecondary"); };
         card.PointerExited += (_, _) => { card.Background = Brushes.Transparent; plus.Foreground = TextTertiary; };
         card.PointerReleased += (_, e) =>
         {

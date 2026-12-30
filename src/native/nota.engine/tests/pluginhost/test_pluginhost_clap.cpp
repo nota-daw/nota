@@ -3,25 +3,34 @@
 //
 // CLAP pluginhost tests: injected mock backend without SDK coupling, editor attach/detach.
 
+#include "nota/dsp/rt/TransportInfo.h"
 #include "fixtures/FakeCatalog.h"
 #include "fixtures/HostTestHelpers.h"
 #include "fixtures/MockClapHostBackend.h"
 
+#include "nota/core/DynamicModule.h"
+#include "nota/core/Utf8Path.h"
 #include "nota/devices/DeviceIds.h"
 #include "nota/devices/Register.h"
+#include "nota/devices/racks/RackDevice.h"
+#include "nota/devices/racks/RackInstrument.h"
 #include "nota/dsp/DeviceRegistry.h"
-#include "nota/dsp/MidiDevice.h"
+#include "nota/dsp/MidiTypes.h"
+#include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/rt/MidiControllerTypes.h"
-#include "nota/dsp/Device.h"
-#include "nota/dsp/Instrument.h"
 #include "nota/dsp/rt/ExpressionTypes.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
 #include "nota/pluginhost/PluginHostModule.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
-#include <cmath>
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #if defined(__linux__) || defined(__FreeBSD__)
@@ -80,15 +89,20 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     cat->addEntry(clapDesc);
 
     nota::pluginhost::PluginHostBackendRegistry registry;
-    registry.registerBackend(std::make_shared<nota::test::MockClapHostBackend>());
+    auto backend = std::make_shared<nota::test::MockClapHostBackend>();
+    registry.registerBackend(backend);
     CHECK(registry.listFormats().size() == 1);
     CHECK(registry.find("CLAP") != nullptr);
 
     auto host = nota::pluginhost::createPluginHost(cat, &registry);
     REQUIRE(host != nullptr);
+    backend->latencyChanged = true;
+    CHECK(host->servicePluginLoads().latencyChanged);
+    CHECK_FALSE(host->servicePluginLoads().latencyChanged);
     auto inst = host->createInstrumentById(clapDesc.identifier, 48000.0, 256);
     REQUIRE(inst != nullptr);
     CHECK(waitLoaded(*host, [&] { return inst->pluginLoadState(); }));
+    CHECK(backend->preparations == 1);
 
     inst->noteOn(60, 0.8f);
     std::vector<float> audio(2 * 256, 0.0f);
@@ -359,8 +373,8 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     inst->render(audio.data(), 256);
     int ch0_60_offs = 0, ch0_64_offs = 0, ch3_67_offs = 0;
     bool sawCc123Ch0 = false, sawCc123Ch3 = false;
-    for (int i = 0; i < MockClapInstance::receivedCount; ++i) {
-        const auto& ev = MockClapInstance::received[static_cast<size_t>(i)];
+    for (size_t i = 0; i < MockClapInstance::receivedCount; ++i) {
+        const auto& ev = MockClapInstance::received[i];
         if (ev.data[0] == 0x80 && ev.data[1] == 60) ++ch0_60_offs;
         if (ev.data[0] == 0x80 && ev.data[1] == 64) ++ch0_64_offs;
         if (ev.data[0] == 0x83 && ev.data[1] == 67) ++ch3_67_offs;
@@ -376,8 +390,8 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     MockClapInstance::receivedCount = 0;
     inst->allNotesOff();
     inst->render(audio.data(), 256);
-    for (int i = 0; i < MockClapInstance::receivedCount; ++i) {
-        CHECK((MockClapInstance::received[static_cast<size_t>(i)].data[0] & 0xF0u) != 0x80u);
+    for (size_t i = 0; i < MockClapInstance::receivedCount; ++i) {
+        CHECK((MockClapInstance::received[i].data[0] & 0xF0u) != 0x80u);
     }
 
     inst->pluginParamSet(0, 0.75f);
@@ -385,11 +399,26 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     auto cloned = inst->clone();
     REQUIRE(cloned != nullptr);
     CHECK(waitLoaded(*host, [&] { return cloned->pluginLoadState(); }));
+    CHECK(backend->preparations == 2);
     CHECK_THAT(cloned->pluginParamGet(0), Catch::Matchers::WithinAbs(0.75f, 1e-5f));
 
     auto fx = host->createEffectById(clapDesc.identifier, 48000.0, 256);
     REQUIRE(fx != nullptr);
     CHECK(waitLoaded(*host, [&] { return fx->pluginLoadState(); }));
+    CHECK(backend->preparations == 3);
+
+    const auto missing = host->createMissingEffect("CLAP-Rescanned", "Rescanned", 48000.0, 256);
+    REQUIRE(missing);
+    CHECK(missing->pluginLoadState() == static_cast<int32_t>(nota::dsp::PluginLoadState::Failed));
+    CHECK(backend->preparations == 3);
+    auto rescanned = clapDesc;
+    rescanned.identifier = "CLAP-Rescanned";
+    rescanned.isInstrument = false;
+    cat->addEntry(rescanned);
+    missing->pluginLoadAction(static_cast<int32_t>(nota::dsp::PluginLoadAction::Retry));
+    REQUIRE(waitLoaded(*host, [&] { return missing->pluginLoadState(); }));
+    CHECK(backend->preparations == 4);
+
     fx->pluginParamSet(0, 0.25f);
     std::vector<float> fxBuf(2 * 128, 0.8f);
     fx->process(fxBuf.data(), 128);
@@ -434,3 +463,358 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
 }
 
 } // namespace
+
+#ifdef NOTA_TEST_CLAP_DIR
+namespace {
+// Keep the probe mapped across Catch2 sections. On macOS, ASan can register clap_entry
+// twice when the same instrumented binary is unloaded and reopened at the same address.
+// Each section still creates, initializes and tears down its own CLAP instances.
+struct ClapProbeFixture {
+    const std::string probePath = NOTA_TEST_CLAP_DIR "/nota-clap-probe.clap";
+    nota::core::DynamicModule binary;
+    std::string loadError;
+    ClapProbeFixture() { binary.open(probePath, nota::core::isDirectoryUtf8(probePath), loadError); }
+};
+} // namespace
+
+TEST_CASE_PERSISTENT_FIXTURE(
+    ClapProbeFixture, "CLAP factory loads both products independently and preserves sample offsets") {
+    INFO(loadError);
+    REQUIRE(binary.isLoaded());
+    using namespace nota::pluginhost;
+    registerBuiltinHostBackends();
+    auto backend = PluginHostBackendRegistry::instance().find("CLAP");
+    REQUIRE(backend);
+    nota::dsp::PluginDescriptor d;
+    d.formatName = "CLAP";
+    d.format = nota::dsp::PluginFormatKind::Clap;
+    d.fileOrIdentifier = probePath;
+    d.identifier = "CLAP:org.nota.probe.synth";
+    d.isInstrument = true;
+    std::string err;
+    auto inst = backend->createInstance(d, 48000, 64, &err);
+    INFO(err);
+    REQUIRE(inst);
+    REQUIRE(inst->prepare(48000, 64));
+    d.identifier = "CLAP:org.nota.probe.gain";
+    d.isInstrument = false;
+    auto fx = backend->createInstance(d, 48000, 64, &err);
+    REQUIRE(fx);
+    REQUIRE(fx->prepare(48000, 64));
+    CHECK(fx->latencySamples() == 17);
+    float l[64]{}, r[64]{};
+    float* channels[] = {l, r};
+    const nota::dsp::HostedMidiEvent events[] = {{1, 3, {0x90, 60, 100}}, {4, 3, {0x80, 60, 0}}};
+    inst->process(channels, 2, 64, events, 2, nullptr);
+    CHECK(l[0] == 0.0f);
+    CHECK(l[1] == 0.25f);
+    CHECK(r[4] == 0.0f);
+    fx->process(channels, 2, 64, nullptr, 0, nullptr);
+    CHECK(l[17] == 0.0f);
+    CHECK(l[18] == 0.25f);
+    CHECK(r[21] == 0.0f);
+    CHECK(fx->paramId(0) == "123456");
+    fx->paramSet(0, 0.25f);
+    auto bytes = fx->getState();
+    REQUIRE_FALSE(bytes.empty());
+    inst->setState(bytes.data(), static_cast<int32_t>(bytes.size()));
+    CHECK(inst->paramGet(0) == 0.25f);
+    CHECK_FALSE(inst->restoreState(bytes.data(), 1));
+    CHECK(inst->paramGet(0) == 0.25f);
+
+    SECTION("native note ports defer note-off until the matching pedal is released") {
+        const nota::dsp::HostedMidiEvent pedal[] = {{0, 3, {0x90, 60, 90}}, {1, 3, {0xb0, 64, 127}},
+            {2, 3, {0x80, 60, 0}}, {3, 3, {0xb1, 64, 0}}, {7, 3, {0xb0, 64, 0}}};
+        inst->process(channels, 2, 64, pedal, 5, nullptr);
+        CHECK(l[6] == 0.125f);
+        CHECK(l[7] == 0.0f);
+    }
+
+    SECTION("a sleeping synth receives playback start without notes") {
+        nota::dsp::TransportInfo t{};
+        inst->paramSet(1, 0.0f);
+        inst->process(channels, 2, 64, nullptr, 0, &t);
+        CHECK(l[0] == 0.0f);
+        t.isPlaying = true;
+        inst->process(channels, 2, 64, nullptr, 0, &t);
+        CHECK(l[0] == 0.125f);
+    }
+
+    auto loadProbe = [&] {
+        auto catalog = std::make_shared<nota::test::FakeCatalog>();
+        catalog->addEntry(d);
+        auto host = createPluginHost(catalog);
+        auto effect = host->createEffectById(d.identifier, 48000, 64);
+        return std::pair{std::move(host), std::move(effect)};
+    };
+
+    SECTION("a rejected patch survives another load attempt") {
+        auto [host, effect] = loadProbe();
+        REQUIRE(effect);
+        const std::vector<uint8_t> invalid{0x42};
+        effect->setState(invalid.data(), 1);
+        const auto failed = static_cast<int32_t>(nota::dsp::PluginLoadState::Failed);
+        auto waitFailed = [&] {
+            return waitLoaded(*host, [&] { return effect->pluginLoadState() == failed ? 0 : 1; });
+        };
+        REQUIRE(waitFailed());
+        CHECK(effect->getState() == invalid);
+        effect->pluginLoadAction(static_cast<int32_t>(nota::dsp::PluginLoadAction::Retry));
+        REQUIRE(waitFailed());
+        CHECK(effect->getState() == invalid);
+    }
+
+    SECTION("a refused save keeps the live effect in memory") {
+        auto [host, effect] = loadProbe();
+        REQUIRE(effect);
+        REQUIRE(waitLoaded(*host, [&] { return effect->pluginLoadState(); }));
+        effect->pluginParamSet(0, 0.0f);
+        REQUIRE(effect->setPluginResident(false) == nota::dsp::PluginResidency::ReleaseDue);
+        CHECK_FALSE(effect->releasePlugin());
+        effect->setPluginResident(true);
+        CHECK(effect->pluginParamGet(0) == 0.0f);
+    }
+
+    SECTION("nested rack capture is atomic with and without editor previews") {
+        auto [host, effect] = loadProbe();
+        REQUIRE(effect);
+        REQUIRE(waitLoaded(*host, [&] { return effect->pluginLoadState(); }));
+        auto inner = std::make_shared<nota::devices::RackDevice>();
+        REQUIRE(inner->addChainDeviceInstance(inner->addChain(-1), effect) >= 0);
+        auto outer = std::make_unique<nota::devices::RackInstrument>();
+        REQUIRE(outer->addChainDeviceInstance(outer->addChain(-1), inner) >= 0);
+        std::vector<uint8_t> saved;
+        REQUIRE(outer->tryGetState(saved));
+        REQUIRE_FALSE(saved.empty());
+        auto previous = saved;
+        effect->pluginParamSet(0, 0.0f);
+        CHECK_FALSE(outer->tryGetState(saved));
+        CHECK_FALSE(outer->tryGetState(saved, false));
+        CHECK(saved == previous);
+        CHECK_FALSE(outer->clone());
+        CHECK_FALSE(effect->clone());
+        effect->pluginParamSet(0, 0.5f);
+        CHECK(outer->tryGetState(saved));
+        CHECK(outer->tryGetState(saved, false));
+    }
+
+    SECTION("a failed live effect can retry after the graph has retired its render") {
+        auto [host, effect] = loadProbe();
+        REQUIRE(effect);
+        REQUIRE(waitLoaded(*host, [&] { return effect->pluginLoadState(); }));
+        effect->pluginParamSet(0, 0.0f);
+        effect->pluginParamSet(1, 0.0f);
+        float input[512]{};
+        effect->process(input, 256);
+        host->servicePluginLoads();
+        REQUIRE(effect->pluginLoadState() == static_cast<int32_t>(nota::dsp::PluginLoadState::Failed));
+        const auto patch = effect->getState();
+        REQUIRE_FALSE(patch.empty());
+        effect->pluginLoadAction(static_cast<int32_t>(nota::dsp::PluginLoadAction::Retry));
+        REQUIRE(effect->setPluginResident(true) == nota::dsp::PluginResidency::ReleaseDue);
+        REQUIRE(effect->releasePlugin());
+        REQUIRE(waitLoaded(*host, [&] { return effect->pluginLoadState(); }));
+        CHECK(effect->getState() == patch);
+    }
+
+    SECTION("a rejected save is different from a missing state extension") {
+        fx->paramSet(0, 0.0f);
+        auto saved = bytes;
+        CHECK_FALSE(fx->tryGetState(saved));
+        CHECK(saved == bytes);
+        fx->paramSet(0, 0.5f);
+        REQUIRE(fx->tryGetState(saved));
+        CHECK_FALSE(saved.empty());
+    }
+
+    SECTION("a restart changes reported latency on the control thread") {
+        auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        fx->paramSet(0, 1.0f);
+        fx->process(channels, 2, 64, nullptr, 0, nullptr);
+        CHECK(fx->latencySamples() == 17);
+        PluginHostBackendRegistry isolated;
+        const auto other = createPluginHost(nullptr, &isolated);
+        CHECK_FALSE(other->servicePluginLoads().latencyChanged);
+        CHECK(fx->latencySamples() == 17);
+        CHECK(host->servicePluginLoads().latencyChanged);
+        CHECK(fx->latencySamples() == 113);
+        CHECK_FALSE(host->servicePluginLoads().latencyChanged);
+    }
+
+    SECTION("a stopped editor gesture reaches the host once through callback and flush") {
+        struct Listener final : IHostedPluginListener {
+            int begins = 0, values = 0, ends = 0;
+            void onGestureBegin(int32_t index) override {
+                if (index == 0) ++begins;
+            }
+            void onParameterChanged(int32_t index, float value) override {
+                if (index == 0 && value == 0.75f) ++values;
+            }
+            void onGestureEnd(int32_t index) override {
+                if (index == 0) ++ends;
+            }
+        } listener;
+        auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        inst->setListener(&listener);
+        REQUIRE(inst->openEditorWindow({}));
+        for (int i = 0; i < 3; ++i) host->servicePluginLoads();
+        CHECK(listener.begins == 1);
+        CHECK(listener.values == 1);
+        CHECK(listener.ends == 1);
+        CHECK(inst->paramGet(0) == 0.75f);
+        inst->setListener(nullptr);
+        inst->detachNativeEditor();
+    }
+
+    SECTION("the floating editor closes once per session and the effect has no GUI") {
+        CHECK_FALSE(fx->hasEditor());
+        CHECK_FALSE(fx->openEditorWindow({}));
+        int closed = 0;
+        for (int i = 1; i <= 10; ++i) {
+            REQUIRE(inst->openEditorWindow([&closed] { ++closed; }));
+            inst->detachNativeEditor();
+            inst->detachNativeEditor();
+            CHECK(closed == i);
+        }
+    }
+
+    SECTION("removing an open instance cancels its pending main-thread callback") {
+        auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        int closed = 0;
+        REQUIRE(inst->openEditorWindow([&closed] { ++closed; }));
+        inst.reset();
+        host->servicePluginLoads();
+        CHECK(closed == 1);
+        return;
+    }
+
+    SECTION("stepped parameters filter non-automatable controls and survive rescan reorder, addition, or removal") {
+        struct Listener final : IHostedPluginListener {
+            int timingChanges = 0;
+            int paramChanges = 0;
+            int32_t lastParamCount = 0;
+            void onParameterChanged(int32_t, float) override {}
+            void onGestureBegin(int32_t) override {}
+            void onGestureEnd(int32_t) override {}
+            void onTimingChanged() override { ++timingChanges; }
+            void onParametersChanged(int32_t count) override {
+                ++paramChanges;
+                lastParamCount = count;
+            }
+        } listener;
+        auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        fx->setListener(&listener);
+        CHECK(fx->paramCount() == 2);
+        CHECK(fx->paramId(0) == "123456");
+        CHECK(fx->paramId(1) == "234567");
+        CHECK(fx->paramIndexOfId("345678") < 0);
+        CHECK(fx->paramIndexOfId("456789") < 0);
+
+        // Stepped value rounds cleanly to integer steps 0..3, appends param 567890, and grows tail.
+        fx->paramSet(1, 0.6f); // 0.6 * 3 = 1.8 -> 2 -> triggers rescan with reversed order + new param + tail change
+        CHECK_THAT(fx->paramGet(1), Catch::Matchers::WithinAbs(2.0f / 3.0f, 1e-5f));
+        fx->process(channels, 2, 64, nullptr, 0, nullptr);
+        host->servicePluginLoads();
+        CHECK(fx->paramIndexOfId("123456") == 0);
+        CHECK(fx->paramIndexOfId("234567") == 1);
+        CHECK(fx->paramIndexOfId("567890") == 2);
+        CHECK(listener.paramChanges == 1);
+        CHECK(listener.lastParamCount == 3);
+        CHECK(listener.timingChanges == 1);
+        CHECK_THAT(fx->tailSeconds(), Catch::Matchers::WithinAbs(0.1, 1e-5));
+
+        // Trigger removal of parameter 234567; its old slot stays inert and cannot redirect edits.
+        fx->paramSet(1, 1.0f); // step 3 -> hides 234567
+        fx->process(channels, 2, 64, nullptr, 0, nullptr);
+        host->servicePluginLoads();
+        CHECK(fx->paramIndexOfId("234567") < 0);
+        CHECK(fx->paramId(1).empty());
+        const float gainBefore = fx->paramGet(0);
+        fx->paramSet(1, 0.25f);
+        CHECK(fx->paramGet(0) == gainBefore);
+        fx->setListener(nullptr);
+    }
+
+    SECTION("CLAP_EVENT_DONT_RECORD updates value without notifying the automation recorder") {
+        struct Listener final : IHostedPluginListener {
+            int events = 0;
+            void onGestureBegin(int32_t) override { ++events; }
+            void onParameterChanged(int32_t, float) override { ++events; }
+            void onGestureEnd(int32_t) override { ++events; }
+        } listener;
+        auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        inst->paramSet(1, 0.0f); // steps == 0 sets CLAP_EVENT_DONT_RECORD on next editor flush
+        inst->process(channels, 2, 64, nullptr, 0, nullptr);
+        inst->setListener(&listener);
+        REQUIRE(inst->openEditorWindow({}));
+        for (int i = 0; i < 3; ++i) host->servicePluginLoads();
+        CHECK(listener.events == 0);
+        CHECK(inst->paramGet(0) == 0.75f);
+        inst->setListener(nullptr);
+        inst->detachNativeEditor();
+    }
+
+    SECTION("sleep wakes on new note, offline render mode switches cleanly, and process error fails safely") {
+        // Offline render mode via CLAP_EXT_RENDER.
+        fx->setNonRealtime(true, true);
+        CHECK(fx->isNonRealtime());
+        CHECK(fx->paramText(0).find("offline") != std::string::npos);
+        fx->setNonRealtime(false, true);
+        CHECK_FALSE(fx->isNonRealtime());
+
+        // Instrument returns CLAP_PROCESS_SLEEP when idle with steps == 0, then wakes on
+        // an idle-flushed host parameter edit as well as on note-on.
+        auto host = createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        inst->paramSet(1, 0.0f);
+        inst->process(channels, 2, 64, nullptr, 0, nullptr); // enters CLAP_PROCESS_SLEEP
+        inst->paramSet(0, 0.5f);                             // edit while sleeping
+        host->servicePluginLoads();                          // first tick sees prior render
+        host->servicePluginLoads();                          // second tick delivers via idle flush
+        const nota::dsp::HostedMidiEvent wakeNote[] = {{0, 3, {0x90, 60, 100}}};
+        inst->process(channels, 2, 64, wakeNote, 1, nullptr);
+        CHECK(l[0] == 0.25f);
+
+        // Effect returning CLAP_PROCESS_ERROR leaves dry input untouched and marks instance unready.
+        fx->paramSet(0, 0.0f);
+        fx->paramSet(1, 0.0f);
+        std::fill_n(l, 64, 0.5f);
+        std::fill_n(r, 64, 0.5f);
+        fx->process(channels, 2, 64, nullptr, 0, nullptr);
+        CHECK(l[0] == 0.5f);
+        host->servicePluginLoads();
+        CHECK_FALSE(fx->ready());
+    }
+
+    SECTION("plug-in without CLAP_EXT_STATE returns empty state and still plays") {
+        namespace fs = std::filesystem;
+        const auto tmp = fs::temp_directory_path() / "nota-clap-nostate-test";
+        std::error_code ec;
+        fs::remove_all(tmp, ec);
+        fs::create_directories(tmp);
+        const auto noStatePath = tmp / "nota-no-state.clap";
+        fs::copy(fs::path(NOTA_TEST_CLAP_DIR) / "nota-clap-probe.clap", noStatePath, fs::copy_options::recursive);
+        nota::dsp::PluginDescriptor nsDesc = d;
+        nsDesc.fileOrIdentifier = noStatePath.string();
+        nsDesc.identifier = "CLAP:org.nota.probe.synth";
+        nsDesc.isInstrument = true;
+        auto nsInst = backend->createInstance(nsDesc, 48000, 64, &err);
+        REQUIRE(nsInst != nullptr);
+        REQUIRE(nsInst->prepare(48000, 64));
+        auto saved = bytes;
+        REQUIRE(nsInst->tryGetState(saved));
+        CHECK(saved.empty());
+        const uint8_t dummy[8]{};
+        CHECK_FALSE(nsInst->restoreState(dummy, sizeof(dummy)));
+        nsInst->process(channels, 2, 64, events, 2, nullptr);
+        CHECK(l[1] == 0.25f);
+        nsInst->release();
+        nsInst.reset();
+        fs::remove_all(tmp, ec);
+    }
+
+    d.identifier = "CLAP:missing";
+    CHECK_FALSE(backend->createInstance(d, 48000, 64, &err));
+    fx->release();
+    inst->release();
+}
+#endif

@@ -5,8 +5,12 @@
 
 #include "hosting/MacBridges.h"
 #include "hosting/NotaPlayHead.h"
+#include "hosting/SharedEditorGui.h"
 #include "nota/core/DynamicModule.h"
 #include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/rt/TransportInfo.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
+#include "nota/pluginhost/IPluginHostBackend.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -14,12 +18,14 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -30,6 +36,16 @@ constexpr int kJuceMaxChans = 64;
 
 std::atomic<void*> g_workgroup{nullptr};
 std::atomic<uint32_t> g_workgroupGen{1};
+
+void setJuceAudioWorkgroup(void* osWorkgroup) {
+#if defined(__APPLE__)
+    mac::retainWorkgroup(osWorkgroup);
+    g_workgroup.store(osWorkgroup, std::memory_order_release);
+    g_workgroupGen.fetch_add(1, std::memory_order_release);
+#else
+    (void)osWorkgroup;
+#endif
+}
 
 class JuceWorkgroupLink final {
   public:
@@ -120,6 +136,7 @@ dsp::PluginDescriptor descriptorFromJuce(const juce::PluginDescription& src) {
     out.numInputChannels = src.numInputChannels;
     out.numOutputChannels = src.numOutputChannels;
     out.hasSharedContainer = src.hasSharedContainer;
+    out.hasAra = src.hasARAExtension;
     return out;
 }
 
@@ -283,7 +300,12 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         }
         if (transport != nullptr) playHead_.info = *transport;
         workgroup_.update();
+        rendering_.store(true, std::memory_order_seq_cst);
+        const uint32_t edits = edits_.load(std::memory_order_seq_cst);
         plugin_->processBlock(block, midi_);
+        delivered_.store(edits, std::memory_order_seq_cst);
+        lastRenderNs_.store(steadyNowNs(), std::memory_order_relaxed);
+        rendering_.store(false, std::memory_order_release);
     }
 
     int32_t paramCount() const override { return plugin_ ? plugin_->getParameters().size() : 0; }
@@ -331,6 +353,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         const auto& params = plugin_->getParameters();
         if (index < 0 || index >= params.size() || params[index] == nullptr) return;
         params[index]->setValue(std::clamp(normalizedValue, 0.0f, 1.0f));
+        edits_.fetch_add(1, std::memory_order_seq_cst);
     }
 
     int32_t paramIndexOfId(const std::string& id) const override {
@@ -351,6 +374,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         const auto& params = plugin_->getParameters();
         if (index < 0 || index >= params.size() || params[index] == nullptr) return;
         params[index]->setValueNotifyingHost(std::clamp(normalizedValue, 0.0f, 1.0f));
+        edits_.fetch_add(1, std::memory_order_seq_cst);
     }
     void beginParamGesture(int32_t index) override {
         if (!plugin_) return;
@@ -365,6 +389,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
 
     std::vector<uint8_t> getState() const override {
         if (!plugin_) return {};
+        deliverPendingEdits();
         juce::MemoryBlock mb;
         plugin_->getStateInformation(mb);
         const auto* bytes = static_cast<const uint8_t*>(mb.getData());
@@ -380,18 +405,46 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     bool attachNativeEditor(void*, EditorResizeCallback) override { return false; }
     void detachNativeEditor() override {}
     void idleEditor() override {}
-    void updateAudioWorkgroup(void* osWorkgroup) override {
-#if defined(__APPLE__)
-        mac::retainWorkgroup(osWorkgroup);
-        g_workgroup.store(osWorkgroup, std::memory_order_release);
-        g_workgroupGen.fetch_add(1, std::memory_order_release);
-#else
-        (void)osWorkgroup;
-#endif
-    }
+    void updateAudioWorkgroup(void* osWorkgroup) override { setJuceAudioWorkgroup(osWorkgroup); }
     void* nativeJuceInstance() override { return plugin_.get(); }
 
   private:
+    // A VST3 processor gets a parameter edit with its next block, and its state holds the old value
+    // until then. A plug-in on a stopped track gets no blocks (#1579), so it is given a short silent
+    // one here. While it does render, its own next block brings the edit: a block from this thread
+    // would be a gap in the sound. JUCE's process lock keeps the two apart.
+    void deliverPendingEdits() const {
+        constexpr int64_t kRestNs = 250'000'000;
+        constexpr int64_t kWaitNs = 100'000'000;
+        constexpr int32_t kFrames = 64;
+        const uint32_t edits = edits_.load(std::memory_order_seq_cst);
+        // The counter wraps, so compare the distance.
+        const auto waiting = [this, edits] {
+            return static_cast<int32_t>(edits - delivered_.load(std::memory_order_seq_cst)) > 0;
+        };
+        if (!prepared_ || !waiting()) return;
+        if (plugin_->getPluginDescription().pluginFormatName != "VST3") return;
+        const auto busy = [this] { return rendering_.load(std::memory_order_seq_cst); };
+        if (busy() || steadyNowNs() - lastRenderNs_.load(std::memory_order_relaxed) < kRestNs) {
+            const int64_t until = steadyNowNs() + kWaitNs;
+            while (waiting() && steadyNowNs() < until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            // Delivered, or a call that does not return: this thread must not wait for it.
+            if (busy() || !waiting()) return;
+        }
+        juce::AudioBuffer<float> silence(
+            std::max(plugin_->getTotalNumInputChannels(), plugin_->getTotalNumOutputChannels()),
+            std::clamp(maxBlockSize_, 1, kFrames));
+        silence.clear();
+        juce::MidiBuffer noMidi;
+        plugin_->processBlock(silence, noMidi);
+        delivered_.store(edits, std::memory_order_seq_cst);
+    }
+
+    static int64_t steadyNowNs() noexcept {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
     void applyNonRealtimeFlag() {
         if (!plugin_) return;
         plugin_->setNonRealtime(nonRealtime_);
@@ -403,6 +456,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     }
 
     void audioProcessorParameterChanged(juce::AudioProcessor*, int index, float value) override {
+        edits_.fetch_add(1, std::memory_order_seq_cst); // an edit in the plug-in's own editor comes this way alone
         if (auto* l = listener_.load(std::memory_order_acquire)) l->onParameterChanged(index, value);
     }
     void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int index) override {
@@ -427,6 +481,11 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     bool hasSidechain_ = false;
     int scChanOffset_ = -1;
     int scNumChans_ = 0;
+    // Parameter edits made, and how many of them a finished block has brought to the processor.
+    std::atomic<uint32_t> edits_{0};
+    mutable std::atomic<uint32_t> delivered_{0};
+    std::atomic<bool> rendering_{false};
+    std::atomic<int64_t> lastRenderNs_{0};
     std::atomic<IHostedPluginListener*> listener_{nullptr};
 };
 
@@ -439,6 +498,11 @@ class JuceHostBackend final : public IPluginHostBackend {
     bool supports(const dsp::PluginDescriptor& plugin) const override {
         return plugin.formatName == desc_.id ||
                (desc_.kind != dsp::PluginFormatKind::Unknown && plugin.format == desc_.kind);
+    }
+
+    void prepareOnMainThread() const override { prepareSharedEditor(); }
+    void updateAudioWorkgroup(void* workgroup) override {
+        if (desc_.kind == dsp::PluginFormatKind::AudioUnit) setJuceAudioWorkgroup(workgroup);
     }
 
     bool preloadBinary(const dsp::PluginDescriptor& plugin, std::string& error) const override {
@@ -503,16 +567,6 @@ void registerJuceHostBackends(PluginHostBackendRegistry& registry) {
     registry.registerBackend(std::make_shared<JuceHostBackend>(dsp::vst3FormatDescriptor()));
 #if defined(__APPLE__)
     registry.registerBackend(std::make_shared<JuceHostBackend>(dsp::audioUnitFormatDescriptor()));
-#endif
-}
-
-void setJuceAudioWorkgroup(void* osWorkgroup) {
-#if defined(__APPLE__)
-    mac::retainWorkgroup(osWorkgroup);
-    g_workgroup.store(osWorkgroup, std::memory_order_release);
-    g_workgroupGen.fetch_add(1, std::memory_order_release);
-#else
-    (void)osWorkgroup;
 #endif
 }
 

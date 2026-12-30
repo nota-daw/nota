@@ -18,7 +18,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Patches;
-using Nota.Scripting.Patches;
 
 namespace Nota.App.Scripting;
 

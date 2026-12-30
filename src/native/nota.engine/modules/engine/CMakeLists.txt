@@ -46,6 +46,7 @@ set(NOTA_ENGINE_SOURCES
 
     src/render/HybridBufferController.cpp
     src/render/RenderAudioClips.cpp
+    src/render/RenderAraClips.cpp
     src/render/RenderBlockLoop.cpp
     src/render/RenderGraphExecutor.cpp
     src/render/RenderGraphWaves.cpp
@@ -93,6 +94,8 @@ set(NOTA_ENGINE_SOURCES
     src/recording/EngineRecordingMidi.cpp
     src/recording/EngineTakeRetry.cpp
     src/recording/EngineTakes.cpp
+    src/ara/AraClipGeometry.cpp
+    src/ara/AraOps.cpp
     src/recording/RecordingMidiFold.cpp
 
     src/automation/EngineAutomation.cpp
@@ -113,6 +116,7 @@ set(NOTA_ENGINE_SOURCES
     src/routing/EngineRouting.cpp
 
     src/api/EngineCoreApi.cpp
+    src/api/AraApi.cpp
     src/api/TrackAndClipApi.cpp
     src/api/ClipAndAutomationApi.cpp
     src/api/DeviceChainApi.cpp

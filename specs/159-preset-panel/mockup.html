@@ -1,0 +1,152 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specs/159 · Preset panel — mockup</title>
+<style>
+  @font-face { font-family:"Geist"; font-weight:400; src:url("../../assets/fonts/Geist-Regular.ttf"); }
+  @font-face { font-family:"Geist"; font-weight:500; src:url("../../assets/fonts/Geist-Medium.ttf"); }
+  @font-face { font-family:"Geist"; font-weight:600; src:url("../../assets/fonts/Geist-SemiBold.ttf"); }
+  /* Tokens copied from src/managed/Nota.UI/Theme/Themes/*.json. */
+  [data-theme=dark] { color-scheme:dark; --Accent:#FF9F1C; --AccentSoft:#4A3B28; --AccentBright:#FFB547; --AccentPale:#FFD08A; --TextOnAccent:#17181A; --CanvasBg:#1E1F22; --LaneB:#222326; --Gutter:#141517; --Panel:#26282C; --Rule:#45484E; --Seam:#141517; --SurfaceDeep:#1B1C1F; --SurfaceInset:#232427; --SurfaceCard:#2B2D31; --SurfaceRaised:#303237; --SurfaceHover:#393C41; --TextDisabled:#757981; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --VizInk:#D6D8DC; --GraphBorder:#45484E; --Groove:#1A1B1E; --DeviceSection:#222327; --DeviceSectionEdge:#FFFFFF0B; --DeviceHeader:#303237; --Bevel:#FFFFFF14; --KnobCap:#44474D; --KnobTrack:#FFFFFF1A; --Well:#FFFFFF0E; --WellTrack:#FFFFFF17; --Track1:#7FB87A; --Track4:#6A9FD8; --Track6:#9D90C9; --ShadowPopover:#0000006B; --PickedInk:var(--AccentBright); }
+  [data-theme=light] { color-scheme:light; --Accent:#EF8A0C; --AccentSoft:#FBE3C4; --AccentBright:#C46A00; --AccentPale:#8A4A00; --TextOnAccent:#17181A; --CanvasBg:#C9CBCF; --LaneB:#C4C6CA; --Gutter:#9DA0A6; --Panel:#E4E5E7; --Rule:#B3B6BB; --Seam:#9DA0A6; --SurfaceDeep:#CFD1D4; --SurfaceInset:#DCDEE0; --SurfaceCard:#E4E5E7; --SurfaceRaised:#EEEFF1; --SurfaceHover:#F7F8F9; --TextDisabled:#797C81; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --VizInk:#252629; --GraphBorder:#B3B6BB; --Groove:#C9CCD0; --DeviceSection:#DCDEE1; --DeviceSectionEdge:#00000017; --DeviceHeader:#F3F4F5; --Bevel:#FFFFFFFF; --KnobCap:#FFFFFF; --KnobTrack:#00000021; --Well:#0000000F; --WellTrack:#0000001C; --Track1:#4A7F46; --Track4:#3F78B8; --Track6:#7363A8; --ShadowPopover:#1E202438; --PickedInk:var(--AccentPale); }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px 20px; background:var(--Gutter); color:var(--TextPrimary); font:11px "Geist",system-ui,sans-serif; font-variant-numeric:tabular-nums; user-select:none; }
+  button { all:unset; box-sizing:border-box; cursor:pointer; }
+  svg.g { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  svg.g .f { fill:currentColor; }
+  .strip { display:flex; flex-wrap:wrap; gap:8px 18px; padding:9px 12px; margin-bottom:14px; background:var(--Panel); border-radius:7px; }
+  .strip > div { display:flex; align-items:center; gap:7px; color:var(--TextTertiary); }
+  .seg { display:inline-flex; gap:1px; padding:2px; border-radius:7px; background:var(--Well); }
+  .seg button { height:20px; line-height:20px; padding:0 8px; border-radius:5px; color:var(--TextSecondary); white-space:nowrap; }
+  .seg button.on { background:var(--AccentSoft); color:var(--PickedInk); }
+
+  /* the window: a piece of the Arrangement above the device strip */
+  .win { position:relative; width:960px; height:680px; background:var(--CanvasBg); outline:1px solid var(--Seam); overflow:hidden; display:flex; flex-direction:column; }
+  .arr { flex:1; }
+  .trk { display:flex; height:64px; border-bottom:1px solid var(--Seam); }
+  .trk .h { width:170px; padding:9px 12px; background:var(--Panel); border-right:1px solid var(--Seam); font-size:12px; font-weight:600; border-left:3px solid var(--c); }
+  .trk .l { flex:1; position:relative; }
+  .trk .l i { position:absolute; top:6px; bottom:6px; border-radius:6px; background:var(--c); opacity:1; }
+  .dev { flex:none; height:288px; padding:14px; background:var(--SurfaceDeep); border-top:1px solid var(--Seam); }
+
+  /* the device card, 700 × 260 */
+  .card { width:700px; height:260px; border-radius:9px; background:var(--SurfaceCard); outline:1px solid var(--Seam); box-shadow:inset 0 1px 0 var(--Bevel), 0 1px 2px var(--ShadowPopover); display:flex; flex-direction:column; }
+  .hd { flex:none; height:22px; border-radius:9px 9px 0 0; background:var(--DeviceHeader); display:flex; align-items:center; gap:8px; padding:0 8px 0 9px; }
+  .hd > b { font-size:12px; font-weight:600; }
+  .pick { display:flex; align-items:center; gap:2px; }
+  .step { width:18px; height:18px; display:grid; place-items:center; color:var(--TextTertiary); } .step:hover { color:var(--TextPrimary); }
+  .fld { width:120px; height:18px; padding:0 7px 0 8px; border-radius:6px; background:var(--SurfaceHover); box-shadow:inset 0 1px 0 var(--Bevel); display:flex; align-items:center; gap:6px; font-size:10px; }
+  .fld span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .fld svg { color:var(--TextTertiary); }
+  .fld.open { background:var(--AccentSoft); color:var(--PickedInk); } .fld.open svg { color:inherit; }
+  .hd .meta { margin-left:auto; color:var(--TextTertiary); font-size:9.5px; }
+  .sw { width:18px; height:10px; border-radius:3px; background:var(--Accent); position:relative; } .sw::after { content:""; position:absolute; right:1px; top:1px; width:8px; height:8px; border-radius:2px; background:var(--TextOnAccent); }
+  .bd { flex:1; display:flex; gap:6px; padding:6px; min-height:0; }
+  .sec { border-radius:7px; background:var(--DeviceSection); outline:1px solid var(--DeviceSectionEdge); padding:7px; color:var(--TextTertiary); font-size:9.5px; }
+  .graph { height:104px; margin:6px 0 10px; border-radius:6px; border:1px solid var(--GraphBorder); background:var(--Groove); overflow:hidden; }
+  .kn { display:flex; gap:22px; justify-content:center; text-align:center; } .kn svg { display:block; margin:0 auto 3px; } .kn em { display:block; font-style:normal; color:var(--TextPrimary); }
+
+  /* ---- the panel ---- */
+  .pop { position:absolute; width:440px; height:380px; border-radius:7px; background:var(--Panel); outline:1px solid var(--Seam); box-shadow:0 10px 28px var(--ShadowPopover); display:flex; flex-direction:column; overflow:hidden; }
+  .pop.small { width:240px; height:auto; }
+  .srch { flex:none; height:40px; padding:7px 8px; border-bottom:1px solid var(--Seam); }
+  .srch label { display:flex; align-items:center; gap:7px; height:26px; padding:0 8px; border-radius:6px; background:var(--Well); color:var(--TextTertiary); }
+  .srch input { all:unset; flex:1; min-width:0; color:var(--TextPrimary); user-select:text; } .srch input::placeholder { color:var(--TextTertiary); }
+  .srch label:focus-within { outline:1px solid var(--Rule); }
+  .cols { flex:1; min-height:0; display:flex; }
+  .cats { flex:none; width:140px; padding:6px; border-right:1px solid var(--Seam); background:var(--SurfaceInset); overflow:auto; scrollbar-width:thin; scrollbar-color:var(--Rule) transparent; }
+  .cat { width:100%; height:24px; padding:0 7px; border-radius:6px; display:flex; align-items:center; gap:6px; color:var(--TextSecondary); }
+  .cat em { margin-left:auto; font-style:normal; font-size:10px; color:var(--TextTertiary); }
+  .cat:hover { background:var(--Well); } .cat.on { background:var(--AccentSoft); color:var(--PickedInk); } .cat.on em { color:inherit; }
+  .cat.none, .cat.none em { color:var(--TextDisabled); }
+  .cats hr { border:0; height:1px; background:var(--Rule); margin:6px 7px; }
+  .rows { flex:1; min-width:0; overflow-y:auto; padding:0 6px 6px; scrollbar-width:thin; scrollbar-color:var(--Rule) transparent; }
+  .small .rows { max-height:320px; padding-top:6px; }
+  .gh { position:sticky; top:0; z-index:1; height:25px; padding:9px 7px 0; background:var(--Panel); font-size:9.5px; font-weight:500; color:var(--TextTertiary); }
+  .row { position:relative; height:24px; padding:0 3px 0 7px; border-radius:6px; display:flex; align-items:center; gap:6px; cursor:pointer; }
+  .rows > .row:first-child { margin-top:6px; } .small .rows > .row:first-child { margin-top:0; }
+  .row .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .row .c { font-size:10px; color:var(--TextTertiary); }
+  .row:hover { background:var(--Well); } .row.on { background:var(--AccentSoft); color:var(--PickedInk); } .row.on .c { color:inherit; }
+  .row mark { background:none; color:inherit; font-weight:600; text-decoration:underline; text-underline-offset:2px; }
+  .st { width:22px; height:22px; display:grid; place-items:center; color:transparent; } .row:hover .st, .row.on .st { color:var(--TextTertiary); } .st.f, .row:hover .st.f, .row.on .st.f { color:var(--PickedInk); } .row .st:hover { color:var(--TextPrimary); }
+  .empty { height:100%; display:grid; place-items:center; color:var(--TextTertiary); text-align:center; padding:0 20px; }
+  .ft { flex:none; height:36px; padding:0 8px; border-top:1px solid var(--Seam); display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .bt { height:24px; padding:0 8px; border-radius:6px; background:var(--Well); color:var(--TextSecondary); display:flex; align-items:center; gap:6px; white-space:nowrap; min-width:0; overflow:hidden; } .bt:hover { background:var(--WellTrack); color:var(--TextPrimary); }
+  :focus-visible { outline:1px solid var(--Accent); } .srch input:focus-visible { outline:0; }
+</style>
+</head>
+<body>
+<div class="strip" id="strip"></div>
+<div class="win" id="win">
+  <div class="arr">
+    <div class="trk" style="--c:var(--Track4)"><div class="h">Chops</div><div class="l"><i style="left:20px;width:300px"></i><i style="left:324px;width:200px"></i></div></div>
+    <div class="trk" style="--c:var(--Track1)"><div class="h">Bass</div><div class="l"><i style="left:120px;width:404px"></i></div></div>
+    <div class="trk" style="--c:var(--Track6)"><div class="h">Keys</div><div class="l"><i style="left:220px;width:410px"></i></div></div>
+  </div>
+  <div class="dev"><div class="card"><div class="hd" id="hd"></div><div class="bd">
+    <div class="sec" style="width:52px">Wheels</div>
+    <div class="sec" style="flex:1"><span style="color:var(--TextPrimary)">Device body, unchanged</span><div class="graph"><svg width="100%" height="102" viewBox="0 0 400 102" preserveAspectRatio="none"><path d="M0 60 C60 60 80 20 140 22 S230 80 290 70 S360 40 400 44" fill="none" stroke="var(--VizInk)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div><div class="kn" id="kn"></div></div>
+    <div class="sec" style="width:168px">Output</div>
+  </div></div></div>
+  <div id="host"></div>
+</div>
+<script>
+const G={left:'M14 5 L7 12 L14 19',right:'M10 5 L17 12 L10 19',down:'M5 9 L12 16 L19 9',search:'M10.5 4 A6.5 6.5 0 1 0 10.5 17 A6.5 6.5 0 1 0 10.5 4 M15.5 15.5 L21 21',star:'M12 3 L14.5 9 L21 9.3 L16 13.5 L17.7 20 L12 16.2 L6.3 20 L8 13.5 L3 9.3 L9.5 9 Z',save:'M12 2 V15 M7 10 L12 15 L17 10 M3 14 V21 H21 V14',close:'M5 5 L19 19 M19 5 L5 19'};
+const g=(k,s=12,f)=>`<svg class="g" width="${s}" height="${s}" viewBox="0 0 24 24" style="stroke-width:${1.6*Math.max(1,14/s)}"><path ${f?'class="f"':''} d="${G[k]}"/></svg>`;
+// Real factory presets, FactoryPresetCatalog.cs
+const D={
+ sampler:{name:'Nota Sampler',f:[["","Init"],["Basics","One-Shot"],["Basics","Gated Hold"],["Basics","Soft Velocity"],["Basics","Octave Up"],["Basics","Half Speed"],["Pads","Warm Pad"],["Pads","Glass Pad"],["Pads","Tape Sustain"],["Bass","Mono Bass"],["Bass","Slide Bass"],["Bass","Sub Drop"],["Bass","Acid Slice"],["Leads","Legato Lead"],["Keys & Plucks","Brass Pluck"],["Keys & Plucks","Soft Keys"],["Keys & Plucks","Harp Pluck"],["Keys & Plucks","Lo-Fi Keys"],["Keys & Plucks","Filter Keys"],["Bells & Mallets","Music Box"],["Bells & Mallets","Mallet"],["Percussion","Drum Hit"],["Percussion","Choke Hat"],["Percussion","Tuned Perc"],["Percussion","Chop"],["Textures & FX","Ping-Pong Drone"],["Textures & FX","Reverse Swell"],["Textures & FX","Telephone"],["Textures & FX","Dark Room"],["Textures & FX","Envelope Sweep"]],mine:["Dusty chop","Vocal pad low"],fav:["Glass Pad","Sub Drop","Dusty chop"],cur:"Warm Pad"},
+ keys:{name:'Nota Keys',f:[["","Init"],["Basics","Mk I Stage"],["Basics","Suitcase Init"],["Basics","200A Classic"],["Basics","D6 Funk"],["Tine","Ballad Tine"],["Tine","Bark Lead"],["Tine","Glass Tine"],["Tine","Mellow Mk II"],["Tine","Neo-Soul Tine"],["Tine","Phase Ninety"],["Tine","Chorus Tine"],["Tine","Dry & Close"],["Tine","Worn Tines"],["Tine","Tine Bells"],["Suitcase","Suitcase Stereo"],["Suitcase","Slow Pan"],["Suitcase","Fast Pan"],["Suitcase","Synced Eighths"],["Suitcase","Late Night Case"],["Suitcase","Growl Case"],["Suitcase","Mono Trem Case"],["Suitcase","Dream Case"],["Reed","Reed Bark"],["Reed","School Reed"],["Reed","Reed Tremolo"],["Reed","Soft Reed"],["Reed","Reed Phaser"],["Reed","Bright Reed"],["Reed","Overdriven Reed"],["Reed","Reed Chorus"],["Clav","D6 Bright"],["Clav","Clav Lower"],["Clav","Funk Drive"],["Clav","Muted Clav"],["Clav","Clav Phaser"],["Clav","Clav Combo"],["Character","Lo-Fi Keys"],["Character","Detuned Tape"],["Character","Toy Box"],["Character","Ambient Tine"]],mine:[],fav:[],cur:"Neo-Soul Tine"},
+ strata:{name:'Nota Strata',f:[["","Init"],["Live & FX","Live Set"],["Live & FX","Count-In Jam"],["Live & FX","Ambient Decay"],["Live & FX","Octave Down"],["Live & FX","Reverse Tape"],["Live & FX","Free Overdub"]],mine:[],fav:[],cur:"Live Set"}};
+const Q=new URLSearchParams(location.search);
+const S={theme:Q.get('theme')||'dark',dev:Q.get('dev')||'sampler',state:Q.get('state')||'open'};
+let open,q,cat,cur,was,mod,wasMod;
+const $=s=>document.querySelector(s), esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function reset(){const d=D[S.dev];open=S.state!=='closed';q=S.state==='search'?'pad':S.state==='nothing'?'choir':'';cat=S.state==='favorites'?'*fav':S.state==='category'?(S.dev==='keys'?'Reed':'Bass'):S.state==='mine'?'*mine':'*all';was=cur=d.cur;mod=wasMod=S.state==='changed';if(S.state==='tried')cur=d.f[d.f.length-2][1];draw(true)}
+const all=()=>{const d=D[S.dev];return [["","Init"],...d.mine.map(n=>["My presets",n]),...d.f.filter(x=>x[1]!=="Init")]};
+const small=()=>D[S.dev].f.length<=17;
+function shown(){let l=all();if(q)return l.filter(x=>x[1].toLowerCase().includes(q.toLowerCase()));
+ if(cat==='*fav')return l.filter(x=>D[S.dev].fav.includes(x[1]));if(cat==='*mine')return l.filter(x=>x[0]==='My presets');if(cat!=='*all')return l.filter(x=>x[0]===cat);return l}
+function hit(n){if(!q)return esc(n);const i=n.toLowerCase().indexOf(q.toLowerCase());return esc(n.slice(0,i))+'<mark>'+esc(n.slice(i,i+q.length))+'</mark>'+esc(n.slice(i+q.length))}
+function row([c,n]){const f=D[S.dev].fav.includes(n);return `<div class="row ${n===cur?'on':''}" data-n="${esc(n)}"><span class="n">${hit(n)}</span>${(q||cat==='*fav')&&c?`<span class="c">${esc(c)}</span>`:''}${n==='Init'?'':`<button class="st ${f?'f':''}" data-star="${esc(n)}" title="${f?'Remove from favorites':'Add to favorites'}">${g('star',12,f)}</button>`}</div>`}
+function draw(scroll){
+ document.documentElement.dataset.theme=S.theme;const d=D[S.dev];
+ $('#strip').innerHTML=[['theme',{dark:'Dark',light:'Light'}],['dev',{sampler:'Sampler · 29',keys:'Keys · 40',strata:'Strata · 6'}],['state',{closed:'Closed',open:'Open',category:'Category',search:'Search',nothing:'No match',favorites:'Favorites',mine:'My presets',changed:'Changed sound',tried:'Tried another'}]].map(([k,o])=>`<div>${{theme:'Theme',dev:'Device',state:'State'}[k]}<span class="seg">${Object.entries(o).map(([v,t])=>`<button data-k="${k}" data-v="${v}" class="${S[k]===v?'on':''}">${t}</button>`).join('')}</span></div>`).join('');
+ $('#hd').innerHTML=`<b>${d.name}</b><div class="pick"><button class="step" data-step="-1" title="Previous preset">${g('left',8)}</button><button class="fld ${open?'open':''}" id="fld" title="Choose a preset"><span>${esc(cur)}${mod?' *':''}</span>${g('down',7)}</button><button class="step" data-step="1" title="Next preset">${g('right',8)}</button></div><span class="meta">Built-in</span><span class="sw"></span>${g('close',8)}`;
+ const old=$('.rows')?.scrollTop||0;
+ if(!open){$('#host').innerHTML='';return}
+ const l=shown(),A=all(),n=A.length-1;let body='',last='';
+ for(const x of l){if(!q&&cat==='*all'&&x[0]!==last&&!small()){body+=`<div class="gh">${esc(x[0])}</div>`;last=x[0]}body+=row(x)}
+ if(!l.length)body=`<div class="empty">${q?'No presets match “'+esc(q)+'”':cat==='*fav'?'Star a preset to keep it here':'Save as… puts your own presets here'}</div>`;
+ const cats=[...new Set(d.f.map(x=>x[0]).filter(Boolean))],C=(id,t,c)=>`<button class="cat ${!q&&cat===id?'on':''} ${c?'':'none'}" data-cat="${esc(id)}">${esc(t)}<em>${c}</em></button>`;
+ $('#host').innerHTML=`<div class="pop ${small()?'small':''}" id="pop">${small()?'':`<div class="srch"><label>${g('search',14)}<input id="q" placeholder="Search ${n} presets" value="${esc(q)}">${q?`<button data-clear title="Clear search">${g('close',10)}</button>`:''}</label></div>`}
+ <div class="cols">${small()?'':`<div class="cats">${C('*all','All',n)}${C('*fav','Favorites',d.fav.length)}${C('*mine','My presets',d.mine.length)}<hr>${cats.map(c=>C(c,c,d.f.filter(x=>x[0]===c).length)).join('')}</div>`}<div class="rows">${body}</div></div>
+ <div class="ft"><button class="bt" data-save>${g('save',12)}Save as…</button>${cur!==was||mod!==wasMod?`<button class="bt" data-back title="Restore the sound you had when the list opened">Back to ${esc(was)}${wasMod?' *':''}</button>`:''}</div></div>`;
+ const f=$('#fld').getBoundingClientRect(),w=$('#win').getBoundingClientRect(),p=$('#pop');p.style.left=f.left-w.left+'px';p.style.bottom=w.bottom-f.top+4+'px';
+ const r=$('.rows');r.scrollTop=old;const on=$('.row.on');if(on&&(scroll||on.offsetTop<r.scrollTop+25||on.offsetTop+24>r.scrollTop+r.clientHeight)){const a=on.getBoundingClientRect(),b=r.getBoundingClientRect();r.scrollTop+=scroll===true?a.top-b.top-90:a.top<b.top+25?a.top-b.top-30:a.bottom>b.bottom?a.bottom-b.bottom+6:0}
+ const i=$('#q');if(i){i.focus({preventScroll:true});i.setSelectionRange(q.length,q.length)}
+}
+function step(k,l){const i=l.findIndex(x=>x[1]===cur);if(l.length){cur=l[i<0?(k>0?0:l.length-1):(i+k+l.length)%l.length][1];mod=false}draw()}
+document.addEventListener('click',e=>{const t=e.target,c=s=>t.closest(s);let b;
+ if(b=c('[data-k]')){S[b.dataset.k]=b.dataset.v;return reset()}
+ if(b=c('[data-step]'))return step(+b.dataset.step,all());
+ if(c('#fld')){open=!open;if(open){was=cur;wasMod=mod;q='';cat='*all'}return draw(true)}
+ if(b=c('[data-star]')){const f=D[S.dev].fav,i=f.indexOf(b.dataset.star);i<0?f.push(b.dataset.star):f.splice(i,1);return draw()}
+ if(b=c('[data-n]')){cur=b.dataset.n;mod=false;return draw()}
+ if(b=c('[data-cat]')){cat=b.dataset.cat;q='';draw(true);return}
+ if(c('[data-clear]')){q='';return draw(true)}
+ if(c('[data-back]')){cur=was;mod=wasMod;return draw(true)}
+ if(open&&!c('#pop')){open=false;draw()}});
+document.addEventListener('dblclick',e=>{if(e.target.closest('.row')&&!e.target.closest('.st')){open=false;draw()}});
+document.addEventListener('input',e=>{q=e.target.value;draw()});
+document.addEventListener('keydown',e=>{if(!open)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();step(e.key==='ArrowDown'?1:-1,shown())}
+ else if(e.key==='Enter'&&e.target.id==='q'){const l=shown();if(q&&l.length&&!l.some(x=>x[1]===cur))cur=l[0][1];open=false;draw()}
+ else if(e.key==='Escape'){if(q){q='';draw(true)}else{open=false;draw()}}});
+$('#kn').innerHTML=['Attack','Decay','Sustain','Release'].map((n,i)=>`<div><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke-width="3"><path d="M7.4 28.6 A15 15 0 1 1 28.6 28.6" stroke="var(--KnobTrack)"/><path d="M7.4 28.6 A15 15 0 0 1 ${[[3.4,14.5],[10,5.3],[18,3],[26,5.3]][i]}" stroke="var(--Accent)"/><circle cx="18" cy="18" r="11" fill="var(--KnobCap)"/></svg><em>${['12 ms','240 ms','70 %','380 ms'][i]}</em>${n}</div>`).join('');
+reset();
+</script>
+</body>
+</html>

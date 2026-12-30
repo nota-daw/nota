@@ -375,6 +375,18 @@ void Engine::Track::setMute(bool muted) {
 void Engine::Track::setSolo(bool soloed) {
     if (auto p = impl_.lock()) p->runtime.tracks().setTrackSolo(id_, soloed);
 }
+bool Engine::Track::soloSafe() const {
+    auto p = impl_.lock();
+    return p && p->runtime.tracks().trackSoloSafe(id_);
+}
+bool Engine::Track::setSoloSafe(bool on) {
+    auto p = impl_.lock();
+    return p && p->runtime.tracks().setTrackSoloSafe(id_, on);
+}
+int32_t Engine::TrackCollection::readMix(engine::TrackMixInfo* out, int32_t cap) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.tracks().readTrackMix(out, cap) : 0;
+}
 bool Engine::Track::muteBeforeSolo() const {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().trackMuteBeforeSolo(id_) : false;

@@ -52,7 +52,7 @@ namespace Nota.App;
             Field(_reso, "Reso", NotaNum.Pct),
         }.OfType<ValueField>().ToArray();
         private ValueField? Field((int i, string id) p, string name, Func<double, string> text) => p.i < 0 ? null
-            : ValueEntry.InstrumentParam(_edit, p.i, p.id, $"{NotaText.Label(_title)} · {name}", text, InvalidateVisual);
+            : ParamFields.Instrument(_edit, p.i, p.id, $"{NotaText.Label(_title)} · {name}", text, InvalidateVisual);
         public IReadOnlyList<ValueField>? FieldsAt(Point p) => AllFields.Count > 0 ? AllFields : null;
         public Rect AnchorOf(ValueField field)
         {

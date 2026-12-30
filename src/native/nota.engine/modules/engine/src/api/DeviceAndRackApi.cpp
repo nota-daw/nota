@@ -245,12 +245,7 @@ bool Engine::Device::setEditorPreview(dsp::EditorPreview preview) {
     return p->runtime.devices().setTrackEditorPreview(trackId_, idx, std::move(preview));
 }
 int32_t Engine::Device::getState(uint8_t* out, int32_t cap) const {
-    std::shared_ptr<Engine::Impl> p;
-    int32_t idx = -1;
-    if (!resolve(p, idx) || family_ == engine::DeviceFamily::MidiEffect) return 0;
-    const int32_t pluginSize = p->runtime.devices().getPluginState(trackId_, idx, out, cap);
-    if (pluginSize > 0 || family_ == engine::DeviceFamily::Instrument) return pluginSize;
-    return p->runtime.devices().deviceGetState(trackId_, idx, out, cap);
+    return pluginGetState(out, cap);
 }
 int32_t Engine::Device::pluginGetState(uint8_t* out, int32_t cap) const {
     return pluginGetState(out, cap, true);

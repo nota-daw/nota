@@ -13,7 +13,6 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Nota.Engine;
 using Nota.Application;
-using Nota.Application.Themes;
 
 namespace Nota.Mcp.Tools;
 

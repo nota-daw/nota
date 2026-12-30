@@ -46,7 +46,7 @@
   on another track.
 - **Start with 45+ built-in instruments and effects.** Load a recording into Aurora as
   a wavetable, play it as grains in Grain, or slice it in Sampler and send the hits to
-  Drum Rack. Add VST3 plug-ins on every platform or Audio Units on macOS.
+  Drum Rack. Add CLAP, VST3 or VST2 plug-ins on every platform or Audio Units on macOS.
 - **Record the whole band.** Capture several audio and MIDI tracks in one take. Send
   a separate cue mix to the musicians’ headphones through spare interface outputs.
 - **Play from your phone.** Scan a QR code to launch scenes, tap out beats, play keys

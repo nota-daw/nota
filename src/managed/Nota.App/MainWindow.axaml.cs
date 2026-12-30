@@ -17,6 +17,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.App.Input;
@@ -35,7 +36,7 @@ public partial class MainWindow : Window
 
     // Application ports (resolved from the DI container when the VM attaches).
     private IProjectStore _projects = default!;
-    private IPresetStore _presets = default!;
+    private Nota.Application.Presets.UserPresets _presets = default!;
     private IFactoryPresets _factory = default!;
     private IDrumKits _kits = default!;
     private IRecoveryStore _recovery = default!;
@@ -222,7 +223,7 @@ public partial class MainWindow : Window
         SetUpHistoryTab();
         var versions = App.Services.GetRequiredService<ProjectVersionsBridge>();
         _bindings.Provide(this, () => versions.Target as MainWindow, v => versions.Target = v);   // MCP version tools
-        _presets = App.Services.GetRequiredService<IPresetStore>();
+        _presets = App.Services.GetRequiredService<Nota.Application.Presets.UserPresets>();
         _factory = App.Services.GetRequiredService<IFactoryPresets>();
         _kits = App.Services.GetRequiredService<IDrumKits>();
         EnsureFactoryKits();
@@ -250,6 +251,7 @@ public partial class MainWindow : Window
         Timeline.PasteBouncedRequested += (track, beat) => _ = PasteBouncedAsync(track, beat);
         Timeline.ConvertClipRequested += OnConvertClip;   // audio clip → MIDI (Convert / Slice)
         Timeline.SeparateStemsRequested += OnSeparateStems;   // audio clip → stem tracks (AI model)
+        _ara = new(this);   // ARA plug-ins (specs/155)
         Timeline.CanTranscribe = () => Ai.CanTranscribe;
         Timeline.TranscriptionModelRequested += async () =>
         {
@@ -524,7 +526,7 @@ public partial class MainWindow : Window
         Browser.OpenPresetsFolderRequested += OnBrowserOpenPresetsFolder;
         Browser.EditTagsRequested += OnBrowserEditTags;
 
-        _deviceChain = new DeviceChainView(vm.Engine.Tracks, _factory, vm.Engine.Audio, App.Services.GetService<IPluginCatalog>(), _kits, App.Services.GetService<IMosaicPacks>(), vm.Engine.Midi, vm.Engine.Transport, vm.Engine.Mixer, vm.Engine.History, App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), () => _ = vm.Engine.ServicePluginLoads());
+        _deviceChain = new DeviceChainView(vm.Engine.Tracks, _factory, vm.Engine.Audio, App.Services.GetService<IPluginCatalog>(), _kits, App.Services.GetService<IMosaicPacks>(), vm.Engine.Midi, vm.Engine.Transport, vm.Engine.Mixer, vm.Engine.History, App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), () => _ = vm.Engine.ServicePluginLoads()) { UserPresets = _presets };
         _deviceChain.EditBeat = () => Timeline.PlayheadBeats;
         InitMosaic();
         // A pad added / removed / renamed in the Drum Rack card changes the pattern grid's rows.
@@ -716,7 +718,7 @@ public partial class MainWindow : Window
         _bindings.Provide<Action>(Outside.ContentChanged, () => refresh.OnRefresh, v => refresh.OnRefresh = v);
         App.Services.GetRequiredService<Nota.Scripting.ScriptingService>();   // user tools before the server lists tools
         App.Services.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>();
-        _ = App.Services.GetRequiredService<McpService>().ApplyAsync();
+        _ = App.Services.GetRequiredService<IToolServer>().ApplyAsync();
 
         // TEMP visual-check hook (NOTA_DEBUG_SESSION) — Amplifier card on an audio track.
         if (Environment.GetEnvironmentVariable("NOTA_DEBUG_SESSION") is not null)

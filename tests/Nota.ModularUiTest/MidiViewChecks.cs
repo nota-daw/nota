@@ -4,8 +4,10 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.VisualTree;
 using Nota.App;
+using Nota.Application.Editing;
 using Nota.Engine;
 
 /// <summary>The MIDI effects' graphs and the rack's bars, on the real cards: what sounds is what is lit, nothing
@@ -158,6 +160,97 @@ internal static class MidiViewChecks
             card.Click("Groove");
             string Lanes() => string.Join(" ", Values(card.Track).Skip(ArpGrid.LVel).Take(4).Select(v => v.ToString("0.00")));
             Drag(card, engine, "Arp's velocity lane", () => card.Find<ArpGrid>(), Lanes, (0.05, 0.2), new Vector(60, 50), check);
+            // A controller moves another step while the hand is on this one.
+            int other = ArpGrid.LVel + 12;
+            var at = card.At(card.Find<ArpGrid>(), 0.05, 0.2);
+            engine.History.Clear();
+            engine.Tracks.AddInstrument();
+            engine.History.Undo();
+            card.Press(at);
+            card.Track.Devices.SetMidiEffectParameter(0, other, 0.25f);
+            card.Move(at + new Vector(0, 40));
+            card.Esc();
+            card.Release(at);
+            check(!engine.History.CanUndo && engine.History.CanRedo, $"Arp's velocity lane: and the drag taken back is not in the history (undo {engine.History.CanUndo}, redo {engine.History.CanRedo})");
+            check(card.Track.Devices.GetMidiEffectParameter(0, other) == 0.25f, $"Arp's velocity lane: Esc leaves a step the drag never touched ({card.Track.Devices.GetMidiEffectParameter(0, other):0.00})");
+            // Kept, the drag is one step for the two it moved, and Undo leaves the controller's alone.
+            engine.History.Clear();
+            string kept = Lanes();
+            card.Press(at);
+            card.Track.Devices.SetMidiEffectParameter(0, other, 0.75f);
+            card.Move(at + new Vector(card.Find<ArpGrid>().Bounds.Width / 16, 40));
+            card.Release(at);
+            string dragged = Lanes();
+            engine.History.Undo();
+            check(dragged != kept && Lanes() == kept && !engine.History.CanUndo && card.Track.Devices.GetMidiEffectParameter(0, other) == 0.75f,
+                $"Arp's velocity lane: a drag over two steps is one Undo, without the controller's step ({kept}; {dragged}; {Lanes()}; {card.Track.Devices.GetMidiEffectParameter(0, other):0.00})");
+            // The controller moves a step first, and the drag reaches it afterwards: that value is the one to go back to.
+            var next = at + new Vector(card.Find<ArpGrid>().Bounds.Width / 16, 40);
+            foreach (bool esc in new[] { true, false })
+            {
+                engine.History.Clear();
+                engine.Tracks.AddInstrument();
+                engine.History.Undo();
+                card.Press(at);
+                card.Track.Devices.SetMidiEffectParameter(0, ArpGrid.LVel + 1, esc ? 0.3f : 0.35f);
+                string set = Lanes().Split(' ')[1];
+                card.Move(next);
+                string there = Lanes().Split(' ')[1];
+                if (esc) card.Esc();
+                card.Release(next);
+                bool redo = engine.History.CanRedo;
+                if (!esc) engine.History.Undo();
+                check(there != set && Lanes().Split(' ')[1] == set && !engine.History.CanUndo && redo == esc,
+                    $"Arp's velocity lane: {(esc ? "Esc" : "Undo")} goes back to what a controller set before the drag came ({set}; {there}; {Lanes()}; undo {engine.History.CanUndo}, redo {redo})");
+            }
+            card.Track.Devices.SetMidiEffectParameter(0, ArpGrid.LVel + 1, 0.8f);
+            // Another finger picks another lane: what the drag does there is undone too.
+            engine.History.Clear();
+            var before2 = Values(card.Track);
+            card.Press(at);
+            card.Find<ArpGrid>().LaneIndex = 1;
+            card.Move(next);
+            card.Release(next);
+            bool both = !Values(card.Track).SequenceEqual(before2) && card.Track.Devices.GetMidiEffectParameter(0, ArpGrid.LLen + 1) != before2[ArpGrid.LLen + 1];
+            engine.History.Undo();
+            check(both && Values(card.Track).SequenceEqual(before2) && !engine.History.CanUndo, $"Arp's velocity lane: one Undo for a drag that went on in another lane ({both})");
+            card.Find<ArpGrid>().LaneIndex = 0;
+            // With a full history the whole lane costs one old step, as any edit does.
+            int Undoable() { int n = 0; while (engine.History.CanUndo && engine.History.Undo()) n++; return n; }
+            void Fill() { engine.History.Clear(); for (int i = 0; i < 200; i++) MixEdit.Step(engine.Mixer, () => engine.Mixer.SetMasterVolume(i % 2 == 0 ? 0.5f : 0.6f), MixGestureTarget.Master); }
+            Fill();
+            int full = Undoable();
+            Fill();
+            card.Press(at);
+            for (int i = 1; i < 16; i++) card.Move(at + new Vector(card.Find<ArpGrid>().Bounds.Width * i / 16, 40));
+            card.Release(at);
+            int swept = Values(card.Track).Skip(ArpGrid.LVel).Take(16).Count(v => v is > 0.45f and < 0.6f);
+            int after16 = Undoable();
+            check(full is > 0 and < 200 && swept >= 15 && after16 == full, $"Arp's velocity lane: a drag over the whole lane drops no more of a full history ({swept} steps; {full} -> {after16})");
+            // Nor when a controller moves a step of the lane first, so that each step is recorded on its own (#1551).
+            Fill();
+            var before16 = Values(card.Track);
+            card.Press(at);
+            card.Track.Devices.SetMidiEffectParameter(0, ArpGrid.LVel + 5, 0.3f);
+            before16[ArpGrid.LVel + 5] = 0.3f;
+            for (int i = 1; i < 16; i++) card.Move(at + new Vector(card.Find<ArpGrid>().Bounds.Width * i / 16, 40));
+            card.Release(at);
+            swept = Values(card.Track).Zip(before16).Count(v => v.First != v.Second);
+            engine.History.Undo();
+            bool back = Values(card.Track).SequenceEqual(before16);
+            int shared = 1 + Undoable();
+            check(swept >= 15 && back && shared == full, $"Arp's velocity lane: nor when a controller moves a step of it meanwhile ({swept} steps; one Undo {back}; {full} -> {shared})");
+            // A finger goes down on the lane in the middle of the drag.
+            string before = Lanes();
+            card.Press(at);
+            card.Move(at + new Vector(0, 40));
+            string moved = Lanes();
+            var finger = card.Window.TouchBegin(at + new Vector(0, 40)); pump();
+            card.Esc();
+            string after = Lanes();
+            card.Window.TouchEnd(finger, at + new Vector(0, 40)); pump();
+            card.Release(at);
+            check(moved != before && after == before, $"Arp's velocity lane: Esc takes the drag back after a second press on the lane ({before}; {moved}; {after})");
         }
         using (var card = Device(engine, Chord, pump))
         {

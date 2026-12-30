@@ -53,6 +53,8 @@ float playedLevel(nota::Engine& eng) {
 
 struct PluginCatalogDir {
     std::filesystem::path dir = std::filesystem::temp_directory_path() / "nota_track_activity_test";
+    std::shared_ptr<nota::pluginhost::IPluginHostBackend> originalBackend;
+
     PluginCatalogDir() {
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
@@ -66,11 +68,13 @@ struct PluginCatalogDir {
                "version=\"1.0\" file=\"MockFx.clap\" uniqueId=\"2222\" isInstrument=\"0\" "
                "numInputs=\"2\" numOutputs=\"2\" isShell=\"0\" uid=\"2222\"/>\n</KNOWNPLUGINS>\n";
         setDir(dir.string().c_str());
-        nota::pluginhost::PluginHostBackendRegistry::instance().registerBackend(
-            std::make_shared<nota::test::MockClapHostBackend>());
+        nota::pluginhost::registerBuiltinHostBackends();
+        auto& registry = nota::pluginhost::PluginHostBackendRegistry::instance();
+        originalBackend = registry.find("CLAP");
+        registry.registerBackend(std::make_shared<nota::test::MockClapHostBackend>());
     }
     ~PluginCatalogDir() {
-        nota::pluginhost::PluginHostBackendRegistry::instance().unregisterBackend("CLAP");
+        nota::pluginhost::PluginHostBackendRegistry::instance().registerBackend(originalBackend);
         setDir(nullptr);
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);

@@ -27,7 +27,49 @@ internal static class SessionLaunchTests
         foreach (var r in RecordAndStop()) yield return r;
         foreach (var r in Scenes()) yield return r;
         foreach (var r in MissingRowsAndTracks()) yield return r;
+        foreach (var r in AudioTakeWaitsForQuantum()) yield return r;
     }
+
+    // An audio take's press waits for its launch quantum like a MIDI slot's launch does (#1440):
+    // the slot reads RecordPending until the playhead crosses the boundary, then the take starts
+    // there. A press on a boundary, with the quantum off, starts at once, as before.
+    private static IEnumerable<(bool, string)> AudioTakeWaitsForQuantum()
+    {
+        using var e = new Nota.Engine.Engine();
+        e.Transport.SetBpm(120);
+        e.Transport.SetMetronome(false);
+        e.Transport.SetCountIn(0);
+        e.Session.SetLaunchQuantization(4.0);
+        var src = e.Tracks.AddInstrument(InstrumentKind.BassSynth);
+        int mc = src.Clips.AddMidi(0, 64);
+        src.Clips.SetNotes(mc, [new MidiNote(36, 0.0, 64.0, 1.0f)]);
+        var rec = e.Tracks.AddAudio();
+        rec.RecordInputSource = src.Id;
+        rec.SetArmed(true);
+        e.Transport.Stop();
+        e.RenderOffline(new float[Chunk * 2], Chunk, Sr);
+        e.Transport.Play();
+        Advance(e, 1.0); // mid-quantum, not a boundary
+        e.Recorder.RecordSlot(rec, 0);
+        Advance(e, 0.5);
+        bool pending = e.Session.GetSlotState(rec, 0) == SlotState.RecordPending;
+        bool waiting = e.Session.TryGetRecordTarget(out _, out _, out double el) && Near(el, 0.0);
+        Advance(e, 3.0); // past the boundary at beat 4
+        bool recording = e.Session.GetSlotState(rec, 0) == SlotState.Recording;
+        yield return (pending && waiting && recording,
+            $"an audio take's press waits for the quantum (pending {pending}, target elapsed {el:F2}, recording {recording})");
+        e.Session.StopAll();
+        e.Transport.Stop();
+    }
+
+    private static void Advance(Nota.Engine.Engine e, double beats)
+    {
+        var b = new float[Chunk * 2];
+        int frames = (int)Math.Round(beats * Sr * 60.0 / 120.0);
+        for (int done = 0; done < frames; done += Chunk) { e.RenderOffline(b, Chunk, Sr); e.Poll(); }
+    }
+
+    private static bool Near(double a, double b, double tol = 0.05) => Math.Abs(a - b) <= tol;
 
     // Two tracks: drum has clips in rows 0 and 2; bass has clips in rows 1 and 2. Row 0 of bass and
     // row 1 of drum are empty.

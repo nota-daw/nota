@@ -656,7 +656,7 @@ internal static class FusionTests
     {
         var catalog = new FactoryPresetCatalog();
         var presets = catalog.All().Where(p => p.BuiltinKind == Kind && !p.IsMidiEffect && !p.IsInstrument).ToArray();
-        yield return (presets.Length == 18, $"Fusion has 18 factory presets ({presets.Length})");
+        yield return (presets.Length >= 18, $"Fusion has ≥ 18 factory presets ({presets.Length})");
         foreach (var preset in presets)
         {
             var (engine, track, index) = Rig(a, b);

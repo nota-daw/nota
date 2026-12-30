@@ -159,7 +159,7 @@ public partial class MainWindow
 
     private DeviceInsertService NewInsertion()
     {
-        var s = new DeviceInsertService(Engine.Tracks, Engine.Mixer, Engine.History, _factory, _presets, _kits, App.Services.GetService<PluginAvailability>(),
+        var s = new DeviceInsertService(Engine.Tracks, Engine.Mixer, Engine.History, _factory, _presets.Store, _kits, App.Services.GetService<PluginAvailability>(),
             App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), CustomDevices.CustomDeviceUi.Saved);
         s.InstrumentAdded += OnInstrumentAdded;   // "Add track ▸ Recent" (MainWindow.Recent.cs)
         s.InstrumentPresetApplied += RecordTrackInstrument; s.SoundFonts.Imported += (track, report) => MosaicInstrumentCard.SetImportReport(Engine.ProjectGeneration, track, report);
@@ -197,18 +197,8 @@ public partial class MainWindow
         if (_modular?.IsVisible == true) _modular.Refresh();
         if (revealDevices && r.ShowDevices && t > 0) ShowDevices(t);
         else _deviceChain?.Refresh();
-        if (r.PluginAdded is { } pa && _vm.Settings.Current.OpenPluginWindowOnInsert) OpenAddedPluginWindow(pa.TrackId, pa.DeviceIndex);
+        if (r.PluginAdded is { } pa) _ara.ShowAdded(pa.TrackId, pa.DeviceIndex);
     }
-
-    // A plug-in the user just added opens its window (#250). One without an editor, or whose
-    // window fails, just stays closed: the card's Open editor reports the failure if asked.
-    private void OpenAddedPluginWindow(int trackId, int deviceIndex)
-    {
-        try { Engine.Tracks.FindById(trackId)?.Devices.OpenPluginEditor(deviceIndex); }
-        catch { /* no editor: nothing to open */ }
-    }
-
-    private bool TrackIsAudio(int trackId) => Insertion.TrackIsAudio(trackId);
 
     // Refresh the device panel after an in-place instrument swap, but only when it's already
     // open on that track (never force it open). The old instrument's preset label is dropped

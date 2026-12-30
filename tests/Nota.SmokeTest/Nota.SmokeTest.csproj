@@ -42,6 +42,7 @@
     <!-- Referenced only so the arch-boundary check can reflect on the Presentation
          assembly (Phase 0.7); Presentation is not in Infrastructure's closure. -->
     <ProjectReference Include="..\..\src\managed\Nota.Presentation\Nota.Presentation.csproj" />
+    <ProjectReference Include="../../src/managed/Nota.UI.Core/Nota.UI.Core.csproj" />
     <ProjectReference Include="..\..\src\managed\Nota.Mcp\Nota.Mcp.csproj" />
     <ProjectReference Include="..\..\src\managed\Nota.Scripting\Nota.Scripting.csproj" />
     <ProjectReference Include="..\..\src\managed\Nota.Remote\Nota.Remote.csproj" />
@@ -50,6 +51,7 @@
   <!-- Engine contract types + ports live in the Application namespace. -->
   <ItemGroup>
     <Using Include="Nota.Application" />
+    <Using Include="Nota.UI" />
   </ItemGroup>
 
   <ItemGroup>
@@ -65,7 +67,7 @@
     <!-- Which language of the manual the app opens (nota#539; no Avalonia inside). -->
     <Compile Include="..\..\src\managed\Nota.App\ManualLanguage.cs" Link="ManualLanguage.cs" />
     <!-- Typed value entry's parser / read-out search (no Avalonia inside). -->
-    <Compile Include="..\..\src\managed\Nota.App\Controls\ValueText.cs" Link="ValueText.cs" />
+    <Compile Include="..\..\src\managed\Nota.UI\Controls\ValueText.cs" Link="ValueText.cs" />
     <!-- Clip editor position / tempo / ruler math (specs/036; no Avalonia inside). -->
     <Compile Include="..\..\src\managed\Nota.App\ClipEditor\*.cs" LinkBase="ClipEditor" />
     <!-- The splash's per-release art: scene + composer (specs/150; no Avalonia inside). -->

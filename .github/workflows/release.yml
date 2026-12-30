@@ -252,6 +252,17 @@ jobs:
           if-no-files-found: error
 
   # --------------------------------------------------------------------------------
+  # Nota.UI — its package and the gallery for each platform, kept as build artifacts. The
+  # draft release does not wait for them and does not carry them: the package is not public
+  # yet (src/managed/Nota.UI/LICENSING.md).
+  # --------------------------------------------------------------------------------
+  nota-ui:
+    name: Nota.UI
+    needs: guard
+    if: github.event_name == 'push' || inputs.platforms == 'all'
+    uses: ./.github/workflows/showcase.yml
+
+  # --------------------------------------------------------------------------------
   # Draft release — collect every artifact and attach the curated release notes as the body.
   # --------------------------------------------------------------------------------
   release:
@@ -280,5 +291,5 @@ jobs:
           draft: true
           name: Nota ${{ needs.guard.outputs.version }}
           body_path: RELEASE_NOTES.md
-          files: artifacts/**/*
+          files: artifacts/Nota-*   # the installers; not Nota.UI, see the job above
           fail_on_unmatched_files: true

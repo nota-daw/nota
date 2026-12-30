@@ -107,7 +107,7 @@ internal sealed partial class RackCardView
 
     private Control RcAddChainKey()
     {
-        var label = Glyph.Labeled("Chain", GlyphKind.Plus, 8, NotaType.KnobLabel);
+        var label = Nota.UI.Glyph.Labeled("Chain", GlyphKind.Plus, 8, NotaType.KnobLabel);
         var key = new Panel { Height = 16, Cursor = new Cursor(StandardCursorType.Hand), Background = Brushes.Transparent };
         var dash = new Rectangle
         {

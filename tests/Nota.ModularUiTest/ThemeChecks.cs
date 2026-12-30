@@ -5,6 +5,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -20,7 +21,18 @@ using Microsoft.Extensions.DependencyInjection;
 /// --pixels, it also looks like one that is built in the theme, and has its first colours back after the way round.</summary>
 internal static class ThemeChecks
 {
-    internal static void Run(Action<bool, string> check, Action pump)
+    internal static void Run(Action<bool, string> check, Action pump) => OnDesktop(open =>
+    {
+        Wear(NotaThemes.BuiltInOrder[0]);
+        MenuHint(check, pump, open);
+        Away(check, pump, open);
+        if (Environment.GetEnvironmentVariable("NOTA_THEME_SHOTS") is { } shots) Capture(pump, open, shots);
+        Cards(check, pump, open);
+        Main(check, pump, open);
+    });
+
+    /// <summary>Run <paramref name="work"/> as in the real app, with the list of windows the services repaint.</summary>
+    internal static void OnDesktop(Action<ICollection<Window>> work)
     {
         // The service repaints the windows of a desktop lifetime. The headless app has none.
         var field = typeof(Avalonia.Application).GetFields(BindingFlags.NonPublic | BindingFlags.Instance).First(f => f.FieldType == typeof(IApplicationLifetime));
@@ -29,12 +41,7 @@ internal static class ThemeChecks
         field.SetValue(Avalonia.Application.Current, desktop);
         try
         {
-            Wear(NotaThemes.BuiltInOrder[0]);
-            MenuHint(check, pump, Windows(desktop));
-            Away(check, pump, Windows(desktop));
-            if (Environment.GetEnvironmentVariable("NOTA_THEME_SHOTS") is { } shots) Capture(pump, Windows(desktop), shots);
-            Cards(check, pump, Windows(desktop));
-            Main(check, pump, Windows(desktop));
+            work(Windows(desktop));
         }
         finally
         {
@@ -378,10 +385,33 @@ internal static class ThemeChecks
                     keyMenu.Hide();
                     pump();
                 }
+                // The same rows as a submenu, as in the toolbar's overflow menu: the open parent is highlighted
+                // too, and only the row under the highlight may take the ink on accent.
+                var nested = MainWindow.RecordModes(vm).ToArray();
+                var parent = new MenuItem { Header = "Loop record mode" };
+                foreach (var e in nested) parent.Items.Add(e);
+                var outer = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+                outer.Items.Add(parent);
+                outer.ShowAt(anchor);
+                pump();
+                parent.IsSelected = true;
+                parent.IsSubMenuOpen = true;
+                pump(); pump();
+                nested[0].IsSelected = true;
+                pump();
+                // The pointer may rest over either row from the hover above, so ask which one is lit.
+                bool nestedOk = parent.IsSelected && nested.Count(e => e.IsSelected) == 1
+                    && nested.All(e => Lines(e) is { } row
+                        && Ink(row.Hint.Foreground) == (e.IsSelected ? NotaPalette.TextOnAccent : NotaPalette.TextSecondary).Color);
+                string nestedState = $"parent sel={parent.IsSelected}, " + string.Join(", ", nested.Select(e => $"sel={e.IsSelected} hint={Hex(Lines(e)?.Hint.Foreground)}"));
+                outer.Hide();
+                pump();
+
                 open.Remove(host);
                 host.Close();
                 pump();
 
+                check(nestedOk, $"record-mode submenu in {theme}: only the highlighted row's hint takes TextOnAccent ({nestedState})");
                 check(restOk, $"record-mode menu in {theme}: hints rest in secondary ink under primary titles{Detail(restNotes)}");
                 check(hoverOk, $"record-mode menu in {theme}: on hover title and hint take TextOnAccent on the accent fill (hint contrast {minHoverContrast:0.00}:1){Detail(hoverNotes)}");
                 check(keyboardOk, $"record-mode menu in {theme}: on keyboard highlight title and hint take TextOnAccent on the accent fill (hint contrast {minKeyboardContrast:0.00}:1){Detail(keyNotes)}");

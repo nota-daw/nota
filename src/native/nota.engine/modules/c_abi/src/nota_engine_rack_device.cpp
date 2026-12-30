@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 extern "C" {
 
@@ -254,9 +255,10 @@ int32_t nota_rackdev_chain_device_text(
 
 int32_t nota_rackdev_chain_device_get_state(
     const NotaEngine* e, int32_t t, int32_t di, int32_t c, int32_t d, uint8_t* out, int32_t capacity) {
-    return e ? nota::c_abi::copyByteVector(
-                   nota::c_abi::rackHandle(nota::c_abi::ceng(e), t, di).chain(c).deviceState(d), out, capacity)
-             : 0;
+    if (!e) return 0;
+    std::vector<uint8_t> state;
+    if (!nota::c_abi::rackHandle(nota::c_abi::ceng(e), t, di).chain(c).tryDeviceState(d, state)) return -1;
+    return nota::c_abi::copyByteVector(state, out, capacity);
 }
 
 NotaResult nota_rackdev_chain_device_set_state(NotaEngine* e, int32_t track_id, int32_t device_index, int32_t chain,

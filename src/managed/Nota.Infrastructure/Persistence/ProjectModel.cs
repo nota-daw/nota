@@ -165,6 +165,7 @@ public sealed class TrackDto
     public float Pan { get; set; }
     public bool Mute { get; set; }
     public bool Solo { get; set; }
+    public bool? SoloSafe { get; set; }       // heard while others are soloed (specs/156); written only when on
     public bool? MuteBeforeSolo { get; set; } // Mute saved under Solo (#419); written only when on
     public bool Armed { get; set; }
     public bool? Cue { get; set; }              // in Cue (specs/089); null = not (and older files)
@@ -559,6 +560,9 @@ public sealed class AudioClipDto
     // Ends that play at full level where take sections meet: 1 head, 2 tail (v29, optional;
     // absent = both fade). A flatten keeps such a join after its takes are gone.
     public int? JoinedEdges { get; set; }
+    /// <summary>Which edited version of the recording an ARA plug-in on the track has for the clip
+    /// (v42, specs/155). The edits are in the plug-in's state. Parts of one clip share a version.</summary>
+    public int? AraVersion { get; set; }
     /// <summary>The file the clip's audio came from (spec 092, #581) — Locate opens it.
     /// Optional; absent for recordings, renders and projects saved before it existed.</summary>
     public string? Source { get; set; }
@@ -588,6 +592,8 @@ public sealed class AudioTakeDto
     public double OriginBeat { get; set; }     // beat of the sample's frame 0
     public double SourceOffsetFrames { get; set; }
     public long LengthFrames { get; set; }
+    /// <summary>As <see cref="AudioClipDto.AraVersion"/>, for a take (v42).</summary>
+    public int? AraVersion { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }

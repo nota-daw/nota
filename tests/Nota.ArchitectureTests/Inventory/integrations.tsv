@@ -1,6 +1,6 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
 src/managed/Nota.App/Assistant/AssistantFocus.cs	AssistantFocus	052-assistant	added	verified	AssistantFocus	read, unchanged	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
-src/managed/Nota.App/Assistant/AssistantTools.cs	AssistantTools	052-assistant	seed	verified	AssistantTools	SmokeTest (AssistantToolTests)	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
+src/managed/Nota.App/Assistant/AssistantTools.cs	AssistantTools	064-tool-contracts	seed	verified	Nota.Mcp.Assistant.AssistantTools	AssistantToolTests	specs/128-avalonia-ui-refactor/evidence/tool-contracts.md	retired
 src/managed/Nota.App/Assistant/AssistantView.cs	AssistantView	052-assistant	seed	verified	AssistantRequest	AssistantUiChecks, AssistantTests	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
 src/managed/Nota.App/Assistant/AssistantView.cs	AssistantView.UiSink	052-assistant	seed	verified	AssistantRequest	AssistantUiChecks, AssistantTests	specs/128-avalonia-ui-refactor/evidence/assistant.md	extracted
 src/managed/Nota.App/Assistant/ConfirmationCard.cs	ConfirmationCard	052-assistant	seed	verified	ConfirmationCard, HeldReturn	AssistantUiChecks	specs/128-avalonia-ui-refactor/evidence/assistant.md	retained
@@ -22,7 +22,8 @@ src/managed/Nota.App/Mcp/InstallApprovalPrompt.cs	InstallApprovalWindow	053-exte
 src/managed/Nota.App/Mcp/McpAppServices.cs	ArrangementRefresh	053-external	seed	verified	ArrangementRefresh	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Mcp/McpAppServices.cs	AvaloniaEngineDispatch	053-external	seed	verified	AvaloniaEngineDispatch	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Mcp/McpAppServices.cs	ControllerAccess	053-external	seed	verified	ControllerAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
-src/managed/Nota.App/Mcp/McpAppServices.cs	McpService	053-external	seed	verified	McpService	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Mcp/McpAppServices.cs	McpService	064-tool-contracts	seed	verified	Nota.Mcp.ToolHost	ToolHostTests	specs/128-avalonia-ui-refactor/evidence/tool-contracts.md	retired
+src/managed/Nota.App/Mcp/McpAppServices.cs	McpToolServices	064-tool-contracts	seed	verified	McpToolServices	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/tool-contracts.md	extracted
 src/managed/Nota.App/Mcp/McpAppServices.cs	MidiLearnAccess	053-external	seed	verified	MidiLearnAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Mcp/McpAppServices.cs	ProjectKeyAccess	053-external	seed	verified	ProjectKeyAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Mcp/McpAppServices.cs	ProjectVersionsBridge	053-external	seed	verified	ProjectVersionsBridge	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
@@ -30,7 +31,9 @@ src/managed/Nota.App/Mcp/McpAppServices.cs	StoreFolderRescan	053-external	seed	v
 src/managed/Nota.App/Mcp/ThemeAccess.cs	ThemeAccess	053-external	seed	verified	ThemeAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Remote/ConnectPhoneView.cs	ConnectPhoneView	053-external	seed	verified	ConnectPhoneView	read, guarded after detach	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Remote/QrView.cs	QrView	053-external	seed	verified	QrView	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
-src/managed/Nota.App/Remote/RemoteService.cs	RemoteService	053-external	seed	verified	RemoteService	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Remote/RemoteService.cs	RemoteService	066-phone-connection	seed	verified	Nota.Remote.RemoteService	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/phone-connection.md	retired
+src/managed/Nota.App/Remote/PhoneHost.cs	PhoneHost	065-phone-host	added	verified	PhoneHost	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/phone-host.md	extracted
+src/managed/Nota.App/Remote/PhoneLook.cs	PhoneLook	065-phone-host	added	verified	PhoneLook	ExternalRefreshChecks	specs/128-avalonia-ui-refactor/evidence/phone-host.md	extracted
 src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CodeEditor	053-external	added	verified	CodeEditor	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CodeEditor.Data	053-external	added	verified	CodeEditor.Data	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Scripting/CodeEditor.Completion.cs	CompletionItem	053-external	added	verified	CompletionItem	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
@@ -44,9 +47,18 @@ src/managed/Nota.App/Scripting/PatchMap.cs	PatchMap	053-external	added	verified	
 src/managed/Nota.App/Scripting/PatchBox.Formula.cs	PatchBox	053-external	added	verified	PatchBox	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Scripting/PatchBox.cs	PatchBox	053-external	added	verified	PatchBox	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Scripting/PatchBox.cs	PatchBox.PortMark	053-external	added	verified	PatchBox.PortMark	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
-src/managed/Nota.App/Scripting/PatchEditor.cs	PatchEditor	053-external	added	verified	PatchEditor	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
-src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel	053-external	added	verified	ScriptsPanel	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
-src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel.Templates	053-external	added	verified	ScriptsPanel.Templates	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
+src/managed/Nota.App/Scripting/PatchEditor.cs	PatchEditor	068-patch-model	added	verified	PatchEditor, PatchModel	PatchModelTests, ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/patch-model.md	retained
+src/managed/Nota.Presentation/Scripts/PatchModel.cs	PatchModel	068-patch-model	added	verified	PatchModel	PatchModelTests, ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/patch-model.md	extracted
+src/managed/Nota.Presentation/Scripts/PatchModel.cs	PatchCheck	068-patch-model	added	verified	PatchCheck	PatchModelTests	specs/128-avalonia-ui-refactor/evidence/patch-model.md	extracted
+src/managed/Nota.Presentation/Scripts/ScriptQuestion.cs	ScriptQuestion	068-patch-model	added	verified	ScriptQuestion	PatchModelTests	specs/128-avalonia-ui-refactor/evidence/patch-model.md	extracted
+src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel	067-script-panel	added	verified	ScriptsPanel, ScriptsModel	ScriptsModelTests, ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	retained
+src/managed/Nota.App/Scripting/ScriptsPanel.cs	ScriptsPanel.Templates	067-script-panel	added	verified	ScriptsModel	ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	retired
+src/managed/Nota.App/Scripting/ScriptBar.cs	ScriptBar	067-script-panel	added	verified	ScriptBar	ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	extracted
+src/managed/Nota.App/Scripting/ScriptConsole.cs	ScriptConsole	067-script-panel	added	verified	ScriptConsole	ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	extracted
+src/managed/Nota.App/Scripting/ScriptPicker.cs	ScriptPicker	067-script-panel	added	verified	ScriptPicker	ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	extracted
+src/managed/Nota.Presentation/Scripts/ScriptsModel.cs	ScriptsModel	067-script-panel	added	verified	ScriptsModel	ScriptsModelTests, ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	extracted
+src/managed/Nota.Presentation/Scripts/ScriptsModel.Run.cs	ScriptsModel	067-script-panel	added	verified	ScriptsModel	ScriptsModelTests, ScriptsPanelChecks	specs/128-avalonia-ui-refactor/evidence/script-panel.md	extracted
+src/managed/Nota.Presentation/Scripts/ScriptsModel.cs	ScriptTag	067-script-panel	added	verified	ScriptTag	ScriptsModelTests	specs/128-avalonia-ui-refactor/evidence/script-panel.md	extracted
 src/managed/Nota.App/Scripting/ToolInspector.cs	ToolInspector	053-external	added	verified	ToolInspector	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Scripting/TrustReviewWindow.cs	TrustReviewWindow	053-external	added	verified	TrustReviewWindow	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained
 src/managed/Nota.App/Scripting/UserToolForm.cs	UserToolForm	053-external	added	verified	UserToolForm	read, unchanged	specs/128-avalonia-ui-refactor/evidence/external.md	retained

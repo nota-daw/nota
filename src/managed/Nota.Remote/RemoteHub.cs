@@ -21,9 +21,6 @@ using Nota.Application.Samples;
 
 namespace Nota.Remote;
 
-/// <summary>A connected phone, as the popup and Settings list it.</summary>
-public sealed record RemoteDeviceInfo(int ConnectionId, string DeviceId, string Name, string Model, int TrackId, int RttMs, string Screen, bool Usb);
-
 public sealed partial class RemoteHub
 {
     public const int ProtocolVersion = 1;

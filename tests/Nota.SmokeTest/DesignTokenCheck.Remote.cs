@@ -82,7 +82,7 @@ internal static partial class DesignTokenCheck
 
         // Every custom property read is a theme token or one the page defines — a renamed or
         // removed token fails here, not as a silently transparent fill on the phone.
-        var themeFile = Path.Combine(root, "src/managed/Nota.App/Theme/Themes/studio-dark.json");
+        var themeFile = Path.Combine(root, "src/managed/Nota.UI/Theme/Themes/studio-dark.json");
         using var doc = JsonDocument.Parse(File.ReadAllText(themeFile));
         var tokens = doc.RootElement.GetProperty("colors").EnumerateObject()
             .Select(p => "--" + Regex.Replace(p.Name, "([a-z0-9])([A-Z])", "$1-$2").ToLowerInvariant()).ToHashSet();

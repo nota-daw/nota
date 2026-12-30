@@ -8,6 +8,11 @@ name: CI
 # read-only token and no secrets. Workflows from first-time contributors wait for a
 # maintainer's approval (Settings -> Actions -> General).
 #
+# Each system builds and tests in two jobs side by side (NOTA_TEST_PART in the build scripts).
+# The branch rules ask for the checks "macOS", "Windows" and "Linux": the jobs at the end,
+# each green only when both parts of its system are. They run always(), since a skipped
+# job would count as passed.
+#
 # The smoke test renders offline, so the runners need no audio hardware.
 #
 # Native objects go through ccache (CMake picks the launcher up from the
@@ -44,10 +49,15 @@ jobs:
       - name: Test the device skill publisher
         run: python3 -m unittest discover -b -s scripts -p test_publish_device_skills.py
 
-  macos:
-    name: macOS
+  macos-tests:
+    name: macOS tests ${{ matrix.part }}
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     env:
+      NOTA_TEST_PART: ${{ matrix.part }}
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -95,16 +105,21 @@ jobs:
         shell: bash
         run: ccache --show-stats || true
       - name: Save the ccache   # develop/main only: PRs restore develop's cache
-        if: always() && github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && matrix.part == 1
         uses: actions/cache/save@v6
         with:
           path: .ccache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
 
-  windows:
-    name: Windows
+  windows-tests:
+    name: Windows tests ${{ matrix.part }}
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     env:
+      NOTA_TEST_PART: ${{ matrix.part }}
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -151,16 +166,21 @@ jobs:
         shell: bash
         run: ccache --show-stats || true
       - name: Save the ccache   # develop/main only: PRs restore develop's cache
-        if: always() && github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && matrix.part == 1
         uses: actions/cache/save@v6
         with:
           path: .ccache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
 
-  linux:
-    name: Linux
+  linux-tests:
+    name: Linux tests ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     env:
+      NOTA_TEST_PART: ${{ matrix.part }}
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache   # fetched deps, cached across runs
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -209,8 +229,35 @@ jobs:
         shell: bash
         run: ccache --show-stats || true
       - name: Save the ccache   # develop/main only: PRs restore develop's cache
-        if: always() && github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && matrix.part == 1
         uses: actions/cache/save@v6
         with:
           path: .ccache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+
+  macos:
+    name: macOS
+    needs: macos-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed   # rerun-unassigned.yml knows this step by its name
+        run: test "${{ needs.macos-tests.result }}" = success
+
+  windows:
+    name: Windows
+    needs: windows-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed   # rerun-unassigned.yml knows this step by its name
+        run: test "${{ needs.windows-tests.result }}" = success
+
+  linux:
+    name: Linux
+    needs: linux-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed   # rerun-unassigned.yml knows this step by its name
+        run: test "${{ needs.linux-tests.result }}" = success

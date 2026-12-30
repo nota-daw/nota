@@ -16,7 +16,6 @@ using Avalonia.Media;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Localization;
-using Nota.Application.Themes;
 
 namespace Nota.App;
 
@@ -93,10 +92,10 @@ public sealed partial class PreferencesWindow
         var reload = Btn(Loc.T("preferences.skins.reload"));
         open.Click += (_, _) => TryShell(() =>
         {
-            Directory.CreateDirectory(NotaThemes.ThemesFolder);
-            MainWindow.OpenFolderInFileManager(NotaThemes.ThemesFolder);
+            Directory.CreateDirectory(UserThemes.Folder);
+            MainWindow.OpenFolderInFileManager(UserThemes.Folder);
         });
-        reload.Click += (_, _) => { _skinsStatus = ""; NotaThemes.ReloadUser(); };
+        reload.Click += (_, _) => { _skinsStatus = ""; UserThemes.Reload(); };
         var note = new TextBlock
         {
             Text = _skinsStatus.Length > 0 ? _skinsStatus : Loc.T("preferences.skins.hint"),
@@ -152,7 +151,7 @@ public sealed partial class PreferencesWindow
         var source = NotaThemeService.InLook(NotaThemes.Find(t.Id) ?? t, NotaThemeService.Look);
         var name = Loc.F("preferences.skins.copy_name", source.Name);
         if (name.Length > ThemeFile.MaxNameLength) name = name[..ThemeFile.MaxNameLength].TrimEnd();
-        var folder = NotaThemes.ThemesFolder;
+        var folder = UserThemes.Folder;
         var id = ThemeFile.FreeId(name, x => NotaThemes.Find(x) is not null || File.Exists(Path.Combine(folder, x + ".json")));
         try
         {
@@ -163,10 +162,10 @@ public sealed partial class PreferencesWindow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _skinsStatus = Loc.F("preferences.skins.cant_save", e.Message);
-            NotaThemes.ReloadUser();   // rebuilds the page with the message
+            UserThemes.Reload();   // rebuilds the page with the message
             return;
         }
-        NotaThemes.ReloadUser();
+        UserThemes.Reload();
         PickTheme(id);
     }
 
@@ -176,7 +175,7 @@ public sealed partial class PreferencesWindow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             _skinsStatus = Loc.F("main.browser.reveal_failed", e.Message);
-            NotaThemes.ReloadUser();   // rebuilds the page with the message
+            UserThemes.Reload();   // rebuilds the page with the message
         }
     }
 }

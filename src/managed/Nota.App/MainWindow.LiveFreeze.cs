@@ -240,7 +240,7 @@ public partial class MainWindow
         if (endBeats <= 0.0) return null;
 
         bool ok = false;
-        if (await _vm.TryBeginRenderAsync() is not { } render) return null;
+        if (await _ara.BeginRenderAsync(title) is not { } render) return null;
         using (render)
         try
         {
@@ -346,6 +346,12 @@ internal static class FreezeMix
 
     internal static void Apply(Track track, TrackMuteSolo state) => track.ApplyMuteSolo(state);
 
+    // Solo safe goes with the track that plays (specs/156).
+    private static void KeepSafe(Track? from, Track? to)
+    {
+        if (from is { IsAvailable: true } && to is { IsAvailable: true } && to.IsSoloSafe != from.IsSoloSafe) to.SetSoloSafe(from.IsSoloSafe);
+    }
+
     private static void Wake(Track? track, TrackMuteSolo? state)
     {
         if (track is null) return;
@@ -358,6 +364,7 @@ internal static class FreezeMix
     {
         var mix = Capture(source) ?? default;
         Apply(frozen, mix);
+        KeepSafe(source, frozen);
         source.SetMute(true);
         return mix;
     }
@@ -367,6 +374,7 @@ internal static class FreezeMix
         var frozen = tracks.FindById(frozenId);
         var mix = Capture(frozen);
         frozen?.SetMute(true);
+        KeepSafe(frozen, tracks.FindById(sourceId));
         Wake(tracks.FindById(sourceId), mix);
         return mix;
     }
@@ -381,6 +389,7 @@ internal static class FreezeMix
     {
         int activeId = link.State == LinkState.Frozen ? link.FrozenId : link.SourceId;
         if (Capture(tracks.FindById(activeId)) is { } mix) link.Mix = mix;
+        KeepSafe(tracks.FindById(activeId), tracks.FindById(activeId == link.FrozenId ? link.SourceId : link.FrozenId));
     }
 
     internal static void RefreshActive(IEnumerable<FreezeLink> links, TrackCollection tracks)
@@ -393,6 +402,7 @@ internal static class FreezeMix
         var source = tracks.FindById(sourceId);
         var mix = Capture(source);
         source?.SetMute(true);
+        KeepSafe(source, tracks.FindById(frozenId));
         Wake(tracks.FindById(frozenId), mix ?? saved ?? default);
         return mix;
     }
@@ -409,6 +419,7 @@ internal static class FreezeMix
     {
         var frozen = tracks.FindById(frozenId);
         var mix = restoreFromFrozen ? Capture(frozen) ?? saved : null;
+        if (restoreFromFrozen) KeepSafe(frozen, tracks.FindById(sourceId));
         if (frozen is not null) tracks.Remove(frozen);
         if (restoreFromFrozen) Wake(tracks.FindById(sourceId), mix);
     }
@@ -417,6 +428,7 @@ internal static class FreezeMix
     {
         var frozen = tracks.FindById(frozenId);
         var mix = editing ? Capture(tracks.FindById(sourceId)) ?? saved : null;
+        if (editing) KeepSafe(tracks.FindById(sourceId), frozen);
         if (tracks.FindById(sourceId) is { } source) tracks.Remove(source);
         if (editing) Wake(frozen, mix ?? default);
         return frozen;

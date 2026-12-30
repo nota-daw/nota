@@ -85,7 +85,7 @@ public sealed partial class ArrangementView
             var inside = outline.TracksIn(g.Id);
             for (int slot = 0; slot < inside.Count; slot++)
                 foreach (var c in inside[slot].Clips)
-                    g.GroupMini.Add(new GroupMiniClip { Start = c.StartBeat, Length = c.LengthBeats, ColorIndex = inside[slot].ColorIndex, Slot = slot });
+                    g.GroupMini.Add(new GroupMiniClip { Start = c.StartBeat, Length = c.LengthBeats, TrackId = inside[slot].Id, ColorIndex = inside[slot].ColorIndex, Slot = slot });
             g.GroupSlotCount = inside.Count;
         }
 

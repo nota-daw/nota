@@ -9,7 +9,6 @@
 1 Nota.App/Controllers/ControlApplier.cs
 3 Nota.App/MainWindow.axaml.cs
 2 Nota.App/MixerView.cs
-1 Nota.App/Remote/RemoteService.cs
 2 Nota.App/SessionView.cs
 2 Nota.App/Skins/SampleScene.cs
 2 Nota.Application/Displays/DisplayContext.cs
@@ -19,3 +18,4 @@
 3 Nota.Infrastructure/Mosaic/MosaicLibrary.cs
 2 Nota.Presentation/ViewModels/MainWindowViewModel.cs
 2 Nota.Remote/RemoteHub.cs
+1 Nota.Remote/RemoteService.cs

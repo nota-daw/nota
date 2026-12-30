@@ -79,6 +79,8 @@ public sealed class DeviceInsertService
     private readonly IPresetStore? _presets;
     private readonly IDrumKits? _kits;
     private readonly PluginAvailability? _plugins;
+    /// <summary>The plug-ins that can be inserted.</summary>
+    public IEnumerable<PluginEntry> Plugins => _plugins?.Entries() ?? [];
     private readonly SampleProvenance _samples;
 
     public DeviceInsertService(TrackCollection tracks, Mixer mixer, EditHistory history,

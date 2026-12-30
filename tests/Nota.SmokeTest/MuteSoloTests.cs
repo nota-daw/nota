@@ -128,5 +128,60 @@ internal static class MuteSoloTests
         }
         finally { try { if (Directory.Exists(bundle)) Directory.Delete(bundle, recursive: true); } catch { } }
         yield return (projectSaved && projectRestored, "Project save and reopen keep the Mute saved under Solo");
+
+        foreach (var result in SoloSafe()) yield return result;
+        foreach (var result in ScriptJournal()) yield return result;
+    }
+
+    // specs/156
+    // A script's temporary mute and the user's solo safe are told apart when the script stops.
+    private static IEnumerable<(bool Ok, string Label)> ScriptJournal()
+    {
+        using var e = new Nota.Engine.Engine();
+        var track = e.Tracks.AddAudio();
+        var journal = new Nota.Scripting.Runtime.EditJournal(e.Tracks, e.Transport, e.Mixer);
+        void Call(string tool, object args, Action write)
+        {
+            journal.BeforeCall(tool, System.Text.Json.JsonSerializer.SerializeToElement(args));
+            write();
+            journal.AfterCall();
+        }
+
+        Call("set_track_mute", new { trackId = track.Id, muted = true }, () => track.SetMute(true));
+        track.SetSoloSafe(true);   // by hand
+        journal.Revert(sparingUserEdits: true);
+        yield return (!track.CaptureMuteSolo().IsMuted && track.IsSoloSafe, "A script's mute is put back though the user changed solo safe meanwhile");
+
+        Call("set_track_solo", new { trackId = track.Id, safe = false }, () => track.SetSoloSafe(false));
+        track.SetMute(true);      // by hand
+        journal.Revert(sparingUserEdits: true);
+        yield return (track.CaptureMuteSolo().IsMuted && track.IsSoloSafe, "A script's solo safe is put back though the user changed mute meanwhile");
+    }
+
+    private static IEnumerable<(bool Ok, string Label)> SoloSafe()
+    {
+        using var e = new Nota.Engine.Engine();
+        var a = e.Tracks.AddAudio();
+        var b = e.Tracks.AddAudio();
+        var c = e.Tracks.AddAudio();
+        TrackMixState[] mix = [];
+        TrackMixFlags Of(Track t)
+        {
+            int n = e.Tracks.ReadMix(ref mix);
+            return mix.Take(n).Single(m => m.TrackId == t.Id).Flags;
+        }
+
+        b.SetSoloSafe(true);
+        a.SetSolo(true);
+        yield return (Of(a) == TrackMixFlags.Soloed && Of(b) == TrackMixFlags.SoloSafe
+            && Of(c) == (TrackMixFlags.SoloSilenced | TrackMixFlags.ClipsUnheard), "A solo silences every track but the solo-safe one");
+        yield return (e.Tracks.Duplicate(b)?.IsSoloSafe == true && e.Tracks.AddLike(b)?.IsSoloSafe == true
+            && e.Tracks.Duplicate(c)?.IsSoloSafe == false, "Copies of a track keep solo safe");
+
+        var doc = ProjectService.Capture(e.Project(), new TransportState(120.0, 1.0, false, false), new List<string>());
+        bool written = doc.Tracks[1].SoloSafe == true && doc.Tracks[0].SoloSafe is null;
+        using var opened = new Nota.Engine.Engine();
+        ProjectService.Apply(doc, opened.Project(), "");
+        yield return (written && !opened.Tracks.At(0)!.IsSoloSafe && opened.Tracks.At(1)!.IsSoloSafe, "A project keeps solo safe");
     }
 }

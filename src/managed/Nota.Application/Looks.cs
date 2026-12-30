@@ -7,7 +7,6 @@
 // the one rule for a skin under either look — the skin wins wherever it sets something, the
 // look fills in what it leaves open (research R3).
 
-using Nota.Application.Themes;
 
 namespace Nota.Application;
 

@@ -92,6 +92,7 @@ std::string reasonText(LoadReason r, const std::string& arg) {
     case LoadReason::FrozeNota: return "it was loading when Nota last ended; held back";
     case LoadReason::Failed: return arg.empty() ? "it failed to load" : "it failed to load: " + arg;
     case LoadReason::Removed: return "it left the project while it loaded";
+    case LoadReason::NotInstalled: return "it isn't installed";
     case LoadReason::None: break;
     }
     return {};
@@ -157,6 +158,10 @@ std::shared_ptr<LoadTicket> PluginLoader::request(
     const dsp::PluginDescriptor& desc, PluginHostBackendRegistry& registry, LoadTicket::Finish finish) {
     auto t = std::make_shared<LoadTicket>(desc, &registry, std::move(finish));
     active_.push_back(t);
+    if (isMissing(desc)) {
+        fail(*t, LoadReason::NotInstalled);
+        return t;
+    }
     if (autoloadScope_ > 0 && frozen(idOf(desc))) {
         fail(*t, LoadReason::FrozeNota);
         return t;
@@ -202,6 +207,9 @@ void PluginLoader::resume(const std::shared_ptr<LoadTicket>& t) {
 }
 
 void PluginLoader::enqueue(const std::shared_ptr<LoadTicket>& t) {
+    if (t->registry && !isMissing(t->desc)) {
+        if (const auto backend = t->registry->findForPlugin(t->desc)) backend->prepareOnMainThread();
+    }
     t->state_ = LoadState::Waiting;
     t->reason_ = LoadReason::None;
     t->reasonArg_.clear();
@@ -307,7 +315,7 @@ void PluginLoader::finishOne(const std::shared_ptr<LoadTicket>& t, Serviced& s) 
         ++s.attached;
         setFrozen(idOf(t->desc), false);
     } else {
-        fail(*t, LoadReason::Failed, err);
+        fail(*t, isMissing(t->desc) && err.empty() ? LoadReason::NotInstalled : LoadReason::Failed, err);
     }
 }
 
