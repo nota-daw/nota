@@ -16,8 +16,8 @@ internal readonly record struct StorePluginQuery(int Kind, int Format, string Se
     /// <summary>The picked format; null with every format shown.</summary>
     internal string? FormatName => Format == 0 ? null : PluginStoreFormats.All[Format - 1];
 
-    /// <summary>The Installed segment with no search: an empty list then means nothing is installed.</summary>
-    internal bool NothingInstalled => Kind == InstalledKind && Search.Length == 0;
+    /// <summary>The Installed segment with every format and no search: an empty list then means nothing is installed.</summary>
+    internal bool NothingInstalled => Kind == InstalledKind && Format == 0 && Search.Length == 0;
 
     /// <summary>In the picked kind and format, whatever the search: what the segments count.</summary>
     internal bool InSegments(StorePlugin plugin, IReadOnlyDictionary<string, InstalledStorePlugin> installed) =>

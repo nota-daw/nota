@@ -24,14 +24,16 @@ folders already exist (`PluginStoreScanPaths`). The pane gets the agreed filter 
    and by the assistant's catalog ids: same format, then identifier for CLAP and LV2, name for
    VST2 and VST3.
 3. **Folders.** Install, update and removal use the installed copy's format. When a plug-in
-   changes format, the old folder goes after the new one is in place.
+   changes format, the old folder is moved aside first (Windows refuses that while the plug-in is
+   loaded, and nothing has changed then), and moved back if the install fails. It is deleted
+   once the new copy is in place and recorded.
 4. **Bundle suffix is checked** before anything is copied: `.vst3`, `.clap`, `.lv2`, and
    `.vst` / `.dll` / `.so` for VST2.
 5. **Rescan by format.** Only the folders of the affected formats are scanned, one after another.
-6. **Engine: a single-folder scan asks only the formats that own the folder.** Today each
-   file-based backend searches it, so a library inside an LV2 bundle (or a Linux VST3 bundle) is
-   probed as VST2 and remembered as failed. A folder outside every scan path is still
-   searched by all of them.
+6. **Engine: a scan can be limited to one format** (`nota_pluginhost_scan_format`). A
+   single-folder scan asks every file-based backend, so a library inside an LV2 bundle (or a Linux
+   VST3 bundle) is probed as VST2 and remembered as failed. A store rescan names the format
+   instead. The user's scan paths don't decide it: they may lack the store folder.
 
 *Rejected*: falling back to `index.json` when `index-2.json` is missing. It would hide a registry
 publishing fault, and the list is published before this ships.
@@ -39,8 +41,8 @@ publishing fault, and the list is published before this ships.
 ## Verification
 
 - `--store`: list, install, update and remove per format; old install records; matching; a wrong
-  suffix; a format change. Store tools test: format field and catalog ids.
-- Engine test: which backends a single-folder scan asks.
+  suffix; a format change, also one that fails half-way. Store tools test: format field and catalog ids.
+- Engine test: which backends a scan for one format asks.
 - The pane against the mockup in a dark and a light theme; the full Windows build script.
 
 ## Constitution check

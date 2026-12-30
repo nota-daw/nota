@@ -48,12 +48,10 @@ class RecordingBackend final : public nota::pluginscanner::IPluginFormatBackend 
     std::string id_;
 };
 
-TEST_CASE("Pluginscanner: A single-folder scan asks only the formats that own the folder") {
-    const auto tmp = nota::test::makeTempDir("nota-test-pluginscanner-onlydir");
+TEST_CASE("Pluginscanner: A scan for one format asks only that format, whatever the scan paths") {
+    const auto tmp = nota::test::makeTempDir("nota-test-pluginscanner-onlyformat");
     const auto lv2Dir = tmp / "plugins" / "LV2";
-    const auto vst2Dir = tmp / "plugins" / "VST2";
-    const auto elsewhere = tmp / "elsewhere";
-    for (const auto& dir : {lv2Dir / "synth", vst2Dir, elsewhere}) std::filesystem::create_directories(dir);
+    std::filesystem::create_directories(lv2Dir);
     const auto worker = tmp / "worker";
     std::ofstream(worker) << "never started: nothing is found";
 
@@ -65,23 +63,18 @@ TEST_CASE("Pluginscanner: A single-folder scan asks only the formats that own th
     auto cat = nota::pluginscanner::createCatalog(&registry, tmp.string());
     REQUIRE(cat != nullptr);
     cat->loadScanPathsOnce();
-    REQUIRE(cat->addScanPathFor("LV2", lv2Dir.string()));
-    REQUIRE(cat->addScanPathFor("VST2", vst2Dir.string()));
+    // LV2's own folder is not a scan path, and VST2 searches the folder above it.
+    REQUIRE(cat->addScanPathFor("VST2", (tmp / "plugins").string()));
     auto scanner = nota::pluginscanner::createScanner(cat, &registry, worker.string());
     REQUIRE(scanner != nullptr);
 
-    SECTION("A format's own folder") {
+    SECTION("One format in one folder") {
+        CHECK(scanner->scanEx(worker.string(), lv2Dir.string().c_str(), 0, "LV2") >= 0);
+        CHECK(lv2->asked == std::vector<std::string>{lv2Dir.string()});
+        CHECK(vst2->asked.empty());
+    }
+    SECTION("Every format in one folder") {
         CHECK(scanner->scanEx(worker.string(), lv2Dir.string().c_str(), 0) >= 0);
-        CHECK(lv2->asked.size() == 1);
-        CHECK(vst2->asked.empty());
-    }
-    SECTION("A folder inside it") {
-        CHECK(scanner->scanEx(worker.string(), (lv2Dir / "synth").string().c_str(), 0) >= 0);
-        CHECK(lv2->asked.size() == 1);
-        CHECK(vst2->asked.empty());
-    }
-    SECTION("A folder no format owns") {
-        CHECK(scanner->scanEx(worker.string(), elsewhere.string().c_str(), 0) >= 0);
         CHECK(lv2->asked.size() == 1);
         CHECK(vst2->asked.size() == 1);
     }

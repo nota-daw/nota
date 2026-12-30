@@ -137,7 +137,8 @@ An assistant lists, installs and removes store plug-ins of every format, and can
 - The same name exists in two formats: both are listed and can be installed side by side.
 - An installed plug-in's folder was deleted by hand: it shows as not installed.
 - An installed plug-in later changes format in the registry: installing the update removes the
-  copy in the old format's folder.
+  copy in the old format's folder. If that can't finish (a project has the old copy loaded), the
+  old copy stays installed and no second one is left.
 - A format's store folder was taken out of the scan paths by the user: an install still finds the
   plug-in, as it does for VST3 today.
 - A plug-in needs system libraries that are missing (some LV2 on Linux): the registry's note is

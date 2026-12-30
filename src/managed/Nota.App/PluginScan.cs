@@ -31,35 +31,38 @@ internal static class PluginScan
     }
 
     /// <summary>Rescans off the UI thread, then rebuilds the browser lists. Returns the number
-    /// of known plugins, or null when the scan worker is missing. <paramref name="onlyDirs"/>
-    /// limits the search to these folders, one after another (a store install); <paramref name="retryFailed"/>
+    /// of known plugins, or null when the scan worker is missing. <paramref name="only"/>
+    /// limits the search to these formats' folders, one after another (a store install); <paramref name="retryFailed"/>
     /// probes plugins that failed before again (an explicit Rescan). While the scan runs,
     /// <paramref name="progress"/> gets its state a few times a second on the calling thread.</summary>
     public static Task<int?> RescanAsync(MainWindowViewModel main, IProgress<PluginScanProgress>? progress = null,
-        IReadOnlyList<string>? onlyDirs = null, bool retryFailed = false)
+        IReadOnlyList<FormatFolder>? only = null, bool retryFailed = false)
         => Nota.Presentation.Preferences.PluginRescan.RunAsync(
-            WorkerPath is { } worker ? () => ScanAsync(worker, progress, onlyDirs, retryFailed) : null,
+            WorkerPath is { } worker ? () => ScanAsync(worker, progress, only, retryFailed) : null,
             () => main.Browser.RefreshPluginCatalog());
 
     /// <summary>Rescans only Nota's store folders of these formats, after a store install or removal: it
     /// must not set off a scan of every plugin on the machine (nota-daw/nota#220).</summary>
     public static Task<int?> RescanStoreAsync(MainWindowViewModel main, IPluginStore store, IEnumerable<string> formats,
         IProgress<PluginScanProgress>? progress = null)
-        => RescanAsync(main, progress, [.. formats.Distinct().Select(store.PluginsDirFor).OfType<string>()]);
+        => RescanAsync(main, progress, [.. formats.Distinct().Select(f => new FormatFolder(f, store.PluginsDirFor(f))).Where(f => f.Dir is not null)]);
+
+    /// <summary>A folder searched for one format only: a library inside an LV2 bundle is not a VST2 plug-in.</summary>
+    internal readonly record struct FormatFolder(string? Format, string? Dir);
 
     private static async Task<int> ScanAsync(string worker, IProgress<PluginScanProgress>? progress,
-        IReadOnlyList<string>? onlyDirs, bool retryFailed)
+        IReadOnlyList<FormatFolder>? only, bool retryFailed)
     {
-        if (onlyDirs is null) return await ScanDirAsync(worker, progress, null, retryFailed);
+        if (only is null) return await ScanFolderAsync(worker, progress, default, retryFailed);
         int known = 0;
-        foreach (var dir in onlyDirs) known = await ScanDirAsync(worker, progress, dir, retryFailed);
+        foreach (var folder in only) known = await ScanFolderAsync(worker, progress, folder, retryFailed);
         return known;
     }
 
-    private static async Task<int> ScanDirAsync(string worker, IProgress<PluginScanProgress>? progress,
-        string? onlyDir, bool retryFailed)
+    private static async Task<int> ScanFolderAsync(string worker, IProgress<PluginScanProgress>? progress,
+        FormatFolder only, bool retryFailed)
     {
-        var scan = Task.Run(() => PluginHost.Scan(worker, onlyDir, retryFailed));
+        var scan = Task.Run(() => PluginHost.Scan(worker, only.Dir, retryFailed, only.Format));
         if (progress is not null)
         {
             // A first scan of a large plugin folder takes minutes: keep showing that it moves.

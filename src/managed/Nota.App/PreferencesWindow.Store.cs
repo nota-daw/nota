@@ -37,7 +37,7 @@ public sealed partial class PreferencesWindow
 {
     private static readonly string[] StoreFilters = { Loc.T("preferences.all"), Loc.T("common.instruments"), Loc.T("preferences.store.effects"), Loc.T("preferences.installed") };
 
-    private readonly IPluginStore _store = App.Services.GetRequiredService<IPluginStore>();
+    private readonly IPluginStore _store;
     private IReadOnlyList<StorePlugin>? _storePlugins;
     private int _storeFilter;
     private int _storeFormat;                         // 0 = every format, else PluginStoreFormats.All[_storeFormat - 1]

@@ -59,20 +59,6 @@ std::string isoTimestampNow() {
     return std::string(buf);
 }
 
-// True when `dir` is one of `roots` or lies inside one.
-bool isInsideAny(const std::string& dir, const std::vector<std::string>& roots) {
-    std::error_code ec;
-    const auto target = std::filesystem::weakly_canonical(core::utf8ToPath(dir), ec);
-    if (ec) return false;
-    return std::any_of(roots.begin(), roots.end(), [&](const std::string& root) {
-        std::error_code rootEc;
-        const auto base = std::filesystem::weakly_canonical(core::utf8ToPath(root), rootEc);
-        if (rootEc) return false;
-        const auto rel = target.lexically_relative(base);
-        return !rel.empty() && *rel.begin() != "..";
-    });
-}
-
 class ScanLog {
   public:
     explicit ScanLog(const std::string& path) {
@@ -148,7 +134,8 @@ int32_t PluginScannerImpl::scanDirectory(const std::string& dir) {
     return scanEx(wp, dir.empty() ? nullptr : dir.c_str(), 0);
 }
 
-int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyDir, int32_t flags) {
+int32_t PluginScannerImpl::scanEx(
+    std::string_view workerPath, const char* onlyDir, int32_t flags, std::string_view onlyFormat) {
     if (workerPath.empty() || !catalog_) return -1;
 
     catalog_->loadOnce();
@@ -176,27 +163,21 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
     const std::string onlyDirStr = (onlyDir != nullptr) ? std::string(onlyDir) : std::string{};
     ScanLog log(catalog_->scanLogPath());
     log.line("scan start, worker " + std::string(workerPath) +
-             (onlyDirStr.empty() ? std::string{} : ", only " + onlyDirStr));
+             (onlyDirStr.empty() ? std::string{} : ", only " + onlyDirStr) +
+             (onlyFormat.empty() ? std::string{} : ", format " + std::string(onlyFormat)));
 
     if ((flags & kScanRetryFailedFlag) != 0) catalog_->clearFailed();
 
     catalog_->removeMissingByBackends();
 
     const auto backends = registry_->orderedBackends();
-    // A folder that belongs to a format is searched by that format only: a library inside an
-    // LV2 or VST3 bundle is not a VST2 plug-in. A folder outside every scan path is searched by all.
-    const auto ownsOnlyDir = [&](const auto& backend) {
-        return backend && backend->isFileBased() &&
-               isInsideAny(onlyDirStr, catalog_->scanPathsFor(backend->descriptor().id));
-    };
-    const bool onlyDirOwned = !onlyDirStr.empty() && std::any_of(backends.begin(), backends.end(), ownsOnlyDir);
     std::vector<ProbeJob> probes;
     for (const auto& backend : backends) {
         if (!backend) continue;
         // Single-folder scan only inspects file-based formats; skip registry backends cleanly.
         if (!onlyDirStr.empty() && !backend->isFileBased()) continue;
-        if (onlyDirOwned && !ownsOnlyDir(backend)) continue;
         const std::string formatId = backend->descriptor().id;
+        if (!onlyFormat.empty() && formatId != onlyFormat) continue;
         const std::vector<std::string> formatPaths =
             backend->isFileBased() ? catalog_->scanPathsFor(formatId) : std::vector<std::string>{};
         const std::vector<std::string> discovered = backend->discoverCandidates(formatPaths, onlyDirStr);

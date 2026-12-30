@@ -3826,11 +3826,15 @@ NOTA_API int32_t nota_pluginhost_pump(void);
 NOTA_API int32_t nota_pluginhost_scan(const char* worker_path);
 
 /* nota_pluginhost_scan with options. `only_dir` (UTF-8, may be NULL): search just
- * this folder instead of every location, for the file-based formats whose scan
- * paths contain it, or for all of them when none does — e.g. after a store
- * install. `flags`: NOTA_SCAN_RETRY_FAILED probes the remembered failures again. */
+ * this folder, for every file-based format, instead of every location.
+ * `flags`: NOTA_SCAN_RETRY_FAILED probes the remembered failures again. */
 #define NOTA_SCAN_RETRY_FAILED 1
 NOTA_API int32_t nota_pluginhost_scan_ex(const char* worker_path, const char* only_dir, int32_t flags);
+/* nota_pluginhost_scan_ex for one format (UTF-8 id: "VST3", "CLAP", "LV2", "VST2"),
+ * whatever the user's scan paths are — e.g. Nota's own folder for that format after
+ * a store install. NULL or "" scans for every format. */
+NOTA_API int32_t nota_pluginhost_scan_format(
+    const char* worker_path, const char* format, const char* only_dir, int32_t flags);
 
 /* Progress of the running scan, callable from any thread while it runs: probes
  * finished and probes planned (0 until discovery is done). Returns 1 while a scan

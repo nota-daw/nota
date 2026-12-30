@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
-using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -20,14 +19,7 @@ internal static class StoreFormatChecks
     internal static void Run(Action<bool, string> check, Action pump, string? shots)
     {
         var store = new FakeStore();
-        var window = new PreferencesWindow(App.Services.GetRequiredService<ISettingsService>());
-        FieldInfo Field(string name) => typeof(PreferencesWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
-        // The window asks the real registry as soon as it is made: let that end, then start over on the fake.
-        for (var until = DateTime.UtcNow.AddSeconds(60); Field("_storeLoad").GetValue(window) is Task { IsCompleted: false } && DateTime.UtcNow < until; Thread.Sleep(20)) pump();
-        Field("_store").SetValue(window, store);
-        Field("_storeLoad").SetValue(window, null);
-        Field("_storePlugins").SetValue(window, null);
-        Field("_storeMessage").SetValue(window, null);
+        var window = new PreferencesWindow(App.Services.GetRequiredService<ISettingsService>(), pluginStore: store);
         window.Show();
         window.ShowPage("Downloads");
         for (int i = 0; i < 8; i++) pump();
@@ -54,6 +46,11 @@ internal static class StoreFormatChecks
         Click(window, "LV2", pump);
         texts = Texts(window);
         check(texts.Contains("Lv Reverb") && !texts.Contains("Clap Synth"), "SF6 Another format replaces the picked one");
+
+        Click(window, Loc.T("preferences.installed"), pump);
+        texts = Texts(window);
+        check(texts.Contains(Loc.T("preferences.nothing_matches")) && !texts.Contains(Loc.T("preferences.store.nothing_installed_from_the_registry")),
+            "SF7 Installed in a format with none installed does not say the whole store is empty");
         window.Close(); pump();
     }
 

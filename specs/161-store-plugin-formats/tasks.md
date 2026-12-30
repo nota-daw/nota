@@ -1,7 +1,7 @@
 # Tasks: CLAP, LV2 and VST2 plug-ins in Downloads
 
 - [x] T001 OS marks on one grid, with a guard check (FR-015)
-- [x] T002 Engine: a single-folder scan asks only the formats that own the folder, with a test (FR-010)
+- [x] T002 Engine: a scan can be limited to one format, with a test (FR-010)
 - [x] T003 Store port and index: format, identifiers, schema 2, matching rule (FR-001, FR-011, FR-014)
 - [x] T004 Store: folders per format, suffix check, old records, format change (FR-004 – FR-009)
 - [x] T005 Rescan by format: Downloads, missing plug-ins, assistant (FR-010)

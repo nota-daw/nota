@@ -38,7 +38,8 @@ class NOTA_PLUGINSCANNER_API PluginScannerImpl final : public dsp::IPluginScanne
 
     int32_t scan(bool rescanFailed) override;
     int32_t scanDirectory(const std::string& dir) override;
-    int32_t scanEx(std::string_view workerPath, const char* onlyDir, int32_t flags);
+    // `onlyFormat`: the id of the one format to scan for; empty scans for every format.
+    int32_t scanEx(std::string_view workerPath, const char* onlyDir, int32_t flags, std::string_view onlyFormat = {});
 
     dsp::PluginScanProgress progress() const override;
     std::string currentPlugin() const;

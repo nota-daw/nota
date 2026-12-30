@@ -11,7 +11,8 @@
 //   registry-index-<source>.json   last index fetched from that source (offline fallback, 24 h freshness)
 //   installed.json            what was installed from where
 // An install unpacks into a temp dir, copies the bundles into <format>/.staging-<id>, then
-// swaps that folder in — a failed install never leaves a half-copied plugin behind.
+// swaps that folder in — a failed install never leaves a half-copied plugin behind. An update that
+// changes the format first moves the old copy to .replaced-<id>, and back if the install fails.
 // NOTA_PLUGIN_REGISTRY overrides the index URL (or points at a local index.json).
 
 using System.Text.Json;
@@ -110,16 +111,9 @@ public sealed class PluginStore : IPluginStore
             {
                 lock (_files)
                 {
-                    var bundles = Place(plugin, asset, bundleRoot, ct);
-                    // The registry moved it to another format: the copy in the old one's folder goes.
                     var before = Installed.FirstOrDefault(i => i.Id == plugin.Id);
-                    if (before is not null && before.Format != plugin.Format) DeleteFiles(PluginDir(before.Format, plugin.Id));
-                    lock (_gate)
-                    {
-                        _installed.RemoveAll(i => i.Id == plugin.Id);
-                        _installed.Add(new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow) { Format = plugin.Format });
-                        SaveInstalled();
-                    }
+                    if (before is null || before.Format == plugin.Format) PlaceAndRecord(plugin, asset, bundleRoot, ct);
+                    else ReplaceFormat(before.Format, plugin, asset, bundleRoot, ct);
                 }
             }, ct).ConfigureAwait(false);
         }
@@ -127,6 +121,33 @@ public sealed class PluginStore : IPluginStore
         {
             try { Directory.Delete(work, recursive: true); } catch { /* temp; best-effort */ }
         }
+    }
+
+    private void PlaceAndRecord(StorePlugin plugin, StoreAsset asset, string bundleRoot, CancellationToken ct)
+    {
+        var bundles = Place(plugin, asset, bundleRoot, ct);
+        var record = new InstalledStorePlugin(plugin.Id, plugin.Version, asset.Platform, asset.Sha256, bundles, DateTimeOffset.UtcNow) { Format = plugin.Format };
+        lock (_gate) SaveInstalled([.. _installed.Where(i => i.Id != plugin.Id), record]);
+    }
+
+    // The registry moved the plugin to another format. The old copy steps aside in one move, which
+    // Windows refuses while a project has it loaded: nothing has changed then. Whatever fails after
+    // that puts it back, so there is always one copy, the one installed.json names.
+    private void ReplaceFormat(string oldFormat, StorePlugin plugin, StoreAsset asset, string bundleRoot, CancellationToken ct)
+    {
+        var old = PluginDir(oldFormat, plugin.Id);
+        var placed = PluginDir(plugin.Format, plugin.Id);
+        var aside = Path.Combine(_root, ".replaced-" + plugin.Id);   // outside every format's folder: never scanned
+        DeleteFiles(aside);
+        ChangeFiles(() => { if (Directory.Exists(old)) Directory.Move(old, aside); });
+        try { PlaceAndRecord(plugin, asset, bundleRoot, ct); }
+        catch
+        {
+            try { DeleteFiles(placed); } catch (PluginStoreException) { /* best-effort; the old copy still goes back */ }
+            if (Directory.Exists(aside)) Directory.Move(aside, old);
+            throw;
+        }
+        try { DeleteFiles(aside); } catch (PluginStoreException) { /* the next change of format clears it */ }
     }
 
     public void Uninstall(string id)
@@ -139,18 +160,18 @@ public sealed class PluginStore : IPluginStore
             DeleteFiles(dir);
             lock (_gate)
             {
-                if (_installed.RemoveAll(i => i.Id == id) > 0) SaveInstalled();
+                if (_installed.Any(i => i.Id == id)) SaveInstalled([.. _installed.Where(i => i.Id != id)]);
             }
         }
         finally { Monitor.Exit(_files); }
     }
 
-    private static void DeleteFiles(string dir)
+    private static void DeleteFiles(string dir) =>
+        ChangeFiles(() => { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); });
+
+    private static void ChangeFiles(Action change)
     {
-        try
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-        }
+        try { change(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new PluginStoreException("Couldn't remove the plugin's files — close any project that uses it and try again.", e);
@@ -234,5 +255,9 @@ public sealed class PluginStore : IPluginStore
         }
     }
 
-    private void SaveInstalled() => RegistryClient.WriteAtomic(InstalledPath, JsonSerializer.Serialize(new InstalledFile(_installed), Json));
+    private void SaveInstalled(List<InstalledStorePlugin> plugins)
+    {
+        RegistryClient.WriteAtomic(InstalledPath, JsonSerializer.Serialize(new InstalledFile(plugins), Json));
+        _installed = plugins;
+    }
 }

@@ -20,10 +20,16 @@ extern "C" NOTA_API int32_t nota_pluginhost_scan(const char* worker_path) {
 }
 
 extern "C" NOTA_API int32_t nota_pluginhost_scan_ex(const char* worker_path, const char* only_dir, int32_t flags) {
+    return nota_pluginhost_scan_format(worker_path, nullptr, only_dir, flags);
+}
+
+extern "C" NOTA_API int32_t nota_pluginhost_scan_format(
+    const char* worker_path, const char* format, const char* only_dir, int32_t flags) {
     if (worker_path == nullptr) return -1;
     try {
         nota::pluginhost::sharedPluginHost().setCatalog(nota::pluginscanner::sharedCatalogPtr());
-        return nota::pluginscanner::sharedScanner().scanEx(worker_path, only_dir, flags);
+        return nota::pluginscanner::sharedScanner().scanEx(
+            worker_path, only_dir, flags, format != nullptr ? format : "");
     } catch (...) {
         return -3; // AR-7: nothing unwinds across the C ABI
     }

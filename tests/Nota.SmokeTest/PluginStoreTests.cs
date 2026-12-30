@@ -281,6 +281,38 @@ internal static class PluginStoreTests
                       && File.Exists(At("LV2", "moved", "multi.lv2/manifest.ttl")) && !Directory.Exists(Path.Combine(root, "CLAP", "moved")),
             "a plugin that changed format leaves no copy in the old format's folder");
 
+        // A change of format that can't finish leaves the installed copy, and only it.
+        bool Kept() => store.Installed.Single(i => i.Id == "moved") is { Format: "LV2", Version: "2.0" }
+            && new PluginStore(root, index, [plat]).Installed.Single(i => i.Id == "moved") is { Format: "LV2", Version: "2.0" }
+            && File.Exists(At("LV2", "moved", "multi.lv2/manifest.ttl")) && File.Exists(At("LV2", "moved", "multi.lv2/multi.dll"))
+            && !Directory.Exists(Path.Combine(root, "CLAP", "moved")) && !Directory.Exists(Path.Combine(root, ".replaced-moved"));
+        WriteIndex("3.0", movedTo: "CLAP");
+        var broken = P("moved");
+        broken = broken with { Asset = broken.Asset! with { Bundles = ["Missing.clap"] } };
+        yield return (Throws(() => store.InstallAsync(broken).GetAwaiter().GetResult()) && Kept(),
+            "a change of format whose download lacks the plugin puts the old copy back");
+        var record = Path.Combine(root, "installed.json");
+        File.Move(record, record + ".kept");
+        Directory.CreateDirectory(Path.Combine(record, "in-the-way"));
+        bool unsaved = false;
+        try { store.InstallAsync(P("moved")).GetAwaiter().GetResult(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or StoreException) { unsaved = true; }
+        Directory.Delete(record, recursive: true);
+        File.Move(record + ".kept", record);
+        yield return (unsaved && Kept(), "a change of format that can't be recorded is undone");
+        if (OperatingSystem.IsWindows())
+        {
+            bool refused;
+            using (File.Open(At("LV2", "moved", "multi.lv2/multi.dll"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                refused = Throws(() => store.InstallAsync(P("moved")).GetAwaiter().GetResult()) && Kept();
+            yield return (refused, "a change of format while the old copy is in use is refused, with no second copy left");
+        }
+        store.InstallAsync(P("moved")).GetAwaiter().GetResult();
+        yield return (store.Installed.Single(i => i.Id == "moved") is { Format: "CLAP", Version: "3.0" }
+                      && File.Exists(At("CLAP", "moved", "Multi.clap")) && !Directory.Exists(Path.Combine(root, "LV2", "moved"))
+                      && !Directory.Exists(Path.Combine(root, ".replaced-moved")),
+            "…and goes through once nothing is in the way");
+
         foreach (var i in store.Installed) store.Uninstall(i.Id);
         yield return (store.Installed.Count == 0 && PluginStoreFormats.All.All(f => !Directory.EnumerateFileSystemEntries(Path.Combine(root, f)).Any()),
             "uninstall empties every format's folder, the old record's included");
