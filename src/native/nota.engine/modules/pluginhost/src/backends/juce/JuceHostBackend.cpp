@@ -18,12 +18,14 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -298,7 +300,11 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         }
         if (transport != nullptr) playHead_.info = *transport;
         workgroup_.update();
+        rendering_.store(true, std::memory_order_seq_cst);
+        editsPending_.store(false, std::memory_order_seq_cst);
         plugin_->processBlock(block, midi_);
+        lastRenderNs_.store(steadyNowNs(), std::memory_order_relaxed);
+        rendering_.store(false, std::memory_order_release);
     }
 
     int32_t paramCount() const override { return plugin_ ? plugin_->getParameters().size() : 0; }
@@ -346,6 +352,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         const auto& params = plugin_->getParameters();
         if (index < 0 || index >= params.size() || params[index] == nullptr) return;
         params[index]->setValue(std::clamp(normalizedValue, 0.0f, 1.0f));
+        editsPending_.store(true, std::memory_order_seq_cst);
     }
 
     int32_t paramIndexOfId(const std::string& id) const override {
@@ -366,6 +373,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
         const auto& params = plugin_->getParameters();
         if (index < 0 || index >= params.size() || params[index] == nullptr) return;
         params[index]->setValueNotifyingHost(std::clamp(normalizedValue, 0.0f, 1.0f));
+        editsPending_.store(true, std::memory_order_seq_cst);
     }
     void beginParamGesture(int32_t index) override {
         if (!plugin_) return;
@@ -380,6 +388,7 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
 
     std::vector<uint8_t> getState() const override {
         if (!plugin_) return {};
+        deliverPendingEdits();
         juce::MemoryBlock mb;
         plugin_->getStateInformation(mb);
         const auto* bytes = static_cast<const uint8_t*>(mb.getData());
@@ -399,6 +408,37 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     void* nativeJuceInstance() override { return plugin_.get(); }
 
   private:
+    // A VST3 processor gets a parameter edit with its next block, and its state holds the old value
+    // until then. A plug-in on a stopped track gets no blocks (#1579), so it is given a short silent
+    // one here. While it does render, its own next block brings the edit: a block from this thread
+    // would be a gap in the sound. JUCE's process lock keeps the two apart.
+    void deliverPendingEdits() const {
+        constexpr int64_t kRestNs = 250'000'000;
+        constexpr int kWaitMs = 100;
+        constexpr int32_t kFrames = 64;
+        if (!prepared_ || !editsPending_.load(std::memory_order_seq_cst)) return;
+        if (plugin_->getPluginDescription().pluginFormatName != "VST3") return;
+        const auto busy = [this] { return rendering_.load(std::memory_order_seq_cst); };
+        if (busy() || steadyNowNs() - lastRenderNs_.load(std::memory_order_relaxed) < kRestNs) {
+            for (int ms = 0; ms < kWaitMs && (busy() || editsPending_.load(std::memory_order_seq_cst)); ++ms)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            // Delivered, or a call that does not return: this thread must not wait for it.
+            if (busy() || !editsPending_.load(std::memory_order_seq_cst)) return;
+        }
+        juce::AudioBuffer<float> silence(
+            std::max(plugin_->getTotalNumInputChannels(), plugin_->getTotalNumOutputChannels()),
+            std::clamp(maxBlockSize_, 1, kFrames));
+        silence.clear();
+        juce::MidiBuffer noMidi;
+        editsPending_.store(false, std::memory_order_seq_cst);
+        plugin_->processBlock(silence, noMidi);
+    }
+
+    static int64_t steadyNowNs() noexcept {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
     void applyNonRealtimeFlag() {
         if (!plugin_) return;
         plugin_->setNonRealtime(nonRealtime_);
@@ -434,6 +474,9 @@ class JuceHostedPluginInstance final : public IHostedPluginInstance, private juc
     bool hasSidechain_ = false;
     int scChanOffset_ = -1;
     int scNumChans_ = 0;
+    mutable std::atomic<bool> editsPending_{false}; // set after the edit, cleared before the block that takes it
+    std::atomic<bool> rendering_{false};
+    std::atomic<int64_t> lastRenderNs_{0};
     std::atomic<IHostedPluginListener*> listener_{nullptr};
 };
 

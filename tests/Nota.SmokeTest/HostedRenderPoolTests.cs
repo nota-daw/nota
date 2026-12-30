@@ -258,6 +258,7 @@ internal static class HostedRenderPoolTests
             yield return (catalog >= 0, "real VST3 fixture scanned into isolated temporary catalog");
 
             foreach (var result in RackEditTargetChecks(catalog)) yield return result;
+            foreach (var result in StoppedStateChecks(catalog)) yield return result;
 
             // Keep the key down across graph publications. Each edit allocates a fresh
             // expression ID. The VST3 probe exposes the bend on member 2 as a DC offset.
@@ -1340,6 +1341,52 @@ internal static class HostedRenderPoolTests
             && rack.IsChainDeviceBypassed(chain, plugin), "undo restores the VST3 target");
         engine.Reset();
         yield return (target is { IsAvailable: false }, "reset expires the VST3 target");
+    }
+
+    // A VST3 processor takes a parameter edit with its next block, and a stopped track renders none:
+    // the saved state has to hold the edit all the same (#1579).
+    private static IEnumerable<(bool Ok, string Label)> StoppedStateChecks(int catalog)
+    {
+        foreach (bool instrument in new[] { true, false })
+        {
+            using var engine = new Nota.Engine.Engine();
+            engine.Diagnostics.RenderThreads = 0;
+            var block = new float[Block * 2];
+            void Blocks(int count) { for (int i = 0; i < count; i++) engine.Diagnostics.RenderDeviceBlock(block, Block); }
+            var track = instrument ? engine.Tracks.AddPluginInstrument(catalog) : engine.Tracks.AddAudio();
+            int at = instrument ? -1 : track.Devices.AddAudioPluginIndex(catalog);
+            engine.WaitForPluginLoads(60_000);
+            int gain = Param(track, at, "Gain");
+            string what = instrument ? "instrument" : "effect";
+            // The probe then saves only what a block brought, as plug-ins with a separate processor do.
+            track.Devices.SetPluginParameter(at, Param(track, at, "State from block"), 1);
+
+            // The state goes back into the plug-in: what it then reads is what was saved.
+            float Saved(float edit)
+            {
+                track.Devices.SetPluginParameter(at, gain, edit);
+                Blocks(20);
+                byte[] state = track.Devices.GetPluginState(at);
+                track.Devices.SetPluginState(at, state);
+                return track.Devices.GetPluginParameter(at, gain);
+            }
+
+            float never = Saved(0.2f);
+            yield return (Math.Abs(never - 0.2f) < 1e-3f, $"VST3 {what}: an edit before the first playback is in the saved state ({never:0.###})");
+            engine.Transport.Play();
+            Blocks(100);
+            float playing = Saved(0.7f);
+            yield return (Math.Abs(playing - 0.7f) < 1e-3f, $"VST3 {what}: so is one made while playing ({playing:0.###})");
+            engine.Transport.Stop();
+            Blocks(Rate * 12 / Block);   // past every tail the engine waits for
+            float stopped = Saved(0.4f);
+            yield return (Math.Abs(stopped - 0.4f) < 1e-3f, $"VST3 {what}: and one made long after Stop ({stopped:0.###})");
+            track.Devices.SetPluginParameter(at, gain, 0.9f);
+            var copy = engine.Tracks.Duplicate(track);
+            engine.WaitForPluginLoads(60_000);
+            float copied = copy?.Devices.GetPluginParameter(at, gain) ?? -1;
+            yield return (Math.Abs(copied - 0.9f) < 1e-3f, $"VST3 {what}: and a copy of the track has it ({copied:0.###})");
+        }
     }
 
     private static IEnumerable<(bool Ok, string Label)> BufferChecks(int catalog)

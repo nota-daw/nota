@@ -185,6 +185,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in
+  the preset panel and copies of a track could get the value from before the change.
 - **Session recording keeps what is already recorded.**
   - Stopping one track's slot again, or stopping a track that records nothing, no longer ends another
     track's take (#1052).
