@@ -21,11 +21,13 @@ namespace {
 
 struct Probe {
     bool synth = false;
-    void* ports[8] = {};
+    void* ports[12] = {};
     LV2_URID_Map* map = nullptr;
     const LV2_Worker_Schedule* schedule = nullptr;
-    LV2_URID position = 0, tempo = 0, atomFloat = 0, atomObject = 0, midiEvent = 0, stored = 0;
-    float bpm = 0.0f, worked = 0.0f, restored = 0.0f;
+    LV2_URID position = 0, tempo = 0, atomFloat = 0, atomObject = 0, midiEvent = 0, stored = 0, ping = 0, pinged = 0,
+             heardCutoff = 0;
+    float bpm = 0.0f, worked = 0.0f, restored = 0.0f, cutoff = 0.0f;
+    uint32_t pings = 0; // one bit per atom port the editor reached
     bool scheduled = false;
     int held = 0;
 };
@@ -45,11 +47,14 @@ LV2_Handle instantiate(const LV2_Descriptor* d, double, const char*, const LV2_F
     p->atomObject = id("http://lv2plug.in/ns/ext/atom#Object");
     p->midiEvent = id(LV2_MIDI__MidiEvent);
     p->stored = id("urn:nota:probe#stored");
+    p->ping = id("urn:nota:probe#ping");
+    p->pinged = id("urn:nota:probe#pinged");
+    p->heardCutoff = id("urn:nota:probe#cutoff");
     return p;
 }
 
 void connect(LV2_Handle h, uint32_t port, void* data) {
-    if (port < 8) static_cast<Probe*>(h)->ports[port] = data;
+    if (port < 12) static_cast<Probe*>(h)->ports[port] = data;
 }
 
 void run(LV2_Handle h, uint32_t frames) {
@@ -76,6 +81,7 @@ void run(LV2_Handle h, uint32_t frames) {
     }
     const auto* seq = static_cast<const LV2_Atom_Sequence*>(p.ports[4]);
     LV2_ATOM_SEQUENCE_FOREACH(seq, ev) {
+        if (ev->body.type == p.ping) p.pings |= 1u;
         if (ev->body.type != p.atomObject) continue;
         const auto* object = reinterpret_cast<const LV2_Atom_Object*>(&ev->body);
         if (object->body.otype != p.position) continue;
@@ -83,6 +89,10 @@ void run(LV2_Handle h, uint32_t frames) {
         lv2_atom_object_get(object, p.tempo, &tempo, 0);
         if (tempo && tempo->type == p.atomFloat) p.bpm = reinterpret_cast<const LV2_Atom_Float*>(tempo)->body;
     }
+    const auto* extra = static_cast<const LV2_Atom_Sequence*>(p.ports[11]);
+    LV2_ATOM_SEQUENCE_FOREACH(extra, ev)
+    if (ev->body.type == p.ping) p.pings |= 2u;
+    p.cutoff = *static_cast<const float*>(p.ports[8]);
     if (!p.scheduled) {
         const float job = 42.0f;
         p.scheduled = p.schedule->schedule_work(p.schedule->handle, sizeof job, &job) == LV2_WORKER_SUCCESS;
@@ -115,7 +125,11 @@ LV2_Worker_Status workResponse(LV2_Handle h, uint32_t size, const void* data) {
 LV2_State_Status save(
     LV2_Handle h, LV2_State_Store_Function store, LV2_State_Handle handle, uint32_t, const LV2_Feature* const*) {
     auto& p = *static_cast<Probe*>(h);
-    return store(handle, p.stored, &p.worked, sizeof p.worked, p.atomFloat, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+    const auto flags = LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE;
+    const float pinged = p.pings == 3u ? 77.0f : 0.0f;
+    store(handle, p.pinged, &pinged, sizeof pinged, p.atomFloat, flags);
+    store(handle, p.heardCutoff, &p.cutoff, sizeof p.cutoff, p.atomFloat, flags);
+    return store(handle, p.stored, &p.worked, sizeof p.worked, p.atomFloat, flags);
 }
 
 LV2_State_Status restore(
@@ -151,6 +165,15 @@ LV2UI_Handle uiInstantiate(const LV2UI_Descriptor*, const char*, const char*, LV
     // A user gesture for the host to pick up: set Gain to 1.5.
     const float gain = 1.5f;
     write(controller, 2, sizeof gain, 0, &gain);
+    // Two atoms, the higher port first.
+    for (auto f = features; *f; ++f) {
+        if (std::strcmp((*f)->URI, LV2_URID__map) != 0) continue;
+        auto* map = static_cast<LV2_URID_Map*>((*f)->data);
+        const LV2_Atom ping{0, map->map(map->handle, "urn:nota:probe#ping")};
+        const LV2_URID transfer = map->map(map->handle, LV2_ATOM__eventTransfer);
+        write(controller, 11, sizeof ping, transfer, &ping);
+        write(controller, 4, sizeof ping, transfer, &ping);
+    }
     return view;
 }
 

@@ -20,11 +20,6 @@ the GitHub release and the news posts — comes from the curated, summarised
 
 Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
-### Fixed
-
-- **VST2 plug-in windows on scaled displays** (#74): the window now matches the size of the plug-in's
-  editor instead of being enlarged a second time by the display scale.
-
 ## [Unreleased]
 
 ### Added
@@ -194,6 +189,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **VST2 plug-in windows on scaled displays** (#74): the window now matches the size of the plug-in's
+  editor instead of being enlarged a second time by the display scale.
 - **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
   moves it to the left as well as to the right; leftward drags used to leave it in place.
 - **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in

@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -134,15 +135,16 @@ class Lv2ScanBackend final : public IPluginFormatBackend {
 
     int64_t candidateTimestampMs(const std::string& path) const override {
         std::error_code ec;
-        int64_t newest = 0;
+        // File clocks may count from a later epoch, so current files can have negative stamps.
+        std::optional<int64_t> newest;
         for (fs::directory_iterator it(core::utf8ToPath(path), ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code status;
             const auto stamp = it->last_write_time(status);
             if (status) continue;
-            newest = std::max<int64_t>(
-                newest, std::chrono::duration_cast<std::chrono::milliseconds>(stamp.time_since_epoch()).count());
+            const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(stamp.time_since_epoch()).count();
+            newest = newest ? std::max(*newest, ms) : ms;
         }
-        return newest;
+        return newest.value_or(0);
     }
 
     std::string candidateDisplayName(const std::string& path) const override {

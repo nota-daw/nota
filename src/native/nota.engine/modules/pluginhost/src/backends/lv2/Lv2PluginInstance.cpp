@@ -26,11 +26,22 @@ constexpr const char* kStateUri = "urn:nota:state";
 
 } // namespace
 
-float Lv2Parameter::plain(float v) const {
+float Lv2Parameter::settle(float v) const {
+    v = std::clamp(v, low, high);
+    if (!choices.empty()) {
+        const auto above = std::lower_bound(choices.begin(), choices.end(), v);
+        if (above == choices.begin()) return choices.front();
+        if (above == choices.end()) return choices.back();
+        return v - *(above - 1) < *above - v ? *(above - 1) : *above;
+    }
+    if (!stepped) return v;
+    const float unit = scale.load(std::memory_order_relaxed);
+    return std::clamp(std::round(v * unit) / unit, low, high);
+}
+
+float Lv2Parameter::fromNormalized(float v) const {
     v = std::clamp(v, 0.0f, 1.0f);
-    float out = logarithmic ? low * std::pow(high / low, v) : low + v * (high - low);
-    if (stepped) out = std::round(out);
-    return std::clamp(out, low, high);
+    return settle(logarithmic ? low * std::pow(high / low, v) : low + v * (high - low));
 }
 
 float Lv2Parameter::normalized(float v) const {
@@ -70,9 +81,9 @@ bool Lv2PluginInstance::init(double sampleRate, int32_t maxBlockSize, std::strin
         error = "Unsupported or missing LV2 plug-in " + desc_.identifier;
         return false;
     }
+    rate_ = sampleRate > 0 ? sampleRate : 44100;
     buildParameters();
     editor_.discover(world_.get(), plugin_);
-    rate_ = sampleRate > 0 ? sampleRate : 44100;
     maxFrames_ = std::clamp(maxBlockSize, 1, 65536);
     if (!instantiate(error)) return false;
     registration_->target = this;
@@ -97,6 +108,7 @@ void Lv2PluginInstance::buildParameters() {
     symbols_.resize(count);
     paramByPort_.assign(count, -1);
     controls_.assign(count, 0.0f);
+    outputs_ = std::make_unique<std::atomic<float>[]>(count);
     for (uint32_t i = 0; i < count; ++i) {
         const LilvPort* port = lilv_plugin_get_port_by_index(plugin_, i);
         symbols_[i] = lilv_node_as_string(lilv_port_get_symbol(plugin_, port));
@@ -134,8 +146,26 @@ void Lv2PluginInstance::buildParameters() {
         p->name = label ? lilv_node_as_string(label.get()) : p->symbol;
         p->low = number(low, 0.0f);
         p->high = number(high, 1.0f);
+        const bool enumerated = lilv_port_has_property(plugin_, port, enumeration.get());
+        if (enumerated) {
+            if (LilvScalePoints* points = lilv_port_get_scale_points(plugin_, port)) {
+                LILV_FOREACH(scale_points, it, points) {
+                    const LilvNode* value = lilv_scale_point_get_value(lilv_scale_points_get(points, it));
+                    const float v = value ? lilv_node_as_float(value) : NAN;
+                    if (std::isfinite(v)) p->choices.push_back(v);
+                }
+                lilv_scale_points_free(points);
+            }
+            std::sort(p->choices.begin(), p->choices.end());
+            p->choices.erase(std::unique(p->choices.begin(), p->choices.end()), p->choices.end());
+            if (!p->choices.empty()) {
+                // The choices are the range, whatever bounds the port declares.
+                p->low = p->choices.front();
+                p->high = p->choices.back();
+            }
+        }
         if (p->high < p->low) std::swap(p->low, p->high);
-        p->initial = std::clamp(number(def, p->low), p->low, p->high);
+        p->initial = p->settle(number(def, p->low));
         controls_[i] = p->initial;
         if (is(freeWheeling)) {
             freeWheelPort_ = static_cast<int32_t>(i);
@@ -147,24 +177,28 @@ void Lv2PluginInstance::buildParameters() {
             continue;
         }
         p->stepped = lilv_port_has_property(plugin_, port, integer.get()) ||
-                     lilv_port_has_property(plugin_, port, toggled.get()) ||
-                     lilv_port_has_property(plugin_, port, enumeration.get());
-        if (lilv_port_has_property(plugin_, port, sampleRate.get())) {
-            // Bounds are fractions of the sample rate. Keep the fraction in the ranges stable
-            // across rate changes by resolving against the usual 48 kHz.
-            p->low *= 48000.0f;
-            p->high *= 48000.0f;
-            p->initial *= 48000.0f;
-            controls_[i] = p->initial;
-        }
+                     lilv_port_has_property(plugin_, port, toggled.get()) || enumerated;
+        // Bounds and value are fractions of the sample rate, so automation keeps its place at any rate.
+        p->ofSampleRate = lilv_port_has_property(plugin_, port, sampleRate.get());
+        if (p->ofSampleRate) p->scale.store(static_cast<float>(rate_));
+        p->initial = p->settle(p->initial);
         p->logarithmic = lilv_port_has_property(plugin_, port, logarithmic.get()) && p->low > 0.0f && p->high > p->low;
         p->value.store(p->initial);
+        controls_[i] = p->plain();
         paramByPort_[i] = static_cast<int32_t>(params_.size());
         params_.push_back(std::move(p));
     }
 }
 
+void Lv2PluginInstance::applySampleRate() {
+    for (const auto& p : params_) {
+        if (p->ofSampleRate) p->scale.store(static_cast<float>(rate_));
+        controls_[p->port] = p->plain();
+    }
+}
+
 bool Lv2PluginInstance::instantiate(std::string& error) {
+    applySampleRate();
     auto& u = Urids::instance();
     optionMaxBlock_ = maxFrames_;
     optionSequence_ = kAtomBytes;
@@ -340,7 +374,7 @@ std::string Lv2PluginInstance::paramText(int32_t i) const {
     if (i < 0 || i >= paramCount()) return {};
     const auto& p = *params_[size_t(i)];
     char text[32];
-    std::snprintf(text, sizeof text, p.stepped ? "%.0f" : "%.3g", static_cast<double>(p.value.load()));
+    std::snprintf(text, sizeof text, p.stepped && p.choices.empty() ? "%.0f" : "%.3g", static_cast<double>(p.plain()));
     return text;
 }
 
@@ -355,7 +389,7 @@ float Lv2PluginInstance::paramGet(int32_t i) const {
 void Lv2PluginInstance::paramSet(int32_t i, float v) {
     if (i < 0 || i >= paramCount() || !std::isfinite(v)) return;
     auto& p = *params_[size_t(i)];
-    p.value.store(p.plain(v));
+    p.value.store(p.fromNormalized(v));
 }
 
 int32_t Lv2PluginInstance::paramIndexOfId(const std::string& id) const {
@@ -376,9 +410,9 @@ int32_t Lv2PluginInstance::portIndex(const char* symbol) const {
 
 bool Lv2PluginInstance::controlValue(uint32_t port, float& out) const {
     if (port >= ports_.list.size()) return false;
-    if (const auto index = paramOfPort(port); index >= 0) out = params_[size_t(index)]->value.load();
+    if (const auto index = paramOfPort(port); index >= 0) out = params_[size_t(index)]->plain();
     else if (ports_.list[port].kind == lv2model::PortKind::ControlOut)
-        out = controls_[port];
+        out = outputs_[port].load(std::memory_order_relaxed);
     else
         return false;
     return true;
@@ -449,7 +483,7 @@ bool Lv2PluginInstance::restoreState(const uint8_t* data, int32_t size) {
             else
                 return;
             auto& p = *t.self->params_[size_t(index)];
-            if (std::isfinite(plain)) p.value.store(std::clamp(plain, p.low, p.high));
+            if (std::isfinite(plain)) p.value.store(p.fromPlain(plain));
         };
         const ControlScope guard(*this);
         const std::lock_guard<std::recursive_mutex> lock(workMutex_);

@@ -25,8 +25,9 @@ void Lv2PluginInstance::writeInputs(
         expectedFrame_ = time->timeInSamples + (time->isPlaying ? frames : 0);
     }
 
-    Message fromEditor;
-    bool haveEditorEvent = editor_.toPlugin().pop(fromEditor);
+    // An editor may write to its ports in any order, so take everything before the ports are filled.
+    size_t editorEvents = 0;
+    while (editorEvents < fromEditor_.size() && editor_.toPlugin().pop(fromEditor_[editorEvents])) ++editorEvents;
 
     for (uint32_t port = 0; port < ports_.list.size(); ++port) {
         const auto kind = ports_.list[port].kind;
@@ -66,8 +67,9 @@ void Lv2PluginInstance::writeInputs(
             lv2_atom_forge_pop(&forge_, &object);
         }
 
-        while (haveEditorEvent && fromEditor.port == port) {
-            if (fromEditor.size >= sizeof(LV2_Atom)) {
+        for (size_t i = 0; i < editorEvents; ++i) {
+            const Message& fromEditor = fromEditor_[i];
+            if (fromEditor.port == port && fromEditor.size >= sizeof(LV2_Atom)) {
                 const auto* atom = reinterpret_cast<const LV2_Atom*>(fromEditor.data.data());
                 const uint32_t total = lv2_atom_total_size(atom);
                 if (total <= fromEditor.size && forge_.offset + total + 16 <= forge_.size) {
@@ -75,7 +77,6 @@ void Lv2PluginInstance::writeInputs(
                     lv2_atom_forge_write(&forge_, atom, total);
                 }
             }
-            haveEditorEvent = editor_.toPlugin().pop(fromEditor);
         }
 
         if (static_cast<int32_t>(port) == midiPort_) {
@@ -127,7 +128,7 @@ void Lv2PluginInstance::process(float* const* channels, int32_t num, int32_t fra
         return;
     }
 
-    for (const auto& p : params_) controls_[p->port] = p->value.load(std::memory_order_relaxed);
+    for (const auto& p : params_) controls_[p->port] = p->plain();
     if (freeWheelPort_ >= 0) controls_[size_t(freeWheelPort_)] = offline_ ? 1.0f : 0.0f;
     if (enabledPort_ >= 0) controls_[size_t(enabledPort_)] = 1.0f;
 
@@ -142,6 +143,9 @@ void Lv2PluginInstance::process(float* const* channels, int32_t num, int32_t fra
     }
     writeInputs(frames, midi, count, time);
     lilv_instance_run(instance_, static_cast<uint32_t>(frames));
+    for (uint32_t i = 0; i < ports_.list.size(); ++i)
+        if (ports_.list[i].kind == lv2model::PortKind::ControlOut)
+            outputs_[i].store(controls_[i], std::memory_order_relaxed);
 
     if (worker_) {
         Message response;

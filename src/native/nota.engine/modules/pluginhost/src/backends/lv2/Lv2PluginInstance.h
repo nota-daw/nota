@@ -36,12 +36,18 @@ struct Lv2Service {
 struct Lv2Parameter {
     uint32_t port = 0;
     std::string symbol, name;
-    float low = 0.0f, high = 1.0f, initial = 0.0f; // plain values
-    bool stepped = false, logarithmic = false;
+    // Bounds, choices and value are as the bundle declares them. The plug-in gets them times scale.
+    float low = 0.0f, high = 1.0f, initial = 0.0f;
+    std::vector<float> choices; // the only values an enumeration allows, ascending
+    bool stepped = false, logarithmic = false, ofSampleRate = false;
+    std::atomic<float> scale{1.0f}; // the sample rate for lv2:sampleRate ports
     std::atomic<float> value{0.0f};
 
-    float plain(float normalized) const;
-    float normalized(float plainValue) const;
+    float settle(float declared) const; // the nearest value the port allows
+    float fromNormalized(float normalized) const;
+    float normalized(float declared) const;
+    float plain() const { return value.load(std::memory_order_relaxed) * scale.load(std::memory_order_relaxed); }
+    float fromPlain(float plainValue) const { return settle(plainValue / scale.load(std::memory_order_relaxed)); }
 };
 
 class Lv2PluginInstance final : public IHostedPluginInstance {
@@ -114,7 +120,10 @@ class Lv2PluginInstance final : public IHostedPluginInstance {
     int32_t paramOfPort(uint32_t port) const;
     int32_t portIndex(const char* symbol) const;
     bool controlValue(uint32_t port, float& out) const;
-    float normalizedFromPlain(int32_t index, float plain) const { return params_[size_t(index)]->normalized(plain); }
+    float normalizedFromPlain(int32_t index, float plain) const {
+        const auto& p = *params_[size_t(index)];
+        return p.normalized(p.fromPlain(plain));
+    }
 
   private:
     // Control may wait for a running block. Render only tries once and never waits.
@@ -127,6 +136,7 @@ class Lv2PluginInstance final : public IHostedPluginInstance {
     };
 
     void buildParameters();
+    void applySampleRate();
     bool instantiate(std::string& error);
     void destroyInstance();
     void startWorker();
@@ -149,9 +159,10 @@ class Lv2PluginInstance final : public IHostedPluginInstance {
 
     LilvInstance* instance_ = nullptr;
     const LV2_Worker_Interface* worker_ = nullptr;
-    std::vector<float> controls_;              // one connected float per port
-    std::vector<std::vector<float>> audio_;    // audio and CV buffers, by port
-    std::vector<std::vector<uint64_t>> atoms_; // atom buffers, by port
+    std::vector<float> controls_;                   // one connected float per port
+    std::unique_ptr<std::atomic<float>[]> outputs_; // ControlOut values after the last run, for the editor
+    std::vector<std::vector<float>> audio_;         // audio and CV buffers, by port
+    std::vector<std::vector<uint64_t>> atoms_;      // atom buffers, by port
     int32_t latencyPort_ = -1, freeWheelPort_ = -1, enabledPort_ = -1;
     int32_t midiPort_ = -1, positionPort_ = -1;
 
@@ -186,6 +197,7 @@ class Lv2PluginInstance final : public IHostedPluginInstance {
     std::atomic<bool> quit_{false};
     std::recursive_mutex workMutex_; // a restore may schedule work that runs inline
     MessageQueue requests_, responses_;
+    std::array<Message, 64> fromEditor_{}; // this block's editor messages, in arrival order
 };
 
 } // namespace nota::pluginhost::detail::lv2
