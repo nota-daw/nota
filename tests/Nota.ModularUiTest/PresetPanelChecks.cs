@@ -284,7 +284,72 @@ internal static class PresetPanelChecks
 
         // ---- racks: kits, and a device in a chain
         Racks(check, engine, user);
+        Plugin(check, engine, user, folder);
         window.Close();
+    }
+
+    // A hosted plug-in, the CLAP probe effect: Back restores its state. With its gain at 0 it refuses to
+    // save its state (#1578): the preset still loads, and there is no Back.
+    private static void Plugin(Action<bool, string> check, Engine engine, UserPresets user, string folder)
+    {
+        string? native = NativeBuild();
+        string probes = Path.Combine(native ?? "", "nota-clap-probe_artefacts", "Release", "CLAP");
+        check(Directory.Exists(probes), "C the CLAP probe is built (nota-clap-probe)");
+        if (!Directory.Exists(probes)) return;
+        Engine.SetDataDirectory(Environment.GetEnvironmentVariable("NOTA_DATA_DIR")!);   // the scan's cache, not the user's
+        PluginHost.AddScanPath("CLAP", probes);
+        PluginHost.Scan(Path.Combine(native!, OperatingSystem.IsWindows() ? "nota-scanworker.exe" : "nota-scanworker"), probes, true);
+        int probe = PluginHost.FindIndex("CLAP:org.nota.probe.gain");
+        check(probe >= 0, "C the scan finds it");
+        if (probe < 0) return;
+
+        var track = engine.Tracks.AddAudio();
+        var d = track.Devices;
+        d.AddAudioPluginIndex(probe);
+        engine.WaitForPluginLoads(60000);
+        void Gain(float value) => d.SetPluginParameter(0, 0, value);
+        bool Holds(float value) => Math.Abs(d.GetPluginParameter(0, 0) - value) < 1e-4;
+        foreach (var (name, gain) in new[] { ("Quiet", 0.2f), ("Loud", 0.6f) })
+        {
+            Gain(gain);
+            check(user.Store.Save(track, PresetSurfaceKind.Effect, 0, name, folder), $"C {name} is saved");
+        }
+        var services = new PresetServices(App.Services.GetRequiredService<IFactoryPresets>(), engine.Mixer, engine.History,
+            App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), user, _ => { });
+        var label = new Label();
+        var source = new DevicePresets(services, track, PresetSurfaceKind.Effect, 0, d.GetAudioEffectBuiltinKind(0), null, () => label, () => { });
+        var quiet = source.Saved().Single(e => e.Name == "Quiet");
+        // A click on a row of a new panel; whether it offers Back, and what that brings back.
+        (bool Offered, IDeviceSnapshot? Start) Pick()
+        {
+            var view = new PresetPanelView(source, () => { }, _ => { });
+            typeof(PresetPanelView).GetMethod("Pick", Flags)!.Invoke(view, [quiet]);
+            return (((PanelButton)typeof(PresetPanelView).GetField("_back", Flags)!.GetValue(view)!).IsVisible,
+                (IDeviceSnapshot?)typeof(PresetPanelView).GetField("_start", Flags)!.GetValue(view));
+        }
+
+        Gain(0.6f);
+        source.Apply(source.Saved().Single(e => e.Name == "Loud"));
+        var (offered, start) = Pick();
+        check(Holds(0.2f) && offered, "C a plug-in's preset loads and Back is offered");
+        if (start is not null) source.Restore(start);
+        check(Holds(0.6f) && source.Title == "Loud", $"C Back restores the plug-in's state and name ({source.Title})");
+
+        Gain(0);
+        string failure = "";
+        try { (offered, start) = Pick(); }
+        catch (TargetInvocationException e) { failure = e.InnerException!.Message; }
+        check(failure == "" && Holds(0.2f) && !offered && source.Title == "Quiet",
+            $"C a plug-in that refuses to save its state still takes a preset, without Back ({failure}{source.Title})");
+        engine.Tracks.Remove(track);
+    }
+
+    private static string? NativeBuild()
+    {
+        for (var at = new DirectoryInfo(AppContext.BaseDirectory); at is not null; at = at.Parent)
+            if (Directory.Exists(Path.Combine(at.FullName, "src", "native", "nota.engine", "build")))
+                return Path.Combine(at.FullName, "src", "native", "nota.engine", "build");
+        return null;
     }
 
     private static DeviceAddress? Controllers(Control c) => Nota.App.Controllers.ControllerFocusOverlay.GetCardAddress(c);
