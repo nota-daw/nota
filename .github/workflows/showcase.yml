@@ -28,9 +28,9 @@ on:
 env:
   DOTNET_SDK: '10.0.100'
   # The Android and iOS tools. Each version of the iOS ones works with one Xcode, so the two go
-  # together: 10.0.112 needs Xcode 26.5. The newest needs an Xcode that the runner does not have.
+  # together: 10.0.112 needs Xcode 26.6. The newest needs an Xcode that the runner does not have.
   PHONE_TOOLS: '10.0.112'
-  XCODE: '26.5'
+  XCODE: '26.6'
 
 permissions:
   contents: read

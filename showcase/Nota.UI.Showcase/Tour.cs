@@ -75,6 +75,7 @@ public static class Tour
             view.Theme.SelectedIndex = 1;
             view.Scroller.Offset = default;
             await Shot("light");
+            await Shot("light-later");
             Check(heading.FontSize == size + 2, $"a larger text size applies at once ({size} → {heading.FontSize})");
         }
         catch (Exception e) { failed++; Say("FAIL " + e.ToString().ReplaceLineEndings(" | ")); }
