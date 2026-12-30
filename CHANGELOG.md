@@ -186,6 +186,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Loop record mode menu**. The hints under **Overdub** and **Replace** stay readable on the highlighted row.
 - **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
   moves it to the left as well as to the right; leftward drags used to leave it in place.
 - **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in
