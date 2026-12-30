@@ -26,7 +26,7 @@ const phones = {
       run('adb', 'shell', 'am', 'start', '-n', `${id}/.MainActivity`, '--es', 'tour', '1');
       return log;
     },
-    picture: () => run('adb', 'exec-out', 'screencap', '-p'),
+    picture: file => writeFileSync(file, run('adb', 'exec-out', 'screencap', '-p')),
     drag: (x, y) => run('adb', 'shell', 'input', 'swipe', x, String(y), x, String(y - 180), '700'),
     trouble: () => run('adb', 'logcat', '-d', '-t', '150', 'AndroidRuntime:E', 'DOTNET:*', 'monodroid:W', 'mono-rt:E', '*:F').toString(),
     stop: () => run('adb', 'shell', 'am', 'force-stop', id),
@@ -37,7 +37,7 @@ const phones = {
       return spawn('xcrun', ['simctl', 'launch', '--console-pty', 'booted', id],
         { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, SIMCTL_CHILD_NOTA_SHOWCASE_TOUR: '1' } });
     },
-    picture: () => run('xcrun', 'simctl', 'io', 'booted', 'screenshot', '--type=png', '-'),
+    picture: file => run('xcrun', 'simctl', 'io', 'booted', 'screenshot', '--type=png', file),
     trouble: () => run('xcrun', 'simctl', 'spawn', 'booted', 'log', 'show', '--last', '3m', '--style', 'compact',
       '--predicate', 'process CONTAINS "Showcase" AND messageType >= 16').toString().split('\n').slice(-80).join('\n'),
     stop: () => run('xcrun', 'simctl', 'terminate', 'booted', id),
@@ -49,14 +49,14 @@ if (!phone || !app || !pictures) { console.error('usage: check-phone.mjs android
 mkdirSync(pictures, { recursive: true });
 let failures = 0, pages = 0, done = false;
 const check = (ok, what) => { if (!ok) failures++; console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${what}`); };
-const picture = name => writeFileSync(join(pictures, `${platform}-${name}.png`), phone.picture());
+const picture = name => phone.picture(join(pictures, `${platform}-${name}.png`));
 
 const log = phone.start();
 const timer = setTimeout(() => log.kill(), limit);
 for await (const raw of createInterface({ input: log.stdout })) {
-  const line = raw.trim();
-  if (!line.startsWith('TOUR ')) { if (platform === 'ios' && line) console.log('  ' + line); continue; }
-  const [word, ...rest] = line.slice(5).split(' ');
+  const line = raw.trim(), at = line.indexOf('TOUR ');   // iOS puts the time and the app's name before it
+  if (at < 0) { if (platform === 'ios' && line) console.log('  ' + line); continue; }
+  const [word, ...rest] = line.slice(at + 5).split(' ');
   const text = rest.join(' ');
   if (word === 'PASS' || word === 'FAIL') { check(word === 'PASS', text); if (text.startsWith('page ')) pages++; }
   else if (word === 'SHOT') picture(rest[0]);
