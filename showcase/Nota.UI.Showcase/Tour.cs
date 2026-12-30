@@ -74,8 +74,8 @@ public static class Tour
             view.TextSize.SelectedIndex = 3;
             view.Theme.SelectedIndex = 1;
             view.Scroller.Offset = default;
+            await Task.Delay(Still);   // an emulator without a graphics card draws a new theme slowly
             await Shot("light");
-            await Shot("light-later");
             Check(heading.FontSize == size + 2, $"a larger text size applies at once ({size} → {heading.FontSize})");
         }
         catch (Exception e) { failed++; Say("FAIL " + e.ToString().ReplaceLineEndings(" | ")); }
