@@ -27,6 +27,10 @@ on:
 
 env:
   DOTNET_SDK: '10.0.100'
+  # The Android and iOS tools. Each version of the iOS ones works with one Xcode, so the two go
+  # together: 10.0.112 needs Xcode 26.5. The newest needs an Xcode that the runner does not have.
+  PHONE_TOOLS: '10.0.112'
+  XCODE: '26.5'
 
 permissions:
   contents: read
@@ -129,7 +133,7 @@ jobs:
       - name: Use the .NET 10 SDK
         run: dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward latestFeature
       - name: Install the Android tools
-        run: dotnet workload install android
+        run: dotnet workload install android --version "$PHONE_TOOLS"
       - name: Build
         run: |
           dotnet publish showcase/Nota.UI.Showcase.Android -c Release -o out \
@@ -178,9 +182,8 @@ jobs:
         run: dotnet new globaljson --sdk-version "$DOTNET_SDK" --roll-forward latestFeature
       - name: Install the iOS tools
         run: |
-          dotnet workload install ios
-          xcodebuild -version
-          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s "/Applications/Xcode_$XCODE.app"
+          dotnet workload install ios --version "$PHONE_TOOLS"
       # For the simulator: an app for a real iPhone has to be signed by an Apple developer account.
       - name: Build
         run: |

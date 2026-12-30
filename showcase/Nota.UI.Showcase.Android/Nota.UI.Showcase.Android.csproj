@@ -21,7 +21,7 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="12.2.2" />
     <ProjectReference Include="..\Nota.UI.Showcase\Nota.UI.Showcase.csproj" />
-    <AndroidResource Include="..\..\assets\icons\linux\nota-256.png" Link="Resources\drawable\icon.png" />
+    <AndroidResource Include="..\..\assets\icons\logo.png" Link="Resources\drawable\icon.png" />
   </ItemGroup>
 
 </Project>
