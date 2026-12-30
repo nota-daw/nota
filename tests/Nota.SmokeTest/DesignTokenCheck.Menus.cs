@@ -40,7 +40,7 @@ internal static partial class DesignTokenCheck
 
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var samples = new List<string>();
-        foreach (var f in SourceFiles(app, ".cs").Where(f => !Norm(f).EndsWith("/MenuKit.cs") && !Norm(f).EndsWith("/MenuKit.Rows.cs")))
+        foreach (var f in SourceFiles(app, ".cs").Where(f => !Norm(f).EndsWith("/MenuKit.cs") && !Norm(f).EndsWith("/MenuParts.cs") && !Norm(f).EndsWith("/MenuParts.Rows.cs") && !Norm(f).EndsWith("/MenuKit.Rows.cs")))
         {
             int n = 0, lineNo = 0;
             foreach (var line in File.ReadLines(f))
@@ -71,7 +71,7 @@ internal static partial class DesignTokenCheck
         // Menus, flyout menus and submenus lay their items out in MenuItemsPanel, which sizes
         // the native popup to the settled shared columns on the first pass (else the popup
         // comes out too narrow and clips every row on both sides).
-        var theme = File.ReadAllText(Path.Combine(app, "Theme/NotaTheme.axaml"));
+        var theme = File.ReadAllText(Ui(app, "Theme/NotaTheme.axaml"));
         bool themed = new[] { "<Style Selector=\"MenuFlyoutPresenter\">", "<Style Selector=\"ContextMenu\">", "<ControlTheme x:Key=\"{x:Type MenuItem}\"" }
             .All(open =>
             {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+using Nota.Application.Tools;
 using Nota.Engine;
 using System;
 using System.Collections.Generic;
@@ -61,6 +62,7 @@ public partial class MainWindow
         }
 
         StopScriptsOnQuit();     // a running script stops (specs/127)
+        _deviceChain?.Ara.CloseEditor();   // a plug-in's window must go before the one it is in (specs/155)
         CloseFloatingDetail();   // tear down the popped-out Devices/Clip window, if any
         if (!_recoveryOpenFailed) _recovery.EndSessionClean();
     }
@@ -83,7 +85,7 @@ public partial class MainWindow
             ShutdownGamepad();
             _controllers?.ReleaseAll();
             var preview = Browser.Preview.ShutdownAsync();
-            var mcp = App.Services.GetRequiredService<McpService>().ShutdownAsync();
+            var mcp = App.Services.GetRequiredService<IToolServer>().ShutdownAsync();
             try { await Task.WhenAll(render, preview, mcp, ShutdownImportsAsync(), ShutdownRemoteAsync()); }
             catch (Exception ex) { log.Error("Couldn't finish all shutdown work", ex); }
             _closeConfirmed = true;

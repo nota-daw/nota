@@ -55,8 +55,8 @@ internal sealed class KeysPickupView : Control, IMidiLearnRegions, IValueEntryHo
     private ValueField[]? _fields;
     public IReadOnlyList<ValueField> AllFields => Model == 3 ? [] : _fields ??= new[]
     {
-        I("sym") is var s and >= 0 ? ValueEntry.InstrumentParam(_edit, s, "sym", "Pickup symmetry", v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}\u2009%"), After) : null,
-        I("dist") is var d and >= 0 ? ValueEntry.InstrumentParam(_edit, d, "dist", "Pickup distance", NotaNum.Pct, After) : null,
+        I("sym") is var s and >= 0 ? ParamFields.Instrument(_edit, s, "sym", "Pickup symmetry", v => NotaNum.F($"{(v - 0.5) * 200:+0;−0;0}\u2009%"), After) : null,
+        I("dist") is var d and >= 0 ? ParamFields.Instrument(_edit, d, "dist", "Pickup distance", NotaNum.Pct, After) : null,
     }.OfType<ValueField>().ToArray();
     private void After() { InvalidateVisual(); Changed?.Invoke(); }
     public IReadOnlyList<ValueField>? FieldsAt(Point p) => AllFields.Count > 0 ? AllFields : null;

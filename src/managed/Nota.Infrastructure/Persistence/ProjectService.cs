@@ -66,7 +66,9 @@ public sealed class ProjectService
     /// v39 (specs/145) adds curves to the stages of an audio clip's ADSR.
     /// v40 (specs/142) adds Id on automation lanes, NextLaneId and ReturnTrack on send lanes.
     /// v41 (specs/153) adds Active on tracks: an older build would play the ones that are off.
-    public const int CurrentFormatVersion = 41;
+    /// v42 (specs/155) adds AraVersion on audio clips and takes, and ARA edits in a plug-in's state,
+    /// which an older build would hand to the plug-in as they are.
+    public const int CurrentFormatVersion = 42;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -177,6 +179,7 @@ public sealed class ProjectService
                 Mute = muteSolo.IsMuted,
                 Solo = muteSolo.IsSoloed,
                 MuteBeforeSolo = muteSolo.MuteBeforeSolo ? true : null,
+                SoloSafe = track.IsSoloSafe ? true : null,
                 Armed = ti.IsArmed,
                 Cue = track.IsCued ? true : null,
                 ReturnIndex = tracks.GetReturnIndex(ti.Id),
@@ -406,6 +409,7 @@ public sealed class ProjectService
                     if (take != 0) dto.TakeId = take;
                     int joined = track.GetClipJoinedEdges(c);
                     if (joined != 0) dto.JoinedEdges = joined;
+                    if (track.GetClipAraVersion(c) is > 0 and var ara) dto.AraVersion = ara;
                     t.AudioClips.Add(dto);
                 }
                 for (int k = 0; k < track.TakeCount; k++)
@@ -417,6 +421,7 @@ public sealed class ProjectService
                     {
                         Id = tk.Id, Number = tk.Number, Group = tk.Group, Sample = rel, Source = SourceOf(samples, tk.SampleId),
                         OriginBeat = tk.OriginBeat, SourceOffsetFrames = tk.SourceOffsetFrames, LengthFrames = tk.LengthFrames,
+                        AraVersion = track.GetTakeAraVersion(tk.Id) is > 0 and var takeAra ? takeAra : null,
                     });
                 }
             }
@@ -641,6 +646,8 @@ public sealed class ProjectService
                 }
                 dev.PluginId = pid;
                 dev.State = RegisterBlob(doc, devices.GetPluginState(d, includeEditorPreviews));
+                if (devices.HasUnsavedAraEdits(d))
+                    warnings.Add($"{label}: \"{devices.GetAudioEffectName(d)}\" couldn't store its latest edits of the clips. The last ones it stored were saved.");
             }
             else if (bk == 5) // Audio Effect Rack: structural blob
             {
@@ -723,7 +730,12 @@ public sealed class ProjectService
                 if (d.PluginId is not { Length: > 0 } pid) continue;
                 int idx = PluginHost.FindIndex(pid);
                 di = idx >= 0 ? devices.AddAudioPluginIndex(idx) : -1;
-                if (di < 0) { warnings.Add($"Plugin effect \"{pid}\" isn't installed and was skipped."); continue; }
+                if (di < 0)
+                {
+                    di = devices.AddMissingAudioPluginIndex(pid);   // keeps its place and state for the next save (specs/155)
+                    if (di < 0) { warnings.Add($"Plugin effect \"{pid}\" isn't installed and was skipped."); continue; }
+                    warnings.Add($"Plugin effect \"{devices.GetAudioEffectName(di)}\" isn't installed. Its settings are kept.");
+                }
                 if (d.State is { } stateRel)
                 {
                     var blob = ReadBlob(bundleDir, stateRel);
@@ -1040,6 +1052,7 @@ public sealed class ProjectService
             // Legacy projects could save both on: Solo wins and keeps that Mute saved.
             bool savedMute = t.Solo && (t.MuteBeforeSolo == true || t.Mute);
             track.ApplyMuteSolo(new TrackMuteSolo(t.Mute && !t.Solo, t.Solo, savedMute));
+            if (t.SoloSafe == true) track.SetSoloSafe(true);
             track.SetCue(t.Cue == true);
             track.SetArmed(t.Armed);
             if (t.Name is { Length: > 0 } trackName) track.Name = trackName;
@@ -1135,6 +1148,7 @@ public sealed class ProjectService
                                                 tk.OriginBeat, tk.SourceOffsetFrames, tk.LengthFrames);
                     if (nid <= 0) { warnings.Add($"Couldn't reload take \"{tk.Sample}\"."); continue; }
                     takeIds[tk.Id] = nid;
+                    if (tk.AraVersion is > 0 and var takeAra) track.RestoreTakeAraVersion(nid, takeAra);
                     for (int k = track.TakeCount - 1; k >= 0; k--)
                         if (track.TryGetTakeInfo(k, out var lti) && lti.Id == nid)
                         {
@@ -1157,6 +1171,7 @@ public sealed class ProjectService
                     clips.RestoreSourceId(ci, sourceId);
                 if (ac.TakeId is int oldTake && takeIds.TryGetValue(oldTake, out int newTake))
                     track.SetClipTakeId(ci, newTake);
+                if (ac.AraVersion is > 0 and var ara) track.RestoreClipAraVersion(ci, ara);
                 if (ac.JoinedEdges is int je && je != 0) joinedEdges.Add((ci, je));
                 if (clips.TryGetAudioClipInfo(ci, out var lci))
                 {
@@ -1342,7 +1357,7 @@ public sealed class ProjectService
     /// then deletes binaries the manifest no
     /// longer references. Sample data is read through <paramref name="audio"/> on the
     /// project that supplied the capture.</summary>
-    public static void Save(ProjectDocument doc, string bundleDir, AudioIo audio)
+    public static void Save(ProjectDocument doc, string bundleDir, AudioIo audio, List<string>? warnings = null)
     {
         if (doc.SessionNames)
             throw new InvalidOperationException("A change-detection capture (contentNames: false) can't be saved.");
@@ -1352,7 +1367,8 @@ public sealed class ProjectService
         {
             Directory.CreateDirectory(Path.Combine(bundleDir, BundleContent.SamplesDir));
             foreach (var kv in doc.SampleRefs)
-                WriteSampleWav(audio, kv.Value, ResolveInBundle(bundleDir, kv.Key));
+                if (!WriteSampleWav(audio, kv.Value, ResolveInBundle(bundleDir, kv.Key)))
+                    warnings?.Add("The audio of a sample could not be read, because its file was changed or removed, and was not saved.");
         }
 
         if (doc.TableRefs.Count > 0)
@@ -1483,7 +1499,7 @@ public sealed class ProjectService
         else if (BundleContent.SampleHash(audio, sampleId, info) is { } hash) rel = BundleContent.SampleRel(hash);
         else
         {
-            warnings.Add("A referenced sample was empty and was skipped.");
+            warnings.Add("A referenced sample was empty or could not be read and was skipped.");
             return null;
         }
         doc.SampleRefs.TryAdd(rel, sampleId);
@@ -1564,19 +1580,21 @@ public sealed class ProjectService
         return InputPick.From((InputChannels)(t.InputChannels ?? 0));
     }
 
-    // Writes a sample unless its content-named file is already complete on disk.
-    private static void WriteSampleWav(AudioIo audio, long sampleId, string path)
+    // Writes a sample unless its content-named file is already complete on disk. False when its audio
+    // can't be read whole: a part of it must not stand under the name of the whole.
+    private static bool WriteSampleWav(AudioIo audio, long sampleId, string path)
     {
-        if (!audio.TryGetSampleInfo(sampleId, out var info) || info.Channels <= 0 || info.Frames <= 0) return;
+        if (!audio.TryGetSampleInfo(sampleId, out var info) || info.Channels <= 0 || info.Frames <= 0) return true;
         long dataBytes = info.Frames * info.Channels * sizeof(float);
-        if (File.Exists(path) && new FileInfo(path).Length >= dataBytes) return;
+        if (File.Exists(path) && new FileInfo(path).Length >= dataBytes) return true;
         var data = audio.ReadSample(sampleId);
-        if (data.Length == 0) return;
+        if (!BundleContent.IsWhole(data, info)) return false;
         BundleContent.WriteAtomic(path, tmp =>
         {
             using var w = new WavWriter(tmp, BundleContent.WavSampleRate(info.SampleRate), info.Channels, WavBitDepth.Float32);
             w.WriteFrames(data, (int)info.Frames);
         });
+        return true;
     }
 
     // Records a plugin state blob under a bundle-relative path named by its content hash

@@ -753,10 +753,9 @@ public sealed partial class ArrangementView
                 // ⌥-click: this clip alone, without the clips a group Link pairs it with (specs/076).
                 if (bypass && (_o.SelectionCount > 1 || !_o.IsPickedAlone(_pendingTrackId, _pendingClipIndex)))
                     _o.Select(_pendingTrackId, _pendingClipIndex, linked: false);
-                // Also drop the playhead where the user clicked (same as clicking empty lane) —
-                // but not during playback: scrubbing off the grid is disruptive, use the ruler.
-                if (_o._engine?.Transport.IsPlaying != true)
-                    _o.SeekTo(_o.XToBeat(_pressPos.X));
+                // Also drop the playhead where the user clicked (same as clicking empty lane).
+                // During playback it places the edit cursor instead (specs/158).
+                _o.EditCursor.Click(_o.XToBeat(_pressPos.X), _pendingMods);
                 InvalidateVisual();
                 return;
             }
@@ -771,15 +770,14 @@ public sealed partial class ArrangementView
                     else
                     {
                         // Plain click on empty space: clear everything and move the playhead
-                        // (except during playback — scrub from the ruler, not the grid). A group's
+                        // (during playback, the edit cursor: the ruler scrubs). A group's
                         // lane holds no clips of its own, so a click there selects the group (#490).
                         int row = _o.RowAtY(Band.Press.Y);
                         bool groupLane = row >= 0 && row < _o._tracks.Count && _o._tracks[row].IsGroup;
                         _o.Select(groupLane ? _o._tracks[row].Id : -1, -1);
                         _o.ClearTimeSelection();
                         if (row >= 0 && row < _o._tracks.Count) _o.FocusTrackId = _o._tracks[row].Id;
-                        if (_o._engine?.Transport.IsPlaying != true)
-                            _o.SeekTo(_o.XToBeat(Band.Press.X));
+                        _o.EditCursor.Click(_o.XToBeat(Band.Press.X), e.KeyModifiers);
                     }
                 }
                 else if (Band.Marquee is { } r)
@@ -1388,8 +1386,10 @@ public sealed partial class ArrangementView
             var audio = new List<Control>();
             if (!clip.IsMidi)
             {
+                _o.Ara.AddEditIn(audio, trackId, idx);
                 audio.Add(MenuKit.Item(Loc.T("arrangement.lane_control.separate_stems"), GlyphKind.Stems, () => _o.SeparateStemsRequested?.Invoke(trackId, idx)));
                 var convert = MenuKit.Item(Loc.T("arrangement.lane_control.convert"), GlyphKind.Arrow);
+                _o.Ara.AddPluginNotes(convert, trackId, idx);
                 MenuItem ConvItem(string header, ClipConvertMode mode)
                     => MenuKit.Item(header, null, () => _o.ConvertClipRequested?.Invoke(trackId, idx, mode));
                 // Melody / Harmony are only offered on the AI model: the DSP fallback's results
@@ -1909,8 +1909,9 @@ public sealed partial class ArrangementView
                 var (fill, border, _, _) = ClipColors(m.ColorIndex);
                 var r = new Rect(x0, y + padTop + (stacked ? m.Slot * laneH : 0), Math.Max(2, x1 - x0), stacked ? Math.Max(2, laneH - 1) : innerH);
                 ctx.DrawRectangle(fill, border, r, NotaSkin.MapRadius(1.5), NotaSkin.MapRadius(1.5));
+                if (!g.Off) _o.TrackKeys.Cover(ctx, m.TrackId, true, r, 0);
             }
-            if (g.Off) ctx.FillRectangle(InactiveVeil, new Rect(0, y, w, rowH));
+            if (g.Off) _o.TrackKeys.Cover(ctx, g.Id, false, new Rect(0, y, w, rowH), 0);
         }
 
         private SessionPassSpan[] _passSpans = new SessionPassSpan[256];
@@ -2093,7 +2094,7 @@ public sealed partial class ArrangementView
             // The name sits on a band in the track colour (specs/148); a short row keeps a thin
             // band and drops the name.
             new ClipTitleBand(TrackBrush(colorIndex), NameBandH, NotaType.ClipName, 7, selected ? 1.5 : 0)
-                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > NameMinClipH, ShownName(c, label));
+                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > NameMinClipH, ShownName(c, label), ClipMarks.Title(c.Ara));
 
             // Resize-edge affordance: a bright bar on the edge a drag would trim.
             if (edgeHi != Drag.None)
@@ -2110,12 +2111,11 @@ public sealed partial class ArrangementView
             else DrawWaveform(ctx, c, contentRect, content, trackId);
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
-            DrawSourceLink(ctx, c, rect, content);
+            ClipMarks.Draw(ctx, c, rect, content);
 
-            // Deactivated clip (key 0): grey it out with a dark scrim so it reads as "off"
-            // while still showing its content/geometry. Inset so the (selection) border stays.
-            if (!c.Active || _o.Activity.IsOff(trackId))
-                ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
+            // A deactivated clip (key 0) lies under a dark scrim, one that isn't heard under a
+            // lighter one (specs/156). Inset so the (selection) border stays.
+            _o.TrackKeys.Cover(ctx, trackId, c.Active && !_o.Activity.IsOff(trackId), SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius);
         }
 
         private static bool HasMultipleLoopOccurrences(ClipVM clip)
@@ -2220,12 +2220,6 @@ public sealed partial class ArrangementView
             return shape;
         }
 
-        private static void DrawSourceLink(DrawingContext ctx, ClipVM clip, Rect rect, IBrush ink)
-        {
-            if (!clip.SharesSource || rect.Width < 22 || rect.Height < 16) return;
-            Glyph.Draw(ctx, GlyphKind.ChainLink, new Rect(rect.X + 5, rect.Bottom - 12, 8, 8), ink);
-        }
-
         // The Solid clip style (0.59, spec 091): a flat body in the track colour with no outline,
         // its notes and waveform in a deeper shade of it, and a title band across the top — the
         // colour mixed 30 % toward black, the accent when selected — with the name in readable
@@ -2250,12 +2244,11 @@ public sealed partial class ArrangementView
             else DrawWaveform(ctx, c, contentRect, content, trackId);
 
             new ClipTitleBand(selected ? NotaPalette.Accent : ClipBand(colorIndex), TitleBandH, NotaType.Eyebrow, 5)
-                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > TitleBandH * 2.5, ShownName(c, label));
+                .Draw(ctx, rect, ClipRadius, Bounds.Width, rect.Height > TitleBandH * 2.5, ShownName(c, label), ClipMarks.Title(c.Ara));
 
             if (!c.IsMidi && row >= 0) DrawAdsr(ctx, c, trackId, row, selected, content, NotaPalette.BgSunken);
-            DrawSourceLink(ctx, c, rect, content);
-            if (!c.Active || _o.Activity.IsOff(trackId))
-                ctx.DrawRectangle(InactiveVeil, null, SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius, ClipRadius);
+            ClipMarks.Draw(ctx, c, rect, content);
+            _o.TrackKeys.Cover(ctx, trackId, c.Active && !_o.Activity.IsOff(trackId), SnapChip.ClampHorizontal(rect.Deflate(1), Bounds.Width, ClipRadius + 8), ClipRadius);
         }
 
         private const double TitleBandH = 12;   // the Solid style's title band over the top of the content
@@ -2615,6 +2608,8 @@ public sealed partial class ArrangementView
                     if (lx1 <= w) ctx.DrawLine(LoopEdge, new Point(lx1, 0), new Point(lx1, h));
                 }
             }
+
+            _o.EditCursor.DrawOnLanes(ctx, w, h);
 
             // Playhead across all lanes: brass line with a soft glow.
             double px = _o.BeatToX(_o._displayPlayheadBeats);

@@ -202,14 +202,14 @@ public sealed partial class MixerView
     {
         var stack = new StackPanel { Spacing = 2, Margin = new Thickness(CompactInset) };
         var sync = SyncOf(id);
-        var mute = Toggle("M", false, ti.IsMuted, v => { _tracks.FindById(id)?.SetMute(v); FollowStrips(); }, out sync.Mute);
-        var solo = Toggle("S", false, ti.IsSoloed, v => { _tracks.FindById(id)?.SetSolo(v); FollowStrips(); }, out sync.Solo);
+        var mute = sync.Mute = MixKey(solo: false, id);
+        var solo = sync.Solo = MixKey(solo: true, id);
         MidiLearn.Bind(mute, MidiTarget.TrackMute(id), "Mute");
         MidiLearn.Bind(solo, MidiTarget.TrackSolo(id), "Solo");
         stack.Children.Add(Wide(mute));
         stack.Children.Add(Wide(solo));
         if (_builtCueShown) stack.Children.Add(Wide(CueToggle(id, out sync.Cue)));
-        if (!isReturn) stack.Children.Add(Wide(ArmToggle(ti.IsArmed, (v, additive) => TrackArming.Set(_tracks, _engine.Recorder, id, v, additive), out sync.Arm)));
+        if (!isReturn) stack.Children.Add(Wide(ArmKey(id, ti.IsArmed, out sync.Arm)));
         if (ti.Kind == TrackKind.Group) { stack.Children.Add(Wide(LinkKey(id, out var linkSync))); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = ButtonsH, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = stack };

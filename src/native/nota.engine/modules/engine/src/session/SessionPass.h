@@ -12,11 +12,16 @@
 #include "model/MidiClip.h"
 
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
 namespace nota::detail {
+
+struct SessionSlot;
 
 // One report from the audio thread. Fixed size, copied through an SPSC ring (AR-4, AR-6).
 struct LaunchEvent {
@@ -28,6 +33,7 @@ struct LaunchEvent {
     double slotPos = 0.0; // Launch: the slot's loop position at `beat`; Seam: the loop start
     float gain = 1.0f;    // Launch: the launch-velocity gain
     uint32_t serial = 0;  // the pass it belongs to; events of an earlier attempt are dropped
+    uint32_t clip = 0;    // Launch: the clip it played (SessionSlot::contentId), 0 = unknown
 };
 
 // One slot playing on one track, from `start` to `end` (timeline beats).
@@ -38,11 +44,27 @@ struct PlayedSpan {
     double end = std::numeric_limits<double>::quiet_NaN(); // NaN while it plays
     double slotPos = 0.0;                                  // the slot's loop position at `start`
     float gain = 1.0f;
+    // The clip it played, in SessionPass::kept, once that clip has left its slot (#1024). -1 while
+    // the slot still holds it: the slot is then read at the end, with any edits made to its notes.
+    int32_t kept = -1;
     bool open() const { return end != end; }
 };
 
+// A clip that was in a slot during the pass and has left it.
+struct KeptClip {
+    int32_t trackId = 0;
+    uint32_t id = 0;  // SessionSlot::contentId
+    int32_t row = -1; // the slot it was in, following its row; -1 = the row is gone
+    std::shared_ptr<const SessionSlot> clip;
+};
+// Kept clip k is read as slot kPassClipBase - k (-1 stays "no slot").
+inline constexpr int32_t kPassClipBase = -2;
+
 class SessionPass {
   public:
+    // The clip now in a track's slot, nothing when it is empty.
+    using LiveClip = std::function<std::optional<uint32_t>(int32_t trackId, int32_t row)>;
+
     bool active = false;
     bool performanceOnly = false; // started with nothing armed (record start status 3)
     uint32_t serial = 0;
@@ -53,10 +75,21 @@ class SessionPass {
     // Spans in the order they started: applied in that order, so a later loop pass replaces an
     // earlier one over the same range.
     std::vector<PlayedSpan> spans;
+    std::vector<KeptClip> kept; // only grows while the pass runs
 
     void reset() { *this = SessionPass{}; }
-    void onEvent(const LaunchEvent& e);
+    void onEvent(const LaunchEvent& e, int32_t keptClip = -1);
+    // onEvent for a report that may be late: the block it comes from can have rendered the slots as
+    // they were before the last edit. Its launch goes to the clip it names, kept or moved.
+    void onReport(const LaunchEvent& e, const LiveClip& live, int32_t rows);
+    // After the reports: a player whose clip was replaced under it goes on with the new one.
+    void settle(const LiveClip& live);
     void closeAll(double beat);
+    // This clip is about to be cleared or replaced: its spans keep it. One still playing ends at
+    // `now` and goes on from there with whatever the slot holds next.
+    void keep(KeptClip clip, double now);
+    // Rows were inserted, removed or moved: the spans follow theirs (-1 = the row is gone).
+    void moveRows(const std::function<int32_t(int32_t)>& map);
     bool empty() const { return spans.empty() && tempoSteps.empty(); }
 
   private:

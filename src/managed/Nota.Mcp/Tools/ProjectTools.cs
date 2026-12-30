@@ -18,7 +18,7 @@ public sealed class ProjectTools(TrackCollection collection, Transport transport
     public sealed record ClipInfo(int Index, double StartBeat, double LengthBeats, bool IsMidi, string Name);
     public sealed record DeviceInfo(int Index, int BuiltinKind, string Name, bool Bypassed);
     public sealed record MidiFxInfo(int Index, int Kind, string Name, bool Bypassed);
-    public sealed record TrackInfo(int Id, string Name, string Type, int ColorIndex, bool Muted, bool Soloed,
+    public sealed record TrackInfo(int Id, string Name, string Type, int ColorIndex, bool Muted, bool Soloed, bool SoloSafe,
         float Volume, float Pan, int InstrumentKind, bool InstrumentOff, int GroupId, ClipInfo[] Clips, MidiFxInfo[] MidiFx, DeviceInfo[] Devices);
     // MasterTrackId addresses the master in the automation tools (its Tempo lane, specs/099);
     // TempoAutomated says the tempo follows that lane (Bpm is then the tempo under the playhead).
@@ -48,7 +48,7 @@ public sealed class ProjectTools(TrackCollection collection, Transport transport
             var devs = new List<DeviceInfo>(dc);
             for (int d = 0; d < dc; d++) devs.Add(new DeviceInfo(d, devices.GetAudioEffectBuiltinKind(d), devices.GetAudioEffectName(d), devices.IsAudioEffectBypassed(d)));
             tracks.Add(new TrackInfo(ti.Id, track.Name, ti.Kind.ToString().ToLowerInvariant(), track.ColorIndex,
-                ti.IsMuted, ti.IsSoloed, ti.Volume, ti.Pan, instrument ? devices.InstrumentKind : -1,
+                ti.IsMuted, ti.IsSoloed, track.IsSoloSafe, ti.Volume, ti.Pan, instrument ? devices.InstrumentKind : -1,
                 instrument && devices.IsAudioEffectBypassed(-1), ti.GroupId, clips.ToArray(), mfx.ToArray(), devs.ToArray()));
         }
         return new Overview(transport.Bpm, transport.IsPlaying, transport.PositionBeats, tracks.ToArray(), collection.Master.Id, transport.IsTempoAutomated);

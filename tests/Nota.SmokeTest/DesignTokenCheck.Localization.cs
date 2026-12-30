@@ -197,8 +197,8 @@ internal static partial class DesignTokenCheck
     // The keyed calls (spec 077): Loc.T("key"), Loc.F("key", …), Loc.Plural("key", n).
     // The key must be the whole argument: ")" after a T key, "," (or ")") after an F or Plural
     // key — so Loc.T("common.cancel" + suffix) is a computed key, not "common.cancel".
-    private static readonly Regex LocKeyed = new($@"\bLoc\.(?<k>T|F|Plural)\(\s*(?<t>{LocLit})\s*(?<end>[,)])");
-    private static readonly Regex LocAnyCall = new(@"\bLoc\.(?:T|F|Plural)\(");
+    private static readonly Regex LocKeyed = new($@"\b(?:Loc\.(?<k>T|F|Plural)|UiText\.(?<k>Get|Format))\(\s*(?<t>{LocLit})\s*(?<end>[,)])");
+    private static readonly Regex LocAnyCall = new(@"\b(?:Loc\.(?:T|F|Plural)|UiText\.(?:Get|Format))\(");
     // The XAML form: Header="{app:T 'main.save_as'}" (quotes optional).
     private static readonly Regex LocXaml = new(@"\{app:T\s+(?:'(?<t>[^']*)'|(?<t>[^\s'},]+))\s*\}");
     private static readonly Regex LocXamlAny = new(@"\{app:T\b");
@@ -219,9 +219,9 @@ internal static partial class DesignTokenCheck
         foreach (var f in SourceFiles(managed, ".cs"))
         {
             var rel = RelManaged(root, f);
-            if (rel.StartsWith("Nota.Application/Localization/") || rel == "Nota.App/TExtension.cs") continue;   // the API itself
+            if (rel.StartsWith("Nota.Application/Localization/") || rel is "Nota.App/TExtension.cs" or "Nota.UI.Core/UiText.cs") continue;   // the API itself
             var text = string.Join('\n', File.ReadLines(f).Select(CodeOf));
-            if (!text.Contains("Loc.")) continue;
+            if (!text.Contains("Loc.") && !text.Contains("UiText.")) continue;
             ScanLocCalls(rel, text, keys, bad);
         }
         foreach (var f in SourceFiles(managed, ".axaml"))
@@ -250,7 +250,7 @@ internal static partial class DesignTokenCheck
         var literal = new HashSet<int>();
         foreach (Match m in LocKeyed.Matches(text))
         {
-            char kind = m.Groups["k"].Value[0];
+            char kind = m.Groups["k"].Value is "Get" ? 'T' : m.Groups["k"].Value[0];
             bool whole = kind == 'T' ? m.Groups["end"].Value == ")" : kind == 'F' || m.Groups["end"].Value == ",";
             if (!whole) continue;
             literal.Add(m.Index);
@@ -302,6 +302,15 @@ internal static partial class DesignTokenCheck
             en is null ? "en.json: " + enError : en.Problems.Count == 0 ? $"en.json parsed ({en.Count} keys)"
                 : "en.json entries that cannot be used: " + string.Join("; ", en.Problems.Take(6).Select(p => $"{p.Key} — {p.Problem}")));
         if (en is null) yield break;
+
+        // The shared library carries its own English (specs/157): the same keys, the same words.
+        var own = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(root, "src/managed/Nota.UI.Core/texts.en.json")))!;
+        var libraryKeys = calls.Where(c => c.Path.StartsWith("Nota.UI")).Select(c => c.Key).ToHashSet();
+        var differ = own.Keys.Union(libraryKeys).Where(k => !libraryKeys.Contains(k) || !own.TryGetValue(k, out var text)
+            || !en.TryGet(k, out var entry) || entry.Other != text).Order(StringComparer.Ordinal).ToList();
+        yield return (libraryKeys.Count > 0 && differ.Count == 0,
+            differ.Count == 0 ? $"Nota.UI's own English is en.json's ({own.Count} keys)"
+                : "texts.en.json differs from en.json or from the library's source: " + string.Join(", ", differ.Take(8)));
 
         var unformattable = en.Keys.Order(StringComparer.Ordinal)
             .Select(k => (k, en.TryGet(k, out var t) ? TranslationTable.PatternProblem(t.Other) ?? (t.One is null ? null : TranslationTable.PatternProblem(t.One)) : null))
@@ -403,7 +412,7 @@ internal static partial class DesignTokenCheck
         // 2. Any other literal that reads as interface text, wherever it is handed over: the local
         //    helpers (Row, Caption, Section, Btn, SwitchRow …) are too many and too differently
         //    named to list, and a view model sets its text through properties other than Text.
-        foreach (var dir in new[] { "Nota.App", "Nota.Presentation", "Nota.Application" })
+        foreach (var dir in new[] { "Nota.App", "Nota.Presentation", "Nota.Application" })   // Nota.App brings the library with it
             foreach (var f in SourceFiles(Path.Combine(managed, dir), ".cs"))
             {
                 var rel = RelManaged(root, f);
@@ -482,7 +491,7 @@ internal static partial class DesignTokenCheck
     private static bool InsideLoc(string before)
     {
         var s = Regex.Replace(before, @"""(?:[^""\\]|\\.)*""", "\"\"");
-        foreach (Match m in Regex.Matches(s, @"\bLoc\.(?:T|F|FC|Plural)\("))
+        foreach (Match m in Regex.Matches(s, @"\b(?:Loc\.(?:T|F|FC|Plural)|UiText\.(?:Get|Format))\("))
         {
             int depth = 1;
             for (int i = m.Index + m.Length; i < s.Length && depth > 0; i++)

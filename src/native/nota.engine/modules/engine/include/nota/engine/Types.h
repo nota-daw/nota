@@ -55,6 +55,17 @@ struct TrackInfo {
     int32_t groupId = -1;
 };
 
+// What a track's M and S keys show, and whether its clips are heard (specs/156).
+struct TrackMixInfo {
+    static constexpr uint32_t kMuted = 1;
+    static constexpr uint32_t kSoloed = 2;
+    static constexpr uint32_t kSoloSafe = 4;
+    static constexpr uint32_t kSoloSilenced = 8;  // a solo elsewhere keeps all of it out of the mix
+    static constexpr uint32_t kClipsUnheard = 16; // its own mute, a group's mute, or a solo
+    int32_t trackId = 0;
+    uint32_t flags = 0;
+};
+
 struct ClipInfo {
     double startBeat = 0.0;
     double lengthBeats = 0.0;

@@ -68,6 +68,10 @@ struct PluginFormatDescriptor {
     return {PluginFormatKind::AudioUnit, "AudioUnit", "Audio Unit", false, true, false};
 }
 
+[[nodiscard]] inline PluginFormatDescriptor clapFormatDescriptor() {
+    return {PluginFormatKind::Clap, "CLAP", "CLAP", false, true, true};
+}
+
 [[nodiscard]] inline PluginFormatDescriptor vst2FormatDescriptor() {
     return {PluginFormatKind::Vst2, "VST2", "VST2", false, true, true};
 }
@@ -105,6 +109,8 @@ struct PluginDescriptor {
     int32_t numInputChannels = 0;
     int32_t numOutputChannels = 0;
     bool hasSharedContainer = false;
+    bool hasAra = false; // can work on a track's audio clips (specs/155)
+    int64_t scanStampMs = 0;
 };
 
 struct PluginScanProgress {
@@ -117,6 +123,7 @@ struct PluginScanProgress {
 struct PluginLoadsServiced {
     int32_t changed = 0;
     int32_t attached = 0;
+    bool latencyChanged = false;
 };
 
 struct HostedPluginFactory {
@@ -174,6 +181,10 @@ class NOTA_DSP_API IPluginHost {
         const std::string& identifier, double sampleRate, int32_t maxBlock) = 0;
     [[nodiscard]] virtual std::shared_ptr<Device> createEffectById(
         const std::string& identifier, double sampleRate, int32_t maxBlock) = 0;
+
+    /// Stands in for an effect the catalog doesn't have: it passes audio through and keeps its state.
+    [[nodiscard]] virtual std::shared_ptr<Device> createMissingEffect(
+        const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) = 0;
 
     virtual PluginLoadsServiced servicePluginLoads() = 0;
     virtual int32_t pendingPluginLoads() const = 0;

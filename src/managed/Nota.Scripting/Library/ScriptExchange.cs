@@ -8,7 +8,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nota.Application.Localization;
-using Nota.Scripting.Model;
 
 namespace Nota.Scripting.Library;
 

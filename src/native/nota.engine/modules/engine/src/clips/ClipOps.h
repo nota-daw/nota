@@ -52,6 +52,9 @@ class ClipOps {
     int32_t getClipPeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
         float* outRms = nullptr, bool useOverview = false,
         engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
+    // The same for a clip that is not on a track any more (one a Session pass keeps).
+    int32_t clipPeaks(const AudioClip& clip, float* outMinMax, int32_t maxPoints, float* outRms = nullptr,
+        bool useOverview = false, engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;
     int32_t getClipSourcePeaks(int32_t trackId, int32_t clipIndex, float* outMinMax, int32_t maxPoints,
         float* outRms = nullptr, bool useOverview = false,
         engine::ClipPeakChannel channel = engine::ClipPeakChannel::Mix) const;

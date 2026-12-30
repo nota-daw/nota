@@ -259,6 +259,11 @@ class NOTA_DSP_API Instrument {
     virtual void setEditorOpenForTest(bool /*open*/) {}
 
     virtual std::vector<uint8_t> getState() const { return {}; }
+    // A successful capture may be empty. A failed child aborts the enclosing rack capture.
+    [[nodiscard]] virtual bool tryGetState(std::vector<uint8_t>& out, bool /*includeEditorPreviews*/ = true) const {
+        out = getState();
+        return true;
+    }
     virtual void setState(const uint8_t* /*data*/, int32_t /*size*/) {}
 
     virtual void action(int32_t /*id*/, int32_t /*iarg*/, float /*farg*/) {}

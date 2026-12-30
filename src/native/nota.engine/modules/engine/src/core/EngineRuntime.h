@@ -28,6 +28,7 @@
 #include "clips/ClipOps.h"
 #include "devices/DeviceOps.h"
 #include "recording/RecordingOps.h"
+#include "ara/AraOps.h"
 #include "session/SessionOps.h"
 #include "io/IoOps.h"
 #include "io/MidiOutService.h"
@@ -71,6 +72,7 @@ class EngineRuntime {
     friend class DeviceOps;
     friend class ClipOps;
     friend class RecordingOps;
+    friend class AraOps;
     friend class SessionOps;
     friend class TrackOps;
     friend class IoOps;
@@ -91,6 +93,8 @@ class EngineRuntime {
     const SessionOps& session() const noexcept { return session_; }
     RecordingOps& recorder() noexcept { return recorder_; }
     const RecordingOps& recorder() const noexcept { return recorder_; }
+    AraOps& ara() noexcept { return ara_; }
+    const AraOps& ara() const noexcept { return ara_; }
     TrackOps& tracks() noexcept { return tracks_; }
     const TrackOps& tracks() const noexcept { return tracks_; }
     IoOps& io() noexcept { return io_; }
@@ -451,7 +455,9 @@ class EngineRuntime {
     void republishWithTrackRaw(int32_t trackId, std::shared_ptr<Track> nt);
     void pushUndo();
     void restoreRackMacros();
-    void keepLiveSends(Graph& restored, const Graph& live) const; // specs/069
+    void closeDroppedEditors(const Graph& before); // of devices an undo or redo took away
+    bool editorsUsed_ = false;                     // a plug-in's editor was opened, so there may be some to close
+    void keepLiveMix(Graph& restored, const Graph& live) const; // sends (specs/069), solo safe (specs/156)
     bool ccRoutesUsed_ = false;
     bool ccDestsSet_ = false;
     size_t noteStatesKept_ = 1;
@@ -461,6 +467,7 @@ class EngineRuntime {
     DeviceOps devices_{*this};
     AutomationOps automation_{*this};
     TrackOps tracks_{*this};
+    AraOps ara_{*this};
     std::shared_ptr<Device> clipDevice_;
     std::shared_ptr<MidiDevice> clipMidi_;
     std::shared_ptr<Instrument> clipInstrument_;
@@ -491,7 +498,8 @@ class EngineRuntime {
     // The BPM a hand-held tempo plays at (specs/146). Stored before the graph or command that
     // needs it, so the first block of a hand-over already has it.
     std::atomic<double> heldBpm_{120.0};
-    void holdTempo();                     // before a Tempo lane is suppressed
+    void holdTempo(); // before a Tempo lane is suppressed
+    int32_t authoringTsNum_ = 4, authoringTsDenom_ = 4;
     double authoringBpm_ = 120.0;         // UI/authoring BPM prior to audio-thread apply
     bool hasRetainedAudioTiming_ = false; // stays set while retained clips may exist in undo history
     double beatsPerSourceFrame(double sampleRate) const;
@@ -512,6 +520,9 @@ class EngineRuntime {
     bool applyMix(const MixChange& c, bool after);
     static void mergeMix(std::vector<MixChange>& into, const std::vector<MixChange>& later);
     static constexpr size_t kMaxUndoDepth = 128;
+    void limitUndoHistory();
+    void recordMixGesture(OpenMixGesture& g); // its step in the history, if it changed anything
+    void combineUndoGroup();
     int32_t undoGroupDepth_ = 0;
     int32_t historySuspend_ = 0;
     size_t undoGroupBase_ = 0;
@@ -563,6 +574,11 @@ class EngineRuntime {
     template <bool Mapped = false, bool Retained = false>
     void mixAudioClip(const AudioClip& clip, float* dst, int32_t frames, double blockStart, double spb, float extraGain,
         const Transport& clock, bool forceSyncFill = false);
+    // specs/155, clips an ARA plug-in plays.
+    dsp::IAraPlayer* araPlayerFor(const Track& t) const noexcept;
+    static bool araPlays(const AudioClip& clip, const dsp::IAraPlayer& player) noexcept;
+    static void mixAraClipGain(const AudioClip& clip, float* gain, int32_t frames, double blockStart, double spb,
+        const Transport& clock) noexcept;
     std::array<std::atomic<int32_t>, kMaxMidiTakeLanes> midiLaneTrack_{};   // specs/086
     std::array<AtomicMidiInputFilter, kMaxMidiTakeLanes> midiLaneFilter_{}; // specs/115
     std::atomic<int32_t> midiLaneCount_{0};
@@ -571,7 +587,7 @@ class EngineRuntime {
     double rtLaneNow_[16] = {}, rtLaneSlotLen_[16] = {};
     bool rtLaneSlot_[16] = {}, rtLaneLive_[16] = {};
     bool rtLaneWasLive_[16] = {}, rtLaneJustLive_[16] = {};
-    int32_t recordStartStatus_ = 0; // 0 ok, 1 no armed track, 2 audio input failed
+    int32_t recordStartStatus_ = 0; // as nota_engine_record_start_status
 
     TakeAttempt takeAttempt_; // discard & retry snapshot (specs/078)
     bool takePushing_ = false;

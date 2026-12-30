@@ -131,7 +131,7 @@ internal static class MixerDevicesChecks
     private static int RowIndex(object row) => (int)row.GetType().GetField("Index")!.GetValue(row)!;
     private static bool? RowBypassed(object row) => (bool?)row.GetType().GetField("Bypassed")!.GetValue(row)!;
     private static bool RowHasSwitch(object row) => (bool)row.GetType().GetProperty("HasSwitch")!.GetValue(row)!;
-    private static Nota.App.ToggleSwitch? RowSwitch(object row) => (Nota.App.ToggleSwitch?)row.GetType().GetField("Switch")!.GetValue(row)!;
+    private static Nota.UI.ToggleSwitch? RowSwitch(object row) => (Nota.UI.ToggleSwitch?)row.GetType().GetField("Switch")!.GetValue(row)!;
     private static TextBlock? RowNameText(object row) => (TextBlock?)row.GetType().GetField("NameText")!.GetValue(row)!;
 
     private static void Press(Control target, int clickCount = 1)
@@ -164,7 +164,7 @@ internal static class MixerDevicesChecks
                 "second row is the instrument, name-only without a switch");
             check(RowIndex(rows[2]) == 0 && RowIndex(rows[3]) == 1, "audio effects follow in chain order");
             check(RowBypassed(rows[3]) == true, "the bypassed Compressor row starts bypassed");
-            check(RowNameText(rows[3])?.Foreground == Nota.App.NotaPalette.TextDisabled, "a bypassed row's name is dimmed");
+            check(RowNameText(rows[3])?.Foreground == NotaPalette.TextDisabled, "a bypassed row's name is dimmed");
         }
         check(Math.Abs(Body(mixer, inst.Id).Height - 84) < 0.5, "regular section body is 84 px (3 rows + slot)");
         var audioRows = Rows(mixer, audio.Id);

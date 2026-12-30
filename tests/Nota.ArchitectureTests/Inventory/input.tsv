@@ -86,6 +86,10 @@ src/managed/Nota.App/OnScreenController/TransportSection.cs	TransportTrio	051-ke
 src/managed/Nota.App/OutputSetupAccess.cs	OutputSetupAccess	050-controllers	seed	verified	OutputSetupAccess	read, unchanged	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/RecordInputPick.cs	RecordInputPick	050-controllers	seed	verified	RecordInputPick	ModularUiTest	specs/128-avalonia-ui-refactor/evidence/controllers.md	retained
 src/managed/Nota.App/TrackArming.cs	TrackArming	051-keys	seed	verified	TrackArm	SmokeTest (GroupLinkTests, SessionInputTests)	specs/128-avalonia-ui-refactor/evidence/keys.md	retained
+src/managed/Nota.App/TrackMix.cs	TrackMix	051-keys	added	verified	TrackMix	TrackSoloChecks	specs/156-solo-mute/plan.md	extracted
+src/managed/Nota.App/TrackMix.cs	TrackMixReading	051-keys	added	verified	TrackMixReading	TrackSoloChecks	specs/156-solo-mute/plan.md	extracted
+src/managed/Nota.App/TrackMixKey.cs	TrackMixKey	051-keys	added	verified	TrackMixKey	TrackSoloChecks	specs/156-solo-mute/plan.md	moved:src/managed/Nota.UI/Controls/TrackMixKey.cs#TrackMixKey
+src/managed/Nota.App/TrackMixKey.cs	TrackMixLook	051-keys	added	verified	TrackMixKey	TrackSoloChecks	specs/156-solo-mute/plan.md	moved:src/managed/Nota.App/TrackMixKeys.cs#TrackMixLook
 src/managed/Nota.App/TrackPower.cs	TrackPower	051-keys	added	verified	TrackPower	TrackActivityChecks	specs/153-deactivate-tracks/plan.md	extracted
 src/managed/Nota.App/TrackPower.cs	TrackPower.PowerKey	051-keys	added	verified	TrackPower	TrackActivityChecks	specs/153-deactivate-tracks/plan.md	extracted
 src/managed/Nota.App/WheelInput.cs	WheelInput	051-keys	seed	verified	WheelInput	read, unchanged	specs/128-avalonia-ui-refactor/evidence/keys.md	retained

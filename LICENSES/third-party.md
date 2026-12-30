@@ -20,7 +20,7 @@ Build tools and optional downloads have their own sections.
 | .NET | 10 | Managed runtime and ASP.NET Core. Related NuGet libraries include System.Numerics.Tensors and the test dependencies Microsoft.Bcl.AsyncInterfaces, Microsoft.Win32.Registry and System.Security.AccessControl. | MIT | ✅ in use |
 | Acornima | 1.9.1 | JavaScript parser, Jint's dependency (specs/127) | **BSD-3-Clause** | ✅ in use — NuGet (transitive), package license expression checked |
 | ANGLE | 2.1.27548.20260419 | Windows graphics backend (`Avalonia.Angle.Windows.Natives`, bundled LICENSE) | BSD-3-Clause | NuGet |
-| Avalonia | 12.2.2 | UI framework, Avalonia.Desktop, Themes.Fluent, Wayland, Win32, X11, FreeDesktop, FreeDesktop.AtSpi, Native, Remote.Protocol, Skia and HarfBuzz. Includes Avalonia.AvaloniaEdit 12.0.0 (Scripts), BuildServices 12.0.0, Avalonia.Headless and Fonts.Inter (tests). | MIT | ✅ in use — includes Avalonia.Wayland on Linux |
+| Avalonia | 12.2.2 | UI framework, Avalonia.Desktop, Avalonia.Browser (Nota.UI Showcase only), Themes.Fluent, Wayland, Win32, X11, FreeDesktop, FreeDesktop.AtSpi, Native, Remote.Protocol, Skia and HarfBuzz. Includes Avalonia.AvaloniaEdit 12.0.0 (Scripts), BuildServices 12.0.0, Avalonia.Headless, Markup.Xaml.Loader and Fonts.Inter (tests). | MIT | ✅ in use — includes Avalonia.Wayland on Linux |
 | CommunityToolkit.Mvvm | 8.4.0 | View models | MIT | NuGet |
 | Geist and Geist Mono | 1.7.2 | UI typefaces by Vercel. Geist Mono displays values under the classic look (`assets/fonts`). | **SIL OFL 1.1** | ✅ in use — see note 5 |
 | HarfBuzzSharp | 8.3.1.3 | Text shaping, including NativeAssets packages | MIT | NuGet |
@@ -41,6 +41,7 @@ Build tools and optional downloads have their own sections.
 | Dependency | Version | Purpose | License | Status |
 |---|---|---|---|---|
 | Apple system frameworks | system | CoreAudio, CoreMIDI, AudioToolbox, AudioUnit, CoreAudioKit and GameController on macOS | Apple SDK terms | ✅ in use |
+| Celemony ARA SDK | 2.3.0 (ARA_API `65ec5c4`, ARA_Library `d18a6a5`) | Plug-ins that work on audio clips (ARA 2) | **Apache-2.0** | ✅ in use — CPM pinned tarballs, fetched to build dir — see note 11 |
 | dr_libs | headers wav 0.14.6 / flac 0.13.4 / mp3 0.7.4 (byte-identical to former snapshot) | dr_wav, dr_flac and dr_mp3 for WAV / FLAC / MP3 decoding | Unlicense **or** MIT-0 | ✅ in use — CPM pinned tarball, fetched to build dir — see note 3 |
 | Freeverb | — | Built-in reverb algorithm | public domain | ✅ Nota's [implementation of the Jezar algorithm](../src/native/nota.engine/modules/devices/src/effects/reverb/Reverb.h) |
 | HIIR | 1.50 (bump ex 1.40; snapshot unavailable upstream — null-gated, see note 4) | Oversampling with Laurent de Soras’s polyphase halfband IIR | WTFPL | ✅ in use — CPM URL+HASH zip, fetched to build dir — see note 4 |
@@ -54,6 +55,7 @@ Build tools and optional downloads have their own sections.
 | Signalsmith Linear and Stretch | fft.h and Stretch v1.3.2 | signalsmith-linear for FFT and linear DSP primitives, signalsmith-stretch for clip warping and pitch shift | MIT | ✅ CPM pinned tarballs, byte-identical to former snapshot |
 | Steinberg ASIO SDK | 2.3.4 (2025-10-15) | ASIO driver I/O (Windows). Uses the GPLv3 option of the proprietary / GPLv3 dual license. | **GPL-3.0** | ✅ in use — CPM pinned zip, headers only, Windows only — see note 8 |
 | Steinberg VST3 SDK | bundled with JUCE 8 | VST3 hosting | MIT | ✅ in use — see note 2 |
+| [CLAP](https://github.com/free-audio/clap/tree/1.2.11) | 1.2.11 | Native CLAP scanner, host and test probe | **MIT** | CPM, headers only. [Notice](clap-MIT.txt) |
 | Xaymar vst2sdk | v0.4.0 (2025-08-18; commit `339d4f3`) | Clean-room VST 2.x interface headers | **BSD-3-Clause** | ✅ in use — CPM release tarball, headers only — see note 9 |
 
 ### Nota Remote
@@ -100,6 +102,7 @@ from the [lockfile](../src/web/remote/package-lock.json).
 | Catch2 | v3.16.1 | C++ unit testing framework (test only) | **BSL-1.0** | ✅ in use — CMake dependency via CPM |
 | CPM.cmake | v0.43.2 | CMake package manager (build-time only, not linked) | MIT | ✅ in use — downloaded at configure time, never vendored |
 | Microsoft Test Platform | 18.13.0 | Microsoft.NET.Test.Sdk, Microsoft.CodeCoverage, Microsoft.TestPlatform.ObjectModel and TestHost for managed tests | MIT | ✅ test only, NuGet license checked |
+| Playwright | 1.66.1 | Opens the web Nota.UI Showcase in four browsers (CI only) | Apache-2.0 | ✅ CI only, npm license checked |
 | [Roslyn](https://github.com/dotnet/roslyn/blob/main/License.txt) | .NET 10 SDK | Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp (architecture tests only) | MIT | ✅ SDK compiler assemblies, excluded from desktop distribution |
 | xUnit.net | 4.0.4 | Managed tests with xunit.v3.mtp-off, xunit.runner.visualstudio 4.0.2, analyzers, assertions, core, extensibility and runners | Apache-2.0 | ✅ test only, NuGet license checked |
 
@@ -210,6 +213,13 @@ forbids training other models on the results, and asks products that offer it to
 [ACE Music](https://acemusic.ai). Nota shows the terms and downloads the model only after the user
 accepts them, keeps the full text readable, and carries the link in the panel, About Nota, the
 README and the manual. Nothing under that license is part of Nota's own source or builds.
+
+**11 — The ARA SDK is Apache-2.0, on the host side only.**
+`Celemony/ARA_API` (interface headers) and `Celemony/ARA_Library` (the dispatch code JUCE's ARA
+hosting classes need) are pinned by commit and SHA256 and compiled into `nota_pluginhost` and the
+plug-in scanner. Apache-2.0 is one-way compatible with AGPL-3.0-only. The text ships as
+`Apache-2.0.txt`. **Trademark:** ARA Audio Random Access is a trademark of Celemony Software
+GmbH; Nota uses "ARA2" only to name what a plug-in supports.
 
 ## Not shipped
 

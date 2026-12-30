@@ -54,6 +54,7 @@ bool SessionOps::addSessionAudioClip(int32_t trackId, int32_t scene, const std::
     if (sample->source) sample->source->primeAround(static_cast<int64_t>(std::max(0.0, sourceOffsetFrames)), false);
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return false;
+    keepPassSlot(trackId, scene);
     auto nt = rt_.cloneTrack(*old);
     {
         auto& slots = nt->sessionSlots.write();
@@ -61,6 +62,7 @@ bool SessionOps::addSessionAudioClip(int32_t trackId, int32_t scene, const std::
     }
     SessionSlot& sl = nt->sessionSlots.write()[static_cast<size_t>(scene)];
     sl.hasClip = true;
+    sl.contentId = nextSlotContentId();
     sl.lengthBeats = lengthBeats;
     sl.audio = AudioClip{};
     sl.audio.sample = sample;
@@ -78,6 +80,7 @@ bool SessionOps::addSessionAudioFile(int32_t trackId, int32_t scene, const std::
     if (sample->source) sample->source->primeAround(0, false);
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return false;
+    keepPassSlot(trackId, scene);
 
     // Loop length = the file's real duration in beats at the current tempo.
     const double sr = rt_.transport_.sampleRate();
@@ -94,6 +97,7 @@ bool SessionOps::addSessionAudioFile(int32_t trackId, int32_t scene, const std::
     }
     SessionSlot& sl = nt->sessionSlots.write()[static_cast<size_t>(scene)];
     sl.hasClip = true;
+    sl.contentId = nextSlotContentId();
     sl.lengthBeats = beats;
     sl.audio = AudioClip{};
     sl.audio.sample = sample;
@@ -113,6 +117,7 @@ bool SessionOps::clearSessionSlot(int32_t trackId, int32_t scene) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || scene < 0 || scene >= static_cast<int32_t>(old->sessionSlots.size())) return false;
     if (!old->sessionSlots[static_cast<size_t>(scene)].hasClip) return false;
+    keepPassSlot(trackId, scene);
     // Stop it first if this slot is the one playing/queued (else it keeps looping empty).
     if (old->sessionPlayer) {
         const int32_t p = old->sessionPlayer->playing.load(std::memory_order_relaxed);
@@ -170,13 +175,13 @@ bool SessionOps::removeScene(int32_t scene) {
         for (int32_t tid : along) rt_.recorder().finishCaptureLane(tid);
     }
     if (rt_.recordSessionScene_ == scene) finalizeSessionRecord(false);
+    for (const auto& t : rt_.authoring_->tracks) keepPassSlot(t->id(), scene);
     auto g = rebuildScenes(rt_.authoring_->sceneCount - 1, [scene](std::vector<SessionSlot>& slots) {
         if (scene < static_cast<int32_t>(slots.size())) slots.erase(slots.begin() + scene);
     });
     if (scene < static_cast<int32_t>(g->scenes.size())) g->scenes.erase(g->scenes.begin() + scene);
     remapSceneTargets(*g, [scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
-    rt_.publish(std::move(g));
-    remapPlayers([scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
+    publishRows(std::move(g), [scene](int32_t x) { return x == scene ? -1 : (x > scene ? x - 1 : x); });
     return true;
 }
 
@@ -205,7 +210,7 @@ void SessionOps::launchSlotVel(int32_t trackId, int32_t scene, float velocity) {
 // legato and launch-velocity gain; Toggle stops a playing slot and Repeat keeps retriggering
 // until releaseSlot (direct launches only — a scene always just starts its clips).
 void SessionOps::launchSlotImpl(
-    Track& t, int32_t scene, float velocity, bool fromScene, int32_t gen, double quantOverride) {
+    Track& t, int32_t scene, float velocity, bool fromScene, int32_t gen, double quantOverride, double startBeat) {
     auto& sp = *t.sessionPlayer;
     const bool inRange = scene >= 0 && scene < static_cast<int32_t>(t.sessionSlots.size());
     const bool hasClip = inRange && t.sessionSlots[static_cast<size_t>(scene)].hasClip;
@@ -223,7 +228,23 @@ void SessionOps::launchSlotImpl(
     const float v = std::clamp(velocity, 0.0f, 1.0f);
     const float gain = 1.0f - std::clamp(s.velocityAmount, 0.0f, 1.0f) * (1.0f - v);
     sp.repeatSlot.store(!fromScene && s.launchMode == LaunchMode::Repeat ? scene : -1, std::memory_order_relaxed);
-    sp.requestLaunch(scene, quantOverride >= 0.0 ? quantOverride : s.quantBeats, s.legato, gain, gen);
+    const double loopBeats =
+        !std::isnan(startBeat) && rt_.loopWrapsFrom(startBeat) ? rt_.loopEnd_ - rt_.loopStart_ : 0.0;
+    sp.requestLaunch(
+        scene, quantOverride >= 0.0 ? quantOverride : s.quantBeats, s.legato, gain, gen, startBeat, loopBeats);
+}
+
+// A landed audio take plays on in its slot (#1440). One that reached its fixed length loops at
+// once: its own end is the loop point, and waiting for the launch quantum (#480) would leave it
+// silent for up to a quantum. The end is only seen on a later poll, so the clip starts as far in
+// as the playhead has moved past `endBeat`. A take stopped by hand has no such end — it was cut to
+// whole quanta — so it waits for the quantum, like any launch, and stays on the grid.
+void SessionOps::relaunchTake(int32_t trackId, int32_t scene, double endBeat) {
+    if (!rt_.takeLengthReached_) {
+        launchSlot(trackId, scene);
+        return;
+    }
+    if (auto t = rt_.findTrackAuthoring(trackId)) launchSlotImpl(*t, scene, 1.0f, false, 0, 0.0, endBeat);
 }
 
 void SessionOps::releaseSlot(int32_t trackId, int32_t scene) {
@@ -443,6 +464,13 @@ void SessionOps::recordSessionSlot(int32_t trackId, int32_t scene) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;
     if (scene < 0 || scene >= rt_.authoring_->sceneCount) return;
+    // The engine captures one audio take at a time. A slot can't join an Arrangement one, and
+    // starting its own would drop what that has captured (#1026): say so and leave it running.
+    if (t->type() == TrackType::Audio && rt_.audioRecording_ && !rt_.recordSessionAudio_) {
+        rt_.recordStartStatus_ = 4;
+        return;
+    }
+    rt_.recordStartStatus_ = 0;
     // From stop, a take counts in first when a count-in is set (#158), as an Arrangement take
     // does; with the transport already rolling it starts on the launch quantum as before.
     const bool countIn =
@@ -472,6 +500,25 @@ void SessionOps::recordSessionSlot(int32_t trackId, int32_t scene) {
     if (rt_.sessionCountIn_ && rt_.recording_.load(std::memory_order_relaxed) && !rt_.recordSessionAudio_ &&
         trackId != rt_.recordSessionTrackId_)
         return;
+    // Quantize an audio take's start like a MIDI slot's launch: a press off a quantum boundary
+    // starts the capture at once and pins the take's start to the boundary (retryStartBeat_, the
+    // same pin a retry uses) — the frames before it are dropped where the capture crosses it, so
+    // the take opens on the boundary itself, sample-accurate, not a poll late. Sitting on a
+    // boundary, with the quantum off, or counting in: it starts at once, as before. A second
+    // press joins the running take as a lane (above), recording from the same boundary.
+    if (t->type() == TrackType::Audio && !countIn) {
+        double q = 0.0;
+        if (scene < static_cast<int32_t>(t->sessionSlots.size()))
+            q = t->sessionSlots[static_cast<size_t>(scene)].quantBeats;
+        if (q < 0.0) q = rt_.launchQuant_.load(std::memory_order_relaxed);
+        const double pos = rt_.transport_.uiPositionBeats();
+        if (q > 0.0 && std::fabs(pos - std::round(pos / q) * q) > 1e-6) {
+            const double at = std::ceil(pos / q - 1e-9) * q;
+            // The playhead wraps before a loop's end, so a boundary there could never arrive:
+            // a press whose next boundary falls at or past it starts at once instead.
+            if (!rt_.loopWrapsFrom(pos) || at < rt_.loopEnd()) rt_.retryStartBeat_ = at;
+        }
+    }
     // A slot joining the take above keeps its count-in; a new take starts without one.
     rt_.sessionCountIn_ = false;
     rt_.sessionCountInFresh_ = false;
@@ -594,13 +641,25 @@ void SessionOps::stopSessionRecord() {
 }
 
 void SessionOps::stopSessionRecordSlot(int32_t trackId) {
+    // Only a track with a slot in the take ends anything: a repeated stop, or one for a track that
+    // records nothing, must not reach the end of the whole take below (#1052).
+    bool records = rt_.recordSessionScene_ >= 0 && rt_.recordSessionTrackId_ == trackId;
+    if (rt_.recordSessionAudio_) {
+        const CaptureLane* l = rt_.recorder().captureLaneOf(trackId);
+        records = records || (l && l->scene >= 0);
+    } else {
+        const int32_t k = rt_.recorder().midiLaneOf(trackId);
+        records = records || (k >= 0 && rt_.midiLanes_[static_cast<size_t>(k)].scene >= 0);
+    }
+    if (!records) return;
     // Several slots record (specs/086): this one lands and loops back, the rest keep going.
     if (rt_.recordSessionAudio_ && rt_.audioRecording_ && rt_.captureLanes_.size() > 1) {
         if (const CaptureLane* l = rt_.recorder().captureLaneOf(trackId)) {
             const int32_t scene = l->scene;
+            const double endBeat = rt_.recorder().laneEndBeat(*l);
             rt_.recorder().finishCaptureLane(trackId);
             if (rt_.takeAttempt_.active) rt_.recorder().keepTakeTrack(trackId); // landed: a retry leaves it be
-            if (scene >= 0) launchSlot(trackId, scene);
+            if (scene >= 0) relaunchTake(trackId, scene, endBeat);
             return;
         }
     }

@@ -69,31 +69,26 @@ public sealed class SampleStreaming
         {
             if (_retainedTempFiles.Contains(path)) return;
         }
-        TryDeleteFile(path);
+        _ = TryDeleteFile(path);
     }
 
+    /// <summary>Deletes the retained files. One that is still open stays on the list for the next call: after
+    /// a reset the engine keeps the old graph, and its streams, until later renders have moved past it.</summary>
     internal void DeleteRetainedTempFiles()
     {
-        string[] toDelete;
-        lock (_tempGate)
-        {
-            if (_retainedTempFiles.Count == 0) return;
-            toDelete = [.. _retainedTempFiles];
-            _retainedTempFiles.Clear();
-        }
-        foreach (string path in toDelete)
-            TryDeleteFile(path);
+        lock (_tempGate) _retainedTempFiles.RemoveWhere(TryDeleteFile);
     }
 
-    private static void TryDeleteFile(string path)
+    private static bool TryDeleteFile(string path)
     {
         try
         {
             if (File.Exists(path)) File.Delete(path);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Best-effort temp cleanup.
+            return false;   // best-effort temp cleanup
         }
     }
 

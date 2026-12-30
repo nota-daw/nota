@@ -77,7 +77,7 @@ public partial class MainWindow
         _bindings.Provide<Func<int, bool>>(StepControllerDevice, () => _controllers!.StepDevice, v => _controllers!.StepDevice = v);
         _bindings.Provide<Func<(string Kind, int Track, int Scene)>>(() =>
         {
-            var sel = ((Nota.Remote.IRemoteHost)this).SessionSelection;
+            var sel = _phoneHost?.SessionSelection ?? default;
             return sel.Slot ? ("slot", sel.TrackId, sel.Scene) : sel.Row ? ("scene", 0, sel.Scene) : ("none", 0, 0);
         }, () => _controllers!.SessionSelection, v => _controllers!.SessionSelection = v);
         var pages = _devicePages;

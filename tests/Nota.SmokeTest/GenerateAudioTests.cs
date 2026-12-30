@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Generation;
 using Nota.Application.Samples;
@@ -231,7 +232,7 @@ internal static class GenerateAudioTests
         yield return (said.Contains("Ask the user"), "generate_audio: without a model it asks for the user, never downloads");
     }
 
-    private sealed class Key : Nota.Mcp.IProjectKeyAccess { public int KeyCode { get; set; } = new MusicalKey(9, KeyMode.Minor).Code; }
+    private sealed class Key : IProjectKeyAccess { public int KeyCode { get; set; } = new MusicalKey(9, KeyMode.Minor).Code; }
 
     private sealed class Sync(Action<GenerationProgress> heard) : IProgress<GenerationProgress> { public void Report(GenerationProgress value) => heard(value); }
 

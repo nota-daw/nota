@@ -19,9 +19,9 @@ using Nota.App.Controllers;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Engine;
-using Nota.Remote;
+using Nota.Application.Remote;
 using Track = Nota.Engine.Track;
-using ToggleSwitch = Nota.App.ToggleSwitch;
+using ToggleSwitch = Nota.UI.ToggleSwitch;
 
 internal static class MidiMapChecks
 {

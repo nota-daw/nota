@@ -173,6 +173,7 @@ std::shared_ptr<Track> EngineRuntime::cloneTrack(const Track& t) const {
     nt->setPan(t.pan());
     nt->setMute(t.mute());
     nt->setSolo(t.solo());
+    nt->setSoloSafe(t.soloSafe());
     nt->setMuteBeforeSolo(t.muteBeforeSolo());
     nt->setArmed(t.armed());
     nt->setCue(t.cue());                 // Cue (specs/089)
@@ -576,6 +577,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
             g->masterTrack = std::move(fresh);
         }
     }
+    if (ara_.used()) ara_.settleLinks(g, restored, own); // specs/155
     // A pipeline edit invalidates its old post-FX note ownership. Stamp a fresh
     // immutable revision, including undo/redo, without writing to a retained Track.
     // Compare lineage rather than pointers: rack parameter forks share runtime and
@@ -677,7 +679,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
                 const auto* cache = c.tempoWarpCache();
                 if (cache && c.tempoWarp->map == map && cache->devSR == transport_.sampleRate() &&
                     c.tempoWarp->startBeat == c.warpTimingStart() && c.tempoWarp->reversed == c.reversed &&
-                    cache->inputs.sample == c.sample.get() && cache->inputs.markers == c.warpMarkers &&
+                    cache->inputs.sample == c.sample.get() && cache->inputs.markers == c.warpMarkers.read() &&
                     cache->inputs.playStart == c.warpPlayStart && cache->inputs.playEnd == c.warpPlayEndEff() &&
                     cache->inputs.pitch == c.pitchSemitones && cache->inputs.mode == c.warpMode)
                     continue;
@@ -799,7 +801,8 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         }
     }
     if (g) g->routingRevision.store(++nextGraphRevision_);
-    graphHist_.publish(g); // frees the graphs no render can still be walking
+    if (g && ara_.used()) ara_.arrange(*g); // the plug-ins know the clips before they are to play them (specs/155)
+    graphHist_.publish(g);                  // frees the graphs no render can still be walking
     if (hybrid_ && hybrid_->mode() != HybridBufferMode::Off) hybrid_->onGraphChanged(g);
     busState_.requestInvalidate();
     recorder().updateMonitorInput(); // a monitoring track may have come or gone (undo, delete, load)
@@ -824,8 +827,9 @@ bool EngineRuntime::cancelUndoGroup() {
     }
     const size_t base = undoGroupBase_;
     const bool changed = undoStack_.size() > base;
-    std::vector<UndoEntry> redo = std::move(groupRedo_); // endUndoGroup drops it
-    endUndoGroup();
+    std::vector<UndoEntry> redo = std::move(groupRedo_);
+    undoGroupDepth_ = 0;
+    combineUndoGroup(); // not endUndoGroup: the entry goes again, so no old step makes room for it
     if (changed) {
         const auto split = undoStack_.begin() + static_cast<std::ptrdiff_t>(std::min(base, undoStack_.size() - 1));
         std::vector<UndoEntry> older(std::make_move_iterator(undoStack_.begin()), std::make_move_iterator(split));
@@ -840,6 +844,11 @@ bool EngineRuntime::cancelUndoGroup() {
 void EngineRuntime::endUndoGroup() {
     if (undoGroupDepth_ <= 0 || --undoGroupDepth_ > 0) return;
     groupRedo_.clear();
+    combineUndoGroup();
+    limitUndoHistory();
+}
+
+void EngineRuntime::combineUndoGroup() {
     // Collapse the group into its first entry: the pre-group graph (the first snapshot any
     // entry of the group holds — a mix-only entry holds none) plus all mix changes merged.
     if (undoStack_.size() > undoGroupBase_ + 1) {

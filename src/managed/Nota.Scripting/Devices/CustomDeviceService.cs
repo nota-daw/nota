@@ -12,6 +12,7 @@
 // Compiling is quick (a few ms for a long script) and happens on the calling thread; the
 // engine's calls are message-thread safe.
 
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Localization;
 using Nota.Engine;
@@ -28,7 +29,7 @@ public sealed record CustomApplyResult(bool Ok, IReadOnlyList<DspDiagnostic> Err
     public static CustomApplyResult Failed(params DspDiagnostic[] errors) => new(false, errors, "");
 }
 
-public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mcp.ICustomDeviceAuthoring, ICustomDeviceEditing
+public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustomDeviceAuthoring, ICustomDeviceEditing
 {
     /// <summary>The engine's kind for a Custom audio effect (AudioEffectKind::Custom).</summary>
     public const int AudioKind = CustomDeviceKinds.Audio;
@@ -547,12 +548,12 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
         Changed?.Invoke();
     }
 
-    IReadOnlyList<Nota.Mcp.DspLibraryEntry> Nota.Mcp.ICustomDeviceAuthoring.Library() =>
-        Library.All.Select(f => new Nota.Mcp.DspLibraryEntry(f.Name, f.Family,
+    IReadOnlyList<DspLibraryEntry> ICustomDeviceAuthoring.Library() =>
+        Library.All.Select(f => new DspLibraryEntry(f.Name, f.Family,
             f.Args.Select(a => a.Default is double d ? $"{a.Name}={d.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : a.Name).ToList(),
             f.Outputs, f.Description)).ToList();
 
-    Nota.Mcp.CustomDeviceScript Nota.Mcp.ICustomDeviceAuthoring.Read(int trackId, int deviceIndex)
+    CustomDeviceScript ICustomDeviceAuthoring.Read(int trackId, int deviceIndex)
     {
         if (!IsCustom(trackId, deviceIndex)) throw new ArgumentException($"Device {deviceIndex} on track {trackId} is not a Custom audio effect");
         var fault = _custom.GetFault(trackId, deviceIndex);
@@ -565,18 +566,18 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
         };
         var ps = ParamsOf(trackId, deviceIndex)
             .Select(p => $"{p.Name} = {Format(p, _custom.GetParamDisplay(trackId, deviceIndex, p.Slot))}").ToList();
-        return new Nota.Mcp.CustomDeviceScript(trackId, deviceIndex, SourceOf(trackId, deviceIndex), DraftOf(trackId, deviceIndex)?.Source, state, ps);
+        return new CustomDeviceScript(trackId, deviceIndex, SourceOf(trackId, deviceIndex), DraftOf(trackId, deviceIndex)?.Source, state, ps);
     }
 
-    IReadOnlyList<string> Nota.Mcp.ICustomDeviceAuthoring.Check(string source) => Check(source).Select(d => d.ToString()).ToList();
+    IReadOnlyList<string> ICustomDeviceAuthoring.Check(string source) => Check(source).Select(d => d.ToString()).ToList();
 
-    IReadOnlyList<Nota.Mcp.PatchBlockEntry> Nota.Mcp.ICustomDeviceAuthoring.PatchBlocks(string kind)
+    IReadOnlyList<PatchBlockEntry> ICustomDeviceAuthoring.PatchBlocks(string kind)
     {
         if (!DeviceBlocks.ScriptKinds.ContainsKey(kind)) throw new ArgumentException("kind is audioEffect, midiEffect or instrument");
         var blocks = new DeviceBlocks(kind, LibraryOfKind(kind switch { "midiEffect" => 1, "instrument" => 2, _ => 0 }));
         static string Port(DevicePortDef p) => $"{p.Name}: {p.Kind.ToString().ToLowerInvariant()}"
             + (p.Default is double d ? " = " + d.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
-        return blocks.All.Select(b => new Nota.Mcp.PatchBlockEntry(b.Type, b.Title, b.Group,
+        return blocks.All.Select(b => new PatchBlockEntry(b.Type, b.Title, b.Group,
             b.Inputs.Select(Port).ToList(), b.Outputs.Select(Port).ToList(), b.Type switch
             {
                 "param.out" => b.Description + " Its outputs are the patch's parameter ids.",
@@ -586,7 +587,7 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, Nota.Mc
             })).ToList();
     }
 
-    void Nota.Mcp.ICustomDeviceAuthoring.Draft(int trackId, int deviceIndex, string source, string by, string request)
+    void ICustomDeviceAuthoring.Draft(int trackId, int deviceIndex, string source, string by, string request)
     {
         if (!IsCustom(trackId, deviceIndex)) throw new ArgumentException($"Device {deviceIndex} on track {trackId} is not a Custom audio effect");
         if (Check(source) is { Count: > 0 } errors) throw new ArgumentException(string.Join("\n", errors));

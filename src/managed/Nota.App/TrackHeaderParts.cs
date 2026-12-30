@@ -33,46 +33,6 @@ internal static class TrackHeaderParts
         Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
     };
 
-    // onChanged(armed, modifiers): ⌘/Ctrl arms without disarming the others (#332), ⌥ bypasses a group Link (specs/076).
-    public static Control ArmToggle(bool initial, Action<bool, KeyModifiers> onChanged)
-    {
-        bool state = initial;
-        var disc = new Glyph(GlyphKind.Record, 8);
-        var chip = HeaderKey(disc);
-        ToolTip.SetTip(chip, TrackArming.Tip);
-        void Paint()
-        {
-            chip.Background = state ? NotaPalette.Record : NotaPalette.Well;
-            disc.Foreground = state ? NotaPalette.RecordInk : NotaPalette.Record;
-        }
-        Paint();
-        chip.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
-            e.Handled = true; state = !state; Paint(); onChanged(state, e.KeyModifiers);
-        };
-        return chip;
-    }
-
-    public static Control ChipToggle(string text, bool initial, SolidColorBrush onFill, Action<bool> onChanged)
-    {
-        bool state = initial;
-        var tb = new TextBlock
-        {
-            Text = text, FontSize = NotaType.KeyLetter, FontWeight = FontWeight.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
-        var chip = HeaderKey(tb);
-        void Paint()
-        {
-            chip.Background = state ? onFill : NotaPalette.Well;
-            tb.Foreground = state ? NotaPalette.InkOn(onFill) : NotaPalette.TextSecondary;
-        }
-        Paint();
-        chip.PointerPressed += (_, e) => { e.Handled = true; state = !state; Paint(); onChanged(state); };
-        return chip;
-    }
-
     // The header meter (specs/094): a vertical stereo bar at the right, inside the card on every
     // row height — MeterBar's 40 px floor is for the mixer, a Compact header has 18 px for it.
     public static MeterBar HeaderMeter(double rowInner)

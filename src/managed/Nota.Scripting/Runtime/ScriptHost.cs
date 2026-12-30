@@ -18,16 +18,15 @@ using NetJson = System.Text.Json.JsonSerializer;
 using Jint.Native.Object;
 using Jint.Runtime;
 using Jint.Runtime.Interop;
+using Nota.Application.Tools;
 using Nota.Engine;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
-using Nota.Scripting.Events;
-using Nota.Scripting.Model;
 using Nota.Scripting.Tools;
 
 namespace Nota.Scripting.Runtime;
 
-public sealed partial class ScriptHost : IDisposable
+public sealed partial class ScriptHost : IDisposable, IScriptRuns
 {
     private readonly Func<ToolCatalog> _catalog;
     private readonly TrackCollection _tracks;

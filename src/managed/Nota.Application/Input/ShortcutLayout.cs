@@ -189,6 +189,14 @@ public static class ShortcutLayout
             F(Loc.T("preferences.drag_a_devices_header"), Loc.T("preferences.move_it_within_its_chain")),
             F(Loc.T("preferences.click_a_device"), Loc.T("preferences.select_it_for_c_x")),
         ]));
+        groups.Add(new(Loc.T("keys.group.preset_panel"),
+        [
+            F("↑   ↓", Loc.T("keys.fixed.preset_step_action")),
+            F("Return", Loc.T("keys.fixed.preset_return_action")),
+            F(Loc.T("keys.fixed.preset_star"), Loc.T("keys.fixed.preset_star_action")),
+            F("Esc", Loc.T("keys.fixed.preset_esc_action")),
+            F(Loc.T("keys.fixed.preset_double_click"), Loc.T("keys.fixed.preset_double_click_action")),
+        ]));
         groups.Add(new(Loc.T("keys.group.pattern"),
         [
             F(Loc.T("keys.fixed.pattern_click_step"), Loc.T("keys.fixed.pattern_click_step_action")),
@@ -245,6 +253,10 @@ public static class ShortcutLayout
         F(Loc.T("preferences.click_track_header"), Loc.T("preferences.add_the_track_to_the")),
         F(Loc.T("preferences.click_a_groups_link_key"), Loc.T("preferences.link_the_groups_tracks_arming")),
         F(Loc.T("preferences.click_a_clip_or_arm"), Loc.T("preferences.in_a_linked_group_select")),
+        F(Loc.T("preferences.alt_click_solo"), Loc.T("preferences.solo_that_track_alone")),
+        F(Loc.T("preferences.shift_click_solo"), Loc.T("preferences.turn_solo_safe_on")),
+        F(Loc.T("preferences.click_tinted_mute"), Loc.T("preferences.clear_every_solo")),
+        F(Loc.T("preferences.click_a_lane_while_playing"), Loc.T("preferences.place_the_edit_cursor")),
         F(Loc.T("preferences.right_click_track_headers"), Loc.T("preferences.a_multi_selection_gets_its")),
         F(Loc.T("preferences.drag_a_tracks_bottom_edge"), Loc.T("preferences.resize_the_track_header_or")),
         F(Loc.T("preferences.drag_a_tracks_bottom_edge_2"), Loc.T("preferences.resize_every_track_at_once")),

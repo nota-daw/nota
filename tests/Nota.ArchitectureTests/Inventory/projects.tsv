@@ -44,3 +44,5 @@ src/managed/Nota.Presentation/Shell/RenderGate.cs	RenderGate.Lease	018-render	ad
 src/managed/Nota.Presentation/ViewModels/HistoryGraph.cs	HistoryGraph	016-recovery	seed	retained	HistoryGraph	-	specs/128-avalonia-ui-refactor/evidence/recovery.md	retained
 src/managed/Nota.Presentation/ViewModels/HistoryGraph.cs	HistoryRow	016-recovery	seed	verified	HistoryRow	R1_AnOlderVersionThisBuildOpensCanBeSwitchedTo	specs/128-avalonia-ui-refactor/evidence/recovery.md	retained
 src/managed/Nota.Presentation/ViewModels/VersionSummary.cs	VersionSummary	016-recovery	seed	retained	VersionSummary	-	specs/128-avalonia-ui-refactor/evidence/recovery.md	retained
+src/managed/Nota.App/MainWindow.Ara.cs	MainWindow	018-render	added	verified	MainWindow	AraChecks	specs/155-ara2-hosting/plan.md	extracted
+src/managed/Nota.App/MainWindow.Ara.cs	MainWindow.AraClips	018-render	added	verified	MainWindow.AraClips	AraChecks	specs/155-ara2-hosting/plan.md	extracted

@@ -4,8 +4,9 @@
 namespace Nota.Application;
 
 /// <summary>A saved device/instrument preset on disk, described for the browser
-/// without exposing the on-disk DTO.</summary>
-public readonly record struct PresetInfo(string Path, string DisplayName, string Type, string DeviceName = "");
+/// without exposing the on-disk DTO. BuiltinKind is -1 and PluginId set for a plug-in's.</summary>
+public readonly record struct PresetInfo(string Path, string DisplayName, string Type, string DeviceName = "",
+    int BuiltinKind = -1, string PluginId = "");
 
 /// <summary>Lists saved presets from the app presets folder (M7-4c).</summary>
 public interface IPresetLibrary

@@ -9,7 +9,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Nota.Application.Themes;
 
 namespace Nota.SmokeTest;
 
@@ -20,10 +19,10 @@ internal static partial class DesignTokenCheck
         var root = RepoRoot();
         if (root is null) { yield return (false, "repo root located"); yield break; }
         var app = Path.Combine(root, "src/managed/Nota.App");
-        var palette = File.ReadAllText(Path.Combine(app, "Theme/NotaPalette.cs"));
+        var palette = File.ReadAllText(Ui(app, "Theme/NotaPalette.cs"));
         var catalogue = Regex.Matches(palette, @"\bT\((?:nameof\((?<n>\w+)\)|""(?<n>\w+)"")\)").Select(m => m.Groups["n"].Value)
             .Concat(ExtraTokens).ToList();
-        var files = Directory.EnumerateFiles(Path.Combine(app, "Theme/Themes"), "*.json").OrderBy(f => f).ToList();
+        var files = Directory.EnumerateFiles(Ui(app, "Theme/Themes"), "*.json").OrderBy(f => f).ToList();
 
         // ---- the built-ins: valid, and the T3 port agrees with the spec-011 check ----------
         foreach (var file in files)
@@ -136,7 +135,7 @@ internal static partial class DesignTokenCheck
             "skins: roundness 2 doubles the scale; a step override wins; off-scale radii scale");
         yield return (steps.Select(SkinGeometry.Design).Distinct().Count() == steps.Length,
             "skins: the design radius steps are distinct (a value names its step)");
-        var geometry = File.ReadAllText(Path.Combine(app, "Theme/NotaGeometry.cs"));
+        var geometry = File.ReadAllText(Ui(app, "Theme/NotaGeometry.cs"));
         var mismatch = steps.Where(s => !Regex.IsMatch(geometry, $@"RadiusStep\.{s}\b")).ToArray();
         yield return (mismatch.Length == 0,
             mismatch.Length == 0 ? "skins: NotaRadius reads every step through the skin" : $"skins: NotaRadius does not use step(s) {string.Join(", ", mismatch)}");

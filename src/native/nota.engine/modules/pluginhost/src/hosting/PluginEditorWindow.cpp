@@ -4,7 +4,9 @@
 #include "hosting/PluginEditorWindow.h"
 
 #include "hosting/EditorSnapshot.h"
+#include "hosting/EmbeddedEditor.h"
 #include "hosting/MacBridges.h"
+#include "hosting/SharedEditorGui.h"
 #include "nota/core/EditorKeys.h"
 #include "nota/pluginhost/IHostedPluginInstance.h"
 
@@ -500,7 +502,18 @@ void EditorHost::applyOpenState(bool nowOpen) {
 }
 
 void EditorHost::open(IHostedPluginInstance& p) {
-    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr) return;
+    if (p.ownsEditorWindow()) {
+        if (p.openEditorWindow([this] {
+                independent = nullptr;
+                applyOpenState(false);
+            })) {
+            independent = &p;
+            applyOpenState(true);
+        }
+        return;
+    }
+    prepareSharedEditor();
+    embedded_.reset();
     if (window == nullptr) {
         window = std::make_unique<PluginEditorWindow>(p);
         window->onNoteOn = onNoteOn;
@@ -516,7 +529,42 @@ void EditorHost::open(IHostedPluginInstance& p) {
     applyOpenState(window != nullptr && window->isVisible());
 }
 
+bool EditorHost::attach(IHostedPluginInstance& p, void* parentWindow, int32_t& width, int32_t& height) {
+    close();
+    window.reset(); // a plug-in has one editor, a hidden window still holds it
+    embedded_ = EmbeddedEditor::create(p, parentWindow, width, height);
+    if (!embedded_) return false;
+    applyOpenState(true);
+    return resize(width, height);
+}
+
+bool EditorHost::resize(int32_t& width, int32_t& height) {
+    if (!embedded_) return false;
+    embedded_->requestSize(width, height);
+    width = embedded_->editorWidth();
+    height = embedded_->editorHeight();
+    return true;
+}
+
+bool EditorHost::clip(int32_t x, int32_t y, int32_t width, int32_t height) {
+    return embedded_ && embedded_->showOnly(x, y, width, height);
+}
+
+void EditorHost::detach() {
+    if (!embedded_) return;
+    embedded_.reset();
+    applyOpenState(false);
+}
+
 void EditorHost::close() {
+    embedded_.reset();
+    if (independent) {
+        auto* current = independent;
+        independent = nullptr;
+        current->detachNativeEditor();
+        applyOpenState(false);
+        return;
+    }
     if (window != nullptr && window->isVisible()) {
         snapshot();
         applyOpenState(false);

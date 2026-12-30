@@ -11,7 +11,7 @@ public sealed record PluginDuplicate(PluginEntry Disabled, PluginEntry Preferred
 
 public sealed class PluginAvailability(IPluginCatalog catalog, ISettingsService? settings)
 {
-    private static readonly string[] DefaultPriority = ["VST3", "VST2"];
+    private static readonly string[] DefaultPriority = ["VST3", "CLAP", "VST2"];
 
     public event Action? Changed;
 

@@ -5,6 +5,7 @@
 // and by a phone (#1247, 053): each view on screen is refreshed once, and nothing arrives from a
 // service that is off or after the window closed.
 
+using Nota.Application.Remote;
 using System.Collections.Specialized;
 using System.Reflection;
 using Avalonia.Controls;
@@ -14,6 +15,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.App;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Engine;
 using Nota.Infrastructure;
@@ -77,8 +79,8 @@ internal static class ExternalRefreshChecks
         pump();
 
         var outside = services.GetRequiredService<ArrangementRefresh>();
-        // Found by name: this suite does not reference Nota.Remote (EngineInteropBoundary).
-        var refresh = typeof(MainWindow).GetMethod("Nota.Remote.IRemoteHost.Refresh", Private)!.CreateDelegate<Action>(window);
+        var phone = (IRemoteHost)typeof(MainWindow).GetField("_phoneHost", Private)!.GetValue(window)!;
+        Action refresh = phone.Refresh;
 
         // ---- one refresh for each view on screen
         foreach (var (view, want) in new[] { ("Arrangement", "arrangement×1 devices×1"), ("Session", "arrangement×1 devices×1 session×1"), ("Modular", "arrangement×1 devices×1 modular×1") })
@@ -93,6 +95,26 @@ internal static class ExternalRefreshChecks
             string from = After(refresh);
             check(from == want, $"a phone's edit in {view}: {from}");
         }
+
+        // ---- what a phone sees and does here
+        phone.SelectTrack(other.Id);
+        pump();
+        check(phone.SelectedTrackId == other.Id && timeline.SelectedTrackId == other.Id, $"a phone selects a track ({phone.SelectedTrackId})");
+        phone.SelectTrack(track.Id);
+        pump();
+        check(phone.SelectedTrackId == track.Id, "and the first one again");
+        Show("Arrangement");
+        check(phone.SessionSelection == RemoteSessionSelection.None, "a hidden Session has no selection for the phone");
+        bool loop = vm.Transport.LoopOn;
+        phone.SetLoop(!loop);
+        check(vm.Transport.LoopOn == !loop && phone.LoopOn == !loop, "the phone's loop switch turns the transport's");
+        phone.SetLoop(loop);
+        check(ReferenceEquals(phone.Appearance, phone.Appearance), "the same colours until the theme changes");
+        int tracks = engine.Tracks.Count;
+        engine.Tracks.AddInstrument();
+        bool phoneUndid = phone.Undo();
+        check(phoneUndid && engine.Tracks.Count == tracks, $"undo from a phone ({engine.Tracks.Count} of {tracks} tracks)");
+        pump();
 
         // ---- the Mixer follows the engine by itself, so a phone's edit must not take a fader from the hand on it
         Show("Arrangement");
@@ -261,8 +283,8 @@ internal static class ExternalRefreshChecks
         check(Math.Abs(vm.Transport.MasterVolume - 0.5) < 1e-3, $"the master volume follows a tool ({vm.Transport.MasterVolume:0.00})");
 
         // ---- off at startup: nothing runs and nothing calls back
-        var remote = services.GetRequiredService<RemoteService>();
-        var mcp = services.GetRequiredService<McpService>();
+        var remote = services.GetRequiredService<IPhoneRemote>();
+        var mcp = services.GetRequiredService<IToolServer>();
         int changed = 0;
         void Changed() => changed++;
         remote.Changed += Changed;
@@ -283,15 +305,14 @@ internal static class ExternalRefreshChecks
         check(changed == 1 && news == "arrangement×1", $"a phone comes or goes: {news}");
 
         // ---- closed: nothing is left to call
-        dynamic hub = typeof(RemoteService).GetProperty("Hub")!.GetValue(remote)!;   // by name, as above
         remote.RaiseChanged();   // posted, but not run yet
         typeof(MainWindow).GetField("_closeConfirmed", Private)!.SetValue(window, true);
         counts.Clear();
         window.Close();
         pump();
         check(counts.Count == 0, $"news that arrives as the window closes refreshes nothing ({string.Join(" ", counts.Keys)})");
-        string late = After(() => { outside.Refresh(); remote.RaiseChanged(); hub.Tick(); });
-        check(late == "" && (object?)hub.Host is null, $"later news refreshes nothing ({late})");
+        string late = After(() => { outside.Refresh(); remote.RaiseChanged(); remote.Tick(); });
+        check(late == "" && remote.Host is null, $"later news refreshes nothing ({late})");
         foreach (var name in new[] { "_scriptEventsTick", "_midiToolsTick" })
             check(typeof(MainWindow).GetField(name, Private)?.GetValue(window) is not DispatcherTimer { IsEnabled: true }, $"{name} is stopped");
         var left = WindowBindingChecks.Attached(window, vm);
@@ -318,9 +339,10 @@ internal static class ExternalRefreshChecks
         for (long end = Environment.TickCount64 + ms; Environment.TickCount64 < end; Thread.Sleep(20)) pump();
     }
 
-    private static void NetworkMoved(RemoteService remote)
+    private static void NetworkMoved(IPhoneRemote remote)
     {
-        var handler = typeof(RemoteService).GetMethod("OnNetworkChanged", Private)!;
+        // By name: this suite does not reference Nota.Remote (EngineInteropBoundary).
+        var handler = remote.GetType().GetMethod("OnNetworkChanged", Private)!;
         handler.Invoke(remote, new object?[handler.GetParameters().Length]);
     }
 

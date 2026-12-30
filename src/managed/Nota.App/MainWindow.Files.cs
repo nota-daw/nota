@@ -104,7 +104,7 @@ public partial class MainWindow
         // has exclusive engine access (see MainWindowViewModel.SuspendEnginePolling).
         // A modal progress dialog blocks the UI for the bounce and shows its progress.
         string noun = opts.Stems ? "stems" : "master";
-        if (await _vm.TryBeginRenderAsync() is not { } render) return;
+        if (await _ara.BeginRenderAsync(Loc.T("main.files.export")) is not { } render) return;
         using (render)
         try
         {

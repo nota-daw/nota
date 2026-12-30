@@ -32,7 +32,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
-using Nota.Application.Themes;
 using Nota.Presentation;
 using Nota.Presentation.Preferences;
 using Nota.App.Features.Preferences;
@@ -954,7 +953,7 @@ public sealed partial class PreferencesWindow : NotaWindow
     // theme changes from elsewhere (an MCP client), so it always shows what is true.
     private Control ThemePicker()
     {
-        if (!NotaThemeService.InScope) NotaThemes.ReloadUser();
+        if (!NotaThemeService.InScope) UserThemes.Reload();
         var host = new ContentControl();
         Action? show = null;
         void Build() { var (content, s) = BuildThemePicker(); host.Content = content; show = s; }

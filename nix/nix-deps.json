@@ -16,6 +16,14 @@
       "url": "https://github.com/mackron/miniaudio/archive/refs/tags/0.11.25.tar.gz",
       "hash": "sha256-2k346Z/ueINPbaY20P2cbBvRfFXXH0ugdv4d7WaYt2w="
     },
+    "ara_api": {
+      "url": "https://github.com/Celemony/ARA_API/archive/65ec5c43b943a48cb5446f448a0492db6af8534b.tar.gz",
+      "hash": "sha256-oyKfVUMHB4GVqbZi8YblhgQfrfmVKQJ4LeffON793ns="
+    },
+    "ara_library": {
+      "url": "https://github.com/Celemony/ARA_Library/archive/d18a6a5e489816316be84a9de0eaf7307bc1abe4.tar.gz",
+      "hash": "sha256-+9Y8hnJKoEJIr/BRnZ8PhQPGjKBnwH3SlhtUZSGmP38="
+    },
     "signalsmith_linear": {
       "url": "https://github.com/Signalsmith-Audio/linear/archive/7f53cdd1ccd52b409dacf2af24e7ff838c5580cd.tar.gz",
       "hash": "sha256-3IwQgT4LlCKryKyxr1w8CzdpNSdzU8DIMEsfqAZ8ZGI="
@@ -49,6 +57,10 @@
     "JUCE": {
       "url": "https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.14.tar.gz",
       "hash": "sha256-oXFYfFqySW2XtM1e5/ifxAp9qSIVLzY1WAUKE3EscoQ="
+    },
+    "clap": {
+      "url": "https://github.com/free-audio/clap/archive/refs/tags/1.2.11.tar.gz",
+      "hash": "sha256-4XiVsPBRBphUtHA6CGmUcut7x0L9f2uLDtdQpbXGUNg="
     }
   },
   "npmHash": "sha256-7409zkTqYl+fPWxq68KMIxnTy7YFwUpcmeo13mTqSyY="

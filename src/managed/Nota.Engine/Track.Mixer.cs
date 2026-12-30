@@ -7,6 +7,22 @@ namespace Nota.Engine;
 
 public readonly record struct TrackMuteSolo(bool IsMuted, bool IsSoloed, bool MuteBeforeSolo);
 
+[Flags]
+public enum TrackMixFlags : uint
+{
+    None = 0,
+    Muted = 1,
+    Soloed = 2,
+    SoloSafe = 4,
+    /// <summary>A solo elsewhere keeps all of the track out of the mix.</summary>
+    SoloSilenced = 8,
+    /// <summary>Its clips are silent: its own mute, a group's mute, or a solo.</summary>
+    ClipsUnheard = 16,
+}
+
+/// <summary>What a track's M and S keys show and whether its clips are heard (specs/156).</summary>
+public readonly record struct TrackMixState(int TrackId, TrackMixFlags Flags);
+
 public sealed partial class Track
 {
     /// <summary>The user Mute/Solo pair plus the Mute saved while Solo temporarily overrides it.</summary>
@@ -84,6 +100,16 @@ public sealed partial class Track
         EngineException.Check(WriteMuteBeforeSolo(_engine, Id, false), nameof(SetSolo));
         if (restoreMute)
             EngineException.Check(WriteMute(_engine, Id, true), nameof(SetSolo));
+    }
+
+    /// <summary>Solo safe (specs/156): heard while other tracks are soloed, silencing nothing itself.
+    /// Audio, instrument and group tracks; not part of undo, as solo.</summary>
+    public bool IsSoloSafe => NativeMethods.GetTrackSoloSafe(_engine.Handle, Id) != 0;
+
+    public void SetSoloSafe(bool on)
+    {
+        EnsureAvailable();
+        EngineException.Check(NativeMethods.SetTrackSoloSafe(_engine.Handle, Id, on ? 1 : 0), nameof(SetSoloSafe));
     }
 
     public void SetArmed(bool armed)

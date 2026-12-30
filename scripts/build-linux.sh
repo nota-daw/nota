@@ -74,6 +74,8 @@ if [ "$part" != 2 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --device-patch
   echo "==> Headless saved custom devices"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --saved-devices
+  echo "==> Headless ARA2 plug-in card, panel and menus"
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --ara
   echo "==> Headless skill downloads and approval"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skill-downloads
   echo "==> Headless Generate audio panel"
@@ -94,6 +96,9 @@ if [ "$part" != 2 ]; then
   echo "==> Headless MiniFader drag (#1311)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --minifader-drag
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-activity
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-solo
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --edit-cursor
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --preset-panel
   echo "==> Headless Mixer Devices section (#478)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
   echo "==> Headless Arrangement and clip editor regressions"
@@ -103,6 +108,10 @@ if [ "$part" != 2 ]; then
 
   echo "==> Smoke test"
   dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll   # built with Nota.sln above
+
+  echo "==> Hosted CLAP instrument and effect"
+  NOTA_DATA_DIR="$(mktemp -d /tmp/nota-clap-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
+    --hosted-clap-plugin "$PWD/${NATIVE}/nota-clap-probe_artefacts/Release/CLAP" "$PWD/${NATIVE}/nota-scanworker"
 
   echo "==> Plugin scan check (large folders, scratch data dir)"
   NOTA_DATA_DIR="$(mktemp -d /tmp/nota-scan-scale-XXXX)" dotnet tests/Nota.SmokeTest/bin/Release/net10.0/Nota.SmokeTest.dll \
@@ -125,9 +134,11 @@ if [ "$part" != 1 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --generic-feedback
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --assistant-turn
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --external-refresh
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --scripts-panel
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --value-controls
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --meters
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --curves
@@ -135,6 +146,9 @@ if [ "$part" != 1 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --midi-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --effect-views
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --themes
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --skins
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --dialogs
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --primitives
   echo "==> Headless Mute/Solo exclusion (#419)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mute-solo
   echo "==> Headless menu and palette commands"

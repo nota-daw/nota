@@ -35,6 +35,7 @@ internal static class DiskStreamingAndHybridBufferTests
             yield return CheckHybridInvalidationAndParity(longWav);
             yield return CheckStreamedStemsPersistAcrossSaveAndCleanup(tmpDir);
             yield return CheckUnlinkedStreamedSourceFallback(tmpDir);
+            yield return CheckShortenedSourceIsNotSaved(tmpDir);
         }
         finally
         {
@@ -618,9 +619,13 @@ internal static class DiskStreamingAndHybridBufferTests
                 });
             }
 
-            // Resetting the engine closes native handles and deletes retained temp files.
+            // A reset deletes the retained temp files. Windows can't delete one that is still open, and the
+            // engine keeps the old graph until renders have moved past it: those go with a later reset.
             eng.Reset();
-            cleanedOnReset = stemPaths.All(p => !File.Exists(p));
+            bool firstReset = OperatingSystem.IsWindows() || stemPaths.All(p => !File.Exists(p));
+            for (int i = 0; i < 3; i++) eng.RenderOffline(blk, 2048, Rate);
+            eng.Reset();
+            cleanedOnReset = firstReset && stemPaths.All(p => !File.Exists(p));
 
             // Short RAM-resident stems (< threshold) are still deleted immediately on ApplyStems/Dispose.
             string shortSrcWav = Path.Combine(tmpDir, "stem_source_short.wav");
@@ -656,6 +661,45 @@ internal static class DiskStreamingAndHybridBufferTests
         bool ok = allStreamed && keptAfterDispose && saveWarnings == 0 && distinctSampleFiles == 5
                   && offlinePeakPastHead > 0.05 && reloadedAllAudible && cleanedOnReset && cleanedOnDispose && shortDeletedImmediately;
         return (ok, $"streamed stems/temp persist across save/reload & clean up (#1549: streamed={allStreamed}, kept={keptAfterDispose}, warnings={saveWarnings}, files={distinctSampleFiles}, peak={offlinePeakPastHead:0.000}, reloaded={reloadedAllAudible}, resetClean={cleanedOnReset}, disposeClean={cleanedOnDispose}, shortDeleted={shortDeletedImmediately})");
+    }
+
+    // A streamed file that lost its end after it was loaded: saving goes on, says so and writes no
+    // file for it, whether or not its content name was known before.
+    private static (bool Ok, string Label) CheckShortenedSourceIsNotSaved(string tmpDir)
+    {
+        string wav = Path.Combine(tmpDir, $"shortened-{Guid.NewGuid():N}.wav");
+        Nota.SmokeTest.WavWriter.WriteStereo(wav, 3.0, Rate,
+            i => (0.4 * Math.Sin(2 * Math.PI * 370.0 * i / Rate), 0.4 * Math.Sin(2 * Math.PI * 370.0 * i / Rate)));
+        using var eng = new Nota.Engine.Engine();
+        eng.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        eng.Samples.ThresholdBytes = 256 * 1024;
+        var track = eng.Tracks.AddAudio();
+        int clip = track.Clips.AddAudio(wav, 0, 0, 0, 1f);
+        bool streaming = track.Clips.TryGetAudioClipInfo(clip, out var info) && eng.Samples.IsStreaming(info.SampleId);
+        var transport = new TransportState(120.0, 1.0, false, false);
+        var known = ProjectService.Capture(eng.Project(), transport, []);   // names the sample while it is whole
+
+        // In place, as another program would: the engine has the file open.
+        try
+        {
+            using var file = new FileStream(wav, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            file.SetLength(file.Length / 3);
+        }
+        catch (IOException) when (OperatingSystem.IsWindows())
+        {
+            return (streaming, "a shortened streamed source is not saved (skipped: Windows keeps the open file from changing)");
+        }
+
+        int read = eng.Audio.ReadSample(info.SampleId).Length;
+        string bundle = Path.Combine(tmpDir, $"shortened-{Guid.NewGuid():N}.nota");
+        var warnings = new List<string>();
+        string error = "";
+        try { ProjectService.Save(known, bundle, eng.Audio, warnings); }
+        catch (Exception e) { error = e.GetType().Name; }
+        string samples = Path.Combine(bundle, "samples");
+        int files = Directory.Exists(samples) ? Directory.GetFiles(samples).Length : 0;
+        bool ok = streaming && read < (int)(3.0 * Rate) * 2 && error.Length == 0 && warnings.Count == 1 && files == 0;
+        return (ok, $"a shortened streamed source is not saved (streaming={streaming}, read={read}, warnings={warnings.Count}, files={files}, error={error})");
     }
 
     // Defensive fallback for #1549: on POSIX (macOS/Linux), if an external streamed source file

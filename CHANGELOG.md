@@ -24,6 +24,54 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
+  search, categories and your own presets, in place of the long menu.
+  - A click or **↑** / **↓** loads a preset and the panel stays open, so you can try one after another while
+    the song plays. The computer keyboard then plays notes, not the search. **Back to …** restores the sound you had when you opened it, with your changes.
+  - **Favorites** keeps the presets you star, in every project. **My presets** lists the ones you saved for
+    this device and loads them in place. **Save as…** is in the panel too.
+  - A device with 16 presets or fewer shows a small list without search or categories.
+- **More than 1,300 new factory presets**. Every instrument you can add now has at least 100, except
+  Nota Rhythm, which has its kits.
+  - They cover current electronic music: hard techno rumble and hoover, amapiano log drums, UK garage
+    organ bass, dubstep growls, dub chords, liquid pads, hyperpop leads, lo-fi keys and more.
+  - The audio and MIDI effects have more starting points too, most of all Nota Color, Shifter, Vocoder,
+    Transient and Fusion.
+  - Nota Mosaic has 17 new built-in multisamples, such as prepared piano, harmonium, cello, choir, flute,
+    kalimba, gamelan and vocal chops. Nota makes each one the first time you load a preset that uses it.
+- **Edit cursor** (#1560). Cut and paste in the Arrangement while the song plays: click a lane or a clip
+  during playback to place a second, still line there. Split and Paste use it instead of the moving playhead.
+  - Placing it pauses Follow, so the place stays in view. When it is out of view, its arrow on the ruler
+    brings it back.
+  - It stays after Stop, until the next click on a lane. **Esc** removes it. Without it, edits go to the
+    playhead as before.
+- **Nota.UI** (#1557). Nota's colour themes, styles, icons, knobs, sliders, faders, number boxes,
+  meters, menus, graphs and other shared controls are now a library of their own that other Avalonia apps can build on. A new gallery app, **Nota.UI Showcase**, shows the
+  palettes, type, text states, icons and each control in every state, with its code, on the desktop or in
+  a browser. Nota looks and works as before.
+- **Solo and Mute show what you hear** (#370). In the Arrangement, the Mixer and Session:
+  - While something is soloed, **M** is tinted on every track the solo silences. Click a tinted M to clear
+    every solo. A track's own mute keeps its solid colour and is not touched.
+  - Clips you can't hear are dimmed in the Arrangement, more lightly than on a track that is off. They can
+    still be edited.
+  - Alt-click **S** solos that track alone; again clears it.
+  - **Solo safe**: Shift-click S, or the track menu, keeps a track audible while others are soloed, such as
+    a reverb or a guide vocal. S shows a shield. It is saved with the project.
+- **ARA2 plug-ins** (#668). VST3 plug-ins that support ARA2, such as pitch and timing editors, work on
+  the audio clips of a track directly: no recording into the plug-in and no playing the song through first.
+  - **Edit in** in an audio clip's menu lists them and puts the picked one first in the track's chain, with
+    all of the track's audio clips. Adding one from the browser does the same.
+  - Its card has the sizes **S**, **L** and **ARA2**. In ARA2 the plug-in's own editor is in the card.
+    One that needs more height opens in a panel above the chain, and either can move to its own window.
+    The editor follows the clip you select.
+  - Move, trim, split, loop, copy and warp clips as before: the edits stay with them. A clip plays as
+    recorded until its analysis is done, with a thin bar for the progress. Export, freeze and bounce wait
+    for it, and you can cancel.
+  - A warped clip is stretched by the plug-in when it can; the Warp section says so.
+  - **Convert** in the clip menu can put the notes the plug-in found on a new MIDI track.
+  - Edits are saved with the project.
+- **CLAP plug-ins** — scan installed instruments and effects in **Settings → Plug-ins → CLAP**,
+  open their native editors, automate controls and recall their settings with the project. (#75)
 - **Generate audio** (#1527). A new panel makes loops, melodies and vocals from a description, on
   this computer, and places them in time and in key: the sparkle button in the toolbar, View →
   Generate audio or the command palette. A key can be set for it in Settings → Shortcuts.
@@ -102,6 +150,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- A project opened without one of its effect plug-ins keeps the plug-in's place and settings instead of
+  dropping it (#668). The card says it isn't installed, and **Try again** loads it after you install and
+  scan it.
 - **Volume faders have room for quiet levels** (#452). In the track headers, the Session mixer, the
   Mixer, the Master and Cue faders and the Stereo Map, −20 dB now stands at 41 % of the travel
   instead of 7 %, and one level stands at the same point in every view. The marks
@@ -139,9 +190,34 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   could save, reload or export as silence because their temporary WAV files were deleted while
   still disk-streamed. Temporary files backing disk-streamed samples now stay alive until the
   project resets or closes, and saving no longer writes silent zero buffers if a sample read fails.
+- **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
+  moves it to the left as well as to the right; leftward drags used to leave it in place.
+- **VST3 plug-ins: a parameter changed while the song is stopped is saved** (#1579). Presets, **Back to …** in
+  the preset panel and copies of a track could get the value from before the change.
+- **Session recording keeps what is already recorded.**
+  - Stopping one track's slot again, or stopping a track that records nothing, no longer ends another
+    track's take (#1052).
+  - Recording into an audio slot while the Arrangement records audio no longer clears the Arrangement take.
+    The slot does not start, and the status bar says why (#1026).
+  - A Session clip played into the Arrangement is written as you heard it, even if you clear or replace its
+    slot, or move or remove its scene, before you stop recording (#1024).
+- **Colour picker** (#1247). **Esc** during a drag puts the colour back, and a drag that another window interrupts
+  is over instead of going on with the next move. For an accent of your own, that is the accent you had before the drag.
+- **Progress windows and menus** (#1247). The close button of a progress window no longer hides it while an export
+  still runs: it cancels the work where that is possible, and the window stays until the work has stopped. In a menu
+  row with several keys, such as a track's height or colour, a quick click picks the key under the pointer, and a click on the
+  row's caption picks nothing.
+- **Theme previews** (#1247). A preview of a theme that an AI client asks for no longer keeps a copy of the
+  arrangement in memory, and leaves no hidden window behind when a part cannot be drawn.
 - **Look and text size** (#1247). A device card's other tab, or another page that is closed while the look, a skin's
   corners or typefaces, the interface font or the text size changes, wears the change when it is opened. It used to keep the corners,
   typefaces and sizes it had.
+- **Controller feedback: duplicate encoded values are no longer re-sent** (#1021). A generic
+  controller's value feedback (an LED ring, a motor fader) compared the unencoded 14-bit value,
+  so a target moving within one 7-bit encoded step re-emitted an identical MIDI packet. The
+  cache now holds the last packet actually sent and suppresses a value whose encoded bytes are
+  unchanged; a value that crosses a step still goes out, a full resync still sends the current
+  packet, and a failed send stays eligible for retry.
 - **Effect cards** (#1247). **Esc** during a drag on an effect's graph or number box puts the sound back and
   leaves no undo step. That covers Delay, Reverb, Chamber, Beat Repeat, Crush, Color, Shutter, Prism, Lens, Fusion,
   Shifter, Transient and the modulation effects. In Prism it also switches the lower zone back off, when the drag had
@@ -255,6 +331,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Nota Remote: a newly added track shows in the Arrangement's place** (#932). The phone's
   Mixer, Scenes and track steps listed a new track after the return tracks. They now follow the
   Arrangement: the regular tracks first, each group with its members, then the returns.
+- **Undo with a full history** (#1551). An action made of many edits drops one old step, not one per edit: a
+  drag over the whole Arp lane while a controller moves it, for example. A cancelled one drops none. Retrying a
+  take no longer leaves an Undo step that changes nothing, and a Session performance recorded into the Arrangement
+  is one Undo again, also when the mixer was moved meanwhile.
 - **A send envelope stays with its return** (#636). It names the return itself, not its place in
   the list, so deleting another return no longer renumbers it, and a copied clip or track brings it
   to the same return. Envelopes in older projects are matched to their returns when opened.
@@ -421,6 +501,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **A session audio take follows the same timing rules as a MIDI slot's launch** (#1440). With a
+  launch quantum set, pressing record waits for the next quantum boundary — the slot shows its
+  recording wait while it does — and a take that auto-stops at its Fixed length relaunches at once
+  to loop, instead of waiting up to a quantum for its boundary.
 - **New launch screens drawn in thin lines**: every release now opens with a bundle of fine
   lines on a soft gradient, in the style of the wave in the About window. There are eight kinds,
   from a twisting ribbon to a filter sweep, and the version picks one with its shape and colours.

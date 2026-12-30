@@ -559,7 +559,7 @@ public partial class MainWindow
 
     // The Clip editor follows a single Arrangement target while multi-selection provides
     // references. EditSelectedClips explicitly opens an editable set.
-    private void FollowClipSelection() => Detail.Clips();
+    private void FollowClipSelection() { Detail.Clips(); _ara.ShowSelected(); }
 
     // --- audio clip editor (M-audio-editor) --------------------------------
     private void OpenAudioClipEditor(int trackId, int clipIndex)

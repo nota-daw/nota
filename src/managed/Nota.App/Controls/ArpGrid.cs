@@ -115,12 +115,16 @@ internal sealed class ArpGrid : Control
 
     private readonly Track _track; private readonly int _t, _mi;
     private readonly Mixer? _mixer;
+    private readonly EditHistory? _history;
     private readonly float[] _scope = new float[40];
     private bool _groove;
     private int _lane;
     private readonly ValueGrab _grab;
     private readonly DrawnFrom<int> _drawn;
-    private int _dragStep = -1, _dragGesture; private double _dragDisp;
+    private readonly Dictionary<int, float> _found = [];   // the steps the drag moved, as it found them
+    private readonly float[] _laneWas = new float[Steps];   // every step of the lane, as the press found it
+    private readonly List<int> _touches = [];   // an undo gesture for each step the drag moved
+    private int _dragStep = -1, _dragBase, _dragGesture; private double _dragDisp;
     private int _pos = -1; private long _k = -1; private int _heldLive;
     private List<int> _chord = new();
 
@@ -130,7 +134,7 @@ internal sealed class ArpGrid : Control
     public (int Step, double Value)? LastEdit { get; private set; }
     public event Action? Edited;
 
-    public ArpGrid(Track track, int mi, Mixer? mixer = null) { _track = track; _t = track.Id; _mi = mi; _mixer = mixer; MinHeight = 60; ClipToBounds = true; _drawn = new(i => _track.Devices.GetMidiEffectParameter(_mi, i)); _grab = new ValueGrab(this, Ended); Poll(); }
+    public ArpGrid(Track track, int mi, Mixer? mixer = null, EditHistory? history = null) { _track = track; _t = track.Id; _mi = mi; _mixer = mixer; _history = history; MinHeight = 60; ClipToBounds = true; _drawn = new(i => _track.Devices.GetMidiEffectParameter(_mi, i)); _grab = new ValueGrab(this, Ended); Poll(); }
 
     public bool Groove { get => _groove; set { if (_groove == value) return; _groove = value; LastEdit = null; Cursor = value ? new Cursor(StandardCursorType.Cross) : Cursor.Default; InvalidateVisual(); } }
     public int LaneIndex { get => _lane; set { value = Math.Clamp(value, 0, Lanes.Length - 1); if (_lane == value) return; _lane = value; LastEdit = null; InvalidateVisual(); } }
@@ -192,16 +196,17 @@ internal sealed class ArpGrid : Control
             e.Handled = true; InvalidateVisual(); Edited?.Invoke(); return;
         }
         // A drag (Alt draws a line across steps) is one undo step over the lane's steps.
-        var lane = Lanes[_lane];
-        var found = Enumerable.Range(0, Steps).Select(i => (float)G(lane.Base + i)).ToArray();
         var edit = LastEdit;
         if (!_grab.Take(e, () =>
         {
-            for (int i = 0; i < Steps; i++) _track.Devices.SetMidiEffectParameter(_mi, lane.Base + i, found[i]);
+            foreach (var (p, value) in _found) _track.Devices.SetMidiEffectParameter(_mi, p, value);
             LastEdit = edit;
         })) return;
+        _found.Clear();   // only now: a second press is refused, and the drag still needs them
         _dragStep = StepAt(p.X); _dragDisp = DispAt(p.Y);
-        _dragGesture = _mixer?.BeginMixGesture(Enumerable.Range(0, Steps).Select(i => MixGestureTarget.MidiDeviceParameter(_t, _mi, lane.Base + i)).ToArray()) ?? 0;
+        _dragBase = Lanes[_lane].Base;
+        for (int i = 0; i < Steps; i++) _laneWas[i] = _track.Devices.GetMidiEffectParameter(_mi, _dragBase + i);
+        _dragGesture = _mixer?.BeginMixGesture(Enumerable.Range(0, Steps).Select(i => MixGestureTarget.MidiDeviceParameter(_t, _mi, _dragBase + i)).ToArray()) ?? 0;
         Apply(_dragStep, _dragDisp);
     }
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -220,10 +225,26 @@ internal sealed class ArpGrid : Control
     private void Ended()
     {
         _dragStep = -1;
-        if (_dragGesture != 0) _mixer?.EndMixGesture(_dragGesture);
+        if (_dragGesture != 0) EndGesture();
         _dragGesture = 0;
         InvalidateVisual();
         Edited?.Invoke();
+    }
+
+    // One gesture over the lane is one entry in the history. It also holds what a controller did to the lane meanwhile;
+    // then the steps the drag moved are recorded instead, each from the value the drag found.
+    private void EndGesture()
+    {
+        bool alone = _found.All(f => f.Key - _dragBase is >= 0 and < Steps && f.Value == _laneWas[f.Key - _dragBase])
+            && Enumerable.Range(0, Steps).All(i => _found.ContainsKey(_dragBase + i) || _track.Devices.GetMidiEffectParameter(_mi, _dragBase + i) == _laneWas[i]);
+        var (kept, dropped) = alone ? ([_dragGesture], _touches) : (_touches, (List<int>)[_dragGesture]);
+        _history?.Suspend();
+        try { foreach (int gesture in dropped) _mixer?.EndMixGesture(gesture); }
+        finally { _history?.Resume(); }
+        _history?.BeginGroup();
+        try { foreach (int gesture in kept) _mixer?.EndMixGesture(gesture); }
+        finally { _history?.EndGroup(); }
+        _touches.Clear();
     }
 
     private int StepAt(double x) { var w = Well(); int n = StepCount; return Math.Clamp((int)((x - w.X) / w.Width * n), 0, n - 1); }
@@ -237,6 +258,8 @@ internal sealed class ArpGrid : Control
     {
         var l = Lanes[_lane];
         disp = Math.Clamp(Math.Round(disp), l.Min, l.Max);
+        if (_found.TryAdd(l.Base + s, _track.Devices.GetMidiEffectParameter(_mi, l.Base + s)) && _mixer is { } mixer)
+            _touches.Add(mixer.BeginMixGesture(MixGestureTarget.MidiDeviceParameter(_t, _mi, l.Base + s)));
         _track.Devices.SetMidiEffectParameter(_mi, l.Base + s, (float)l.FromDisp(disp));
         LastEdit = (s, disp);
         InvalidateVisual(); Edited?.Invoke();

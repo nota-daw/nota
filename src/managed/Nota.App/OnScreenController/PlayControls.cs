@@ -145,7 +145,7 @@ internal sealed class WheelPair : Grid
         ColumnSpacing = spacing;
         RowSpacing = 3;
         HorizontalAlignment = HorizontalAlignment.Center;
-        _pitch = Wheel(Loc.T("controller.pitch_wheel"), new PerformWheel { Default = 0.5, Spring = true, Norm = 0.5 });
+        _pitch = Wheel(Loc.T("controller.pitch_wheel"), new PerformWheel { Default = 0.5, Springs = true, Norm = 0.5 });
         _mod = Wheel(Loc.T("controller.mod_wheel"), new PerformWheel());
         _pitch.ValueChanged += v => expression.SetBend(v * 2 - 1);
         _mod.ValueChanged += expression.SetMod;

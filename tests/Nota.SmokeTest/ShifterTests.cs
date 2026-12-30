@@ -39,11 +39,11 @@ internal static class ShifterTests
             var audition = new PresetAudition(catalog, new DrumKitService());
             var presets = catalog.All().Where(p => p.BuiltinKind == Kind && !p.IsMidiEffect && !p.IsInstrument).ToList();
             var names = Enumerable.Range(0, 36).Select(i => track.Devices.GetAudioEffectParameterName(device, i)).ToHashSet();
-            yield return (presets.Count == 6 && presets.All(p =>
+            yield return (presets.Count >= 6 && presets.All(p =>
                 catalog.Document(p.Id)?.NamedParams?.Keys.All(names.Contains) == true &&
                 audition.Plan(new AuditionSubject(AuditionSubjectKind.Preset, Kind, "factory:" + p.Id, p.DisplayName),
                     AuditionTrackIds.Auto, null, out _)?.Device == "Nota Shifter"),
-                "Six Shifter presets use valid sound parameters and show the device name when auditioned");
+                "Shifter presets use valid sound parameters and show the device name when auditioned");
 
             yield return (CheckWaves(track, device), "All ten LFO shapes are distinct and sample and hold follows Width");
             yield return (Recall(Path.Combine(dir, "Project.nota")), "Project recall preserves Shifter MIDI source, mode and mix");

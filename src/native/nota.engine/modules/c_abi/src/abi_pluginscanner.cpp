@@ -77,6 +77,13 @@ extern "C" NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaP
     } catch (...) { return NOTA_ERR_UNKNOWN; }
 }
 
+extern "C" NOTA_API int32_t nota_pluginhost_plugin_has_ara(int32_t index) {
+    auto& catalog = nota::pluginscanner::sharedCatalog();
+    catalog.loadOnce();
+    nota::dsp::PluginDescriptor descriptor;
+    return catalog.descriptorAt(index, descriptor) && descriptor.hasAra ? 1 : 0;
+}
+
 extern "C" NOTA_API const char* nota_pluginhost_plugin_id(int32_t index) {
     auto& catalog = nota::pluginscanner::sharedCatalog();
     catalog.loadOnce();

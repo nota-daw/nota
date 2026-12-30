@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "ara/AraArchive.h"
+#include "ara/AraClipPlayer.h"
 #include "hosting/PluginCommon.h"
 #include "hosting/PluginEditorWindow.h"
 #include "nota/dsp/Device.h"
@@ -42,6 +44,12 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     void pluginLoadAction(int32_t action) override;
     dsp::PluginResidency setPluginResident(bool resident) override;
     bool releasePlugin() override;
+    bool araCapable() const override { return desc_.hasAra && desc_.format == dsp::PluginFormatKind::Vst3; }
+    void setAraWanted(bool wanted) override { araWanted_ = wanted; }
+    bool araNeedsReload() const override { return load_ && plugin_ && araCapable() && araWanted_ != araTried_; }
+    dsp::IAraPlayer* araPlayer() noexcept override {
+        return live_.load(std::memory_order_acquire) ? ara_.get() : nullptr;
+    }
 
     void setSampleRate(double sr, int32_t maxBlock) override;
     void setNonRealtime(bool nonRealtime, bool reprepare = true) override;
@@ -54,9 +62,18 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     void openEditor() override;
     void closeEditor() override;
     bool editorOpen() const override { return editor_.isOpen(); }
+    bool attachEditor(void* parentWindow, int32_t& width, int32_t& height) override {
+        return plugin_ && editor_.attach(*plugin_, parentWindow, width, height);
+    }
+    bool resizeEditor(int32_t& width, int32_t& height) override { return editor_.resize(width, height); }
+    bool clipEditor(int32_t x, int32_t y, int32_t width, int32_t height) override {
+        return editor_.clip(x, y, width, height);
+    }
+    void detachEditor() override { editor_.detach(); }
     void setEditorOpenForTest(bool open) override { editor_.setSimulatedOpenForTest(open); }
 
     std::vector<uint8_t> getState() const override;
+    bool tryGetState(std::vector<uint8_t>& out, bool includeEditorPreviews = true) const override;
     void setState(const uint8_t* data, int32_t size) override;
 
     std::string pluginIdentifier() const override;
@@ -93,9 +110,21 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
 
   private:
     bool attach(std::unique_ptr<IHostedPluginInstance> p);
+    void dropInstance();
+    void restoreState(const uint8_t* data, int32_t size);
+    bool araPlaysClips() const noexcept { return ara_ && ara_->playsClips(); }
     void onParameterChanged(int32_t index, float normalizedValue) override;
     void onGestureBegin(int32_t index) override;
     void onGestureEnd(int32_t index) override;
+    void onProcessRequested() override { gate_.wake(); }
+    void onEditorRequested() override { openEditor(); }
+    void onTimingChanged() override {
+        const double tailSec = plugin_ ? plugin_->tailSeconds() : 0.0;
+        hasTail_.store(plugin_ != nullptr && tailSec > 0.0, std::memory_order_relaxed);
+        gate_.setPluginTailSeconds(tailSec);
+        gate_.wake();
+    }
+    void onParametersChanged(int32_t count) override { processBuffer_.updateParameterCount(count); }
 
     template <typename PieceFn>
     void runProcessGate(bool mainInSilent, int32_t frames, const float* sc, int32_t scFrames, PieceFn&& runPiece);
@@ -110,6 +139,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;
+    bool retryPending_ = false;
     bool resident_ = true; // message thread: wanted in memory (specs/153)
     HostedProcessBuffer processBuffer_;
     struct DryFrame {
@@ -118,6 +148,12 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
     std::array<DryFrame, HostedProcessBuffer::framesPerCall> dryDelay_{};
     size_t dryPosition_ = 0;
     void mixDelayedDry(float* left, float* right, int stride, const float* wetLeft, const float* wetRight, int frames);
+    // specs/155. The document outlives the instance bound to it.
+    const uint64_t araId_;
+    bool araWanted_ = false;
+    bool araTried_ = false;           // the instance was offered a document when it was made
+    std::vector<AraArchive> araKept_; // edits of a project whose plug-in has no document now
+    std::unique_ptr<AraClipPlayer> ara_;
     std::unique_ptr<IHostedPluginInstance> plugin_;
     double sr_ = 44100.0;
     int32_t requestedBlock_ = 512;

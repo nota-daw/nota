@@ -16,15 +16,17 @@ internal static partial class EngineInteropBoundary
     private static readonly Dictionary<string, string[]> ProjectReferences = new(StringComparer.Ordinal)
     {
         ["Nota.Engine"] = [],
-        ["Nota.Application"] = ["Nota.Engine"],
-        ["Nota.Presentation"] = ["Nota.Application", "Nota.Engine"],
+        ["Nota.UI.Core"] = [],
+        ["Nota.UI"] = ["Nota.UI.Core"],
+        ["Nota.Application"] = ["Nota.Engine", "Nota.UI.Core"],
+        ["Nota.Presentation"] = ["Nota.Application", "Nota.Engine", "Nota.UI.Core"],
         ["Nota.Infrastructure"] = ["Nota.Application", "Nota.Engine"],
-        ["Nota.Mcp"] = ["Nota.Application", "Nota.Engine"],
+        ["Nota.Mcp"] = ["Nota.Application", "Nota.Engine", "Nota.UI.Core"],
         ["Nota.Remote"] = ["Nota.Application", "Nota.Engine"],
         ["Nota.Scripting"] = ["Nota.Application", "Nota.Engine", "Nota.Mcp"],
-        ["Nota.App"] = ["Nota.Application", "Nota.Engine", "Nota.Infrastructure", "Nota.Mcp", "Nota.Presentation", "Nota.Remote", "Nota.Scripting"],
-        ["Nota.ModularUiTest"] = ["Nota.App", "Nota.Application", "Nota.Engine", "Nota.Infrastructure", "Nota.Presentation"],
-        ["Nota.SmokeTest"] = ["Nota.Application", "Nota.Engine", "Nota.Infrastructure", "Nota.Mcp", "Nota.Presentation", "Nota.Remote", "Nota.Scripting"],
+        ["Nota.App"] = ["Nota.Application", "Nota.Engine", "Nota.Infrastructure", "Nota.Mcp", "Nota.Presentation", "Nota.Remote", "Nota.Scripting", "Nota.UI", "Nota.UI.Core"],
+        ["Nota.ModularUiTest"] = ["Nota.App", "Nota.Application", "Nota.Engine", "Nota.Infrastructure", "Nota.Presentation", "Nota.UI", "Nota.UI.Core"],
+        ["Nota.SmokeTest"] = ["Nota.Application", "Nota.Engine", "Nota.Infrastructure", "Nota.Mcp", "Nota.Presentation", "Nota.Remote", "Nota.Scripting", "Nota.UI.Core"],
     };
 
     private static string? FindRoot()
@@ -160,7 +162,7 @@ internal static partial class EngineInteropBoundary
         yield return (snapshot is not null && Marshal.SizeOf(snapshot) == 64,
             "transport snapshot native layout is 64 bytes");
 
-        string[] additionalOutputs = ["Nota.App", "Nota.ModularUiTest"];
+        string[] additionalOutputs = ["Nota.UI", "Nota.App", "Nota.ModularUiTest"];
         foreach (string name in ProjectReferences.Keys.Except(additionalOutputs))
         {
             // These projects are part of the smoke harness's own dependency closure.

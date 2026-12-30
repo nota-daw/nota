@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:nota="using:Nota.UI"
+             x:Class="Nota.UI.Showcase.App"
+             Name="Nota.UI Showcase">
+  <Application.Styles>
+    <FluentTheme />
+    <nota:NotaTheme />
+  </Application.Styles>
+</Application>

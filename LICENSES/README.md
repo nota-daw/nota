@@ -26,6 +26,7 @@ confined to the plugin-hosting module.
 | [`AGPL-3.0-only.txt`](AGPL-3.0-only.txt) | Full GNU AGPLv3 text (verbatim from the FSF) |
 | [`GPL-3.0-only.txt`](GPL-3.0-only.txt) | Full GNU GPLv3 text — the license the Steinberg ASIO SDK is used under (Windows builds) |
 | [`CC-BY-4.0.txt`](CC-BY-4.0.txt) | Full Creative Commons Attribution 4.0 International text — the license of the built-in skills |
+| [`Apache-2.0.txt`](Apache-2.0.txt) | Full Apache License 2.0 text — the license of the Celemony ARA SDK |
 | [`third-party.md`](third-party.md) | Register of every dependency and its license |
 | [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | Copyright & attribution notices for bundled/linked third-party software |
 

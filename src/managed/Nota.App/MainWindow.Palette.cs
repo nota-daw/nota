@@ -41,10 +41,9 @@ public partial class MainWindow
         _paletteUsage = new PaletteUsage(_vm.Settings.Current);
         _paletteSearch = new PaletteSearch(_paletteIndex, _paletteUsage);
         _paletteIndex.Set("modular", new ModularPaletteProvider().Build());
-        _paletteIndex.Set("actions", new ActionPaletteProvider(_commands).Build());
-        // A rebound key shows in the palette's hints at once (specs/096).
-        var keys = Nota.App.Input.Keys.Bindings;
-        _bindings.Listen(() => _paletteIndex.Set("actions", new ActionPaletteProvider(_commands).Build()), h => keys.Changed += h, h => keys.Changed -= h);
+        var actions = new PaletteActions(_paletteIndex, _commands, Timeline.EditCursor, MenuItemFor("edit.split"));
+        actions.Refresh();
+        _bindings.Listen(actions.Refresh, actions.Listen, actions.Unlisten);
         RefreshPaletteTracks();
         RefreshPaletteDevices();
         var browser = _vm.Browser;

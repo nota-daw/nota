@@ -14,6 +14,7 @@
 #include "nota/dsp/rt/MidiControllerTypes.h"
 #include "nota/dsp/rt/SilenceGate.h"
 #include "nota/math/StereoOps.h"
+#include "nota/pluginhost/IHostedPluginInstance.h"
 #include "nota/pluginhost/PluginHostBackendRegistry.h"
 
 #include <algorithm>
@@ -68,6 +69,7 @@ PluginInstrument::PluginInstrument(const dsp::PluginDescriptor& desc, double sr,
 
 PluginInstrument::~PluginInstrument() {
     if (load_) PluginLoader::instance().cancel(load_);
+    if (editor_.independent) editor_.close();
     if (plugin_) plugin_->setListener(nullptr);
 }
 
@@ -77,8 +79,15 @@ bool PluginInstrument::attach(std::unique_ptr<IHostedPluginInstance> p) {
     name_ = plugin_->name();
     plugin_->setNonRealtime(nonRealtime_.load(std::memory_order_acquire), /*reprepare=*/false);
     prepare(sr_);
+    if (!plugin_->ready()) {
+        plugin_.reset();
+        return false;
+    }
     if (!pendingState_.empty()) {
-        plugin_->setState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()));
+        if (!plugin_->restoreState(pendingState_.data(), static_cast<int32_t>(pendingState_.size()))) {
+            plugin_.reset();
+            return false;
+        }
         std::vector<uint8_t>().swap(pendingState_);
         refreshGateConfig(sr_);
     }
@@ -89,6 +98,7 @@ bool PluginInstrument::attach(std::unique_ptr<IHostedPluginInstance> p) {
 }
 
 int32_t PluginInstrument::pluginLoadState() const {
+    if (live_.load(std::memory_order_acquire) && !plugin_->ready()) return static_cast<int32_t>(LoadState::Failed);
     if (!load_) return 0;
     if (!resident_ && load_->state() != LoadState::Failed) return static_cast<int32_t>(LoadState::Unloaded);
     return static_cast<int32_t>(load_->state());
@@ -97,6 +107,11 @@ int32_t PluginInstrument::pluginLoadState() const {
 // Only one loaded from the catalog can come back, so one handed a ready instance keeps it.
 dsp::PluginResidency PluginInstrument::setPluginResident(bool resident) {
     if (!load_) return dsp::PluginResidency::Settled;
+    // Detach only after the last render that could have seen the failed instance.
+    if (retryPending_) {
+        resident_ = resident;
+        return dsp::PluginResidency::ReleaseDue;
+    }
     if (resident != resident_) {
         resident_ = resident;
         if (!resident) {
@@ -115,11 +130,18 @@ dsp::PluginResidency PluginInstrument::setPluginResident(bool resident) {
 }
 
 bool PluginInstrument::releasePlugin() {
-    if (resident_ || !plugin_) return false;
-    pendingState_ = plugin_->getState();
+    if ((resident_ && !retryPending_) || !plugin_) return false;
+    if (!tryGetState(pendingState_)) {
+        retryPending_ = false;
+        live_.store(resident_, std::memory_order_release);
+        return false;
+    }
     plugin_->setListener(nullptr);
     plugin_.reset();
-    PluginLoader::instance().hold(load_);
+    auto& loader = PluginLoader::instance();
+    loader.hold(load_);
+    retryPending_ = false;
+    if (resident_) loader.resume(load_);
     return true;
 }
 
@@ -132,7 +154,14 @@ std::string PluginInstrument::pluginLoadReasonArg() const {
 }
 
 void PluginInstrument::pluginLoadAction(int32_t action) {
-    if (load_) PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
+    if (!load_) return;
+    if (static_cast<LoadAction>(action) == LoadAction::TryAgain && plugin_ && !plugin_->ready()) {
+        live_.store(false, std::memory_order_release);
+        editor_.close();
+        retryPending_ = true;
+        return;
+    }
+    PluginLoader::instance().act(load_, static_cast<LoadAction>(action));
 }
 
 void PluginInstrument::setSampleRate(double sr) {
@@ -436,7 +465,17 @@ void PluginInstrument::closeEditor() {
 }
 
 std::vector<uint8_t> PluginInstrument::getState() const {
-    return plugin_ ? plugin_->getState() : pendingState_;
+    std::vector<uint8_t> out;
+    (void)tryGetState(out);
+    return out;
+}
+
+bool PluginInstrument::tryGetState(std::vector<uint8_t>& out, bool) const {
+    if (!plugin_) {
+        out = pendingState_;
+        return true;
+    }
+    return plugin_->tryGetState(out);
 }
 
 void PluginInstrument::setState(const uint8_t* data, int32_t size) {
@@ -508,9 +547,10 @@ std::shared_ptr<dsp::Instrument> PluginInstrument::clone() const {
         if (!plugin_) return nullptr;
         desc = catalogDescriptionOf(catalog_.lock(), *plugin_);
     }
+    std::vector<uint8_t> st;
+    if (!tryGetState(st)) return nullptr;
     auto& reg = registry_ != nullptr ? *registry_ : PluginHostBackendRegistry::instance();
     auto c = std::make_shared<PluginInstrument>(desc, sr_, maxBlock_, reg, catalog_);
-    const auto st = getState();
     if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
     c->setSleepMode(sleepMode());
     if (!resident_) c->setPluginResident(false); // a copy of one that is off doesn't load either

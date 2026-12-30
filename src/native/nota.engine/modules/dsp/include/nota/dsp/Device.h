@@ -57,6 +57,7 @@ enum DeviceParamFlag : uint32_t {
 struct AutomationRenderContext;
 struct AutomationRenderClock;
 struct AutomationLane;
+class IAraPlayer;
 
 class NOTA_DSP_API Device {
   public:
@@ -88,9 +89,20 @@ class NOTA_DSP_API Device {
     virtual void openEditor() {}
     virtual void closeEditor() {}
     virtual bool editorOpen() const { return false; }
+    // The editor inside a window of the app, in its pixels (specs/155). The size asked for comes
+    // back as the editor took it; 0 asks for nothing and only reads it.
+    virtual bool attachEditor(void* /*parentWindow*/, int32_t& /*width*/, int32_t& /*height*/) { return false; }
+    virtual bool resizeEditor(int32_t& /*width*/, int32_t& /*height*/) { return false; }
+    virtual bool clipEditor(int32_t /*x*/, int32_t /*y*/, int32_t /*width*/, int32_t /*height*/) { return false; }
+    virtual void detachEditor() {}
     virtual void setEditorOpenForTest(bool /*open*/) {}
 
     virtual std::vector<uint8_t> getState() const { return {}; }
+    // A successful capture may be empty. A failed child aborts the enclosing rack capture.
+    [[nodiscard]] virtual bool tryGetState(std::vector<uint8_t>& out, bool /*includeEditorPreviews*/ = true) const {
+        out = getState();
+        return true;
+    }
     virtual void setState(const uint8_t* /*data*/, int32_t /*size*/) {}
 
     virtual const char* displayName() const { return "Device"; }
@@ -107,6 +119,14 @@ class NOTA_DSP_API Device {
     // It keeps its settings and loads again, in the background, when it is wanted.
     virtual PluginResidency setPluginResident(bool /*resident*/) { return PluginResidency::Settled; }
     virtual bool releasePlugin() { return false; } // true when an instance was let go
+
+    // specs/155, message thread: a hosted plug-in that can work on the track's audio clips. Only
+    // one device on a track is told to, before its instance is made; one told otherwise later
+    // needs a new instance (araNeedsReload).
+    virtual bool araCapable() const { return false; }
+    virtual void setAraWanted(bool /*wanted*/) {}
+    virtual bool araNeedsReload() const { return false; }
+    virtual IAraPlayer* araPlayer() noexcept { return nullptr; } // null until it is loaded; any thread
 
     virtual int32_t paramCount() const { return 0; }
     virtual const char* paramName(int32_t /*index*/) const { return ""; }

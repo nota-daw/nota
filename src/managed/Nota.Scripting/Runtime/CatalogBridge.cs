@@ -19,6 +19,7 @@ using Jint.Runtime;
 using Jint.Runtime.Interop;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol;
+using Nota.Application.Tools;
 using Nota.Mcp;
 using Nota.Mcp.Assistant;
 

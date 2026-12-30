@@ -16,6 +16,8 @@ engine embeddable and the UI replaceable.
 ```
 +--------------------- managed (.NET 10, C#) -------------------------+
 |  Nota.App             Avalonia views, windows, input, device cards  |
+|  Nota.UI              colour themes, styles, shared controls        |
+|  Nota.UI.Core         theme files, accent, text size (no Avalonia)  |
 |  Nota.Presentation    view-models                                   |
 |  Nota.Mcp             MCP server (AI drives the app)                |
 |  Nota.Infrastructure  app adapters, .nota persistence, services    |
@@ -39,6 +41,8 @@ engine embeddable and the UI replaceable.
 | `src/managed/Nota.Infrastructure` | App adapters, `.nota` project persistence, device services. |
 | `src/managed/Nota.Engine` | Standalone C# engine API, handle ownership and C ABI bindings. |
 | `src/managed/Nota.Presentation` | View-models. |
+| `src/managed/Nota.UI.Core` | Theme files, accent and text-size rules. No Avalonia and no Nota dependencies. |
+| `src/managed/Nota.UI` | Colour themes, styles and shared Avalonia controls that any app can use. Depends on `Nota.UI.Core` only. |
 | `src/managed/Nota.App` | Avalonia views, windows, device cards, input handling. Composition root. |
 | `src/managed/Nota.Mcp` | MCP server so an AI agent can drive the app. Off unless enabled in Preferences. |
 | `src/native/nota.engine/modules/core` | Process-wide non-DSP runtime support (config file I/O, data directory resolution, editor key forwarding queue) (`nota_core`). |
@@ -48,12 +52,13 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/devices` | Built-in effects, instruments, MIDI FX, racks, and `DeviceIds` registry (`nota_devices`). |
 | `src/native/nota.engine/modules/customdevice` | User-defined devices: the device-program verifier, the interpreter, the intrinsic registry and the Custom device hosts; depends on `dsp` only (`nota_customdevice`). |
 | `src/native/nota.engine/modules/pluginscanner` | Thread-safe `PluginCatalog`, format registry, out-of-process scan + `nota-scanworker` (`nota_pluginscanner`). |
-| `src/native/nota.engine/modules/pluginhost` | JUCE-based VST3/AU hosting, play-head, editor windows, plugin device adapters (`nota_pluginhost`). |
+| `src/native/nota.engine/modules/pluginhost` | Native CLAP and VST2 hosting, JUCE-based VST3/AU hosting, play-head, editor windows, plugin device adapters (`nota_pluginhost`). |
 | `src/native/nota.engine/modules/io` | Audio, MIDI, MPE, ASIO session, and gamepad hardware drivers (`nota_io`). |
 | `src/native/nota.engine/modules/engine` | Engine graph/transport/render/mixer/session/recording domain services + OOP C++20 API (`nota_engine_core`). |
 | `src/native/nota.engine/modules/c_abi` | Optional `nota_*` C ABI wrapper (`nota_engine`) and its public interop header (`include/nota/nota_engine.h`). |
 | `src/native/nota.engine/vendor` | Vendored third-party sources (see `LICENSES/third-party.md`). |
 | `tests/Nota.SmokeTest` | End-to-end smoke test driven through the C ABI. |
+| `showcase` | `Nota.UI.Showcase.sln`: the gallery app of Nota.UI for the desktop and the web, and its checks. `Nota.UI.EmptyApp` tries the `Nota.UI` package. Not part of `Nota.sln`. |
 | `scripts` | Per-platform build and packaging scripts. |
 
 `Nota.App` composes Application, Presentation, Infrastructure, MCP, Remote and Engine.
@@ -61,6 +66,15 @@ Presentation, Infrastructure, MCP and Remote each reference Application and Engi
 Application references Engine for engine-driven use cases. Infrastructure implements the
 application ports for persistence and desktop services. The standalone Engine library has no
 managed Nota project dependencies.
+
+`Nota.UI` and `Nota.UI.Core` know nothing of the engine, projects or devices, so they can be
+used outside Nota. Application references `Nota.UI.Core` for its theme rules, and `Nota.App`
+references `Nota.UI`. The classic look, the online theme catalogue and every device-specific
+control stay in `Nota.App`. The library speaks English by itself; Nota gives it its own
+translations through `UiText.Lookup`. Its value controls derive from `ValueControl`, which reports
+the start and end of a change; the App binds them to parameters, automation and undo
+(`InstrumentControls`, `ParamFields`, `TrackMixKeys`). Its meters take plain levels (`MeterReadings`
+gives them the engine's), and a filter graph reads its spectrum from an `ISpectrumSource`.
 
 ## Architecture rules (AR-*)
 
@@ -213,18 +227,34 @@ Scanning is separated from hosting: `modules/pluginscanner/` holds the thread-sa
 plugin device classes. JUCE symbols stay hidden (`-fvisibility=hidden`) and unexported from
 both shared libraries so hosted plugins never coalesce symbols against Nota's JUCE.
 
-A plugin is found by its JUCE identifier, `<format>-<name>-<path hash>-<uid>`. When no
+**ARA 2** (specs/155) splits the same way. `dsp/AraContracts.h` describes a track's clips in plain
+C++ (`IAraPlayer`, `AraVersion`, `AraRegion`). `engine/src/ara/AraOps` turns a published track into
+regions on the message thread, and `RenderAraClips.cpp` applies clip gain and mixes clips the
+plug-in can't play yet. The ARA document, its archives and the embedded editor are in
+`pluginhost/src/ara/` and `hosting/EmbeddedEditor`. The first capable device of an audio track gets
+the document before anything else is asked of its instance. Edits belong to a clip's *version* (its
+audio plus the edits), which split parts share. In the app `PluginEditorSlot` hosts the editor's
+native window, which lies over everything Nota draws in the same window.
+
+CLAP has independent scanner and host backends. The worker enumerates each factory and
+records one product per descriptor ID. The catalog key is `CLAP:<descriptor-id>` and the
+file path is only a location. The host resolves the same ID through the factory and shares
+a module lease across instances. Each instance owns its event buffers and state stream.
+CLAP editors use native Cocoa, Win32 or X11 parents, with floating editors where supported.
+The regular plug-in service handles main-thread requests even when no editor is open.
+
+A JUCE-hosted plugin is found by its JUCE identifier, `<format>-<name>-<path hash>-<uid>`. When no
 catalog entry matches exactly, the lookup falls back to format + name + uid, so a project
 still finds a plugin that lives at another path on this machine.
 
 Default scan folders are provided per plugin format (`PluginCatalog::defaultScanPathsFor`,
-keyed by the JUCE format name — `"VST3"` today): the provider reads the format's own
+keyed by the registered format ID): the provider reads the format's own
 standard locations at runtime, so the Settings → Plug-ins listing can never drift from
 what the scan searches. The persisted list (`scanpaths.txt`) is backfilled with missing
 defaults once, on load — except paths the user removed (`scanpaths-removed.txt`),
 which stay removed until "Restore defaults" (or an explicit re-add) clears them.
 "Restore defaults" re-adds the missing ones without touching user-added
-folders. A future format (CLAP, LV2) adds one provider entry — the backfill / remove /
+folders. A future format (LV2) adds one provider entry — the backfill / remove /
 restore behavior stays format-agnostic.
 
 **Downloads** (Settings → Downloads, formerly Get Plug-ins; `IPluginStore` →
@@ -305,7 +335,7 @@ keeps the audio thread free of UI concerns.
 
 ### Desktop architecture checks
 
-Keep interaction and rendering in Nota.App, presentation state in Nota.Presentation,
+Keep controls that any app could use in Nota.UI, interaction and rendering in Nota.App, presentation state in Nota.Presentation,
 application rules and ports in Nota.Application, and concrete adapters in
 Nota.Infrastructure. Wire services in the composition root. Use explicit inputs for new
 features. The [quality contract](specs/128-avalonia-ui-refactor/contracts/quality.md)
