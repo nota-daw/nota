@@ -21,7 +21,7 @@ public class ShowcaseApplication(nint reference, JniHandleOwnership transfer) : 
 }
 
 /// <summary>The gallery's one screen. Started with the extra "tour", it goes through every page by itself
-/// and writes what it finds to the log (showcase/check-android.sh).</summary>
+/// and writes what it finds to the log (showcase/check-phone.mjs).</summary>
 [Activity(Name = "org.nota.ui.showcase.MainActivity", Theme = "@style/Showcase", MainLauncher = true, Exported = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize
         | ConfigChanges.ScreenLayout | ConfigChanges.UiMode | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]

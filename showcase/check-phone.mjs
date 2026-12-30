@@ -20,15 +20,18 @@ const run = (tool, ...args) => execFileSync(tool, args, { maxBuffer: 1 << 26, st
 const phones = {
   android: {
     start() {
+      // A phone that has just started still opens its home screen, which would cover the gallery.
+      run('adb', 'shell', 'for i in $(seq 60); do dumpsys activity activities | grep -i topResumedActivity | grep -qi launcher && break; sleep 1; done');
       run('adb', 'install', '-r', app);
       run('adb', 'logcat', '-c');
       const log = spawn('adb', ['logcat', '-v', 'raw', '-s', 'NotaShowcase:I'], { stdio: ['ignore', 'pipe', 'inherit'] });
-      run('adb', 'shell', 'am', 'start', '-n', `${id}/.MainActivity`, '--es', 'tour', '1');
+      console.log(run('adb', 'shell', 'am', 'start', '-W', '-n', `${id}/.MainActivity`, '--es', 'tour', '1').toString().trim());
       return log;
     },
     picture: file => writeFileSync(file, run('adb', 'exec-out', 'screencap', '-p')),
     drag: (x, y) => run('adb', 'shell', 'input', 'swipe', x, String(y), x, String(y - 180), '700'),
-    trouble: () => run('adb', 'logcat', '-d', '-t', '150', 'AndroidRuntime:E', 'DOTNET:*', 'monodroid:W', 'mono-rt:E', '*:F').toString(),
+    trouble: () => run('adb', 'logcat', '-d', '-t', '150', 'AndroidRuntime:E', 'DOTNET:*', 'monodroid:W', 'mono-rt:E', 'ActivityManager:I',
+      'ActivityTaskManager:I', '*:F').toString() + run('adb', 'shell', `dumpsys activity activities | grep -iE "ResumedActivity|${id}" | head -20`),
     stop: () => run('adb', 'shell', 'am', 'force-stop', id),
   },
   ios: {
