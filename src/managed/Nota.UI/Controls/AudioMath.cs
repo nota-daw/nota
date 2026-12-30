@@ -3,7 +3,7 @@
 
 using System;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 /// <summary>
 /// Shared decibel ↔ linear-amplitude conversion — the 20·log10 / 10^(dB/20) pair

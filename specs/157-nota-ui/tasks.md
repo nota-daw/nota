@@ -41,9 +41,9 @@ Each phase after the setup is one pull request (plan § Delivery). A phase start
 
 ## Phase 4: Pull request 3, meters, menus and graphs (US1, US2)
 
-- [ ] T023 [US1] Move `MeterBar`, `MeterFader`, `StereoMeter`, `GrMeter`, `SpectrumFill`; pass level colours in, not engine types
-- [ ] T024 [US1] Move the menu builder without Nota's key bindings, `ColourPicker`, `RuleSection`, `NotaGraph` and the filter graph base
-- [ ] T025 [US2] Add the meter, menu, list and graph pages in `showcase/Nota.UI.Showcase/Pages/`
+- [x] T023 [US1] Move `MeterBar`, `MeterFader`, `SpectrumFill`; pass levels in, not engine types. `StereoMeter` became part of `MeterBar` in #1247; `GrMeter` is new, since Nota only draws gain reduction inside device views
+- [x] T024 [US1] Move the menu builder without Nota's key bindings, `ColourPicker`, `RuleSection`, `NotaGraph` and the filter graph base
+- [x] T025 [US2] Add the meter, menu, list and graph pages in `showcase/Nota.UI.Showcase/Pages/`
 
 ## Phase 5: Pull request 4, web and package (US3, US4)
 

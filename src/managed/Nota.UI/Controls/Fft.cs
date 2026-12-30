@@ -3,7 +3,7 @@
 
 using System;
 
-namespace Nota.App;
+namespace Nota.UI;
 
 /// <summary>In-place iterative radix-2 Cooley–Tukey FFT (length a power of two).</summary>
 internal static class Fft

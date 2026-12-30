@@ -819,7 +819,6 @@
     "FLOW|Nota.App:Nota.App.SamplerWaveView.Render(Avalonia.Media.DrawingContext)|": 51,
     "FLOW|Nota.App:Nota.App.ScaleMidiBody.Build(Nota.App.DeviceCardContext, int)|": 84,
     "FLOW|Nota.App:Nota.App.ScaleNoteMap.Render(Avalonia.Media.DrawingContext)|": 27,
-    "FLOW|Nota.App:Nota.App.Scripting.PatchEditor.Show()|": 23,
     "FLOW|Nota.App:Nota.App.Scripting.UserToolForm.RowFor(Nota.Scripting.Model.ToolParam, System.Collections.Generic.IReadOnlyList<(int Id, string Name)>)|": 24,
     "FLOW|Nota.App:Nota.App.SessionView.BuildClipInspector(Avalonia.Controls.StackPanel, Nota.App.SessionView.Column, int)|": 23,
     "FLOW|Nota.App:Nota.App.SessionView.BuildMixer(Nota.App.SessionView.Column)|": 49,

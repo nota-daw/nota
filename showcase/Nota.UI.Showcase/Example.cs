@@ -15,14 +15,25 @@ public sealed class Example : Border
     /// <summary>What it is called on the page.</summary>
     public string Title { get; }
 
-    /// <summary>The XAML that makes the control. The tests load every one of them.</summary>
+    /// <summary>The code that makes the control. The tests load every one in XAML.</summary>
     public string Code { get => _code.Text!; internal set => _code.Text = value; }
     private readonly SelectableTextBlock _code;
 
-    internal Example(string title, string control, string code, Control[] stage, (string Name, Control Control)[]? states = null,
-        string? note = null, bool open = false, Control[]? options = null)
+    /// <summary>The code is a class of this app, not XAML.</summary>
+    public bool InCSharp { get; }
+
+    /// <summary>The code of a class in the Pages folder, as the app itself is built from it.</summary>
+    internal static string Source(string name)
     {
-        Title = title;
+        using var reader = new StreamReader(typeof(Example).Assembly.GetManifestResourceStream(name + ".cs")!);
+        var text = reader.ReadToEnd().ReplaceLineEndings("\n");
+        return text[text.IndexOf("internal sealed class", StringComparison.Ordinal)..].TrimEnd();
+    }
+
+    internal Example(string title, string control, string code, Control[] stage, (string Name, Control Control)[]? states = null,
+        string? note = null, bool open = false, Control[]? options = null, bool inCSharp = false)
+    {
+        (Title, InCSharp) = (title, inCSharp);
         _code = new SelectableTextBlock { Text = code, FontFamily = NotaFonts.CodeFamily, FontSize = 11, LineHeight = 17, Margin = new Thickness(12, 10) }
             .Res(TextBlock.ForegroundProperty, "Brush.TextSecondary");
         ClipToBounds = true;

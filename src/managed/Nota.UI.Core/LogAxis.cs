@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
-namespace Nota.Presentation.Devices;
+namespace Nota.UI;
 
 /// <summary>A logarithmic frequency axis from <paramref name="Lo"/> to <paramref name="Hi"/> Hz: where a
 /// frequency is, 0 at the low end to 1 at the high one, and which one is there. A graph draws its curve and
 /// moves its handles by the same axis, so a handle stays on the curve at any size.</summary>
+/// <param name="Lo">The frequency at the low end.</param>
+/// <param name="Hi">The frequency at the high end.</param>
 public readonly record struct LogAxis(double Lo, double Hi)
 {
     /// <summary>Where a frequency is; one past an end is past it here too.</summary>

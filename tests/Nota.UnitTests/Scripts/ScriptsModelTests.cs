@@ -4,7 +4,6 @@
 // The Scripts panel's state over a stand-in library: what is saved and when, drafts, runs, and
 // what waits to be allowed (specs/128, package 067).
 
-using Nota.Application.Patches;
 using Nota.Application.Scripts;
 using Nota.Presentation.Scripts;
 using Xunit;
@@ -13,7 +12,7 @@ namespace Nota.UnitTests.Scripts;
 
 public sealed class ScriptsModelTests
 {
-    private readonly Library _library = new();
+    private readonly FakeScriptLibrary _library = new();
     private readonly Devices _devices = new();
     private readonly List<string> _asked = [];
     private bool _answer = true;
@@ -177,54 +176,5 @@ public sealed class ScriptsModelTests
         public event Action? Changed;
         public IReadOnlyList<WaitingDevice> Waiting() => List.ToList();
         public void Allow(WaitingDevice device) { List.Remove(device); Changed?.Invoke(); }
-    }
-
-    private sealed class Library : IScriptLibrary
-    {
-        private readonly List<ScriptItem> _items = [];
-        private TaskCompletionSource<RunResult> _run = new();
-        public readonly HashSet<ScriptItem> Untrusted = [];
-        public readonly List<(Guid, string)> Saved = [];
-        public string? Clash;
-        public int Runs, Stops;
-
-        public ScriptItem Add(string name, ScriptOrigin origin = ScriptOrigin.Library)
-        {
-            var item = new ScriptItem { Name = name, Origin = origin };
-            _items.Add(item);
-            return item;
-        }
-
-        public void Raise() => Changed?.Invoke();
-        public void Finish(RunResult result) { var run = _run; _run = new(); run.SetResult(result); }
-
-        public event Action? Changed;
-        public event Action<Guid, ConsoleLine>? ListenerConsole { add { } remove { } }
-        public event Action? ListenersChanged { add { } remove { } }
-        public IReadOnlyList<ScriptItem> Items => _items;
-        public IReadOnlyList<ScriptItem> ProjectItems => _items.Where(i => i.Origin == ScriptOrigin.Project).ToList();
-        public ScriptItem? Find(Guid id) => _items.Find(i => i.Id == id);
-        public ScriptItem Create(string name, string source, ScriptKind kind) { var i = Add(name); i.Source = source; i.Kind = kind; Raise(); return i; }
-        public string? Save(ScriptItem item, string source, bool allowRename) { if (Clash is null) Saved.Add((item.Id, source)); return Clash; }
-        public void SavePatch(ScriptItem item, string source) => item.Source = source;
-        public void Rename(ScriptItem item, string name) => item.Name = name;
-        public void SetEnabled(ScriptItem item, bool on) => item.Enabled = on;
-        public void SetOrigin(ScriptItem item, ScriptOrigin origin) => item.Origin = origin;
-        public void Delete(ScriptItem item) => _items.Remove(item);
-        public ScriptTrustState TrustOf(ScriptItem item) => Untrusted.Contains(item) ? ScriptTrustState.Untrusted : ScriptTrustState.Allowed;
-        public void Allow(ScriptItem item) { Untrusted.Remove(item); Raise(); }
-        public string? LastAllowed(Guid id) => null;
-        public string? AllowDraft(ScriptItem item) => null;
-        public void DiscardDraft(ScriptItem item) { item.Draft = null; Raise(); }
-        public IPatchCatalog PatchBlocks() => throw new NotSupportedException();
-        public CompiledPatch CompilePatch(string source) => new(source, [], []);
-        public string? BlockAt(ScriptItem item, int? line) => null;
-        public Func<IReadOnlyList<(int Id, string Name)>>? TrackNames => null;
-        public Task<RunResult> RunAsync(ScriptItem item, Action<ConsoleLine>? console, Func<string, Task<bool>>? confirmDestroy, CancellationToken ct) { Runs++; return _run.Task; }
-        public Task<RunResult> RunToolAsync(ScriptItem item, System.Text.Json.JsonElement? arguments, Func<string, Task<bool>>? confirmDestroy) => throw new NotSupportedException();
-        public void Stop() => Stops++;
-        public IReadOnlyList<Guid> Listening => [];
-        public IReadOnlyList<(ListenerSpec Spec, long Runs, int Failures, bool Enabled)> ListenerState(Guid id) => [];
-        public int MaxListenerFailures => 3;
     }
 }

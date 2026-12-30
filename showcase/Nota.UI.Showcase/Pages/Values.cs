@@ -37,6 +37,13 @@ internal static class Value
         return Kit.Row(8, name, control, value);
     }
 
+    /// <summary>A setting of an example: its name and a slider with the value inside.</summary>
+    public static Control Option(string label, SliderTrack control)
+    {
+        (control.Shell, control.Width) = (true, 140);
+        return Kit.Row(8, Kit.Text(label, "TextSecondary", 10), control.Named(label));
+    }
+
     public static T Named<T>(this T control, string label) where T : ValueControl
     {
         control.Label = label;

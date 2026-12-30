@@ -12,33 +12,23 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 
-namespace Nota.App;
+namespace Nota.UI;
 
-/// <summary>Which edges of a section carry the dividing rule.</summary>
-[Flags]
-internal enum SectionEdge
-{
-    None = 0,
-    Top = 1,
-    Left = 2,
-    /// <summary>Find them: a rule on the top or left edge that faces a neighbouring section.</summary>
-    Auto = 4,
-}
-
-internal sealed class RuleSection : Decorator
+/// <summary>A section of a device card, pressed into it. It frames its one child.</summary>
+public sealed class RuleSection : Decorator
 {
     // The inner edge line, kept clear of the content (inside any Padding).
     private static readonly Thickness Inset = new(1);
 
-    /// <summary>Kept for older call sites: a pressed-in section has no dividing rules.</summary>
-    public SectionEdge Edges { get; init; } = SectionEdge.Auto;
-
     /// <summary>False: only the pressed-in edge, no fill — for a section over a picture that
     /// paints the section's own surface itself (a plug-in card's window preview).</summary>
-    public bool Filled { get; init; } = true;
+    public bool Filled { get => _filled; set { _filled = value; InvalidateVisual(); } }
+    private bool _filled = true;
 
+    /// <summary>An empty section.</summary>
     public RuleSection() => ClipToBounds = true;
 
+    /// <inheritdoc/>
     protected override Size MeasureOverride(Size availableSize)
     {
         var pad = Padding + Inset;
@@ -47,6 +37,7 @@ internal sealed class RuleSection : Decorator
         return c.DesiredSize.Inflate(pad);
     }
 
+    /// <inheritdoc/>
     protected override Size ArrangeOverride(Size finalSize)
     {
         if (Child is not { } c) return finalSize;
@@ -66,6 +57,7 @@ internal sealed class RuleSection : Decorator
     }
     private (Size, Thickness)? _clipKey;
 
+    /// <inheritdoc/>
     public override void Render(DrawingContext context)
     {
         base.Render(context);
