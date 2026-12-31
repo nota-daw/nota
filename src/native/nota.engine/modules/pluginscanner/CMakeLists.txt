@@ -95,6 +95,9 @@ target_include_directories(nota-scanworker PRIVATE include src)
 target_compile_definitions(nota-scanworker PRIVATE NOTA_SCANWORKER)
 target_link_libraries(nota-scanworker PRIVATE
     nota_probe_juce nota_probe_vst2 nota_probe_clap nota_probe_lv2 nota_plugin_xml)
+if(WIN32)
+    target_link_libraries(nota-scanworker PRIVATE shell32)
+endif()
 
 # --- Out-of-process scanner resilience self-test ----------------------------
 add_executable(nota-scanner-selftest
