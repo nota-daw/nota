@@ -28,19 +28,19 @@ namespace nota::plugins {
 
 struct PluginSystem::Impl {
     explicit Impl(PluginSystemOptions opts)
-        : options(std::move(opts)), ownedFormatRegistry(std::make_unique<PluginFormatRegistry>()),
-          ownedHostBackendRegistry(std::make_unique<PluginHostBackendRegistry>()),
+        : options(std::move(opts)), ownedFormatRegistry(std::make_shared<PluginFormatRegistry>()),
+          ownedHostBackendRegistry(std::make_shared<PluginHostBackendRegistry>()),
           formatRegistry(ownedFormatRegistry.get()), hostBackendRegistry(ownedHostBackendRegistry.get()),
           catalog(std::make_shared<PluginCatalogImpl>(
-              formatRegistry, options.supportDirOverride, options.autoLoadCatalog)) {}
+              ownedFormatRegistry, options.supportDirOverride, options.autoLoadCatalog)) {}
 
     Impl(PluginFormatRegistry& sharedFormats, PluginHostBackendRegistry& sharedHostBackends)
         : options(PluginSystemOptions{}), formatRegistry(&sharedFormats), hostBackendRegistry(&sharedHostBackends),
           isDefault(true), catalog(std::make_shared<PluginCatalogImpl>(formatRegistry, std::string{}, true)) {}
 
     PluginSystemOptions options;
-    std::unique_ptr<PluginFormatRegistry> ownedFormatRegistry;
-    std::unique_ptr<PluginHostBackendRegistry> ownedHostBackendRegistry;
+    std::shared_ptr<PluginFormatRegistry> ownedFormatRegistry;
+    std::shared_ptr<PluginHostBackendRegistry> ownedHostBackendRegistry;
     PluginFormatRegistry* formatRegistry = nullptr;
     PluginHostBackendRegistry* hostBackendRegistry = nullptr;
     bool isDefault = false;
@@ -89,7 +89,13 @@ void PluginSystem::ensureBuiltinHostBackends() const {
 std::shared_ptr<PluginHostImpl> PluginSystem::hostPtr() const {
     ensureBuiltinHostBackends();
     const std::lock_guard<std::mutex> lock(impl_->hostMutex);
-    if (!impl_->host) { impl_->host = createPluginHost(impl_->catalog, impl_->hostBackendRegistry); }
+    if (!impl_->host) {
+        if (impl_->ownedHostBackendRegistry) {
+            impl_->host = std::make_shared<PluginHostImpl>(impl_->catalog, impl_->ownedHostBackendRegistry);
+        } else {
+            impl_->host = createPluginHost(impl_->catalog, impl_->hostBackendRegistry);
+        }
+    }
     return impl_->host;
 }
 

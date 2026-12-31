@@ -158,4 +158,48 @@ TEST_CASE("PluginSystem: isolated instances own independent catalog and registri
     std::filesystem::remove_all(baseDir, ec);
 }
 
+TEST_CASE("PluginSystem: retained host, catalog, and devices survive PluginSystem destruction") {
+    const auto dir = std::filesystem::temp_directory_path() / "nota_plugin_system_lifetime_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    std::shared_ptr<nota::dsp::IPluginHost> retainedHost;
+    std::shared_ptr<nota::plugins::PluginCatalogImpl> retainedCatalog;
+    std::shared_ptr<nota::dsp::Device> retainedDevice;
+    {
+        nota::plugins::PluginSystem local(nota::plugins::PluginSystemOptions{
+            .supportDirOverride = dir.string(),
+            .autoLoadCatalog = false,
+            .registerBuiltinHostBackends = true,
+        });
+        nota::plugins::registerBuiltinFormatBackends(local.formatRegistry());
+        retainedCatalog = local.catalogPtr();
+        retainedHost = local.pluginHost();
+        retainedDevice = retainedHost->createMissingEffect("CLAP:org.nota.missing", "Missing", 48000.0, 512);
+    }
+
+    REQUIRE(retainedHost != nullptr);
+    REQUIRE(retainedCatalog != nullptr);
+    REQUIRE(retainedDevice != nullptr);
+
+    // Local PluginSystem is destroyed; registries must remain alive for retained owners.
+    const auto serviced = retainedHost->servicePluginLoads();
+    CHECK(serviced.attached == 0);
+    retainedHost->setAudioWorkgroup(nullptr);
+    CHECK_FALSE(retainedCatalog->supportedFormats().empty());
+    CHECK_FALSE(retainedCatalog->defaultScanPathsFor("CLAP").empty());
+    const auto cloned = retainedDevice->clone();
+    REQUIRE(cloned != nullptr);
+    CHECK(cloned->pluginIdentifier() == "CLAP:org.nota.missing");
+
+    // Even after dropping the host, a retained device still keeps its registry alive on clone().
+    retainedHost.reset();
+    const auto clonedAfterHostDrop = retainedDevice->clone();
+    REQUIRE(clonedAfterHostDrop != nullptr);
+    CHECK(clonedAfterHostDrop->pluginIdentifier() == "CLAP:org.nota.missing");
+
+    std::filesystem::remove_all(dir, ec);
+}
+
 } // namespace

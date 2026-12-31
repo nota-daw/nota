@@ -23,6 +23,8 @@ class NOTA_PLUGINS_API PluginHostImpl final : public dsp::IPluginHost {
   public:
     explicit PluginHostImpl(
         std::shared_ptr<const plugins::IPluginLookup> catalog = nullptr, PluginHostBackendRegistry* registry = nullptr);
+    PluginHostImpl(
+        std::shared_ptr<const plugins::IPluginLookup> catalog, std::shared_ptr<PluginHostBackendRegistry> registry);
     ~PluginHostImpl() override;
 
     PluginHostImpl(const PluginHostImpl&) = delete;
@@ -55,6 +57,7 @@ class NOTA_PLUGINS_API PluginHostImpl final : public dsp::IPluginHost {
 
   private:
     std::shared_ptr<const plugins::IPluginLookup> catalog_;
+    std::shared_ptr<PluginHostBackendRegistry> registryOwner_;
     PluginHostBackendRegistry* registry_ = nullptr;
 };
 

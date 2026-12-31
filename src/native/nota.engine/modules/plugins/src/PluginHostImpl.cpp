@@ -31,6 +31,15 @@ PluginHostImpl::PluginHostImpl(
     }
 }
 
+PluginHostImpl::PluginHostImpl(
+    std::shared_ptr<const plugins::IPluginLookup> catalog, std::shared_ptr<PluginHostBackendRegistry> registry)
+    : catalog_(std::move(catalog)), registryOwner_(std::move(registry)), registry_(registryOwner_.get()) {
+    if (registry_ == nullptr) {
+        registerBuiltinHostBackends();
+        registry_ = &PluginHostBackendRegistry::instance();
+    }
+}
+
 PluginHostImpl::~PluginHostImpl() = default;
 
 std::shared_ptr<const plugins::IPluginLookup> PluginHostImpl::catalog() const {
@@ -46,14 +55,15 @@ std::shared_ptr<dsp::Instrument> PluginHostImpl::createInstrument(
     const auto cat = catalog();
     plugins::PluginDescriptor desc;
     if (!detail::catalogDescriptionByIndex(cat, catalogIndex, true, desc)) return nullptr;
-    return std::make_shared<detail::PluginInstrument>(desc, sampleRate, maxBlock, backendRegistry(), cat);
+    return std::make_shared<detail::PluginInstrument>(
+        desc, sampleRate, maxBlock, backendRegistry(), cat, registryOwner_);
 }
 
 std::shared_ptr<dsp::Device> PluginHostImpl::createEffect(int32_t catalogIndex, double sampleRate, int32_t maxBlock) {
     const auto cat = catalog();
     plugins::PluginDescriptor desc;
     if (!detail::catalogDescriptionByIndex(cat, catalogIndex, false, desc)) return nullptr;
-    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat);
+    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat, registryOwner_);
 }
 
 std::shared_ptr<dsp::Instrument> PluginHostImpl::createInstrumentById(
@@ -61,7 +71,8 @@ std::shared_ptr<dsp::Instrument> PluginHostImpl::createInstrumentById(
     const auto cat = catalog();
     plugins::PluginDescriptor desc;
     if (!detail::catalogDescriptionById(cat, identifier, true, desc)) return nullptr;
-    return std::make_shared<detail::PluginInstrument>(desc, sampleRate, maxBlock, backendRegistry(), cat);
+    return std::make_shared<detail::PluginInstrument>(
+        desc, sampleRate, maxBlock, backendRegistry(), cat, registryOwner_);
 }
 
 std::shared_ptr<dsp::Device> PluginHostImpl::createEffectById(
@@ -69,7 +80,7 @@ std::shared_ptr<dsp::Device> PluginHostImpl::createEffectById(
     const auto cat = catalog();
     plugins::PluginDescriptor desc;
     if (!detail::catalogDescriptionById(cat, identifier, false, desc)) return nullptr;
-    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat);
+    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), cat, registryOwner_);
 }
 
 std::shared_ptr<dsp::Device> PluginHostImpl::createMissingEffect(
@@ -78,7 +89,8 @@ std::shared_ptr<dsp::Device> PluginHostImpl::createMissingEffect(
     plugins::PluginDescriptor desc;
     desc.identifier = identifier;
     desc.name = name.empty() ? identifier : name;
-    return std::make_shared<detail::PluginEffect>(desc, sampleRate, maxBlock, backendRegistry(), catalog());
+    return std::make_shared<detail::PluginEffect>(
+        desc, sampleRate, maxBlock, backendRegistry(), catalog(), registryOwner_);
 }
 
 dsp::PluginLoadsServiced PluginHostImpl::servicePluginLoads() {

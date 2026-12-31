@@ -26,6 +26,8 @@ class NOTA_PLUGINS_API PluginCatalogImpl final : public IPluginCatalog {
   public:
     explicit PluginCatalogImpl(const PluginFormatRegistry* registry = nullptr, std::string supportDirOverride = {},
         bool autoLoadOnRead = false);
+    explicit PluginCatalogImpl(std::shared_ptr<const PluginFormatRegistry> registry,
+        std::string supportDirOverride = {}, bool autoLoadOnRead = false);
     ~PluginCatalogImpl() override;
 
     PluginCatalogImpl(const PluginCatalogImpl&) = delete;
@@ -98,6 +100,7 @@ class NOTA_PLUGINS_API PluginCatalogImpl final : public IPluginCatalog {
     void ensureScanPathsLoadedIfAuto() const;
     void ensureFailedLoadedIfAuto() const;
 
+    std::shared_ptr<const PluginFormatRegistry> registryOwner_;
     const PluginFormatRegistry* registry_ = nullptr;
     std::string supportDirOverride_;
     bool autoLoadOnRead_ = false;

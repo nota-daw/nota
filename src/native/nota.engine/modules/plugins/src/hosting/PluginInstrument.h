@@ -34,7 +34,8 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     PluginInstrument(std::unique_ptr<IHostedPluginInstance> p, double sr, int32_t maxBlock,
         std::weak_ptr<const plugins::IPluginLookup> catalog = {}, PluginHostBackendRegistry* registry = nullptr);
     PluginInstrument(const plugins::PluginDescriptor& desc, double sr, int32_t maxBlock,
-        PluginHostBackendRegistry& registry, std::weak_ptr<const plugins::IPluginLookup> catalog = {});
+        PluginHostBackendRegistry& registry, std::weak_ptr<const plugins::IPluginLookup> catalog = {},
+        std::shared_ptr<PluginHostBackendRegistry> registryOwner = {});
     ~PluginInstrument() override;
 
     const char* displayName() const override { return name_.empty() ? "Plugin" : name_.c_str(); }
@@ -134,6 +135,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
 
     plugins::PluginDescriptor desc_;
     std::weak_ptr<const plugins::IPluginLookup> catalog_;
+    std::shared_ptr<PluginHostBackendRegistry> registryOwner_;
     PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;

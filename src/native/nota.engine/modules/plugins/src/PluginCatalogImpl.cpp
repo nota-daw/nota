@@ -158,6 +158,12 @@ PluginCatalogImpl::PluginCatalogImpl(
     : registry_(registry != nullptr ? registry : &PluginFormatRegistry::instance()),
       supportDirOverride_(std::move(supportDirOverride)), autoLoadOnRead_(autoLoadOnRead) {}
 
+PluginCatalogImpl::PluginCatalogImpl(
+    std::shared_ptr<const PluginFormatRegistry> registry, std::string supportDirOverride, bool autoLoadOnRead)
+    : registryOwner_(std::move(registry)),
+      registry_(registryOwner_ ? registryOwner_.get() : &PluginFormatRegistry::instance()),
+      supportDirOverride_(std::move(supportDirOverride)), autoLoadOnRead_(autoLoadOnRead) {}
+
 PluginCatalogImpl::~PluginCatalogImpl() = default;
 
 bool PluginCatalogImpl::isSupportedFileBasedFormat(const std::string& formatId) const {

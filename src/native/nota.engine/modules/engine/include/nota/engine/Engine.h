@@ -51,7 +51,10 @@ class NOTA_ENGINE_CORE_API Engine {
 
     struct Impl;
 
-    explicit Engine(std::shared_ptr<dsp::IPluginHost> host = plugins::defaultPluginHost());
+    explicit Engine(std::shared_ptr<dsp::IPluginHost> host);
+
+    // Call-site template so MSVC never emits a defaultPluginHost() import inside nota_engine_core.dll.
+    template <typename = void> Engine() : Engine(plugins::defaultPluginHost()) {}
     ~Engine();
 
     Engine(const Engine&) = delete;

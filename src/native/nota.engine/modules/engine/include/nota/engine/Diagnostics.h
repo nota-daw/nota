@@ -91,8 +91,11 @@ class NOTA_ENGINE_CORE_API Engine::Diagnostics {
     void recomputeRouting();
     int32_t sidechainRoutesFree() const;
     bool sidechainRouteInUse(int32_t sourceTrackId, int32_t part) const;
-    static int32_t pluginEditorSleepSelftest(
-        int32_t catalogIndex, const std::shared_ptr<dsp::IPluginHost>& host = plugins::defaultPluginHost());
+    static int32_t pluginEditorSleepSelftest(int32_t catalogIndex, const std::shared_ptr<dsp::IPluginHost>& host);
+
+    template <typename = void> static int32_t pluginEditorSleepSelftest(int32_t catalogIndex) {
+        return pluginEditorSleepSelftest(catalogIndex, plugins::defaultPluginHost());
+    }
 
     bool xrunSelfTest();
     bool graphRetireSelfTest();

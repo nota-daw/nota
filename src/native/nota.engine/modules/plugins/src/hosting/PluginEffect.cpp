@@ -51,8 +51,10 @@ PluginEffect::PluginEffect(std::unique_ptr<IHostedPluginInstance> p, double sr, 
 }
 
 PluginEffect::PluginEffect(const plugins::PluginDescriptor& desc, double sr, int32_t maxBlock,
-    PluginHostBackendRegistry& registry, std::weak_ptr<const plugins::IPluginLookup> catalog)
-    : desc_(desc), catalog_(std::move(catalog)), registry_(&registry), araId_(nextAraId()) {
+    PluginHostBackendRegistry& registry, std::weak_ptr<const plugins::IPluginLookup> catalog,
+    std::shared_ptr<PluginHostBackendRegistry> registryOwner)
+    : desc_(desc), catalog_(std::move(catalog)), registryOwner_(std::move(registryOwner)), registry_(&registry),
+      araId_(nextAraId()) {
     editor_.onPreview = [this](
                             std::vector<uint8_t> jpeg) { setEditorPreview(dsp::EditorPreview::make(std::move(jpeg))); };
     editor_.onOpenChanged = [this](bool open) { gate_.setHoldAwake(open); };
@@ -496,7 +498,7 @@ std::shared_ptr<dsp::Device> PluginEffect::clone() const {
     std::vector<uint8_t> st;
     if (!tryGetState(st)) return nullptr;
     auto& reg = registry_ != nullptr ? *registry_ : PluginHostBackendRegistry::instance();
-    auto c = std::make_shared<PluginEffect>(desc, sr_, requestedBlock_, reg, catalog_);
+    auto c = std::make_shared<PluginEffect>(desc, sr_, requestedBlock_, reg, catalog_, registryOwner_);
     if (!st.empty()) c->setState(st.data(), static_cast<int32_t>(st.size()));
     c->setSleepMode(sleepMode());
     if (!resident_) c->setPluginResident(false); // a copy of one that is off doesn't load either
