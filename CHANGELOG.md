@@ -32,6 +32,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - Install, update and remove work the same for every format. VST3 plug-ins you already have stay as they are.
   - A project that misses a CLAP, LV2 or VST2 plug-in offers to install it, as it did for VST3.
   - The assistant sees each plug-in's format and can install all of them.
+- **An RPM for Fedora, RHEL and openSUSE** (#1593). Each release has one for x86_64 and one for aarch64, next to
+  the AppImage. It adds Nota to the application menu and installs the libraries it needs. The package and its command
+  are `nota-daw`, and new versions come from the release page, not from Nota's own updater.
 - Editing cursors show the active note tool, clip loop and stretch handles, curve bends, Ratchet steps, pan and zoom (#1473).
 - **Preset panel on every device** (#1567). Click the preset name in a device's header for a panel with
   search, categories and your own presets, in place of the long menu.

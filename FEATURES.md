@@ -39,7 +39,8 @@ Contents
   With **Automatic** or **EGL**, Nota prefers native Wayland and falls back to X11.
   **GLX**, **Vulkan**, **CPU** and safe graphics mode require X11 or XWayland.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
-  with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+). On **NixOS** (or any
+  with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+), and as an **RPM**
+  (`Nota-<version>-<arch>.rpm`, package `nota-daw`) for Fedora, RHEL and openSUSE. On **NixOS** (or any
   Linux with Nix) `nix run github:nota-daw/nota` builds and runs a Nix package from the
   flake (x86_64 / aarch64), and `nix develop` / `devenv shell` give a development shell with
   the build tools. Settings live in

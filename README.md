@@ -183,6 +183,8 @@ Download the file for your system from the
 | **Windows 11** on ARM | `Nota-Setup-<version>-arm64.exe` | |
 | **Linux**, most PCs | `Nota-<version>-x86_64.AppImage` | |
 | **Linux** on ARM | `Nota-<version>-aarch64.AppImage` | |
+| **Fedora, RHEL 8+, openSUSE**, most PCs | `Nota-<version>-x86_64.rpm` | installs with `dnf` or `zypper` |
+| **Fedora, RHEL 8+, openSUSE** on ARM | `Nota-<version>-aarch64.rpm` | installs with `dnf` or `zypper` |
 | **NixOS** (or Nix on Linux) | `nix run github:nota-daw/nota` | builds once, then cached |
 
 ### First launch
@@ -194,7 +196,9 @@ confirm the first time:
 - **Windows** — if SmartScreen shows "Windows protected your PC", click **More info →
   Run anyway**.
 - **Linux** — make the AppImage executable (`chmod +x Nota-*.AppImage`, or Properties →
-  Permissions in your file manager) and run it.
+  Permissions in your file manager) and run it. The RPM isn't signed: install it with
+  `sudo dnf install ./Nota-*.rpm` or `sudo zypper install --allow-unsigned-rpm ./Nota-*.rpm`,
+  then open Nota from the application menu or run `nota-daw`.
 
 ### Opening Nota on macOS
 
@@ -289,8 +293,8 @@ pwsh scripts/build-win.ps1
 pwsh scripts/run.ps1
 ```
 
-- [`BUILD.md`](BUILD.md) — prerequisites per platform, manual builds, packaging installers
-  and AppImages.
+- [`BUILD.md`](BUILD.md) — prerequisites per platform, manual builds, packaging installers,
+  AppImages and RPMs.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — how the engine, the C ABI and the app fit together.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contributing, licensing your work, and the
   real-time rules.
