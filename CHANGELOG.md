@@ -213,6 +213,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **LV2 plug-ins start with the control values of their bundle's default state** (#74), not only with the rest of it.
 - **The platform icons in Downloads are the same size.** The macOS and Linux marks were drawn a third
   smaller than the Windows one and sat off-centre.
+- **Missing device settings are reported** (#1574). When a file in a project's `plugin-states/` is missing, for
+  example because iCloud or Dropbox hasn't downloaded it yet, a warning on open names the device that lost its settings.
 - **Audio Units on macOS** (#1586). Adding instruments such as Massive and Reaktor 6 could crash Nota during initialization.
 - **Loop record mode menu**. The hints under **Overdub** and **Replace** stay readable on the highlighted row.
 - **Arrangement loop brace** (#125). With grid snapping on, dragging the middle of an enabled loop now
