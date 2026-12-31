@@ -1,0 +1,26 @@
+{
+  "subtitle": "Make loops, melodies and vocals from a description, host CLAP, LV2 and ARA2 plug-ins, and play Nota from a controller on the screen.",
+  "tags": [
+    "On-screen controller",
+    "Generate audio",
+    "CLAP, LV2 and ARA2",
+    "1,300 new presets"
+  ],
+  "hero": {
+    "title": "On-screen controller",
+    "label": "Keys, pads, knobs and wheels",
+    "image": "controller.png"
+  },
+  "holiday": true,
+  "footer": {
+    "left": [
+      "macOS",
+      "Windows",
+      "Linux"
+    ],
+    "right": [
+      "Free and open source",
+      "github.com/nota-daw/nota"
+    ]
+  }
+}

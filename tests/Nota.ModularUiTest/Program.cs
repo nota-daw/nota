@@ -363,7 +363,9 @@ if (args.Contains("--saved-devices"))
 if (args.Contains("--skill-downloads"))
 {
     int at = Array.IndexOf(args, "--skill-downloads");
-    SkillDownloadsChecks.Run(Check, Pump, at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null);
+    var folder = at + 1 < args.Length && !args[at + 1].StartsWith("--") ? args[at + 1] : null;
+    SkillDownloadsChecks.Run(Check, Pump, folder);
+    StoreFormatChecks.Run(Check, Pump, folder);
     return failures == 0 ? 0 : 1;
 }
 

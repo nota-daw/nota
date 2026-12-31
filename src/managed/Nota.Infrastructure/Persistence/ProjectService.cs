@@ -719,9 +719,10 @@ public sealed class ProjectService
     }
 
     private static void ApplyDevices(Track track, IEnumerable<DeviceDto> deviceDtos,
-                                     string bundleDir, List<(Track track, int dev, int srcIndex, int part)> scDeferred, List<string> warnings)
+                                     string bundleDir, List<(Track track, int dev, int srcIndex, int part)> scDeferred, List<string> warnings, string label)
     {
         var devices = track.Devices;
+        byte[] ReadEffectState(int di, string rel) => ReadState(bundleDir, rel, $"{label}: \"{devices.GetAudioEffectName(di)}\"", warnings);
         foreach (var d in deviceDtos)
         {
             int di;
@@ -738,7 +739,7 @@ public sealed class ProjectService
                 }
                 if (d.State is { } stateRel)
                 {
-                    var blob = ReadBlob(bundleDir, stateRel);
+                    var blob = ReadEffectState(di, stateRel);
                     if (blob.Length > 0) devices.SetPluginState(di, blob);
                 }
             }
@@ -750,7 +751,7 @@ public sealed class ProjectService
                 {
                     if (d.State is { } rackRel)
                     {
-                        var blob = ReadBlob(bundleDir, rackRel);
+                        var blob = ReadEffectState(di, rackRel);
                         if (blob.Length > 0) devices.SetPluginState(di, blob);
                     }
                 }
@@ -762,7 +763,7 @@ public sealed class ProjectService
                     if (d.BuiltinKind == 16 && d.Params.Length <= 10 && pc > 10) devices.SetAudioEffectParameter(di, 10, 0f);
                     if (d.State is { } devRel)
                     {
-                        var blob = ReadBlob(bundleDir, devRel);
+                        var blob = ReadEffectState(di, devRel);
                         if (blob.Length > 0) devices.SetAudioEffectState(di, blob);
                     }
                 }
@@ -867,6 +868,7 @@ public sealed class ProjectService
 
         foreach (var t in doc.Tracks)
         {
+            string label = $"Track {newTracks.Count + 1}";
             Track? track = null;
             if (t.Type == 2)
             {
@@ -904,7 +906,7 @@ public sealed class ProjectService
                         }
                         if (t.Instrument.State is { } samplerState)
                         {
-                            var blob = ReadBlob(bundleDir, samplerState);
+                            var blob = ReadState(bundleDir, samplerState, $"{label}: the instrument", warnings);
                             if (blob.Length > 0) devices.SetPluginState(-1, blob);
                         }
                         if (track.TryGetSamplerInfo(out var nsi))
@@ -946,7 +948,7 @@ public sealed class ProjectService
                     }
                     else if (t.Instrument.State is { } stateRel)
                     {
-                        var blob = ReadBlob(bundleDir, stateRel);
+                        var blob = ReadState(bundleDir, stateRel, $"{label}: the instrument", warnings);
                         if (blob.Length > 0) track.Devices.SetPluginState(-1, blob);
                     }
                 }
@@ -955,7 +957,7 @@ public sealed class ProjectService
                     track = tracks.AddInstrument(t.Instrument.Kind == 4 ? InstrumentKind.DrumRack : InstrumentKind.InstrumentRack);
                     if (t.Instrument.State is { } rackState)
                     {
-                        var blob = ReadBlob(bundleDir, rackState);
+                        var blob = ReadState(bundleDir, rackState, $"{label}: the instrument", warnings);
                         if (blob.Length > 0) track.Devices.SetPluginState(-1, blob);
                     }
                 }
@@ -973,7 +975,7 @@ public sealed class ProjectService
                     }
                     if (t.Instrument?.State is { } synthState)
                     {
-                        var blob = ReadBlob(bundleDir, synthState);
+                        var blob = ReadState(bundleDir, synthState, $"{label}: the instrument", warnings);
                         if (blob.Length > 0) track.Devices.SetPluginState(-1, blob);
                     }
                     // Nota Aurora: its imported tables, from samples/ (specs/053).
@@ -1098,7 +1100,7 @@ public sealed class ProjectService
                 if (m.Kind == 4 && m.Params.Length <= 7) PresetService.VelocityLegacy(track, mi);         // pre-switch Nota Velocity
                 if (m.State is { } ms)
                 {
-                    var blob = ReadBlob(bundleDir, ms);
+                    var blob = ReadState(bundleDir, ms, $"{label}: \"{trackDevices.GetMidiEffectName(mi)}\"", warnings);
                     if (blob.Length > 0) trackDevices.SetMidiEffectState(mi, blob, false);
                 }
                 if (m.Bypassed) trackDevices.SetMidiEffectBypassed(mi, true);
@@ -1112,7 +1114,7 @@ public sealed class ProjectService
                 }
             }
 
-            ApplyDevices(track, t.Devices, bundleDir, scDeferred, warnings);
+            ApplyDevices(track, t.Devices, bundleDir, scDeferred, warnings, label);
             foreach (var (mi, cc, cs) in ccPaths)
                 if (!trackDevices.SetMidiEffectCcDestinationPath(mi, cc, cs)) warnings.Add("Couldn't reconnect an Arp's CC lane to a device in a rack.");
             foreach (var r in t.NestedCcRoutes ?? new())
@@ -1194,6 +1196,7 @@ public sealed class ProjectService
             {
                 var blob = ReadBlob(bundleDir, frozenRel);
                 if (blob.Length > 0) track.SetFreezeState(blob);
+                else warnings.Add($"{label}: its frozen audio \"{frozenRel}\" is missing — it opens unfrozen.");
             }
 
             foreach (var sl in t.SessionSlots)
@@ -1250,7 +1253,7 @@ public sealed class ProjectService
             if (md.Name is { Length: > 0 } mnm) master.Name = mnm;
             if (md.ColorIndex >= 0) master.ColorIndex = md.ColorIndex;
             mixer.SetMasterPan(md.Pan is { } mp && float.IsFinite(mp) ? mp : 0f);
-            ApplyDevices(master, md.Devices, bundleDir, scDeferred, warnings);
+            ApplyDevices(master, md.Devices, bundleDir, scDeferred, warnings, "Master");
             RestoreCvSources(master, md.Modulators ?? new(), md.CvLinks ?? new(), cvLinkDeferred, warnings);
             foreach (var n in md.NestedSidechains ?? new())
                 if (n.Source >= 0) nestedScDeferred.Add((master, n));
@@ -1357,7 +1360,7 @@ public sealed class ProjectService
     /// then deletes binaries the manifest no
     /// longer references. Sample data is read through <paramref name="audio"/> on the
     /// project that supplied the capture.</summary>
-    public static void Save(ProjectDocument doc, string bundleDir, AudioIo audio)
+    public static void Save(ProjectDocument doc, string bundleDir, AudioIo audio, List<string>? warnings = null)
     {
         if (doc.SessionNames)
             throw new InvalidOperationException("A change-detection capture (contentNames: false) can't be saved.");
@@ -1367,7 +1370,8 @@ public sealed class ProjectService
         {
             Directory.CreateDirectory(Path.Combine(bundleDir, BundleContent.SamplesDir));
             foreach (var kv in doc.SampleRefs)
-                WriteSampleWav(audio, kv.Value, ResolveInBundle(bundleDir, kv.Key));
+                if (!WriteSampleWav(audio, kv.Value, ResolveInBundle(bundleDir, kv.Key)))
+                    warnings?.Add("The audio of a sample could not be read, because its file was changed or removed, and was not saved.");
         }
 
         if (doc.TableRefs.Count > 0)
@@ -1498,7 +1502,7 @@ public sealed class ProjectService
         else if (BundleContent.SampleHash(audio, sampleId, info) is { } hash) rel = BundleContent.SampleRel(hash);
         else
         {
-            warnings.Add("A referenced sample was empty and was skipped.");
+            warnings.Add("A referenced sample was empty or could not be read and was skipped.");
             return null;
         }
         doc.SampleRefs.TryAdd(rel, sampleId);
@@ -1579,19 +1583,21 @@ public sealed class ProjectService
         return InputPick.From((InputChannels)(t.InputChannels ?? 0));
     }
 
-    // Writes a sample unless its content-named file is already complete on disk.
-    private static void WriteSampleWav(AudioIo audio, long sampleId, string path)
+    // Writes a sample unless its content-named file is already complete on disk. False when its audio
+    // can't be read whole: a part of it must not stand under the name of the whole.
+    private static bool WriteSampleWav(AudioIo audio, long sampleId, string path)
     {
-        if (!audio.TryGetSampleInfo(sampleId, out var info) || info.Channels <= 0 || info.Frames <= 0) return;
+        if (!audio.TryGetSampleInfo(sampleId, out var info) || info.Channels <= 0 || info.Frames <= 0) return true;
         long dataBytes = info.Frames * info.Channels * sizeof(float);
-        if (File.Exists(path) && new FileInfo(path).Length >= dataBytes) return;
+        if (File.Exists(path) && new FileInfo(path).Length >= dataBytes) return true;
         var data = audio.ReadSample(sampleId);
-        if (data.Length == 0) return;
+        if (!BundleContent.IsWhole(data, info)) return false;
         BundleContent.WriteAtomic(path, tmp =>
         {
             using var w = new WavWriter(tmp, BundleContent.WavSampleRate(info.SampleRate), info.Channels, WavBitDepth.Float32);
             w.WriteFrames(data, (int)info.Frames);
         });
+        return true;
     }
 
     // Records a plugin state blob under a bundle-relative path named by its content hash
@@ -1610,6 +1616,16 @@ public sealed class ProjectService
     {
         string path = ResolveInBundle(bundleDir, relative);
         return File.Exists(path) ? File.ReadAllBytes(path) : Array.Empty<byte>();
+    }
+
+    // Reads a device's saved state. A device without one has no reference, so an empty read means
+    // the file is missing or not downloaded yet: warn before a save stores the defaults over it.
+    private static byte[] ReadState(string bundleDir, string relative, string device, List<string> warnings)
+    {
+        var blob = ReadBlob(bundleDir, relative);
+        if (blob.Length == 0)
+            warnings.Add($"{device} opened with its default settings. If you save now, its own settings are lost. Missing file: \"{relative}\".");
+        return blob;
     }
 
     // A plug-in window's picture (specs/046) is decoration: one that can't be read (permissions,

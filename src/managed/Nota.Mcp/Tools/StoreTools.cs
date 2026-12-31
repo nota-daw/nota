@@ -27,7 +27,7 @@ public sealed class StoreTools(IServiceProvider services)
     private readonly SkillLibrary _library = SkillTools.Library(services);
 
     public sealed record StoreItemInfo(string Id, string Name, string Developer, string Kind, string License, long Size,
-        bool PlatformBuild, string? Installed, bool Update, string? Notes, string? Credit = null);
+        bool PlatformBuild, string? Installed, bool Update, string? Notes, string? Credit = null, string? Format = null);
 
     public sealed record StoreOutcome(string Id, string Outcome, string? Reason = null, string[]? PluginIds = null, string? VendorUrl = null);
 
@@ -46,7 +46,7 @@ public sealed class StoreTools(IServiceProvider services)
                 {
                     string? have = installed.GetValueOrDefault(p.Id);
                     return new StoreItemInfo(p.Id, p.Name, p.Developer, p.Kind, p.License, p.Asset?.Size ?? 0, p.Asset is not null,
-                        have, have is not null && have != p.Version, p.Notes);
+                        have, have is not null && have != p.Version, p.Notes, Format: p.Format);
                 })];
         }
         var packs = Packs();
@@ -115,7 +115,7 @@ public sealed class StoreTools(IServiceProvider services)
                 catch (OperationCanceledException) { outcomes[item.Id] = new(item.Id, "cancelled"); }
                 catch (Exception e) when (IsItemFailure(e)) { outcomes[item.Id] = new(item.Id, "failed", e.Message); }
             }
-            bool scanned = !plugins || done.Count == 0 || _rescan is not null && await _rescan.RescanStoreFolderAsync().ConfigureAwait(false);
+            bool scanned = !plugins || done.Count == 0 || _rescan is not null && await _rescan.RescanStoreFoldersAsync([.. done.Select(d => d.Plugin!.Format)]).ConfigureAwait(false);
             foreach (var (item, plugin) in done)
                 outcomes[item.Id] = new(item.Id, item.Action == "update" ? "updated" : "installed",
                     scanned ? null : "installed; the plug-in catalog was not rescanned — rescan plug-ins in Settings",
@@ -130,6 +130,7 @@ public sealed class StoreTools(IServiceProvider services)
         var wanted = CheckIds(ids);
         var outcomes = new Dictionary<string, StoreOutcome>();
         var items = new List<InstallItem>();
+        var formats = plugins ? Plugins().Installed.ToDictionary(i => i.Id, i => i.Format) : [];
         IReadOnlyDictionary<string, string> installed = plugins
             ? Plugins().Installed.ToDictionary(i => i.Id, i => i.Version)
             : Packs().Installed.ToDictionary(i => i.Id, i => i.Version);
@@ -144,7 +145,7 @@ public sealed class StoreTools(IServiceProvider services)
         if (items.Count > 0)
         {
             var approved = await AskAsync(items, ct).ConfigureAwait(false);
-            int removed = 0;
+            var removed = new HashSet<string>(StringComparer.Ordinal);   // the formats that lost a plug-in
             foreach (var item in items)
             {
                 if (ct.IsCancellationRequested) { outcomes[item.Id] = new(item.Id, "cancelled"); continue; }
@@ -153,11 +154,11 @@ public sealed class StoreTools(IServiceProvider services)
                 {
                     if (plugins) Plugins().Uninstall(item.Id); else Packs().Uninstall(item.Id);
                     outcomes[item.Id] = new(item.Id, "removed");
-                    removed++;
+                    if (plugins) removed.Add(formats[item.Id]);
                 }
                 catch (Exception e) when (IsItemFailure(e)) { outcomes[item.Id] = new(item.Id, "failed", e.Message); }
             }
-            if (plugins && removed > 0 && _rescan is not null) await _rescan.RescanStoreFolderAsync().ConfigureAwait(false);
+            if (removed.Count > 0 && _rescan is not null) await _rescan.RescanStoreFoldersAsync(removed).ConfigureAwait(false);
         }
         return [.. wanted.Select(id => outcomes[id])];
     }
@@ -182,13 +183,13 @@ public sealed class StoreTools(IServiceProvider services)
     internal static bool IsItemFailure(Exception e) =>
         e is StoreException or IOException or UnauthorizedAccessException or InvalidDataException;
 
-    // The catalog ids of the store plug-in's bundles (VST3 entries whose name it provides).
+    // The catalog ids of the store plug-in's bundles: entries of its format that it provides.
     private string[] CatalogIds(StorePlugin plugin)
     {
         if (_catalog is null) return [];
         var ids = new List<string>();
         for (int i = 0; i < _catalog.Count; i++)
-            if (_catalog.Entry(i) is { Format: "VST3" } e && plugin.Provides.Contains(e.Name, StringComparer.OrdinalIgnoreCase))
+            if (_catalog.Entry(i) is { } e && plugin.Supplies(e.Format, PluginStoreFormats.HasIds(e.Format) ? e.Id[(e.Id.IndexOf(':') + 1)..] : e.Name))
                 ids.Add(e.Id);
         return [.. ids.Distinct(StringComparer.Ordinal)];
     }

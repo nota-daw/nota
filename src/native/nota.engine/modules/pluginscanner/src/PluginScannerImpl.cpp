@@ -134,7 +134,8 @@ int32_t PluginScannerImpl::scanDirectory(const std::string& dir) {
     return scanEx(wp, dir.empty() ? nullptr : dir.c_str(), 0);
 }
 
-int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyDir, int32_t flags) {
+int32_t PluginScannerImpl::scanEx(
+    std::string_view workerPath, const char* onlyDir, int32_t flags, std::string_view onlyFormat) {
     if (workerPath.empty() || !catalog_) return -1;
 
     catalog_->loadOnce();
@@ -162,7 +163,8 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
     const std::string onlyDirStr = (onlyDir != nullptr) ? std::string(onlyDir) : std::string{};
     ScanLog log(catalog_->scanLogPath());
     log.line("scan start, worker " + std::string(workerPath) +
-             (onlyDirStr.empty() ? std::string{} : ", only " + onlyDirStr));
+             (onlyDirStr.empty() ? std::string{} : ", only " + onlyDirStr) +
+             (onlyFormat.empty() ? std::string{} : ", format " + std::string(onlyFormat)));
 
     if ((flags & kScanRetryFailedFlag) != 0) catalog_->clearFailed();
 
@@ -175,6 +177,7 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
         // Single-folder scan only inspects file-based formats; skip registry backends cleanly.
         if (!onlyDirStr.empty() && !backend->isFileBased()) continue;
         const std::string formatId = backend->descriptor().id;
+        if (!onlyFormat.empty() && formatId != onlyFormat) continue;
         const std::vector<std::string> formatPaths =
             backend->isFileBased() ? catalog_->scanPathsFor(formatId) : std::vector<std::string>{};
         const std::vector<std::string> discovered = backend->discoverCandidates(formatPaths, onlyDirStr);
@@ -211,7 +214,7 @@ int32_t PluginScannerImpl::scanEx(std::string_view workerPath, const char* onlyD
         std::string detail;
         const auto descs =
             (finalAttempt ? patient : worker).scanDescriptions(probe.formatId, probe.candidateId, &outcome, &detail);
-        if (probe.formatId == "CLAP") {
+        if (probe.formatId == "CLAP" || probe.formatId == "LV2") {
             if (outcome == Outcome::Ok) {
                 const auto stamp = probe.backend->candidateTimestampMs(probe.candidateId);
                 std::lock_guard<std::mutex> lock(clapUpdatesMutex);

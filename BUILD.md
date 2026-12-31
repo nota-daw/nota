@@ -1,7 +1,7 @@
 # Building Nota (dev)
 
 Everything for building Nota from source: per-platform prerequisites, the build scripts,
-manual step-by-step builds, and packaging the installers and AppImages. Just want to use
+manual step-by-step builds, and packaging the installers, AppImages and RPMs. Just want to use
 Nota? Grab a ready build from [Releases](https://github.com/nota-daw/nota/releases/latest).
 
 ## Requirements (macOS)
@@ -21,6 +21,9 @@ Nota? Grab a ready build from [Releases](https://github.com/nota-daw/nota/releas
 All native third-party code (JUCE included) is fetched by CPM into the build
 dir — nothing is vendored or submoduled, so a plain `git clone` is enough.
 See "CMake dependencies (CPM)" below for the cache story.
+
+The LV2 scanner and host build lilv and its libraries from pinned sources (`cmake/lv2.cmake`);
+nothing needs to be installed for them (on Linux, beyond the X11 headers).
 
 The CLAP scanner, host and `nota-clap-probe` test plug-in use the pinned MIT headers
 from free-audio/clap 1.2.11. Build the probe with `NOTA_BUILD_RENDER_PROBE=ON` (default).
@@ -351,7 +354,7 @@ a `.csproj` package or `src/web/remote/package-lock.json` changes, run
 `scripts/update-nix-deps.sh` (needs Nix) and commit the two files with the change; a stale
 pin fails `nix build` with a hash or restore error.
 
-## Packaging (installers and AppImages)
+## Packaging (installers, AppImages and RPMs)
 
 All scripts write to `dist/`.
 
@@ -374,6 +377,15 @@ pwsh scripts/package-win.ps1 arm64   # -> dist/Nota-Setup-<version>-arm64.exe
 ```bash
 scripts/package-linux.sh       # -> dist/Nota-<version>-<arch>.AppImage
 ```
+
+**Fedora, RHEL and openSUSE** — an RPM of the files the AppImage script left in
+`dist/Nota.AppDir`, so run that one first (needs `rpmbuild`: `dnf install rpm-build`, or
+`apt install rpm`):
+```bash
+scripts/package-rpm.sh         # -> dist/Nota-<version>-<arch>.rpm
+```
+The package and its command are `nota-daw`, because KDE's Nota editor uses `nota`. It
+installs to `/usr/lib64/nota-daw`.
 
 ### Building a Linux AppImage from macOS/Windows
 

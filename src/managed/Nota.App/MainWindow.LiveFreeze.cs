@@ -130,7 +130,7 @@ public partial class MainWindow
             frozenTrack.SetVolume(vol);
             frozenTrack.SetPan(pan);
             for (int b = 0; b < 4; b++) frozenTrack.SetSend(b, sends[b]);
-            frozenTrack.Clips.AddAudio(wav, 0);
+            Engine.Samples.AddTempAudio(frozenTrack, wav, 0);
             var mix = FreezeMix.Start(srcTrack, frozenTrack);
             if (srcIndex >= 0) Engine.Tracks.Move(frozenTrack, srcIndex + 1);   // sit directly below the source
 
@@ -138,7 +138,7 @@ public partial class MainWindow
             _vm.StatusText = Loc.T("main.live_freeze.track_live_frozen_press_edit");
         }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.live_freeze.live_freeze_failed", ex.Message); }
-        finally { try { File.Delete(wav); } catch { } }
+        finally { Engine.Samples.ReleaseOrRetainTempFile(0, wav); }
 
         Timeline.Refresh();
         if (Engine.Tracks.FindById(sourceId) is not null) ShowDevices(sourceId);   // keep Edit reachable
@@ -171,7 +171,7 @@ public partial class MainWindow
             if (Engine.Tracks.FindById(link.FrozenId) is { } frz && frz.TryGetSnapshot(out var fi))
             {
                 for (int c = fi.ClipCount - 1; c >= 0; c--) frz.Clips.Remove(c);
-                frz.Clips.AddAudio(wav, 0);
+                Engine.Samples.AddTempAudio(frz, wav, 0);
             }
 
             if (FreezeMix.HandOffToFrozen(Engine.Tracks, sourceId, link.FrozenId, link.Mix) is { } mix) link.Mix = mix;
@@ -180,7 +180,7 @@ public partial class MainWindow
             _vm.StatusText = "Re-frozen.";
         }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.live_freeze.re_freeze_failed", ex.Message); }
-        finally { try { File.Delete(wav); } catch { } }
+        finally { Engine.Samples.ReleaseOrRetainTempFile(0, wav); }
 
         Timeline.Refresh();
         UpdateLiveFreezeButtons(_freezeTrackId);

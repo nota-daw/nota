@@ -61,6 +61,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Midi);
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().History);
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Session);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Samples);
         services.AddSingleton(sp => new SampleProvenance(sp.GetRequiredService<Nota.Engine.Engine>().Tracks));
         services.AddSingleton(new EngineBuildInfo(Nota.Engine.Engine.Version));
         // Application ports → Infrastructure implementations.

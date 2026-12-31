@@ -141,8 +141,9 @@ public sealed partial class PreferencesWindow : NotaWindow
         public required TextBlock Badge;
     }
 
-    public PreferencesWindow(ISettingsService settings, MainWindowViewModel? main = null)
+    public PreferencesWindow(ISettingsService settings, MainWindowViewModel? main = null, IPluginStore? pluginStore = null)
     {
+        _store = pluginStore ?? App.Services.GetRequiredService<IPluginStore>();
         _settings = settings;
         _main = main;
         Title = Loc.T("common.settings");

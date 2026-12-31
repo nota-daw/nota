@@ -152,3 +152,5 @@ if(NOTA_BUILD_TESTS)
         URL_HASH "SHA256=d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d"
     )
 endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/lv2.cmake")

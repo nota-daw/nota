@@ -236,6 +236,9 @@ the document before anything else is asked of its instance. Edits belong to a cl
 audio plus the edits), which split parts share. In the app `PluginEditorSlot` hosts the editor's
 native window, which lies over everything Nota draws in the same window.
 
+LV2 follows the same split: scanner and host link a static lilv and share the header-only
+`modules/lv2shared` inspection code. The catalog key is `LV2:<plug-in URI>`.
+
 CLAP has independent scanner and host backends. The worker enumerates each factory and
 records one product per descriptor ID. The catalog key is `CLAP:<descriptor-id>` and the
 file path is only a location. The host resolves the same ID through the factory and shares
@@ -258,12 +261,13 @@ folders. A future format (LV2) adds one provider entry — the backfill / remove
 restore behavior stays format-agnostic.
 
 **Downloads** (Settings → Downloads, formerly Get Plug-ins; `IPluginStore` →
-`Infrastructure/PluginStore/`) installs open-source VST3 plugins listed in the
+`Infrastructure/PluginStore/`) installs open-source VST3, CLAP, LV2 and VST2 plugins listed in the
 [plugin registry](https://github.com/nota-daw/nota-plugins-registry). The registry is one
-static `index.json` on GitHub Pages, and the repo's README documents its manifest. A release asset downloads straight from the plugin's GitHub release and must
+static `index-2.json` on GitHub Pages (`index.json` there is the VST3-only list of Nota 0.64
+and older), and the repo's README documents its manifest. A release asset downloads straight from the plugin's GitHub release and must
 match the size and sha256 pinned in the index. `ArchiveUnpacker` then unpacks it:
 zip / tar / dmg / pkg-payload / deb, and no installer ever runs. The listed bundles are
-copied into `<data>/plugins/VST3/<id>/`, which is registered as a scan path. Set
+copied into `<data>/plugins/<format>/<id>/`; each format folder is registered as a scan path. Set
 `NOTA_PLUGIN_REGISTRY` to point Nota at another index (a URL or a local file). Set
 `NOTA_DATA_DIR` to relocate the data dir, including the native catalog and scan paths, for
 tests.

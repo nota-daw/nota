@@ -84,5 +84,5 @@ internal static class PersistenceTestExtensions
 
     public static Nota.Infrastructure.ClipAi ClipAi(this Nota.Engine.Engine engine, Nota.Application.IModelStore models,
         Nota.Application.Samples.SampleProvenance? samples = null) =>
-        new(engine.Tracks, engine.Audio, engine.History, samples ?? new(engine.Tracks), models);
+        new(engine.Tracks, engine.Audio, engine.Samples, engine.History, samples ?? new(engine.Tracks), models);
 }

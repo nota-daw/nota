@@ -54,8 +54,10 @@ public sealed partial class AudioIo
         if (total <= 0)
             return [];
         var buffer = new float[total];
-        NativeMethods.SampleRead(handle, sampleId, buffer, total);
-        return buffer;
+        long read = NativeMethods.SampleRead(handle, sampleId, buffer, total);
+        if (read <= 0)
+            return [];
+        return read < total ? buffer[..(int)read] : buffer;
     }
 
     private EngineResult StartOutput() => NativeMethods.Start(_engine.Handle);

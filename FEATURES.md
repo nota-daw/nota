@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.64.1** (plus changes in development on `main`). This document describes what is
+**0.65.1** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -30,16 +30,17 @@ Contents
 
 - **Multi-output audio interfaces**: every backend opens all of the device's outputs (up
   to 64), so Main and Cue can play on any two pairs.
-- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3 + VST2 + CLAP**
+- **macOS** (≥ 12.0, arm64 + x86_64): CoreAudio, CoreMIDI, **AU + VST3 + VST2 + CLAP + LV2**
   hosting. Distributed as a separate `.dmg` for Apple Silicon and for Intel (ad-hoc signed).
 - **Windows** (x64): WASAPI (shared + **exclusive mode** for minimum latency) or **ASIO**
-  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2 + CLAP** hosting. Distributed as an Inno Setup installer
+  (any installed driver; falls back to WASAPI if it can't start), WinMM MIDI, **VST3 + VST2 + CLAP + LV2** hosting. Distributed as an Inno Setup installer
   (`Nota-Setup-<version>-x64.exe`; arm64 is also built).
-- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2 + CLAP** hosting.
+- **Linux**: PulseAudio/ALSA (via miniaudio), ALSA MIDI (RtMidi), **VST3 + VST2 + CLAP + LV2** hosting.
   With **Automatic** or **EGL**, Nota prefers native Wayland and falls back to X11.
   **GLX**, **Vulkan**, **CPU** and safe graphics mode require X11 or XWayland.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
-  with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+). On **NixOS** (or any
+  with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+), and as an **RPM**
+  (`Nota-<version>-<arch>.rpm`, package `nota-daw`) for Fedora, RHEL and openSUSE. On **NixOS** (or any
   Linux with Nix) `nix run github:nota-daw/nota` builds and runs a Nix package from the
   flake (x86_64 / aarch64), and `nix develop` / `devenv shell` give a development shell with
   the build tools. Settings live in
@@ -491,7 +492,10 @@ own window — see
   - The instrument card selects too: **Replace…** swaps it for any built-in instrument, an
     empty Instrument Rack or Drum Rack, or an installed plug-in, clips and effects kept; a
     copied instrument pasted on another instrument track replaces that track's; deleting the
-    instrument deletes its track (asking first when it has clips).
+    instrument leaves an empty instrument track.
+  - **Empty instrument track**: **Drop an instrument here** in the chain opens the browser on
+    Instruments, or takes a dropped or double-clicked instrument. Settings → Editing →
+    **Default instrument on new track** starts new tracks with Nota Volt or empty.
   - **Move to track ▸** in a device's menu, or dragging its header onto a track in the
     Arrangement or a Session column, moves it there with its automation; ⌥ copies instead.
     The instrument replaces the other track's instrument and its own track goes.
@@ -1727,6 +1731,7 @@ audio effects after it keep running and keep their settings; saved with the proj
 
 ## Plugin hosting
 
+- **LV2** — instruments and effects on Windows, macOS and Linux, with native editors or the parameter view.
 - **AU** (macOS), **CLAP**, **VST3** and **VST2** (all platforms) — instruments and effects,
   processed in fixed 64-sample blocks whatever the buffer size (64 samples of latency that
   delay compensation absorbs).
@@ -1757,11 +1762,11 @@ audio effects after it keep running and keep their settings; saved with the proj
 - **Plug-in visibility** in Settings. Enable or disable installed variants by name,
   vendor, format and type. Rank formats and review duplicate deactivations before
   applying them. Saved projects retain access to every installed variant.
-- **Downloads** (Settings → Downloads, formerly Get Plug-ins) — open-source VST3 plugins
+- **Downloads** (Settings → Downloads, formerly Get Plug-ins) — open-source VST3, CLAP, LV2 and VST2 plugins
   from the [Nota plugin registry](https://github.com/nota-daw/nota-plugins-registry)
   (Surge XT, Dexed, Dragonfly Reverb, CHOW Tape Model, Stochas …), installed, updated and
   removed with a click (checksum-verified; archives only, installers never run). Instant
-  search and filters with counts, macOS / Windows / Linux icons per plugin (hover for the
+  search, filters by kind and by format with counts, macOS / Windows / Linux icons per plugin (hover for the
   supported processors), download sizes, and plugins this computer can't install listed
   last with the reason. A progress bar with **Cancel** stays at the bottom of Settings while
   an install runs. A project that needs a missing registry plugin offers to install it and

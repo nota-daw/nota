@@ -72,6 +72,10 @@ struct PluginFormatDescriptor {
     return {PluginFormatKind::Clap, "CLAP", "CLAP", false, true, true};
 }
 
+[[nodiscard]] inline PluginFormatDescriptor lv2FormatDescriptor() {
+    return {PluginFormatKind::Lv2, "LV2", "LV2", false, true, true};
+}
+
 [[nodiscard]] inline PluginFormatDescriptor vst2FormatDescriptor() {
     return {PluginFormatKind::Vst2, "VST2", "VST2", false, true, true};
 }

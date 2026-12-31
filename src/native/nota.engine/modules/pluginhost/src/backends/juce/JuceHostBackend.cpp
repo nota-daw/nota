@@ -507,9 +507,8 @@ class JuceHostBackend final : public IPluginHostBackend {
 
     bool preloadBinary(const dsp::PluginDescriptor& plugin, std::string& error) const override {
         if (desc_.id == "VST3") { return core::DynamicModule::preload(plugin.fileOrIdentifier, true, error); }
-#if defined(__APPLE__)
-        if (desc_.id == "AudioUnit") { return mac::preloadAudioUnitComponent(plugin.fileOrIdentifier, error); }
-#endif
+        // Opening an AU even briefly can initialize main-thread-only UI services.
+        // Leave its first instantiation to createInstance on the message thread.
         return true;
     }
 

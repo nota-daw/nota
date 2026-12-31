@@ -98,7 +98,7 @@ internal static class AssistantToolTests
             string path = Path.Combine(scratch, "source.wav");
             WavWriter.WriteSine(path, seconds: 0.5, freq: 330, sampleRate: 44100);
             using var engine = new Nota.Engine.Engine();
-            var ai = new ClipAi(engine.Tracks, engine.Audio, engine.History,
+            var ai = new ClipAi(engine.Tracks, engine.Audio, engine.Samples, engine.History,
                 new SampleProvenance(engine.Tracks), new ModelStore(scratch, [], null));
             var source = engine.Tracks.AddAudio();
             int clip = source.Clips.AddAudio(path, 0, 0, 0, 1);
@@ -126,6 +126,7 @@ internal static class AssistantToolTests
         services.AddSingleton(engine.Recorder);
         services.AddSingleton(engine.Session);
         services.AddSingleton(engine.Audio);
+        services.AddSingleton(engine.Samples);
         services.AddSingleton(engine.Midi);
         services.AddSingleton(engine.Diagnostics);
         services.AddSingleton(engine.Preview);

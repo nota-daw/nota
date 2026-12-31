@@ -15,7 +15,38 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#if defined(__APPLE__)
+#include "nota/pluginhost/PluginHostBackendRegistry.h"
+#include <AudioToolbox/AudioToolbox.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <atomic>
+#endif
+
 namespace {
+
+#if defined(__APPLE__)
+TEST_CASE("Audio Unit binary preload never calls the component factory") {
+    // A process-local AU that records attempts to instantiate it, even failed ones.
+    static std::atomic<bool> opened{false};
+    const AudioComponentDescription desc{kAudioUnitType_MusicDevice, 'NtPr', 'Nota', 0, 0};
+    const auto component = AudioComponentRegister(
+        &desc, CFSTR("Nota: Preload Probe"), 1, [](const AudioComponentDescription*) -> AudioComponentPlugInInterface* {
+            opened = true;
+            return nullptr;
+        });
+    REQUIRE(component != nullptr);
+    nota::pluginhost::registerBuiltinHostBackends();
+    const auto backend = nota::pluginhost::PluginHostBackendRegistry::instance().find("AudioUnit");
+    REQUIRE(backend != nullptr);
+    nota::dsp::PluginDescriptor plugin;
+    plugin.formatName = "AudioUnit";
+    plugin.fileOrIdentifier = "AudioUnit:Synths/aumu,NtPr,Nota";
+    plugin.isInstrument = true;
+    std::string error;
+    CHECK(backend->preloadBinary(plugin, error));
+    CHECK_FALSE(opened.load());
+}
+#endif
 
 TEST_CASE("Pluginhost: Host with null and fake catalog") {
     SECTION("Null catalog") {
