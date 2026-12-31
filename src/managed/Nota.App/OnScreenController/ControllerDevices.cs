@@ -19,7 +19,11 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
     // A renamed macro or an edited page changes nothing that Shape reads.
     private const long KeepMs = 1000;
 
-    private sealed record Walk(string Shape, long At, IReadOnlyList<WalkedDevice> Devices);
+    private sealed record Walk(string Shape, long At, IReadOnlyList<WalkedDevice> Devices, IReadOnlyList<(FocusedDevice Device, ulong Swapped)> Resolved)
+    {
+        // A knob turns the note values once its Sync is on (specs/163 FR-026). Asked after Shape: the devices are there.
+        public bool KnobsStand => Resolved.All(r => r.Device.Swapped() == r.Swapped);
+    }
 
     private readonly Dictionary<int, Walk> _walks = [];
     private long _project = mixer.ProjectGeneration;
@@ -42,8 +46,15 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
         if (trackId <= 0 || tracks.FindById(trackId) is not { } track) return [];
         string shape = Shape(track);
         long now = Environment.TickCount64;
-        if (_walks.TryGetValue(trackId, out var walk) && walk.Shape == shape && now - walk.At < KeepMs) return walk.Devices;
-        walk = new(shape, now, DeviceWalk.For(track, a => FocusedDevice.Build(tracks, a, pages()), new WalkSurface(tracks.ReturnCount, display.Pads)));
+        if (_walks.TryGetValue(trackId, out var walk) && walk.Shape == shape && now - walk.At < KeepMs && walk.KnobsStand) return walk.Devices;
+        var resolved = new List<(FocusedDevice, ulong)>();
+        FocusedDevice? Resolve(DeviceAddress a)
+        {
+            var device = FocusedDevice.Build(tracks, a, pages());
+            if (device is not null) resolved.Add((device, device.Swapped()));
+            return device;
+        }
+        walk = new(shape, now, DeviceWalk.For(track, Resolve, new WalkSurface(tracks.ReturnCount, display.Pads)), resolved);
         _walks[trackId] = walk;
         return walk.Devices;
     }

@@ -17,6 +17,8 @@ public sealed partial class RemoteHub
 {
     private const float VolumeMax = 1.5f;   // track / master fader travel (VFader.Max)
     private static readonly TimeSpan FaderHold = TimeSpan.FromMilliseconds(700);
+    // A pad's knob held still sends nothing, and its release can get lost: the pad is kept this long after a move.
+    private const long PadHoldMs = 5000;
 
     // Faders a phone is moving right now: another phone sees "Anna has it" on that fader.
     private readonly Dictionary<int, (int Conn, string Name, long Until)> _heldFaders = new();
@@ -64,7 +66,8 @@ public sealed partial class RemoteHub
                 // the phone learns of a new track still carries the old track's index.
                 bool opening = cmd.S != c.Screen;
                 // A phone that was sent no page yet has picked nothing: its track opens where it should.
-                bool sameTrack = cmd.Id == c.TrackId || (cmd.Id <= 0 && cmd.I > 0);
+                // An older client never names the track, and its first entry is a pick too.
+                bool sameTrack = cmd.Id == c.TrackId || (cmd.Id <= 0 && (cmd.I > 0 || !c.PagedMacros));
                 if (sameTrack && !(opening && c.FollowedMacro))
                 {
                     if (c.PagedMacros)
@@ -74,12 +77,14 @@ public sealed partial class RemoteHub
                     else
                     {
                         // An older client picks a page of the flat list (specs/114 keeps it).
-                        var flat = FlatMacros(MacroDevicesFor(host, c.TrackId));
+                        var flat = FlatMacros(MacroDevicesFor(host, c));
                         if (cmd.I >= 0 && cmd.I < flat.Count) { c.MacroDevice = flat[cmd.I].Device; c.MacroPage = flat[cmd.I].Page; }
                         else LandOnTrack(c);
                     }
                 }
                 if (cmd.S == "Macros") c.FollowedMacro = false;
+                // Away from Macros no release of its knob comes (specs/163).
+                if (cmd.S != "Macros") EndDrag(c);
                 c.Screen = cmd.S;
                 c.SentScreenState = null;
                 // Opening Macros catches up with a controller that went to another track meanwhile (specs/114).
@@ -228,7 +233,7 @@ public sealed partial class RemoteHub
 
     private const int MasterFaderId = -1;
 
-    private void EndDrag(RemoteClient c) { _displays.Pads.Release(c); c.DragKnob = -1; c.DragParam = null; c.DragDevice = ""; c.DragStale = false; c.DragBegun = false; }
+    private void EndDrag(RemoteClient c) { c.Pads?.Release(c); c.DragKnob = -1; c.DragParam = null; c.DragDevice = ""; c.DragStale = false; c.DragBegun = false; }
 
     /// <summary>Which device a parameter belongs to — the device itself, not its slot in the chain
     /// (specs/114), so a drag notices a device removed or moved under it.</summary>
@@ -345,7 +350,7 @@ public sealed partial class RemoteHub
     {
         if (FindTrack(p.TrackId) is not { } track) return;
         if (phase == 1 || !c.DragBegun) { ControlParams.Begin(track, p); c.DragBegun = true; }
-        if (ControlParams.OfPad(p)) _displays.Pads.Hold(p.TrackId, c);   // the page keeps this pad (specs/163)
+        if (ControlParams.OfPad(p)) PadsOf(c).Hold(p.TrackId, c, PadHoldMs);   // the page keeps this pad (specs/163)
         if (ControlParams.UndoTarget(p) is { } target)
             MixTouch(c, target, phase, () => ControlParams.Set(_engine.Automation, track, p, norm));
         else ControlParams.Set(_engine.Automation, track, p, norm);
@@ -365,7 +370,6 @@ public sealed partial class RemoteHub
     private void ExpireHeldFaders()
     {
         ExpireMixUndo();
-        _displays.Pads.Release(holder => holder is RemoteClient c && !_clients.ContainsKey(c.ConnectionId));
         if (_heldFaders.Count == 0) return;
         long now = DateTime.UtcNow.Ticks;
         foreach (var k in _heldFaders.Where(kv => kv.Value.Until < now || !_clients.ContainsKey(kv.Value.Conn)).Select(kv => kv.Key).ToList())

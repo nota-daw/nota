@@ -31,6 +31,15 @@ public sealed class FocusedDevice
 
     public int PageCount => Pages.Count;
 
+    /// <summary>Which knobs turn their other parameter now, a bit each: another number means the knobs changed.</summary>
+    public ulong Swapped()
+    {
+        ulong bits = 0;
+        int i = 0;
+        foreach (var other in _instead.Values) if (other.When()) bits |= 1UL << (i++ & 63); else i++;
+        return bits;
+    }
+
     /// <summary>Knob <paramref name="knob"/> (0..7) on <paramref name="page"/>: its target, or null.</summary>
     public ControllerTarget? Target(int page, int knob)
         => page >= 0 && page < _knobs.Count && knob >= 0 && knob < DevicePage.Knobs ? InEffect(page, knob).Target : null;

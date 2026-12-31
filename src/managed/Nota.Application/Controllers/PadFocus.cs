@@ -13,6 +13,10 @@ public readonly record struct PadReading(long Id, float Position, float Level);
 /// has its own. UI thread only.</summary>
 public sealed class PadFocus(Func<long> clock)
 {
+    private static int s_made;
+    /// <summary>Tells this surface's Pad page from another's.</summary>
+    internal int Id { get; } = Interlocked.Increment(ref s_made);
+
     public const long HoldMs = 2000;
     /// <summary>How much of a hit <see cref="Hit"/> keeps.</summary>
     public const long HitMs = 2000;
@@ -28,7 +32,7 @@ public sealed class PadFocus(Func<long> clock)
     }
 
     private readonly Dictionary<int, Rack> _racks = [];
-    private readonly Dictionary<object, int> _holders = [];
+    private readonly Dictionary<object, (int TrackId, long Until)> _holders = [];
 
     /// <summary>The chain of the pad to show, −1 for a rack without pads. Reads the rack's pads.</summary>
     public int Shown(Track track)
@@ -51,7 +55,7 @@ public sealed class PadFocus(Func<long> clock)
             var before = rack.Pads.FirstOrDefault(p => p.Id == pad.Id, new(pad.Id, -1, 0));
             if (Struck(before, pad) && (struck < 0 || pad.Level > pads[struck].Level)) struck = IndexOf(pads, pad.Id);
         }
-        bool held = now < rack.HeldUntil || _holders.ContainsValue(trackId);
+        bool held = now < rack.HeldUntil || _holders.Values.Any(h => h.TrackId == trackId && now < h.Until);
         int shown = IndexOf(pads, rack.Shown);
         if (struck >= 0 && (!held || shown < 0 || pads[struck].Id == rack.Shown)) { shown = struck; Start(rack, pads[struck].Id, now); }
         else if (shown < 0 && pads.Count > 0) { shown = 0; Start(rack, pads[0].Id, now - HitMs); }
@@ -63,18 +67,13 @@ public sealed class PadFocus(Func<long> clock)
     /// <summary>The shown pad's level since it was last struck, oldest first.</summary>
     public IReadOnlyList<(long Ms, float Level)> Hit(int trackId) => _racks.TryGetValue(trackId, out var r) ? r.Hit : [];
 
-    /// <summary>A knob of the track's pad is held by <paramref name="holder"/> until <see cref="Release"/>.</summary>
-    public void Hold(int trackId, object holder) => _holders[holder] = trackId;
+    /// <summary>A knob of the track's pad is held by <paramref name="holder"/> until <see cref="Release"/>, or
+    /// for <paramref name="ms"/> after the last call when the release may never come (a phone).</summary>
+    public void Hold(int trackId, object holder, long? ms = null) => _holders[holder] = (trackId, ms is { } m ? clock() + m : long.MaxValue);
 
     public void Release(object holder)
     {
-        if (_holders.Remove(holder, out int trackId)) Touch(trackId);
-    }
-
-    /// <summary>Let go for every holder that is gone (a phone that lost its link mid-touch).</summary>
-    public void Release(Predicate<object> gone)
-    {
-        foreach (var holder in _holders.Keys.Where(h => gone(h)).ToList()) Release(holder);
+        if (_holders.Remove(holder, out var held)) Touch(held.TrackId);
     }
 
     /// <summary>A knob of the track's pad was turned.</summary>

@@ -54,8 +54,10 @@ public sealed class DisplaySession
     private readonly Dictionary<string, DisplayPage> _pages = new();
     private readonly LedFrame _frame = new();
 
-    /// <summary>Which Drum Rack pad each rack's Pad page shows (specs/163).</summary>
+    /// <summary>Which Drum Rack pad each rack's Pad page shows, for a session with one surface (specs/163).</summary>
     public PadFocus Pads { get; }
+    /// <summary>The same for one more surface: a phone beside others.</summary>
+    public PadFocus NewPads() => new(_clock);
     private int _tick;
 
     /// <param name="engine">The engine the pages read.</param>
@@ -75,13 +77,14 @@ public sealed class DisplaySession
     /// <summary>A new UI tick: each page may render once more.</summary>
     public void NextTick() => _tick++;
 
-    /// <summary>What tells two pages apart: the device, what it is, and the page.</summary>
-    public static string Key(WalkedDevice dev, int page) => $"{dev.Address}|{dev.TypeKey}|{page}";
+    /// <summary>What tells two pages apart: the device, what it is, the page, and whose shown pad it has.</summary>
+    public static string Key(WalkedDevice dev, int page)
+        => $"{dev.Address}|{dev.TypeKey}|{page}" + (page < dev.ExtraPages && dev.Pads is { } pads ? $"|{pads.Id}" : "");
 
     /// <summary>A surface moved knob <paramref name="knob"/> of a page: show it at once.</summary>
     public void Turned(WalkedDevice dev, int page, int knob)
     {
-        if (dev.Pages[page].Knobs[knob] is { } p && ControlParams.OfPad(p)) Pads.Touch(p.TrackId);
+        if (dev.Pages[page].Knobs[knob] is { } p && ControlParams.OfPad(p)) dev.Pads?.Touch(p.TrackId);
         if (!_pages.TryGetValue(Key(dev, page), out var shown)) return;
         shown.TurnKnob = knob;
         shown.TurnUntil = _clock() + OverlayMs;
@@ -150,7 +153,7 @@ public sealed class DisplaySession
         {
             Values = Array.ConvertAll(shown.Knob, v => double.IsNaN(v) ? (double?)null : v),
             Pad = pad,
-            PadHit = Pads.Hit(track.Id),
+            PadHit = dev.Pads?.Hit(track.Id) ?? [],
         };
         DisplayRenderer.Render(ctx, _frame, overlay);
         shown.Show(_frame.Rle4());

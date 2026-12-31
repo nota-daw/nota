@@ -186,18 +186,18 @@ public sealed class DisplayState
     private readonly List<double> _history = new();
     private bool _pushed;
 
-    /// <summary>Pairs in <see cref="Wave"/>.</summary>
-    public const int WavePoints = 1024;
-    private long _waveId;
-    private float[]? _wave;
+    // The waves of the samples shown lately: hits that alternate between pads read each one once.
+    private const int WavePoints = 1024, WavesKept = 32;
+    private readonly Dictionary<long, float[]> _waves = [];
 
     internal float[]? Wave(AudioIo audio, long sampleId)
     {
         if (sampleId == 0) return null;
-        if (_waveId == sampleId) return _wave;
-        _waveId = sampleId;
-        var samples = audio.TryGetSampleInfo(sampleId, out var info) ? audio.ReadSample(sampleId) : [];
-        return _wave = samples.Length > 0 ? SamplerModel.Peaks(samples, info.Channels, WavePoints) : null;
+        if (_waves.TryGetValue(sampleId, out var wave)) return wave;
+        wave = new float[WavePoints * 2];
+        if (audio.ReadSamplePeaks(sampleId, wave) == 0) return null;
+        if (_waves.Count >= WavesKept) _waves.Clear();
+        return _waves[sampleId] = wave;
     }
 
     internal PendulumModel.Snapshot? Pendulum;

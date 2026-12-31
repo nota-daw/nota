@@ -64,6 +64,18 @@ public sealed class PadFocusTests
     }
 
     [Fact]
+    public void AHoldWhoseReleaseIsLostEnds()
+    {
+        Take(Plays(5, 0), Silent(6));
+        _focus.Hold(Track, new object(), 5000);
+        _now += 4000;
+        Assert.Equal(0, Take(Silent(5), Plays(6, 0)));
+        _now += 1000;
+        Take(Silent(5), Silent(6));
+        Assert.Equal(1, Take(Silent(5), Plays(6, 0)));
+    }
+
+    [Fact]
     public void APadThatMovesIsStillTheOneShown()
     {
         Take(Silent(5), Plays(6, 0));

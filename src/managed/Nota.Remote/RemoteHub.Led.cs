@@ -69,7 +69,7 @@ public sealed partial class RemoteHub
     public LedFrame? RenderDisplay(int trackId, int di, int pg)
     {
         if (Host is not { } host) return null;
-        var devs = MacroDevicesFor(host, trackId);
+        var devs = MacroDevicesFor(host, trackId, _displays.Pads);
         if (di < 0 || di >= devs.Count || pg < 0 || pg >= devs[di].Pages.Count) return null;
         _tick++;
         _displays.NextTick();

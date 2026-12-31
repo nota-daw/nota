@@ -60,6 +60,8 @@ public sealed class RemoteClient
     /// <summary>The phone walks devices and pages itself (`mac.pg` / `pgs`, `nav`); an older client
     /// gets the flat list of "Device · 1/3" entries it picks with `sub` (specs/114).</summary>
     public bool PagedMacros;
+    /// <summary>Which Drum Rack pad this phone shows: a knob held on another one doesn't stop it (specs/163).</summary>
+    internal PadFocus? Pads;
     /// <summary>The last LED frame sent (RLE4 bytes) and what it showed; null off Macros (specs/114).</summary>
     internal byte[]? SentLed;
     internal string? SentLedKey;

@@ -47,7 +47,7 @@ Give every track a Track entry and every Drum Rack a Pad page in the surfaces' d
 
 ### Shown pad (`Controllers/PadFocus.cs`)
 
-Watches the rack's pads and remembers the one that sounded last. A knob gesture, and the two seconds after it, hold it still. The host owns one per surface.
+Watches the rack's pads and remembers the one that sounded last. A knob gesture, and the two seconds after it, hold it still. The host owns one per surface: every phone has its own, so a pad held on one phone does not stop another. A phone's hold ends five seconds after its last move, because its release can get lost.
 
 ### Values (`Controllers/InstrumentUnits.cs`)
 

@@ -21,6 +21,8 @@ public sealed record WalkedDevice(string Name, DeviceAddress Address, string Typ
     /// <summary>How many of the first pages only the surfaces have (a Drum Rack's Pad page, specs/163).
     /// A page number shared with a hardware controller starts after them.</summary>
     public int ExtraPages { get; init; }
+    /// <summary>What chose the pad of the Pad page; null for a device without one.</summary>
+    internal PadFocus? Pads { get; init; }
 }
 
 /// <summary>What a surface walks beyond the devices themselves (specs/163): the track with its sends,
@@ -47,11 +49,18 @@ public static class DeviceWalk
             Add(list, track, new DeviceAddress(trackId, FocusSection.Midi, m), resolve);
         if (devices.InstrumentKind != -2) Add(list, track, DeviceAddress.Instrument(trackId), resolve);
         if (surface is not null && devices.InstrumentKind == DrumRackKind && list.Count > 0 && list[^1] is { Address.Section: FocusSection.Instrument } rack)
-            list[^1] = rack with { Pages = [PadKnobs(track, surface.Pads.Shown(track)), .. rack.Pages], ExtraPages = 1 };
+            list[^1] = WithPad(rack, track, surface.Pads);
         for (int d = 0, count = devices.AudioEffectCount; d < count; d++)
             Add(list, track, new DeviceAddress(trackId, FocusSection.Audio, d), resolve);
         return list;
     }
+
+    private static WalkedDevice WithPad(WalkedDevice rack, Track track, PadFocus pads)
+        => rack with { Pages = [PadKnobs(track, pads.Shown(track)), .. rack.Pages.Skip(rack.ExtraPages)], ExtraPages = 1, Pads = pads };
+
+    /// <summary>A walk made for one surface as another one sees it: with its own shown pad (specs/163).</summary>
+    public static List<WalkedDevice> For(PadFocus pads, Track track, List<WalkedDevice> walk)
+        => walk.Exists(d => d.Pads is not null && d.Pads != pads) ? walk.ConvertAll(d => d.Pads is null ? d : WithPad(d, track, pads)) : walk;
 
     /// <summary>The device a track opens on: its instrument, else the track itself, else the first one; −1 when there is none.</summary>
     public static int Landing(IReadOnlyList<DeviceAddress> devices)

@@ -78,6 +78,25 @@ internal static class DisplayTests
             ControlParams.Set(engine.Automation, rack, knob, 0.3);
             yield return (Math.Abs(ControlParams.Get(rack, knob) - 0.3) < 0.02 && Math.Abs(was - 0.3) > 0.1 && Differs(idle, Draw(pads[1], 0)),
                 "pad screen: turning the pad's Volume changes it and its wave");
+
+            // Two phones on one rack: a pad held on the first is not held on the second.
+            PadFocus one = session.NewPads(), two = session.NewPads();
+            int Pad(PadFocus p) => DeviceWalk.For(p, rack, pads)[1].Pages[0].Knobs[0]!.DeviceIndex;
+            void Read(float first, float second)
+            {
+                now += 33;
+                PadReading[] at = [new(rack.Devices.EffectRackAt(-1).GetChainId(0), first, 0.5f), new(rack.Devices.EffectRackAt(-1).GetChainId(1), second, 0.5f)];
+                one.Update(rack.Id, at);
+                two.Update(rack.Id, at);
+            }
+            Read(0, -1);
+            one.Hold(rack.Id, one, 5000);
+            Read(-1, 0);
+            yield return (Pad(one) == 0 && Pad(two) == 1, $"pad screen: a pad held on one phone leaves the other following the hits ({Pad(one)}, {Pad(two)})");
+            var mine = DeviceWalk.For(one, rack, pads)[1];
+            var other = DeviceWalk.For(two, rack, pads)[1];
+            yield return (mine.Pages.Count == pads[1].Pages.Count && DisplaySession.Key(mine, 0) != DisplaySession.Key(other, 0) && DisplaySession.Key(mine, 1) == DisplaySession.Key(other, 1),
+                "pad screen: each phone has its own Pad picture and shares the rack's other pages");
         }
         finally { File.Delete(wav); }
     }
@@ -92,7 +111,9 @@ internal static class DisplayTests
         int sync = Enumerable.Range(0, track.Devices.GetAudioEffectParameterCount(at)).First(i => track.Devices.GetAudioEffectParameterName(at, i) == "Sync");
         track.Devices.SetAudioEffectParameter(at, sync, 1);
         string synced = device.Knobs(0)[0].Name;
+        ulong on = device.Swapped();
         track.Devices.SetAudioEffectParameter(at, sync, 0);
+        yield return (on != 0 && device.Swapped() == 0, "device pages: a kept walk can tell that Sync changed its knobs");
         yield return (synced == "Div L" && device.Knobs(0)[0].Name == "Time L", "device pages: the Delay's first knob is the note value while Sync is on, the time while it is off");
     }
 

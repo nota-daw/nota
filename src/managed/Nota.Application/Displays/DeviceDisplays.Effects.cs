@@ -585,7 +585,7 @@ public static partial class DeviceDisplays
         {
             double hz = 440 * Math.Pow(2, (midi - 69) / 12.0);
             if ((mask >> midi % 12 & 1) == 0 || hz < lo || hz > hi) continue;
-            double x = Widgets.XOfHz(hz * Math.Pow(2, shift * 4 / 1200), 0, GraphEnd);
+            double x = Widgets.XOfHz(hz * Math.Pow(2, shift / 1200), 0, GraphEnd);
             f.VLine(x, B - h, B, Lit(c, "Amount", "Resonance", "Decay", "Pre", "Post"));
             if (wide >= 0.5) { f.VLine(x - 1, B - h * 0.5, B, Widgets.Dim); f.VLine(x + 1, B - h * 0.5, B, Widgets.Dim); }
         }

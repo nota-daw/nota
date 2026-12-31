@@ -489,4 +489,8 @@ int64_t nota_sample_read(const NotaEngine* e, int64_t sample_id, float* out, int
     return e ? nota::c_abi::ceng(e).tracks().sampleRead(sample_id, out, cap) : 0;
 }
 
+int32_t nota_sample_peaks(const NotaEngine* e, int64_t sample_id, float* out_min_max, int32_t max_points) {
+    return e ? nota::c_abi::ceng(e).tracks().samplePeaks(sample_id, out_min_max, max_points) : 0;
+}
+
 } // extern "C"

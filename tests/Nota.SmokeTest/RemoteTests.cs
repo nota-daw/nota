@@ -284,6 +284,73 @@ internal static class RemoteTests
         catch { return 0; }
     }
 
+    /// <summary>A phone from before device pages: its flat list has no entry for the track itself, so its
+    /// knobs must never be the track's under a device's name (specs/163).</summary>
+    private static IEnumerable<(bool, string)> OlderPhone(Nota.Engine.Engine e, RemoteHub hub, RemotePairing pairing, int port)
+    {
+        var track = e.Tracks.AddAudio();
+        int delay = track.Devices.AddAudioEffectIndex(DevicePageCatalog.Known.First(k => k.TypeKey == "builtin:fx:delay").Kind);
+        track.Devices.AddAudioEffectIndex(DevicePageCatalog.Known.First(k => k.TypeKey == "builtin:fx:chorus").Kind);
+        string name = track.Devices.GetAudioEffectName(delay);
+        var before = hub.Devices.Select(d => d.DeviceId).ToHashSet();
+        using var ws = new ClientWebSocket();
+        ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws"), CancellationToken.None).GetAwaiter().GetResult();
+        void Send(object m) => ws.SendAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(m)), WebSocketMessageType.Text, true, CancellationToken.None).GetAwaiter().GetResult();
+        var macros = new System.Collections.Concurrent.ConcurrentQueue<JsonElement>();
+        var reader = Task.Run(async () =>
+        {
+            var buf = new byte[1 << 18];
+            try
+            {
+                while (ws.State == WebSocketState.Open)
+                {
+                    int len = 0;
+                    WebSocketReceiveResult r;
+                    do { r = await ws.ReceiveAsync(new ArraySegment<byte>(buf, len, buf.Length - len), CancellationToken.None); len += r.Count; } while (!r.EndOfMessage);
+                    if (r.MessageType == WebSocketMessageType.Close) break;
+                    var m = JsonDocument.Parse(buf.AsMemory(0, len)).RootElement.Clone();
+                    if (m.GetProperty("t").GetString() == "mac") macros.Enqueue(m);
+                }
+            }
+            catch (Exception) { /* closed below */ }
+        });
+        JsonElement? Macros(Func<JsonElement, bool> where)
+        {
+            var until = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < until)
+            {
+                hub.Tick();
+                while (macros.TryDequeue(out var m)) if (where(m)) return m;
+                Thread.Sleep(20);
+            }
+            return null;
+        }
+        static string Entry(JsonElement m) => m.GetProperty("devs")[m.GetProperty("di").GetInt32()].GetString()!;
+        static string Knob(JsonElement m) => m.GetProperty("k")[0].GetProperty("n").GetString()!;
+
+        Send(new { t = "pair", code = pairing.Code, name = "Old phone", screen = "Mixer" });
+        for (int i = 0; i < 100 && hub.Devices.Count == before.Count; i++) { hub.Tick(); Thread.Sleep(20); }
+        for (int i = 0; i < 12; i++) hub.Tick();   // the track list is re-read every few ticks
+        Send(new { t = "sub", s = "Macros", i = 0 });
+        Send(new { t = "track", id = track.Id });
+        var first = Macros(m => m.GetProperty("id").GetInt32() == track.Id);
+        yield return (first is { } f && Entry(f).StartsWith(name, StringComparison.Ordinal) && Knob(f) != "Volume",
+            $"an older phone opens an audio track on its first effect, with that effect's knobs ({(first is { } g ? Entry(g) + ": " + Knob(g) : "nothing")})");
+        int last = first is { } l ? l.GetProperty("devs").GetArrayLength() - 1 : 0;
+        Send(new { t = "sub", s = "Macros", i = last });
+        var end = Macros(m => m.GetProperty("di").GetInt32() == last);
+        Send(new { t = "sub", s = "Macros", i = 0 });
+        var back = Macros(m => m.GetProperty("di").GetInt32() == 0);
+        yield return (last > 0 && end is not null && back is { } b && Entry(b).StartsWith(name, StringComparison.Ordinal) && Knob(b) != "Volume",
+            "an older phone picks the last entry of its list and the first again");
+
+        foreach (var id in hub.Devices.Select(d => d.DeviceId).Where(id => !before.Contains(id)).ToList()) hub.Forget(id);
+        try { ws.Abort(); } catch { }
+        reader.Wait(2000);
+        e.Tracks.Remove(track);
+        hub.Tick();
+    }
+
     /// <summary>Every built-in device page as a phone gets it: the frame draws, and a knob that
     /// moves puts its own name and value in the header. Needs a connected phone, which is what
     /// makes the hub list the tracks.</summary>
@@ -981,6 +1048,7 @@ internal static class RemoteTests
         yield return (queued && inst == replacement.Id && replacement.TryGetSnapshot(out var fresh) && !fresh.IsMuted,
             "a queued mixer edit for a closed project cannot mute a track with a reused ID");
 
+        foreach (var r in OlderPhone(e, hub, pairing, port)) yield return r;
         foreach (var r in EveryPageFrame(e, hub, host)) yield return r;
 
         // Forgetting in Nota drops the phone and its token.
