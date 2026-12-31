@@ -161,7 +161,7 @@ public static partial class DeviceDisplays
     }, c =>
     {
         var type = t.Type is null ? Widgets.FilterType.LowPass : Widgets.FilterTypeFromName(c.P.Txt(t.Type));
-        return type == Widgets.FilterType.Off ? "FLT OFF" : FilterName(type) + SlopeOf(c, t.Slope, t.DefaultSlope).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + HzShort(c.P.Hz(t.Freq));
+        return type == Widgets.FilterType.Off ? "OFF" : FilterName(type) + SlopeOf(c, t.Slope, t.DefaultSlope).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + HzShort(c.P.Hz(t.Freq));
     });
 
     private static Func<DisplayContext, string> HzOf(string name) => c => HzShort(c.P.Hz(name));
