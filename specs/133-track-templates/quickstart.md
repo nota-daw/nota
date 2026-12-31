@@ -89,3 +89,23 @@ Headless keyboard input opened Guitars/Electric/Rhythm in all four themes. Unit 
 Three Linux Release benchmark runs compared d389ca80 with 8b95b59a on a Ryzen AI 7 350 under WSL2. Nota was open in the background. Idle CPU was zero in both builds. Median playback CPU for eight audio tracks was 10.7% and 10.2% of one core respectively. Median offline milliseconds per second of audio went from 24.6 to 23.9 for audio, 13.5 to 13.3 for synths, 33.5 to 33.3 for sidechains and 14.3 to 14.2 for racks. These small differences do not establish a speedup.
 
 The standard build does not clear the separate strict preset failures described above. Between 18b57523 and d389ca80 only VERSION changed under src/native/nota.engine. Strict compilation and ASan runtime verification remain open.
+
+## Headless Windows follow-up on 2026-12-19
+
+The focused engine suite passed all 78 checks, including all four media settings, missing-file cancellation and continuation, preserved available media, grouped routing, independent copies, rollback, undo/redo and reopening saved projects. The managed unit suite passed all 187 tests. These suites exercise shared behaviour independently of appearance.
+
+A local Avalonia Headless harness passed 122 checks using disposable data. Studio Dark, Studio Light, Ember Graphite and Ember Paper each passed the following checks.
+
+- Reopen the library with a fresh engine and navigate to Electric/Rhythm by keyboard.
+- Insert both Electric/Rhythm and Acoustic/Rhythm via the main window drop handler and the header, empty-space and group menu commands. Check identity, placement and selection for all eight insertions per theme.
+- Replace one Rhythm entry and reopen the store. Insert both entries and verify that only the intended one changed.
+- Reject blank names, save at the root with non-default options and verify both checkbox defaults on reopening the dialog.
+- Exercise template and folder menu events, root reveal and long missing-file prompt layout.
+
+The supplementary harness ran locally outside the committed suite. It supplied the template store directly to the controller and invoked the drop handler without an OS drag gesture. Reopening a store does not simulate a full application restart. The contributor separately confirmed restart, Browser dragging, both menus, Explorer and deletion. These results supplement the manual record and do not certify every interactive scenario in every theme.
+
+## Rebase on 2026-12-31
+
+On develop ee2fe7bc the Windows Release engine built and all 867 unit tests, 78 focused template checks, 62 engine boundary checks and 105 headless arrangement checks passed. The build reused existing Nota Remote web assets. The full architecture inventory check reported the same 13 errors on the branch and an isolated checkout of ee2fe7bc.
+
+The scoped architecture check against origin/develop passed with 39 keys and no excesses. The BrowserViewModel limit now reflects its 940 measured lines. BuildSlimRow retains its limit of 27 after the MiniFader and MeterBar namespace moves in c284e5cd and 2162f95e.
