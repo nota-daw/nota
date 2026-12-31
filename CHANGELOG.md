@@ -205,6 +205,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Fixed
 
 - **Installing a plug-in from Downloads no longer probes the libraries inside it as VST2 plug-ins** (#1588).
+- **An ARA2 plug-in keeps its edits and settings in a rack** (#668). Grouping it into a rack, or moving it to
+  the master track, could lose them. They now stay with it, also in a saved project.
+- **LV2 plug-ins start with the control values of their bundle's default state** (#74), not only with the rest of it.
 - **The platform icons in Downloads are the same size.** The macOS and Linux marks were drawn a third
   smaller than the Windows one and sat off-centre.
 - **Audio Units on macOS** (#1586). Adding instruments such as Massive and Reaktor 6 could crash Nota during initialization.

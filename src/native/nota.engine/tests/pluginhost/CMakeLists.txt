@@ -98,7 +98,9 @@ nota_apply_common_target_settings(nota-lv2-probe)
 target_link_libraries(nota-lv2-probe PRIVATE nota_lv2_headers ${NOTA_LV2_TEST_LIBS})
 set_target_properties(nota-lv2-probe PROPERTIES
     PREFIX "" OUTPUT_NAME probe
-    LIBRARY_OUTPUT_DIRECTORY "${NOTA_LV2_PROBE_DIR}/nota-probe.lv2")
+    LIBRARY_OUTPUT_DIRECTORY "${NOTA_LV2_PROBE_DIR}/nota-probe.lv2"
+    # A changed description is copied with the next link.
+    LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/lv2-fixture/manifest.ttl;${CMAKE_CURRENT_SOURCE_DIR}/fixtures/lv2/probe.ttl")
 add_custom_command(TARGET nota-lv2-probe POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${CMAKE_CURRENT_BINARY_DIR}/lv2-fixture/manifest.ttl" "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/lv2/probe.ttl"
     "$<TARGET_FILE_DIR:nota-lv2-probe>")

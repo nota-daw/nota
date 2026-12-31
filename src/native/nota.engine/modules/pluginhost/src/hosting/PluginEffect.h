@@ -111,7 +111,7 @@ class PluginEffect final : public dsp::Device, private IHostedPluginListener {
   private:
     bool attach(std::unique_ptr<IHostedPluginInstance> p);
     void dropInstance();
-    void restoreState(const uint8_t* data, int32_t size);
+    bool restoreState(const uint8_t* data, int32_t size); // false when the plug-in refused its own state
     bool araPlaysClips() const noexcept { return ara_ && ara_->playsClips(); }
     void onParameterChanged(int32_t index, float normalizedValue) override;
     void onGestureBegin(int32_t index) override;

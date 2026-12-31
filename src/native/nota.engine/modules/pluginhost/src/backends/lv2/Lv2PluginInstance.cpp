@@ -260,9 +260,12 @@ bool Lv2PluginInstance::instantiate(std::string& error) {
     if (lilv_world_ask(world_.get(), lilv_plugin_get_uri(plugin_), defaultState.get(), nullptr)) {
         if (LilvState* state = lilv_state_new_from_world(world_.get(), &u.mapFeature, lilv_plugin_get_uri(plugin_))) {
             lilv_state_restore(state, instance_, nullptr, nullptr, 0, featureList_.data());
+            if (!startedFromBundle_) restorePorts(state, /*bundled=*/true);
             lilv_state_free(state);
         }
     }
+    startedFromBundle_ = true;
+    applySampleRate(); // the connected ports follow the parameters
     lilv_instance_activate(instance_);
     active_ = true;
     return true;
@@ -460,6 +463,29 @@ std::vector<uint8_t> Lv2PluginInstance::getState() const {
     return out;
 }
 
+void Lv2PluginInstance::restorePorts(const LilvState* state, bool bundled) {
+    struct Target {
+        Lv2PluginInstance* self;
+        bool bundled;
+    } target{this, bundled};
+    const auto setPort = [](const char* symbol, void* user, const void* value, uint32_t bytes, uint32_t type) {
+        auto& [self, fromBundle] = *static_cast<Target*>(user);
+        const auto index = self->paramIndexOfId(symbol);
+        if (index < 0 || !value) return;
+        float plain = 0.0f;
+        if (type == self->urid_.atomFloat && bytes == sizeof(float)) plain = *static_cast<const float*>(value);
+        else if (type == self->urid_.atomInt && bytes == sizeof(int32_t))
+            plain = static_cast<float>(*static_cast<const int32_t*>(value));
+        else
+            return;
+        auto& p = *self->params_[size_t(index)];
+        // lilv gives a port without a value its lv2:default, which for a sample-rate port is a fraction.
+        if (fromBundle && p.settle(plain) == p.initial) return;
+        if (std::isfinite(plain)) p.value.store(p.fromPlain(plain));
+    };
+    lilv_state_emit_port_values(state, setPort, &target);
+}
+
 bool Lv2PluginInstance::restoreState(const uint8_t* data, int32_t size) {
     if (!instance_ || !data || size <= 0) return false;
     const std::string text(reinterpret_cast<const char*>(data), static_cast<size_t>(size));
@@ -468,26 +494,10 @@ bool Lv2PluginInstance::restoreState(const uint8_t* data, int32_t size) {
     const LilvNode* owner = lilv_state_get_plugin_uri(state);
     const bool ours = owner && lilv_node_equals(owner, lilv_plugin_get_uri(plugin_));
     if (ours) {
-        struct Target {
-            Lv2PluginInstance* self;
-            LV2_URID asFloat, asInt;
-        } target{this, urid_.atomFloat, urid_.atomInt};
-        const auto setPort = [](const char* symbol, void* user, const void* value, uint32_t bytes, uint32_t type) {
-            auto& t = *static_cast<Target*>(user);
-            const auto index = t.self->paramIndexOfId(symbol);
-            if (index < 0 || !value) return;
-            float plain = 0.0f;
-            if (type == t.asFloat && bytes == sizeof(float)) plain = *static_cast<const float*>(value);
-            else if (type == t.asInt && bytes == sizeof(int32_t))
-                plain = static_cast<float>(*static_cast<const int32_t*>(value));
-            else
-                return;
-            auto& p = *t.self->params_[size_t(index)];
-            if (std::isfinite(plain)) p.value.store(p.fromPlain(plain));
-        };
         const ControlScope guard(*this);
         const std::lock_guard<std::recursive_mutex> lock(workMutex_);
-        lilv_state_restore(state, instance_, setPort, &target, 0, featureList_.data());
+        lilv_state_restore(state, instance_, nullptr, nullptr, 0, featureList_.data());
+        restorePorts(state, /*bundled=*/false);
     }
     lilv_state_free(state);
     return ours;
