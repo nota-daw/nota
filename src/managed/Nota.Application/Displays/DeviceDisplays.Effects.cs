@@ -1,80 +1,555 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// The built-in audio effects' LED pictures (specs/114), one per controller page
-// (DevicePages.json): EQ curves, dynamics transfer curves with the live level and gain
-// reduction, waveshapers, Reverb's tail with your audio's measured tail (its scope telemetry,
-// Reverb.h S_*), delay taps, modulation sweeps, a phaser's notches, a stereo field. Effects
-// without telemetry of their own move with the track's output level.
+// The built-in audio effects' pages (specs/114, redrawn in specs/163). Each draws what the device
+// does with the values it has, over what Nota measures in it (its scope telemetry): a spectrum, a
+// level going by, an LFO's place. With silence a picture stands still. What the graph cannot show
+// is a column of bars beside it.
+
+using Nota.Application.Controllers;
 
 namespace Nota.Application.Displays;
 
 public static partial class DeviceDisplays
 {
-    // Reverb scope telemetry (Reverb.h S_*; the level history after kScope).
-    private const int RvRt60 = 6, RvPreMs = 7, RvFrozen = 9, RvScope = 11, RvPoints = 1536;
-    private static readonly double[] RvErGain = { 1.0, 0.78, 0.86, 0.62, 0.66, 0.5, 0.42, 0.34 };
+    // Where the graph ends when a column of bars stands beside it, and where that column begins.
+    private const int GraphEnd = 86, SideAt = 94;
 
-    private static Widgets.FilterType EqType(int step) => step switch
+    // ---- equalizers ----------------------------------------------------------------------------
+
+    // EqFilterBank::Shape's numbers.
+    private enum EqKind { LowCut, LowShelf, Bell, Notch, HighShelf, HighCut, BandPass, Tilt, FlatTilt, AllPass }
+    private static readonly int[] EqSlopes = [12, 24, 48, 6, 18, 36, 72, 96, 120];
+
+    private readonly record struct Band(EqKind Kind, double Hz, double Gain, double Q, bool On, int Slope)
     {
-        0 => Widgets.FilterType.HighPass,
-        1 => Widgets.FilterType.LowShelf,
-        3 => Widgets.FilterType.Notch,
-        4 => Widgets.FilterType.HighShelf,
-        5 => Widgets.FilterType.LowPass,
-        _ => Widgets.FilterType.Peak,
+        public bool HasGain => Kind is EqKind.LowShelf or EqKind.Bell or EqKind.HighShelf or EqKind.Tilt or EqKind.FlatTilt;
+    }
+
+    private static double BandDb(Band b, double hz) => b.Kind switch
+    {
+        EqKind.LowCut => FilterDb(Widgets.FilterType.HighPass, hz, b.Hz, (b.Q - 0.6) / 11, b.Slope),
+        EqKind.HighCut => FilterDb(Widgets.FilterType.LowPass, hz, b.Hz, (b.Q - 0.6) / 11, b.Slope),
+        EqKind.LowShelf => Db(Widgets.FilterMag(Widgets.FilterType.LowShelf, hz, b.Hz, b.Q, 2, b.Gain)),
+        EqKind.HighShelf => Db(Widgets.FilterMag(Widgets.FilterType.HighShelf, hz, b.Hz, b.Q, 2, b.Gain)),
+        EqKind.Notch => Db(Widgets.FilterMag(Widgets.FilterType.Notch, hz, b.Hz, b.Q)),
+        EqKind.BandPass => Db(Widgets.FilterMag(Widgets.FilterType.BandPass, hz, b.Hz, b.Q)),
+        EqKind.Tilt or EqKind.FlatTilt => Db(Widgets.FilterMag(Widgets.FilterType.HighShelf, hz, b.Hz, b.Q, 2, b.Gain)) - b.Gain / 2,
+        EqKind.AllPass => 0,
+        _ => Db(Widgets.FilterMag(Widgets.FilterType.Peak, hz, b.Hz, b.Q, 2, b.Gain)),
     };
 
-    /// <summary>EQ-8 / Dynamic EQ-8: all eight bands summed ("n On", "n Type", "n Freq", "n Gain", "n Q"),
-    /// the band whose knob turns brightest.</summary>
-    private static void Eq8(DisplayContext c, LedFrame f, bool dynamic)
+    private const double EqRange = 18;
+    // The scopes' spectra: 256 points from 20 Hz to 20 kHz in dBFS (Eq.h, DynamicEq.h, Eq3.h), after the filters.
+    private const int SpectrumPoints = 256, EqPost = 272, DynamicEqPost = 288, Eq3Spectrum = 16;
+
+    private static void ScopeSpectrum(DisplayContext c, LedFrame f, int at, int x1 = LedFrame.W - 1)
     {
-        var bands = new List<Widgets.EqBand>(8);
-        int hi = -1;
-        for (int b = 1; b <= 8; b++)
+        int n = c.Scope(out var s);
+        if (n < at + SpectrumPoints) return;
+        var bands = new double[SpectrumPoints];
+        for (int i = 0; i < bands.Length; i++) bands[i] = s[at + i];
+        Widgets.SpectrumBars(f, bands, null, Widgets.Live, 0, x1);
+    }
+
+    private static double EqY(double db) => Widgets.YOfDb(Math.Clamp(db, -EqRange - 2, EqRange + 2), EqRange, -EqRange);
+
+    /// <summary>The sum of all bands over the spectrum. The page's own bands carry their numbers, the
+    /// turned one on a lit ground; the others are single dots.</summary>
+    private static PageDraw Eq(int first, int last, bool dynamic = false, bool widths = false) => (c, f) =>
+    {
+        var bands = new Band[8];
+        for (int b = 0; b < 8; b++)
         {
-            string p = b.ToString(System.Globalization.CultureInfo.InvariantCulture) + " ";
-            bool on = !c.P.Has(p + "On") || c.P.On(p + "On");
-            var type = c.P.Has(p + "Type") ? EqType(c.P.Step(p + "Type", 6)) : Widgets.FilterType.Peak;
-            double q = c.P.Has(p + "Q") ? Math.Max(0.1, c.P.Raw(p + "Q")) : 0.7;
-            bands.Add(new Widgets.EqBand(type, c.P.Hz(p + "Freq"), c.P.Db(p + "Gain"), q, on, type is Widgets.FilterType.HighPass or Widgets.FilterType.LowPass ? 2 : 2));
-            if (c.TurningName is { } t && t.StartsWith(p, StringComparison.Ordinal)) hi = b - 1;
+            string p = Int(b + 1) + " ";
+            bands[b] = new((EqKind)Math.Clamp((int)Math.Round(c.P.Raw(p + "Type", 2)), 0, 9), c.P.Hz(p + "Freq"), c.P.Db(p + "Gain"),
+                Math.Max(0.1, c.P.Raw(p + "Q", 0.7)), !c.P.Has(p + "On") || c.P.On(p + "On"),
+                EqSlopes[Math.Clamp((int)Math.Round(c.P.Raw(p + "Slope")), 0, EqSlopes.Length - 1)]);
         }
-        Widgets.EqCurve(f, bands, 18, hi);
-        if (c.PageName.Equals("Q", StringComparison.OrdinalIgnoreCase))
-            // The Q page: each band's width as a bracket under its point (narrower = higher Q).
-            for (int b = 0; b < bands.Count; b++)
+        ScopeSpectrum(c, f, dynamic ? DynamicEqPost : EqPost);
+        int zero = (int)Math.Round(EqY(0));
+        f.HLine(0, LedFrame.W - 1, zero, Widgets.Dim, dotted: true);
+        double Total(double hz) => bands.Where(b => b.On).Sum(b => BandDb(b, hz));
+        for (int x = 0; x < LedFrame.W; x++) f.VLine(x, Math.Clamp(EqY(Total(Widgets.HzOfX(x))), L, B), zero, Widgets.Fill);
+        f.Curve(x => Math.Clamp(EqY(Total(Widgets.HzOfX(x))), L, B), 0, LedFrame.W - 1, c.TurningName is null ? Widgets.Hot : Widgets.Mark);
+
+        int live = c.Scope(out var scope);
+        for (int pass = 0; pass < 2; pass++)
+            for (int b = 0; b < 8; b++)
             {
+                bool own = b >= first && b <= last;
+                if (own != (pass == 1)) continue;
                 var band = bands[b];
-                double half = 1 / (2 * Math.Max(0.1, band.Q));
-                double y = Widgets.YOfDb(band.Type is Widgets.FilterType.Peak or Widgets.FilterType.LowShelf or Widgets.FilterType.HighShelf ? Math.Clamp(band.GainDb, -18, 18) : 0, 18, -18) + 3;
-                int lv = b == hi ? Widgets.Hot : band.On ? Widgets.Mid : Widgets.Grid + 1;
-                f.HLine(Widgets.XOfHz(band.Hz / Math.Pow(2, half)), Widgets.XOfHz(band.Hz * Math.Pow(2, half)), y, lv);
+                string p = Int(b + 1) + " ";
+                bool turned = c.TurningName?.StartsWith(p, StringComparison.Ordinal) == true;
+                double x = Widgets.XOfHz(band.Hz), y = EqY(band.HasGain ? band.Gain : 0);
+                if (!own) { if (band.On) f.Rect(x, y, 2, 2, Widgets.Mid); continue; }
+                int level = turned ? Widgets.Hot : band.On ? Widgets.Mark : Widgets.Dim;
+                if (widths)
+                {
+                    double half = 1 / (2 * band.Q), a = Widgets.XOfHz(band.Hz / Math.Pow(2, half)), z = Widgets.XOfHz(band.Hz * Math.Pow(2, half));
+                    int row = b % 2 == 0 ? B : B - 4;
+                    f.HLine(a, z, row, level);
+                    f.VLine(a, row - 2, row, level);
+                    f.VLine(z, row - 2, row, level);
+                }
+                if (dynamic)
+                {
+                    // The threshold on the spectrum's own scale, and how far the band may move, with where it is now.
+                    double range = c.P.Db(p + "Rng"), threshold = L + Math.Clamp(-c.P.Db(p + "Thr"), 0, 90) / 90 * (B - L);
+                    f.HLine(x - 5, x + 5, threshold, c.IsTurning(p + "Thr") ? Widgets.Hot : Widgets.Mid, dotted: !c.IsTurning(p + "Thr"));
+                    f.VLine(x + 4, Math.Clamp(y, L, B), Math.Clamp(EqY(band.Gain + range), L, B), c.IsTurning(p + "Rng") ? Widgets.Hot : Widgets.Mid);
+                    if (live > b && band.On && Math.Abs(scope[b]) > 0.1) f.Rect(x + 3, EqY(band.Gain + scope[b]) - 1, 3, 2, Widgets.Hot);
+                }
+                int tx = (int)Math.Clamp(Math.Round(x) - 1, 1, LedFrame.W - 4), ty = (int)Math.Clamp(Math.Round(y) - 2, L + 1, B - 5);
+                for (int j = ty - 1; j < ty + 6; j++) for (int i = tx - 1; i < tx + 4; i++) f.Put(i, j, turned ? Widgets.Hot : 0);
+                f.Text(Int(b + 1), tx, ty, turned ? 0 : level, overwrite: true);
             }
-        if (dynamic)
+    };
+
+    private static string EqReadout(DisplayContext c)
+    {
+        if (c.TurningName is not { Length: > 2 } t || !char.IsDigit(t[0])) return "";
+        string p = t[..2];
+        return HzShort(c.P.Hz(p + "Freq")) + " " + DbShort(c.P.Db(p + "Gain"));
+    }
+
+    /// <summary>A response over part of the display, ±<paramref name="range"/> dB, from a sum in dB.</summary>
+    private static void Response(LedFrame f, Func<double, double> db, int x0, int x1, int level, double range = 18, int top = L, int bottom = B)
+    {
+        double Y(double v) => Widgets.YOfDb(Math.Clamp(v, -range, range), range, -range, top, bottom);
+        f.HLine(x0, x1, Math.Round(Y(0)), Widgets.Dim, dotted: true);
+        f.Curve(x => Y(db(Widgets.HzOfX(x, x0, x1))), x0, x1, level, Widgets.Fill, bottom);
+    }
+
+    /// <summary>A low and a high cut.</summary>
+    private static Func<double, double> Cuts(double lo, double hi, double q = 0.7) => hz
+        => Db(Widgets.FilterMag(Widgets.FilterType.HighPass, hz, lo, q)) + Db(Widgets.FilterMag(Widgets.FilterType.LowPass, hz, hi, q));
+
+    /// <summary>The device's isolator as it is set: three levels joined at the two crossovers.</summary>
+    private static void Isolator(DisplayContext c, LedFrame f)
+    {
+        const double range = 26;
+        ScopeSpectrum(c, f, Eq3Spectrum);
+        double a = Widgets.XOfHz(c.P.Hz("Low Freq")), b = Math.Max(a + 8, Widgets.XOfHz(c.P.Hz("High Freq"))), gain = c.P.Db("Gain");
+        double[] edge = [0, a, b, LedFrame.W - 1];
+        string[] names = ["Low", "Mid", "High"];
+        double Y(int i) => c.P.On(names[i] + " Kill") ? B : Widgets.YOfDb(Math.Clamp(c.P.Db(names[i]) + gain, -range, range), range, -range);
+        f.HLine(0, LedFrame.W - 1, Math.Round(Widgets.YOfDb(0, range, -range)), Widgets.Dim, dotted: true);
+        f.VLine(a, L, B, c.IsTurning("Low Freq") ? Widgets.Hot : Widgets.Live, dotted: true);
+        f.VLine(b, L, B, c.IsTurning("High Freq") ? Widgets.Hot : Widgets.Live, dotted: true);
+        for (int i = 0; i < 3; i++)
         {
-            // Each dynamic band's range as a dotted tick from its gain, moving with the gain reduction.
-            double gr = Math.Clamp(c.GainReduction() / 12, 0, 1);
-            for (int b = 1; b <= 8; b++)
-            {
-                string p = b.ToString(System.Globalization.CultureInfo.InvariantCulture) + " ";
-                if (!c.P.Has(p + "Rng") || bands[b - 1].On == false) continue;
-                double x = Widgets.XOfHz(bands[b - 1].Hz), y0 = Widgets.YOfDb(bands[b - 1].GainDb, 18, -18);
-                double y1 = Widgets.YOfDb(bands[b - 1].GainDb + c.P.Db(p + "Rng") * (0.3 + 0.7 * gr), 18, -18);
-                f.VLine(x, Math.Min(y0, y1), Math.Max(y0, y1), Widgets.Dim, dotted: true);
-            }
+            int level = c.TurningName is null || c.IsTurning(names[i]) || c.IsTurning("Gain") ? Widgets.Hot : Widgets.Mark;
+            f.HLine(edge[i] + (i > 0 ? 3 : 0), edge[i + 1] - (i < 2 ? 3 : 0), Y(i), level);
+            if (i < 2) f.Line(edge[i + 1] - 3, Y(i), edge[i + 1] + 3, Y(i + 1), Widgets.Mark);
+            Tag(f, names[i][..1], (edge[i] + edge[i + 1]) / 2 - 1, Y(i) > 34 ? 12 : 37, c.IsTurning(names[i]) ? Widgets.Hot : Widgets.Mid);
         }
     }
 
-    private static Func<DisplayContext, string> EqReadout => c =>
+    // ---- dynamics ------------------------------------------------------------------------------
+
+    /// <summary>In against out in dB inside a 36 × 35 square at <paramref name="x0"/>, with the level now.</summary>
+    private static void TransferBox(LedFrame f, int x0, Func<double, double> curve, double floor, double inputDb, int level)
     {
-        if (c.TurningName is { } t && t.Length > 2 && char.IsDigit(t[0]))
+        const int size = 34;
+        double X(double db) => x0 + (db - floor) / -floor * size;
+        double Y(double db) => B - Math.Clamp((db - floor) / -floor, 0, 1.0) * size;
+        f.Box(x0, L, size + 2, size + 1, Widgets.Grid);
+        f.Line(x0, B, x0 + size, L, Widgets.Grid, dotted: true);
+        f.Curve(x => Y(curve(floor + (x - x0) / (double)size * -floor)), x0, x0 + size, level);
+        if (inputDb > floor) f.Rect(X(Math.Min(0, inputDb)) - 1, Y(curve(Math.Min(0, inputDb))) - 1, 3, 3, Widgets.Hot);
+    }
+
+    // Compressor.h: 14 heads, then the input level and the gain reduction, one point per ms.
+    private const int CompHeads = 14, CompPoints = 2048;
+
+    private static void Compressor(DisplayContext c, LedFrame f)
+    {
+        const int x0 = 41, width = LedFrame.W - x0;
+        double threshold = c.P.Db("Thresh"), makeup = c.P.Db("Makeup"), mix = c.P.Num("Mix", 1), range = c.P.Db("Range", 48);
+        var comp = Widgets.CompCurve(threshold, c.P.Num("Ratio", 1), Math.Max(0, c.P.Db("Knee")));
+        double Reduction(double db) => Math.Min(range, Math.Max(0, db - comp(db)));
+        double Out(double db) => db + Db(mix * Math.Pow(10, (makeup - Reduction(db)) / 20) + 1 - mix);
+        int n = c.Scope(out var s);
+        bool sound = n >= CompHeads + 2 * CompPoints && s.AsSpan(CompHeads, CompPoints).ContainsAnyInRange(-70f, 24f);
+        TransferBox(f, 0, Out, -60, sound ? s[CompHeads + CompPoints - 1] : -99, Lit(c, "Thresh", "Ratio", "Knee", "Makeup", "Mix", "Range"));
+        f.VLine((threshold + 60) / 60 * 34, L, B, c.IsTurning("Thresh") ? Widgets.Hot : Widgets.Dim, dotted: true);
+
+        // Beside it the gain going down and coming back: measured while sound passes, else one loud hit.
+        double Y(double gr) => L + Math.Min(24, gr) * 1.4;
+        int level = Lit(c, "Attack", "Release");
+        if (sound)
         {
-            string p = t[..2];
-            return HzShort(c.P.Hz(p + "Freq")) + " " + DbShort(c.P.Db(p + "Gain"));
+            f.HLine(x0, LedFrame.W - 1, B - (threshold + 60) / 60 * 26, Widgets.Dim, dotted: true);
+            double before = L;
+            for (int x = 0; x < width; x++)
+            {
+                int from = CompPoints * x / width, to = Math.Max(from + 1, CompPoints * (x + 1) / width);
+                double peak = -120, gr = 0;
+                for (int i = from; i < to; i++) { peak = Math.Max(peak, s[CompHeads + i]); gr = Math.Max(gr, Math.Abs(s[CompHeads + CompPoints + i])); }
+                if (peak > -60) f.VLine(x0 + x, B - Math.Min(1, (peak + 60) / 60) * 26, B, Widgets.Live);
+                f.Line(x0 + Math.Max(0, x - 1), before, x0 + x, Y(gr), Widgets.Hot);
+                before = Y(gr);
+            }
+            return;
         }
-        return "";
-    };
+        double deep = Y(Math.Max(3, Reduction(0))), down = Seconds(c.P.Sec("Attack")) * 1.1, up = Seconds(c.P.Sec("Release")) * 1.2;
+        f.HLine(x0, x0 + 6, L, Widgets.Mid);
+        f.Line(x0 + 6, L, x0 + 6 + down, deep, level);
+        f.HLine(x0 + 6 + down, x0 + 16 + down, deep, Widgets.Mid);
+        f.Line(x0 + 16 + down, deep, x0 + 16 + down + up, L, level);
+        f.HLine(x0 + 16 + down + up, LedFrame.W - 1, L, Widgets.Mid);
+    }
+
+    // Shutter.h: its levels, then the input, the gate's gain and the key, 128 points each.
+    private const int ShutterHeads = 24, ShutterPoints = 128;
+
+    private static void Gate(DisplayContext c, LedFrame f)
+    {
+        const int room = 28;
+        double threshold = c.P.Db("Threshold"), back = threshold - c.P.Db("Return"), floor = Math.Max(-70, c.P.Db("Floor"));
+        double Y(double db) => B - Math.Clamp((db + 70) / 70, 0, 1) * room;
+        int n = c.Scope(out var s);
+        bool sound = n >= ShutterHeads + 2 * ShutterPoints && s.AsSpan(ShutterHeads, ShutterPoints).ContainsAnyInRange(-69f, 24f);
+        if (sound)
+            for (int x = 0; x < LedFrame.W; x++)
+            {
+                double level = s[ShutterHeads + x], gain = Math.Clamp(s[ShutterHeads + ShutterPoints + x], 0, 1);
+                f.VLine(x, Y(level), B, Widgets.Fill);
+                f.VLine(x, B - (B - Y(level)) * gain, B, gain > 0.5 ? Widgets.Mark : Widgets.Dim);
+                f.Dot(x, L + (1 - gain) * 4, Widgets.Hot);
+            }
+        else
+        {
+            // Silent: how the gate opens and closes on one sound, and how often the pattern moves it.
+            double open = Seconds(c.P.Sec("Attack")), hold = Seconds(c.P.Sec("Hold")), close = Seconds(c.P.Sec("Release")), low = Y(floor);
+            f.HLine(0, 8, low, Widgets.Mid);
+            f.Line(8, low, 8 + open, B - room, Lit(c, "Attack"));
+            f.HLine(8 + open, 8 + open + hold, B - room, Lit(c, "Hold"));
+            f.Line(8 + open + hold, B - room, 8 + open + hold + close, low, Lit(c, "Release"));
+            f.HLine(8 + open + hold + close, LedFrame.W - 1, low, Lit(c, "Floor"));
+        }
+        double depth = c.P.N("Pattern Depth"), cycles = 2 + 6 * (1 - c.P.N("Pattern Rate"));
+        if (!sound)
+            for (int x = 0; x < LedFrame.W; x++)
+                f.Dot(x, L + ((int)(x / (LedFrame.W / cycles / 2)) % 2 == 0 ? 0 : 4 * depth), Lit(c, "Pattern Depth", "Pattern Rate") - 2);
+        f.HLine(0, LedFrame.W - 1, Y(threshold), c.IsTurning("Threshold") ? Widgets.Hot : Widgets.Mid);
+        f.HLine(0, LedFrame.W - 1, Y(back), c.IsTurning("Return") ? Widgets.Hot : Widgets.Mid, dotted: true);
+    }
+
+    // ---- time ----------------------------------------------------------------------------------
+
+    // Reverb.h S_*: the times in effect; its level history after kScope.
+    private const int RvRt60 = 6, RvPreMs = 7, RvFrozen = 9, RvScope = 11, RvPoints = 1536;
+    private static readonly double[] EarlyGains = [1.0, 0.78, 0.86, 0.62, 0.66, 0.5, 0.42, 0.34];
+
+    /// <summary>Early reflections: later and further apart in a larger room.</summary>
+    private static void Early(LedFrame f, double x0, double amount, double size, double blur, int level)
+    {
+        for (int i = 0; i < EarlyGains.Length; i++)
+            f.VLine(x0 + 2 + i * (1.5 + 2.5 * size + blur * i * 0.2), L + 2, L + 2 + EarlyGains[i] * amount * 12, level);
+    }
+
+    private static void Reverb(DisplayContext c, LedFrame f)
+    {
+        int n = c.Scope(out var s);
+        double decay = c.P.Sec("Decay"), pre = c.P.Sec("Pre-Delay");
+        bool measured = n >= RvScope + 2 * RvPoints;
+        var input = measured ? s.AsSpan(RvScope, RvPoints) : default;
+        var tail = measured ? s.AsSpan(RvScope + RvPoints, RvPoints) : default;
+        double early = Widgets.Tail(f, decay, pre, decay * (1 - 0.75 * c.P.N("HF Damp")), c.P.On("Freeze"), input, tail, x1: GraphEnd,
+            level: Lit(c, "Decay", "Pre-Delay"), highLevel: c.IsTurning("HF Damp") ? Widgets.Hot : Widgets.Mid);
+        Early(f, early, c.P.N("Early Refl", 1), c.P.N("Size"), 0, Lit(c, "Size"));
+        Side(c, f, SideAt, ("LO CUT", "Low Cut"), ("HI CUT", "High Cut"), ("WIDTH", "Width"), ("DRY WET", "Dry/Wet"));
+    }
+
+    /// <summary>The delay's times in seconds as they apply: the note values while it follows the tempo.</summary>
+    private static (double Left, double Right) DelayTimes(DisplayContext c)
+    {
+        bool sync = c.P.On("Sync");
+        double Of(string side) => sync ? DivisionBeats(c.P.Txt("Div " + side)) * 60 / Math.Max(1, c.Transport.Bpm) : c.P.Sec("Time " + side);
+        double left = Of("L");
+        return (left, c.P.On("Link L/R") ? left : Of("R"));
+    }
+
+    private static void Delay(DisplayContext c, LedFrame f)
+    {
+        // Two seconds of echoes, left up and right down, over the beats.
+        const int mid = 22, reach = 12;
+        const double perSecond = 62;
+        var (left, right) = DelayTimes(c);
+        double feedback = Math.Min(0.98, c.P.N("Feedback")), wet = c.P.N("Dry/Wet"), wow = c.P.N("Wow Depth"), width = c.P.N("Width");
+        f.HLine(0, LedFrame.W - 1, mid, Widgets.Grid, dotted: true);
+        double beat = 60 / Math.Max(1, c.Transport.Bpm) * perSecond;
+        for (double x = 3; x < LedFrame.W; x += beat) f.VLine(x, mid - 1, mid + 1, Widgets.Live);
+        f.Rect(2, mid - reach * Math.Max(0.1, 1 - 0.7 * wet), 2, 2 * reach * Math.Max(0.1, 1 - 0.7 * wet) + 1, Lit(c, "Dry/Wet"));
+        void Taps(double seconds, bool up, int level)
+        {
+            double a = 0.35 + 0.65 * wet, step = Math.Max(1.2, seconds * perSecond);
+            for (int n = 1; n < 100 && a > 0.05; n++, a *= feedback)
+            {
+                double x = 3 + step * n + Math.Sin(n * 1.9) * wow * 3, h = a * reach * (up ? 1 : 0.3 + 0.7 * width);
+                if (x > LedFrame.W - 1) break;
+                if (up) f.Rect(x, mid - h, 2, h, level); else f.Rect(x, mid + 1, 2, h, level);
+            }
+        }
+        Taps(left, true, Lit(c, "Time L", "Div L", "Feedback", "Wow Depth"));
+        Taps(right, false, Lit(c, "Time R", "Div R", "Feedback", "Wow Depth", "Width"));
+        double lo = Widgets.XOfHz(c.P.Hz("Low Cut")), hi = Math.Max(lo, Widgets.XOfHz(c.P.Hz("High Cut")));
+        f.Line(lo - 5, B, lo, 38, Lit(c, "Low Cut"));
+        f.HLine(lo, hi, 38, Widgets.Mid);
+        f.Line(hi, 38, hi + 5, B, Lit(c, "High Cut"));
+    }
+
+    // ---- modulation ----------------------------------------------------------------------------
+
+    /// <summary>What a modulated delay does to its time over two seconds: left solid, right dotted, with
+    /// where each stands now.</summary>
+    private static void DelaySweep(DisplayContext c, LedFrame f, string shape, double center, double depth, double phase, double nowL, double nowR, int level)
+    {
+        double cycles = Math.Min(RateHz(c, "Rate") * 2, 24), h = depth * 15, mid = Math.Clamp(26 - (center - 0.5) * 30, L + 1, B - 1);
+        var wave = ShapeOf(shape);
+        double Y(double at) => Math.Clamp(mid - h * Widgets.WaveAt(wave, at), L, B);
+        f.HLine(0, GraphEnd, mid, Widgets.Grid, dotted: true);
+        for (int x = 0; x <= GraphEnd; x += 2) f.Dot(x, Y(x / (double)GraphEnd * cycles + phase), Widgets.Mid);
+        f.Curve(x => Y(x / (double)GraphEnd * cycles), 0, GraphEnd, level);
+        if (double.IsFinite(nowL)) f.Rect(GraphEnd - 1, Math.Clamp(mid - h * nowL, L, B - 1) - 1, 3, 3, Widgets.Hot);
+        if (double.IsFinite(nowR)) f.Rect(GraphEnd - 1, Math.Clamp(mid - h * nowR, L, B - 1), 3, 1, Widgets.Mark);
+    }
+
+    /// <summary>Where a measured time stands in its sweep, −1..1; not a number while nothing plays.</summary>
+    private static double InSweep(DisplayContext c, int at, int min, int max, int signal)
+        => c.Scope(out var s) > signal && s[signal] > 0.5 && s[max] > s[min] ? (s[at] - s[min]) / (s[max] - s[min]) * 2 - 1 : double.NaN;
+
+    private static readonly string[] SineTriSquare = ["sine", "tri", "square"];
+
+    // Orbit's five waves; Shape sharpens the smooth ones toward a square (AutoPan.h).
+    private static readonly string[] OrbitWaves = ["sine", "tri", "saw", "square", "s&h"];
+
+    private static void Orbit(DisplayContext c, LedFrame f)
+    {
+        var wave = ShapeOf(OrbitWaves[c.P.Step("Waveform", 5)]);
+        double shape = c.P.N("Shape"), depth = c.P.N("Amount") * c.P.N("Mix", 1), cycles = Math.Min(RateHz(c, "Rate") * 2, 24), phase = c.P.N("Phase");
+        double At(double p)
+        {
+            double v = Widgets.WaveAt(wave, wave == Widgets.Wave.Noise ? Math.Floor(p) / 16 : p), k = 1 + shape * 12;
+            return shape > 0.001 && wave != Widgets.Wave.Noise ? Math.Tanh(v * k) / Math.Tanh(k) : v;
+        }
+        double Y(double p) => L + 1 + depth * (0.5 - 0.5 * At(p)) * (B - L - 2);
+        for (int x = 0; x < 118; x += 2) f.Dot(x, Y(x / 118.0 * cycles + phase), c.IsTurning("Phase") ? Widgets.Hot : Widgets.Mark);
+        f.Curve(x => Y(x / 118.0 * cycles), 0, 117, c.IsTurning("Phase") ? Widgets.Mark : Widgets.Hot);
+        // How loud the left and the right are now.
+        bool live = c.Scope(out var s) > 4 && s[0] > -70;
+        Widgets.Meter(f, 121, L, 3, B - L + 1, live ? s[3] : 0);
+        Widgets.Meter(f, 125, L, 3, B - L + 1, live ? s[4] : 0);
+    }
+
+    private static void Phaser(DisplayContext c, LedFrame f)
+    {
+        double center = c.P.Hz("Center"), octaves = c.P.Num("Depth"), feedback = Math.Abs(c.P.Num("Feedback")), mix = c.P.N("Mix");
+        int notches = Math.Max(1, (int)c.P.Num("Stages", 4) / 2);
+        bool live = c.Scope(out var s) > 22 && s[22] > 0.5;
+        double fc = live ? s[3] : center;
+        const double hi = 6, lo = -30;
+        f.HLine(0, GraphEnd, Math.Round(Widgets.YOfDb(0, hi, lo, L, 37)), Widgets.Grid, dotted: true);
+        f.Curve(x =>
+        {
+            double hz = Widgets.HzOfX(x, 0, GraphEnd), wet = 1;
+            for (int i = 0; i < notches; i++)
+                wet *= Widgets.FilterMag(Widgets.FilterType.Notch, hz, fc * Math.Pow(2.6, i - (notches - 1) / 2.0), 0.7 + feedback * 4);
+            double m = 1 - 2 * Math.Min(mix, 1 - mix) * (1 - wet);
+            return Math.Min(37, Widgets.YOfDb(Db(Math.Max(0.02, m)), hi, lo, L, 37));
+        }, 0, GraphEnd, Lit(c, "Center", "Feedback", "Mix", "Stages"), Widgets.Fill, 37);
+        // The way the notches travel, and where they are.
+        f.HLine(Widgets.XOfHz(center * Math.Pow(2, -octaves), 0, GraphEnd), Widgets.XOfHz(center * Math.Pow(2, octaves), 0, GraphEnd), 41, Lit(c, "Depth"));
+        f.Rect(Widgets.XOfHz(fc, 0, GraphEnd) - 1, 40, 3, 3, Widgets.Hot);
+        Side(c, f, SideAt, ("RATE", c.Knobs.Contains("Division") ? "Division" : "Rate"), ("FEEDBK", "Feedback"), ("STEREO", "Stereo"));
+    }
+
+    // ---- pitch, colour and the rest -------------------------------------------------------------
+
+    // AutoShift.h: heads, the twelve pitch classes, then what it heard, gave and aimed at, 384 points each.
+    private const int ShiftHistory = 44, ShiftPoints = 384;
+
+    private static void PitchTrace(DisplayContext c, LedFrame f)
+    {
+        const int width = 47;
+        int n = c.Scope(out var s);
+        double low = double.MaxValue, high = double.MinValue;
+        for (int i = 0; n >= ShiftHistory + 2 * ShiftPoints && i < 2 * ShiftPoints; i++)
+            if (s[ShiftHistory + i] > 0) { low = Math.Min(low, s[ShiftHistory + i]); high = Math.Max(high, s[ShiftHistory + i]); }
+        if (high < low)
+        {
+            Centred(f, "NO PITCH", 24, Widgets.Dim, 0, width - 1);
+        }
+        else
+        {
+            // The semitones as lines around what is sung, only the Cs when it spans more than an octave.
+            double from = Math.Floor(low) - 1, to = Math.Max(Math.Ceiling(high) + 1, from + 5);
+            double Y(double midi) => B - (midi - from) / (to - from) * (B - L);
+            for (double k = from; k <= to; k++) if (to - from <= 13 || k % 12 == 0) f.HLine(0, width - 1, Y(k), Widgets.Grid, dotted: true);
+            for (int part = 0; part < 2; part++)
+            {
+                double before = double.NaN;
+                for (int x = 0; x < width; x++)
+                {
+                    float midi = s[ShiftHistory + part * ShiftPoints + ShiftPoints * x / width];
+                    if (midi <= 0) { before = double.NaN; continue; }
+                    double y = Y(midi);
+                    if (part == 1 && !double.IsNaN(before)) f.Line(x - 1, before, x, y, Widgets.Hot); else f.Dot(x, y, part == 1 ? Widgets.Hot : Widgets.Mid);
+                    before = y;
+                }
+            }
+        }
+        Side(c, f, 51, 85, ("AMOUNT", "Amount"), ("SPEED", "Speed"), ("SHIFT", "Shift"), ("FINE", "Fine"));
+        Side(c, f, 93, ("MIX", "Mix"), ("HUMAN", "Human"), ("FORMANT", "Formant"), ("FM SHIFT", "Formant Shift"));
+    }
+
+    private static void BeatRepeat(DisplayContext c, LedFrame f)
+    {
+        // One interval: the slice caught at the offset and its repeats while the gate is open.
+        double interval = Math.Max(0.25, DivisionBeats(c.P.Txt("Interval"))), slice = DivisionBeats(c.P.Txt("Grid"));
+        if (c.P.On("Triplet") && !c.P.Txt("Grid").EndsWith('T')) slice *= 2.0 / 3;
+        double offset = c.P.Num("Offset") / 16, gate = Math.Max(1, c.P.Num("Gate")) / 16, step = Math.Max(1.5, slice / interval * GraphEnd);
+        double fade = 1 - 0.55 * c.P.N("Decay"), a = 1, mix = c.P.N("Mix", 1);
+        for (int i = 0; i <= 16; i++) f.VLine(i / 16.0 * GraphEnd, i % 4 == 0 ? B - 3 : B - 1, B, Widgets.Dim);
+        double x0 = offset * GraphEnd, x1 = Math.Min(GraphEnd, x0 + gate * GraphEnd);
+        f.HLine(x0, x1, L, Lit(c, "Offset", "Gate"));
+        int n = 0;
+        for (double x = x0; x < x1 - 0.5; x += step, n++)
+        {
+            double h = (n == 0 ? 1 : a * (0.2 + 0.8 * mix)) * 26;
+            f.Rect(x, B - 4 - h, Math.Max(1, Math.Min(step, x1 - x) - 1), h, n == 0 ? Widgets.Mid : Lit(c, "Interval", "Grid", "Decay", "Mix"));
+            a *= fade;
+        }
+        if (c.Playing && c.Scope(out var s) > 6) f.VLine(Math.Clamp(s[6], 0, 1) * GraphEnd, L, B, Widgets.Hot);
+        Side(c, f, SideAt, ("VARIATN", "Variation"), ("CHANCE", "Chance"), ("MIX", "Mix"));
+    }
+
+    private static void RepeatPitch(DisplayContext c, LedFrame f)
+    {
+        double pitch = c.P.Num("Pitch"), fall = c.P.Num("Pitch Decay"), level = 1 + 2 * c.P.N("Volume");
+        f.HLine(0, 42, 26, Widgets.Dim, dotted: true);
+        for (int i = 0; i < 8; i++) f.Rect(i * 5.4, Math.Clamp(26 - (pitch + fall * i) * 1.3, L, B - 2) - level / 2, 4, level, Lit(c, "Pitch", "Pitch Decay", "Volume"));
+        f.VLine(45, L, B, Widgets.Grid);
+        double hz = c.P.Hz("Filter Freq"), half = c.P.Num("Filter Width", 1) / 2;
+        bool on = c.P.On("Filter On");
+        f.Curve(x => B - 30 / (1 + Math.Pow(Math.Abs(Math.Log2(Widgets.HzOfX(x, 48, GraphEnd) / hz)) / half, 4)), 48, GraphEnd,
+            on || Turns(c, "Filter Freq", "Filter Width") ? Lit(c, "Filter Freq", "Filter Width") : Widgets.Dim, on ? Widgets.Fill : 0);
+        Side(c, f, SideAt, ("VOLUME", "Volume"));
+    }
+
+    private static void Crush(DisplayContext c, LedFrame f)
+    {
+        const int mid = 26, half = 16;
+        double steps = Math.Pow(2, c.P.Num("Bits", 24) - 1), hold = 1 + (1 - c.P.N("Rate")) * 14, drive = Math.Pow(10, c.P.Db("Drive") / 20);
+        f.HLine(0, GraphEnd, mid, Widgets.Grid, dotted: true);
+        double Sine(double x) => Math.Clamp(Math.Sin(x / GraphEnd * 4 * Math.PI) * 0.7 * drive, -1, 1);
+        for (int x = 0; x <= GraphEnd; x += 2) f.Dot(x, mid - 0.7 * half * Math.Sin(x / (double)GraphEnd * 4 * Math.PI), Widgets.Mid);
+        f.Curve(x => mid - half * Math.Clamp(Math.Round(Sine(Math.Floor(x / hold) * hold) * steps) / steps, -1, 1), 0, GraphEnd, Lit(c, "Bits", "Rate", "Drive"));
+        Side(c, f, SideAt, ("JITTER", "Jitter"), ("FILTER", "Post Filter"), ("NOISE", "Noise Floor"), ("MIX", "Dry/Wet"), ("OUTPUT", "Output"));
+    }
+
+    // Forge.h: 32 values, 8 harmonics of 4 sets, then transfer curves of 129 points: the chain first.
+    private const int ForgeCurve = 32 + 8 * 4, ForgePoints = 129;
+
+    private static void Forge(DisplayContext c, LedFrame f)
+    {
+        f.Box(0, L, 35, 35, Widgets.Grid);
+        f.Line(0, B, 34, L, Widgets.Grid, dotted: true);
+        int n = c.Scope(out var s);
+        double drive = Math.Pow(10, c.P.Db("Amount") / 20);
+        // The curve the device computed; before it has run, where Amount alone puts it.
+        double Out(double v) => n >= ForgeCurve + ForgePoints && s.AsSpan(ForgeCurve, ForgePoints).ContainsAnyExcept(0f)
+            ? s[ForgeCurve + (int)Math.Round((v + 1) / 2 * (ForgePoints - 1))] : Math.Clamp(v * drive, -1, 1);
+        f.Curve(x => 26 - 17 * Math.Clamp(Out(x / 17.0 - 1), -1, 1), 0, 34, Lit(c, "Amount"));
+        if (n > 12 && s[12] > 0.01) f.Rect(17 + Math.Min(1, s[12]) * 17 - 1, 26 - 17 * Math.Clamp(Out(Math.Min(1, s[12])), -1, 1) - 1, 3, 3, Widgets.Hot);
+        LfoPane(f, Widgets.Wave.Sine, RateHz(c, "LFO Rate"), c.P.N("LFO Drive"), 40, GraphEnd, L, B, Lit(c, "LFO Drive", "LFO Rate"));
+        Side(c, f, SideAt, ("TONE", "Tone"), ("BIAS", "Bias"), ("WIDTH", "Width"), ("MIX", "Wet"), ("OUTPUT", "Output"));
+    }
+
+    private static readonly string[] PrismBands = ["Low", "Mid", "High"];
+
+    private static void Prism(DisplayContext c, LedFrame f)
+    {
+        double a = Widgets.XOfHz(c.P.Hz("Crossover Low"), 0, GraphEnd), b = Math.Max(a + 2, Widgets.XOfHz(c.P.Hz("Crossover High"), 0, GraphEnd));
+        double[] edge = [0, a, b, GraphEnd];
+        int n = c.Scope(out var s);
+        f.HLine(0, GraphEnd, 26, Widgets.Dim, dotted: true);
+        for (int i = 0; i < 3; i++)
+        {
+            string gain = PrismBands[i] + " Gain";
+            double y = 26 - c.P.Db(gain) / 24 * 16;
+            f.HLine(edge[i] + 1, edge[i + 1] - 1, y, Lit(c, gain));
+            if (i > 0) f.VLine(edge[i], L, B, Lit(c, i == 1 ? "Crossover Low" : "Crossover High") - 3, dotted: true);
+            // What the band's compressor takes away and adds now.
+            if (n > 5 && s[i] > 0.2) f.Rect(edge[i] + 2, y, Math.Max(1, edge[i + 1] - edge[i] - 4), Math.Min(s[i], 20) * 0.7, Widgets.Dim);
+            if (n > 5 && s[i + 3] > 0.2) f.Rect(edge[i] + 2, y - Math.Min(s[i + 3], 20) * 0.7, Math.Max(1, edge[i + 1] - edge[i] - 4), Math.Min(s[i + 3], 20) * 0.7, Widgets.Dim);
+        }
+        Side(c, f, SideAt, ("AMOUNT", "Amount"), ("MIX", "Mix"), ("OUTPUT", "Output"));
+    }
+
+    private static void PrismCurves(DisplayContext c, LedFrame f)
+    {
+        int n = c.Scope(out var s);
+        for (int i = 0; i < 3; i++)
+        {
+            string p = PrismBands[i] + " ";
+            double above = c.P.Db(p + "Above Thresh"), slope = 1 - c.P.N(p + "Above Ratio"), below = c.P.Db(p + "Below Thresh");
+            bool lifts = c.P.On(p + "Below On");
+            int x0 = 1 + i * 45;
+            double Out(double db) => db > above ? above + (db - above) * slope : lifts && db < below ? below + (db - below) * Math.Pow(4, 1 - 2 * c.P.N(p + "Below Ratio")) : db;
+            TransferBox(f, x0, Out, -80, n > 8 ? s[6 + i] : -99, Lit(c, p + "Above Thresh", p + "Above Ratio", p + "Below Thresh"));
+            f.VLine(x0 + (above + 80) / 80 * 34, L + 1, B - 1, c.IsTurning(p + "Above Thresh") ? Widgets.Hot : Widgets.Dim, dotted: true);
+            f.VLine(x0 + (below + 80) / 80 * 34, 34, B - 1, c.IsTurning(p + "Below Thresh") ? Widgets.Hot : lifts ? Widgets.Mid : Widgets.Live);
+            f.Text(p[..1], x0 + 3, L + 2, Widgets.Mid);
+        }
+    }
+
+    // Lens.h: layer 0 the spectrum, layer 2 the trace, 512 points each.
+    private const int LensPoints = 512;
+
+    private static void Lens(DisplayContext c, LedFrame f)
+    {
+        const int width = 42, second = 47;
+        double top = c.P.Db("Scale Top"), range = Math.Max(1, c.P.Db("Scale Range")), tilt = c.P.Db("Spectrum Tilt");
+        double Y(double db) => L + Math.Clamp((top - db) / range, 0, 1) * (B - L);
+        for (double db = 0; db > top - range; db -= 24) if (db < top) f.HLine(0, width, Y(db), Widgets.Dim, dotted: true);
+        // The slope that reads as flat.
+        f.Line(0, Math.Clamp(26 - tilt * 1.5, L, B), width, Math.Clamp(26 + tilt * 1.5, L, B), c.IsTurning("Spectrum Tilt") ? Widgets.Hot : Widgets.Live);
+        var data = new float[LensPoints];
+        bool sound = c.TrackLevelDb() > -80;
+        int n = sound ? c.Track.Devices.ReadAudioEffectLayerWave(c.Address.Index, 0, data, data.Length) : 0;
+        if (n > 1) f.Curve(x => Y(data[Math.Min(n - 1, x * n / (width + 1))]), 0, width, Widgets.Hot, Widgets.Fill);
+        f.VLine(width + 2, L, B, Widgets.Grid);
+        f.HLine(second, GraphEnd, 24, Widgets.Dim, dotted: true);
+        n = sound ? c.Track.Devices.ReadAudioEffectLayerWave(c.Address.Index, 2, data, data.Length) : 0;
+        double volts = Math.Max(0.001, c.P.Num("Scope Volt/Div", 1));
+        if (n > 1) f.Curve(x => Math.Clamp(24 - data[Math.Min(n - 1, (x - second) * n / (GraphEnd - second + 1))] / volts * 4, L, B), second, GraphEnd, Widgets.Hot);
+        Tag(f, LedFrame.Fit(c.P.Txt("Scope Time/Div").Replace(" ", ""), 23), second, 38, Lit(c, "Scope Time/Div") - 2);
+        Tag(f, LedFrame.Fit(c.P.Txt("Scope Volt/Div"), 16), GraphEnd - 14, 38, Lit(c, "Scope Volt/Div") - 2);
+        Side(c, f, SideAt, ("SMOOTH", "Spectrum Smooth"), ("WF GAIN", "Waterfall Gain"), ("WF SPEED", "Waterfall Speed"));
+    }
+
+    // Vocoder.h: [3] bands running, their levels from 4, their centres from 68.
+    private const int VocCount = 3, VocLevels = 4, VocCentres = 68, VocBands = 32;
+
+    private static void Vocoder(DisplayContext c, LedFrame f, int x1)
+    {
+        int bands = (int)c.P.Num("Bands", 16), n = c.Scope(out var s);
+        double lo = c.P.Hz("Low"), hi = c.P.Hz("High"), formant = c.P.Num("Formant"), tilt = c.P.Num("Tilt"), wide = 1 / c.P.Num("Q", 4);
+        bool live = n >= VocCentres + VocBands && (int)s[VocCount] == bands;
+        for (int b = 0; b < bands; b++)
+        {
+            double at = bands > 1 ? b / (bands - 1.0) : 0, hz = lo * Math.Pow(hi / lo, at), x = Widgets.XOfHz(hz * Math.Pow(2, formant / 12), 0, x1);
+            // Silent, each band stands where it is tuned, as high as the tilt lets it speak.
+            double rest = 10 + tilt * (at - 0.5) * 0.8;
+            f.VLine(x, B - Math.Max(1, rest), B, Lit(c, "Bands", "Low", "High", "Formant", "Tilt", "Q") - 5);
+            if (wide > 0.25) f.HLine(x - wide * 3, x + wide * 3, B, Widgets.Mark);
+            if (live && s[VocLevels + b] > 0.001) f.Rect(x, B - Height(s[VocLevels + b]) * (B - L), Math.Max(1, (double)x1 / bands - 1), Height(s[VocLevels + b]) * (B - L) + 1, Widgets.Mark);
+        }
+    }
 
     private static readonly string[] ColorNotes = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     // Color.cpp noteMask(): four presets rotated to the root; Scale step 4 = the note switches.
@@ -94,620 +569,445 @@ public static partial class DeviceDisplays
         return ((m << root) | (m >> (12 - root))) & 0xfff;
     }
 
-    /// <summary>Nota Color's processing band in Hz (Color.cpp: Low 40–2000, High 1000–20000, exponential).</summary>
-    private static (double Lo, double Hi) ColorBand(DisplayContext c)
+    /// <summary>The notes Nota Color tunes to inside its band, as high as Amount and Resonance ring them
+    /// and as wide as a short Decay leaves them.</summary>
+    private static PageDraw Color(bool spectral) => (c, f) =>
     {
-        double lo = 40 * Math.Pow(2000.0 / 40, c.P.Raw("Low", 0.3));
-        double hi = Math.Max(2 * lo, 1000 * Math.Pow(20000.0 / 1000, c.P.Raw("High", 0.5)));
-        return (Math.Clamp(lo, 20, 20000), Math.Clamp(hi, 20, 20000));
-    }
-
-    /// <summary>Nota Color: the processing band shaded, a resonant peak on every enabled note in it
-    /// (taller with Amount × Resonance, narrower with Decay). The Spectral page shows the peaks
-    /// shifted by Pre / Post, the unshifted ones faint, the gate threshold and the muted sides.</summary>
-    private static void ColorPeaks(DisplayContext c, LedFrame f, bool spectral)
-    {
-        var (lo, hi) = ColorBand(c);
-        double x0 = Widgets.XOfHz(lo), x1 = Widgets.XOfHz(hi);
-        int top = LedFrame.Top, bottom = LedFrame.Bottom;
-        Widgets.FreqTicks(f);
-        for (int x = (int)Math.Ceiling(x0); x <= x1; x += 2)
-            for (int y = top + 2; y < bottom; y += 2) f.Dot(x, y, Widgets.Grid);
-        f.VLine(x0, top, bottom, Widgets.Mid, dotted: true);
-        f.VLine(x1, top, bottom, Widgets.Mid, dotted: true);
-
+        double lo = c.P.Hz("Low"), hi = Math.Max(2 * lo, c.P.Hz("High"));
+        double x0 = Widgets.XOfHz(lo, 0, GraphEnd), x1 = Widgets.XOfHz(hi, 0, GraphEnd);
+        f.VLine(x0, L, B, Lit(c, "Low") - 5, dotted: true);
+        f.VLine(x1, L, B, Lit(c, "High") - 5, dotted: true);
         int mask = ColorNoteMask(c);
-        var notes = new List<int>();
-        for (int k = 0; k < 12; k++) if ((mask >> k & 1) != 0) notes.Add(k);
-        double amount = c.P.N("Amount", 0.5), reso = c.P.N("Resonance", 0.5), dec = c.P.N("Decay", 0.5);
-        double shift = 0;
-        if (spectral)
+        double amount = c.P.N("Amount"), ring = c.P.N("Resonance"), wide = (1 - c.P.N("Decay")) * 1.6;
+        double shift = spectral ? (c.P.On("Pre enabled") ? c.P.Num("Pre") : 0) + c.P.Num("Post") : 0;
+        double h = 5 + 28 * amount * (0.35 + 0.65 * ring);
+        for (int midi = 16; midi < 136; midi++)
         {
-            // Pre and Post move by ±100 cents (Color.cpp: (v − 0.5) × 200).
-            double Semis(string n) => (c.P.Raw(n, 0.5) - 0.5) * 2;
-            shift = (c.P.Has("Pre enabled") && !c.P.On("Pre enabled") ? 0 : Semis("Pre")) + Semis("Post");
-        }
-        int h = (int)Math.Round(6 + 26 * amount * (0.4 + 0.6 * reso)), w = Math.Max(0, (int)Math.Round((1 - dec) * 2));
-        for (int midi = 12; midi < 132; midi++)
-        {
-            if (!notes.Contains(midi % 12)) continue;
             double hz = 440 * Math.Pow(2, (midi - 69) / 12.0);
-            if (hz < lo || hz > hi) continue;
-            double x = Widgets.XOfHz(hz);
-            if (spectral)
-            {
-                f.VLine(x, bottom - h / 2, bottom, Widgets.Live);
-                x = Widgets.XOfHz(Math.Clamp(hz * Math.Pow(2, shift / 12), 20, 20000));
-            }
-            for (int k = -w; k <= w; k++) f.VLine(x + k, bottom - h + Math.Abs(k) * 3, bottom, k == 0 ? Widgets.Hot : Widgets.Mark);
+            if ((mask >> midi % 12 & 1) == 0 || hz < lo || hz > hi) continue;
+            double x = Widgets.XOfHz(hz * Math.Pow(2, shift / 1200), 0, GraphEnd);
+            f.VLine(x, B - h, B, Lit(c, "Amount", "Resonance", "Decay", "Pre", "Post"));
+            if (wide >= 0.5) { f.VLine(x - 1, B - h * 0.5, B, Widgets.Dim); f.VLine(x + 1, B - h * 0.5, B, Widgets.Dim); }
         }
-        if (spectral)
+        if (!spectral)
         {
-            if (c.P.Has("Gate threshold"))
-                f.HLine(0, 127, Math.Round(Widgets.YOfDb(Math.Clamp(c.P.Db("Gate threshold", -40), -60, 0), 0, -60)), Widgets.Dim, dotted: true);
-            if (c.P.On("Mute low")) f.Rect(0, top, 3, bottom - top + 1, Widgets.Mark);
-            if (c.P.On("Mute high")) f.Rect(125, top, 3, bottom - top + 1, Widgets.Mark);
-            f.Line(64 - 20, top + 3, 64 + 20 * Math.Sign(shift == 0 ? 1 : shift), top + 3, shift == 0 ? Widgets.Grid + 1 : Widgets.Mark);
+            Side(c, f, SideAt, ("OUTPUT", "Output"), ("MIX", "Mix"));
+            return;
         }
-    }
+        f.HLine(0, GraphEnd, Widgets.YOfDb(c.P.Db("Gate threshold"), 0, -80), Lit(c, "Gate threshold") - 3, dotted: true);
+        // What lies outside the band: heard, unless muted.
+        if (!c.P.On("Mute low")) f.HLine(0, x0 - 2, B, Lit(c, "Mute low"));
+        if (!c.P.On("Mute high")) f.HLine(x1 + 2, GraphEnd, B, Lit(c, "Mute high"));
+        foreach (var (name, on) in new[] { ("Mute low", c.P.On("Mute low")), ("Mute high", c.P.On("Mute high")) })
+            if (on) f.Text("X", name == "Mute low" ? (int)Math.Max(0, x0 / 2 - 1) : (int)((x1 + GraphEnd) / 2) - 1, B - 5, Lit(c, name));
+        Side(c, f, SideAt, ("PRE", "Pre"), ("POST", "Post"), ("MORPH", "Morph"));
+    };
 
-    // Delay scope telemetry (Delay.h S_*): the times in effect, synced or free.
-    private const int DlMsL = 8, DlMsR = 9;
-
-    /// <summary>Delay's left and right times in seconds as the device runs them: its telemetry (which
-    /// knows Sync, the divisions and the tempo), else the free-time knobs.</summary>
-    private static (double L, double R) DelayTimes(DisplayContext c)
+    /// <summary>A hit going in, dotted, and as it comes out.</summary>
+    private static void Transient(DisplayContext c, LedFrame f)
     {
-        int n = c.Scope(out var s, 64);
-        if (n > DlMsR && s[DlMsL] > 0 && s[DlMsR] > 0) return (s[DlMsL] / 1000.0, s[DlMsR] / 1000.0);
-        return (c.P.Sec("Time L", 0.25), c.P.Sec("Time R", 0.375));
+        double attack = c.P.Num("Attack"), sustain = c.P.Num("Sustain"), hand = 1.5 + 10 * c.P.N("Speed"), ring = 8 + 24 * c.P.N("Release"), mix = c.P.N("Dry/Wet", 1);
+        const int x0 = 5;
+        double In(double x) => 0.5 * Math.Exp(-x / 16);
+        double Out(double x)
+        {
+            double onset = Math.Exp(-x / hand), gain = Math.Pow(2, 1.4 * (attack * onset + sustain * (1 - onset) * Math.Exp(-x / ring / 3)));
+            return Math.Min(1, In(x) * (1 - mix + mix * gain) * Math.Pow(10, c.P.Db("Gain") / 20));
+        }
+        double Y(double v) => B - v * (B - L);
+        f.Line(x0, B, x0, Y(Out(0)), Lit(c, "Attack"));
+        for (int x = x0; x <= GraphEnd; x += 2) f.Dot(x, Y(In(x - x0)), Widgets.Mid);
+        f.Curve(x => Y(Out(x - x0)), x0, GraphEnd, Lit(c, "Attack", "Sustain", "Speed", "Release", "Gain", "Dry/Wet"), Widgets.Fill);
+        Side(c, f, SideAt, ("GAIN", "Gain"), ("MIX", "Dry/Wet"), ("SPLIT", "Split"), ("KEY HP", "Key HP"));
     }
 
-    private static double RateHz(DisplayContext c, string name)
+    private static void ShifterPartials(DisplayContext c, LedFrame f)
     {
-        double raw = c.P.Raw(name);
-        if (raw > 1.0001) return Math.Clamp(raw, 0.01, 40);
-        return HzOfRate(c, name);
+        // Harmonics of a low note, dim, and where the shift puts them: apart by a ratio, or by the same Hz.
+        const double note = 110;
+        double st = c.P.Num("Coarse") + c.P.Num("Fine") / 100, hz = c.P.Num("Frequency") + c.P.Num("Fine Hz");
+        int mode = (int)c.P.Num("Mode");
+        for (int k = 1; k <= 8; k++)
+        {
+            double h = 30.0 / Math.Sqrt(k), from = note * k;
+            f.VLine(Widgets.XOfHz(from, 0, 46), B - h, B, Widgets.Live);
+            double[] to = mode switch { 0 => [from * Math.Pow(2, st / 12)], 1 => [from + hz], _ => [from + hz, Math.Abs(from - hz)] };
+            foreach (double at in to) if (Math.Abs(at) is > 20 and < 20000) f.VLine(Widgets.XOfHz(Math.Abs(at), 0, 46), B - h, B, Lit(c, "Coarse", "Fine", "Frequency", "Fine Hz", "Mode"));
+        }
+        Side(c, f, 53, 86, ("COARSE", "Coarse"), ("FINE", "Fine"), ("FREQ", "Frequency"), ("FINE HZ", "Fine Hz"));
+        Side(c, f, SideAt, ("WIDE", "Wide"), ("WINDOW", "Window"), ("MIX", "Dry/Wet"));
     }
+
+    private static readonly int[] ShutterSteps = [8, 16, 32];
+
+    private static Func<double, double> Saturate(double drive) => v => Math.Tanh(v * drive) / Math.Tanh(drive);
+
+    // ---- the effects -----------------------------------------------------------------------------
 
     private static void AddEffects(Dictionary<string, PageDisplay[]> d)
     {
-        d["builtin:fx:eq-8"] = new[]
-        {
-            Page("Bands 1–4", (c, f) => Eq8(c, f, false), EqReadout),
-            Page("Bands 5–8", (c, f) => Eq8(c, f, false), EqReadout),
-            Page("Q", (c, f) => Eq8(c, f, false), EqReadout),
-        };
+        d["builtin:fx:eq-8"] = [Page("Bands 1–4", Eq(0, 3), EqReadout), Page("Bands 5–8", Eq(4, 7), EqReadout), Page("Q", Eq(0, 7, widths: true), EqReadout)];
 
-        d["builtin:fx:dynamic-eq-8"] = new[]
-        {
-            Page("Bands 1–2", (c, f) => Eq8(c, f, true), EqReadout),
-            Page("Bands 3–4", (c, f) => Eq8(c, f, true), EqReadout),
-            Page("Bands 5–6", (c, f) => Eq8(c, f, true), EqReadout),
-            Page("Bands 7–8", (c, f) => Eq8(c, f, true), EqReadout),
-        };
+        d["builtin:fx:dynamic-eq-8"] =
+        [
+            Page("Bands 1–2", Eq(0, 1, dynamic: true), EqReadout), Page("Bands 3–4", Eq(2, 3, dynamic: true), EqReadout),
+            Page("Bands 5–6", Eq(4, 5, dynamic: true), EqReadout), Page("Bands 7–8", Eq(6, 7, dynamic: true), EqReadout),
+        ];
 
-        d["builtin:fx:compressor"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                double th = c.P.Db("Thresh", -20), ratio = Math.Max(1, c.P.Raw("Ratio", 4)), knee = c.P.Has("Knee") ? c.P.Db("Knee") : 0, mk = c.P.Db("Makeup");
-                Widgets.Transfer(f, Widgets.CompCurve(th, ratio, Math.Max(0, knee), mk), th, c.TrackLevelDb() + c.GainReduction(), c.GainReduction());
-            }, c => "GR " + c.GainReduction().ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)),
+        d["builtin:fx:eq-3"] = [Page("Main", Isolator, c => c.P.Txt("Low Freq") + " " + c.P.Txt("High Freq"))];
+
+        d["builtin:fx:compressor"] =
+        [
+            Page("Main", Compressor, c => "GR " + c.GainReduction().ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)),
             Page("Sidechain", (c, f) =>
             {
-                var bands = new[]
-                {
-                    new Widgets.EqBand(Widgets.FilterType.HighPass, c.P.Hz("SC HP", 20), 0, 0.7),
-                    new Widgets.EqBand(Widgets.FilterType.LowPass, c.P.Hz("SC LP", 20000), 0, 0.7),
-                    new Widgets.EqBand(Widgets.FilterType.Peak, Math.Sqrt(c.P.Hz("SC HP", 20) * c.P.Hz("SC LP", 20000)), c.P.Db("SC Gain"), Math.Max(0.3, c.P.Raw("SC Q", 1))),
-                };
-                Widgets.EqCurve(f, bands, 24);
+                double gain = c.P.Db("SC Gain");
+                var cuts = Cuts(c.P.Hz("SC HP"), c.P.Hz("SC LP"), c.P.Num("SC Q", 0.7));
+                Response(f, hz => cuts(hz) + gain, 0, GraphEnd, Lit(c, "SC HP", "SC LP", "SC Gain", "SC Q"), 26);
+                Side(c, f, SideAt, ("GAIN", "SC Gain"), ("Q", "SC Q"), ("HOLD", "Hold"), ("LOOKAHD", "Lookahead"));
             }),
-        };
+        ];
 
-        d["builtin:fx:reverb"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                int n = c.Scope(out var s, RvScope + 2 * RvPoints + 2048);
-                double rt = n > RvRt60 && s[RvRt60] > 0 ? s[RvRt60] : 0.2 * Math.Pow(60, c.P.N("Decay"));
-                double pre = n > RvPreMs ? s[RvPreMs] / 1000.0 : c.P.N("Pre-Delay") * 0.2;
-                bool frozen = (n > RvFrozen && s[RvFrozen] > 0.5) || c.P.On("Freeze");
-                double er = c.P.N("Early Refl", 0.5), size = c.P.N("Size", 0.5);
-                var erLv = RvErGain.Select(g => g * er * (0.6 + 0.4 * size)).ToArray();
-                var input = n >= RvScope + 2 * RvPoints ? new ReadOnlySpan<float>(s, RvScope, RvPoints) : default;
-                var tail = n >= RvScope + 2 * RvPoints ? new ReadOnlySpan<float>(s, RvScope + RvPoints, RvPoints) : default;
-                Widgets.Tail(f, rt, pre, rt * (1 - 0.75 * c.P.N("HF Damp")), erLv, frozen, input, tail);
-            }, c =>
-            {
-                int n = c.Scope(out var s);
-                double rt = n > RvRt60 && s[RvRt60] > 0 ? s[RvRt60] : 0.2 * Math.Pow(60, c.P.N("Decay"));
-                return (n > RvFrozen && s[RvFrozen] > 0.5) || c.P.On("Freeze") ? "FREEZE" : "RT " + SecShort(rt);
-            }),
+        d["builtin:fx:reverb"] =
+        [
+            Page("Main", Reverb, c => c.P.On("Freeze") ? "FREEZE" : "RT " + SecShort(c.P.Sec("Decay"))),
             Page("More", (c, f) =>
             {
-                // The early reflections as taps (left), the tail's modulation (right).
-                double er = c.P.N("Early Refl", 0.5), diff = c.P.N("Diffusion", 0.5);
-                for (int i = 0; i < RvErGain.Length; i++)
+                double blur = c.P.N("Diffusion");
+                for (int i = 0; i < EarlyGains.Length; i++)
                 {
-                    double x = 2 + i * 7 + diff * i * 0.8;
-                    f.VLine(x, LedFrame.Bottom - RvErGain[i] * er * 36, LedFrame.Bottom, Widgets.Mark);
+                    double x = 2 + i * 5, h = EarlyGains[i] * c.P.N("Early Refl") * 30;
+                    f.Rect(x - blur * 2, B - h * 0.5, 1 + blur * 4, h * 0.5, Widgets.Dim);
+                    f.VLine(x, B - h, B, Lit(c, "Early Refl", "Diffusion"));
                 }
-                f.VLine(66, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                Widgets.Lfo(f, Widgets.Wave.Sine, RateHz(c, "Mod Rate"), Math.Max(0.1, c.P.N("Mod Depth")), c.Time, Widgets.Hot, 70, 127);
+                f.VLine(43, L, B, Widgets.Grid);
+                LfoPane(f, Widgets.Wave.Sine, RateHz(c, "Mod Rate"), c.P.N("Mod Depth"), 46, GraphEnd, L, B, Lit(c, "Mod Rate", "Mod Depth"));
+                Side(c, f, SideAt, ("DRY", "Dry Level"), ("OUTPUT", "Output"));
             }),
-        };
+        ];
 
-        d["builtin:fx:chamber"] = new[]
-        {
+        d["builtin:fx:chamber"] =
+        [
             Page("Main", (c, f) =>
             {
-                double rt = c.P.Sec("Algo Decay", 2);
-                if (rt < 0.05) rt = 0.2 + c.P.N("Algo Decay") * 10;
-                Widgets.Tail(f, rt, c.P.Sec("Algo Predelay", 0.02), rt * (1 - 0.75 * c.P.N("Algo Damping")),
-                    RvErGain.Select(g => g * c.P.N("Algo Size", 0.5)).ToArray());
-                double shimmer = c.P.N("Shimmer Amount");
-                if (shimmer > 0.02)
-                    for (int k = 0; k < 10; k++) f.Dot(Widgets.Hash(k + Math.Floor(c.Time * 6)) * 127, LedFrame.Top + Widgets.Hash(k * 3 + Math.Floor(c.Time * 6)) * 20, (int)Math.Round(4 + shimmer * 11));
-            }, c => "BLEND " + PctShort(c.P.N("Blend"))),
+                double decay = c.P.Sec("Algo Decay"), pre = c.P.Reading("Algo Predelay") is { Kind: UnitKind.Seconds } s
+                    ? s.Value : DivisionBeats(c.P.Txt("Algo Predelay")) * 60 / Math.Max(1, c.Transport.Bpm);
+                double early = Widgets.Tail(f, decay, pre, decay * (1 - 0.75 * c.P.N("Algo Damping")), c.P.On("Freeze"), x1: GraphEnd,
+                    level: Lit(c, "Algo Decay", "Algo Predelay"), highLevel: c.IsTurning("Algo Damping") ? Widgets.Hot : Widgets.Mid);
+                Early(f, early, 1, c.P.N("Algo Size"), 0, Lit(c, "Algo Size"));
+                Side(c, f, SideAt, ("BLEND", "Blend"), ("SHIMMER", "Shimmer Amount"), ("WIDTH", "Width"), ("DRY WET", "Dry/Wet"));
+            }, c => "RT " + SecShort(c.P.Sec("Algo Decay"))),
             Page("More", (c, f) =>
             {
-                var bands = new[]
-                {
-                    new Widgets.EqBand(Widgets.FilterType.HighPass, c.P.Hz("EQ Low Cut", 20), 0, 0.7),
-                    new Widgets.EqBand(Widgets.FilterType.LowPass, c.P.Hz("EQ High Cut", 20000), 0, 0.7),
-                };
-                Widgets.EqCurve(f, bands, 24);
-                double duck = c.P.N("Duck Amount");
-                if (duck > 0.01) Widgets.Meter(f, 124, LedFrame.Top, 3, LedFrame.Bottom - LedFrame.Top + 1, duck * c.TrackLevel(), Widgets.Mark, fromTop: true);
+                // The impulse response: after its pre-delay, as long as Size and Decay leave it.
+                double pre = c.P.N("Conv Predelay") * 12, length = 6 + 24 * c.P.N("IR Size") * (0.2 + 0.8 * c.P.N("IR Decay"));
+                f.HLine(0, pre, B, Lit(c, "Conv Predelay"));
+                f.Curve(x => x < pre ? double.NaN : B - 32 * Math.Exp(-(x - pre) / length * 3), 0, 42, Lit(c, "IR Decay", "IR Size", "Conv Predelay"), Widgets.Fill);
+                f.VLine(45, L, B, Widgets.Grid);
+                Response(f, Cuts(c.P.Hz("EQ Low Cut"), c.P.Hz("EQ High Cut")), 48, GraphEnd, Lit(c, "EQ Low Cut", "EQ High Cut"), 18, L, 26);
+                LfoPane(f, Widgets.Wave.Sine, RateHz(c, "Mod Rate"), c.P.N("Mod Depth"), 48, GraphEnd, 29, B, Lit(c, "Mod Rate", "Mod Depth"));
+                Side(c, f, SideAt, ("DUCK", "Duck Amount"));
             }),
-        };
+        ];
 
-        d["builtin:fx:delay"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                var (l, r) = DelayTimes(c);
-                Widgets.Taps(f, l, r, c.P.N("Feedback"), c.Playing ? c.Time : -1, 1 - 0.5 * c.P.N("Low Cut") - 0.5 * (1 - c.P.N("High Cut", 1)));
-            }, c => { var (l, r) = DelayTimes(c); return SecShort(l) + " " + SecShort(r); }),
+        d["builtin:fx:delay"] =
+        [
+            Page("Main", Delay, c => { var (l, r) = DelayTimes(c); return c.P.On("Sync") ? c.P.Txt("Div L") + " " + c.P.Txt("Div R") : SecShort(l) + " " + SecShort(r); }),
+            Page("Time", ValueGrid("SYNC", "LINK", "LEFT", "RIGHT", "SPREAD", "PINGPNG", "FREEZE", "TAPE")),
             Page("More", (c, f) =>
             {
-                Widgets.Sweep(f, RateHz(c, "Wow Rate"), Math.Max(0.05, c.P.N("Wow Depth")), 0.5, c.Time);
-                Widgets.Meter(f, 0, LedFrame.Top, 3, LedFrame.Bottom - LedFrame.Top + 1, c.P.N("Spread"), Widgets.Mark);
-            }),
-        };
+                LfoPane(f, Widgets.Wave.Sine, RateHz(c, "Wow Rate"), c.P.N("Wow Depth"), 0, GraphEnd, L, B, Lit(c, "Wow Rate", "Wow Depth"));
+                Side(c, f, SideAt, ("DIFFUSE", "Diffuse"), ("DRY", "Dry Level"), ("OUTPUT", "Output"));
+            }, c => "WOW " + c.P.Txt("Wow Rate")),
+        ];
 
-        d["builtin:fx:utility"] = new[]
-        {
+        d["builtin:fx:utility"] =
+        [
             Page("Main", (c, f) =>
             {
-                double width = c.P.Raw("Width", 1);
-                double w01 = width > 2.0001 ? width / 100.0 : width;
-                Widgets.Stereo(f, c.P.Bi("Balance"), w01, c.TrackLevel());
-                double mono = c.P.Hz("Mono Freq", 20);
-                f.HLine(0, Widgets.XOfHz(mono), LedFrame.Bottom, Widgets.Mark, dotted: true);
-                f.Text("MONO", 0, LedFrame.Bottom - 6, Widgets.Dim);
-                Widgets.Meter(f, 0, LedFrame.Bottom - 13, 128, 3, c.TrackLevel(), Widgets.Mid);
-            }, c => DbShort(c.P.Db("Gain"))),
-        };
+                // The image from left to right, and under it what is played in mono.
+                double center = 43 + c.P.Bi("Balance") * 38, half = Math.Min(43, c.P.Num("Width", 1) * 11);
+                f.Text("L", 0, 17, Widgets.Dim);
+                f.Text("R", GraphEnd - 2, 17, Widgets.Dim);
+                f.Rect(Math.Max(5, center - half), L + 1, Math.Max(1, Math.Min(GraphEnd - 5, center + half) - Math.Max(5, center - half)), 20,
+                    (int)Math.Round(Widgets.Live + 5 * c.TrackLevel()));
+                f.VLine(center, L, 32, Lit(c, "Balance", "Width"));
+                f.HLine(0, Widgets.XOfHz(c.P.Hz("Mono Freq"), 0, GraphEnd), 38, c.IsTurning("Mono Freq") ? Widgets.Hot : c.P.On("Mono Below") ? Widgets.Mark : Widgets.Dim);
+                f.Line(Widgets.XOfHz(c.P.Hz("Mono Freq"), 0, GraphEnd), 38, Widgets.XOfHz(c.P.Hz("Mono Freq"), 0, GraphEnd) + 10 - 4 * c.P.Step("Mono Slope", 3), B,
+                    Lit(c, "Mono Slope") - 5);
+                Side(c, f, SideAt, ("GAIN", "Gain"), ("SLOPE", "Mono Slope"), ("CEILING", "TP Ceiling"));
+            }, c => c.P.Txt("Gain")),
+        ];
 
-        d["builtin:fx:valve"] = new[]
-        {
+        d["builtin:fx:valve"] =
+        [
             Page("Main", (c, f) =>
             {
-                double drive = 1 + c.P.N("Gain") * 12;
-                Widgets.Shaper(f, x => Math.Tanh(x * drive) / Math.Tanh(drive), c.TrackLevel(), c.Time);
-            }, c => "GAIN " + PctShort(c.P.N("Gain"))),
+                const int mid = 26;
+                double drive = 1 + c.P.N("Gain") * 12, mix = c.P.N("Mix", 1), output = 0.3 + c.P.N("Output"), gate = c.P.N("Gate") * 14;
+                double In(int x) => Math.Sin(x / 41.0 * 4 * Math.PI);
+                f.HLine(0, 40, mid, Widgets.Grid, dotted: true);
+                f.Curve(x => mid - 12 * In(x), 0, 40, Widgets.Live);
+                f.Curve(x => mid - 15 * Math.Clamp((mix * Saturate(drive)(In(x)) + (1 - mix) * In(x) * 0.8) * output, -1.1, 1.1), 0, 40, Lit(c, "Gain", "Mix", "Output"));
+                if (gate > 0.5) for (int side = -1; side <= 1; side += 2) f.HLine(0, 40, mid + side * gate, Lit(c, "Gate") - 5, dotted: true);
+                f.VLine(44, L, B, Widgets.Grid);
+                double Tone(string name) => (c.P.N(name) - 0.5) * 24;
+                Response(f, hz => Db(Widgets.FilterMag(Widgets.FilterType.LowShelf, hz, 150, 0.7, 2, Tone("Bass"))) + Db(Widgets.FilterMag(Widgets.FilterType.Peak, hz, c.P.Hz("Mid Freq", 650), 0.9, 2, Tone("Middle")))
+                    + Db(Widgets.FilterMag(Widgets.FilterType.HighShelf, hz, 2200, 0.7, 2, Tone("Treble"))) + Db(Widgets.FilterMag(Widgets.FilterType.Peak, hz, 4500, 1.4, 2, Tone("Presence") * 0.7)),
+                    48, LedFrame.W - 1, Lit(c, "Bass", "Middle", "Treble", "Presence"));
+                foreach (var (letter, x, name) in new[] { ("B", 54, "Bass"), ("M", 80, "Middle"), ("T", 100, "Treble"), ("P", 118, "Presence") })
+                    Tag(f, letter, x, 38, c.IsTurning(name) ? Widgets.Hot : Widgets.Mid);
+            }, c => c.P.Txt("Model")),
             Page("Cabinet", (c, f) =>
             {
-                var bands = new[]
-                {
-                    new Widgets.EqBand(Widgets.FilterType.HighPass, c.P.Hz("Low Cut", 80), 0, 0.7),
-                    new Widgets.EqBand(Widgets.FilterType.LowPass, c.P.Hz("High Cut", 6000), 0, 0.7),
-                    new Widgets.EqBand(Widgets.FilterType.Peak, c.P.Hz("Mid Freq", 800), (c.P.N("Middle", 0.5) - 0.5) * 18, 0.8),
-                    new Widgets.EqBand(Widgets.FilterType.HighShelf, 4000, -c.P.N("Mic Distance") * 12, 0.7),
-                };
-                Widgets.EqCurve(f, bands, 24);
-            }),
-        };
+                Response(f, Cuts(c.P.Hz("Low Cut"), c.P.Hz("High Cut")), 0, GraphEnd, Lit(c, "Low Cut", "High Cut"), 24);
+                Side(c, f, SideAt, ("MID FREQ", "Mid Freq"), ("MIC DIST", "Mic Distance"), ("MIC POS", "Mic Position"));
+            }, c => c.P.Txt("Mic Distance")),
+        ];
 
-        d["builtin:fx:auto-filter"] = new[]
-        {
+        d["builtin:fx:auto-filter"] =
+        [
             Page("Main", (c, f) =>
             {
-                double lfo = c.P.Bi("LFO Amt") * Math.Sin(2 * Math.PI * RateHz(c, "LFO Rate") * c.Time);
-                double env = c.P.Bi("Env Amt") * c.TrackLevel();
-                double fc = c.P.Hz("Freq") * Math.Pow(2, 3 * (lfo + env));
-                double morph = c.P.N("Morph");
-                var type = morph < 0.33 ? Widgets.FilterType.LowPass : morph < 0.66 ? Widgets.FilterType.BandPass : Widgets.FilterType.HighPass;
-                Widgets.FilterResponse(f, Math.Clamp(fc, 20, 20000), c.P.N("Res"), type, 2, null, c.P.N("Drive"));
-            }, c => HzShort(c.P.Hz("Freq"))),
+                // AutoFilter.h: four types; the envelope reaches six octaves at full depth.
+                Widgets.FilterType[] types = [Widgets.FilterType.LowPass, Widgets.FilterType.BandPass, Widgets.FilterType.HighPass, Widgets.FilterType.Notch];
+                double reach = c.P.On("Env On") ? c.P.Bi("Env Amt") * 6 : 0;
+                FilterPane(c, f, 0, GraphEnd, c.P.Hz("Freq"), c.P.N("Res"), types[c.P.Step("Type", 4)], c.P.On("Slope") ? 24 : 12, c.P.N("Drive"), reach,
+                    Lit(c, "Freq", "Res", "Drive"), c.IsTurning("Env Amt") ? Widgets.Hot : Widgets.Dim, spectrum: false);
+                // Where the cutoff is now, moved by the envelope and the LFO.
+                if (c.Scope(out var s) > 6 && s[6] > 0.001) f.VLine(Widgets.XOfHz(30 * Math.Pow(600, Math.Clamp(s[0], 0, 1)), 0, GraphEnd), L, B, Widgets.Mark, dotted: true);
+                Side(c, f, SideAt, ("MORPH", "Morph"), ("LFO AMT", "LFO Amt"), ("LFO RATE", "LFO Rate"), ("DRY WET", "Dry/Wet"));
+            }, HzOf("Freq")),
             Page("Mod", (c, f) =>
             {
-                Widgets.Adsr(f, c.P.Sec("Env Attack"), 0.001, 1, c.P.Sec("Env Release"), Widgets.Hot, Widgets.Fill, -1, 0, 60);
-                Widgets.Meter(f, 0, LedFrame.Top, 2, LedFrame.Bottom - LedFrame.Top + 1, c.TrackLevel(), Widgets.Mark);
-                f.VLine(63, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                Widgets.Lfo(f, Widgets.Wave.Sine, RateHz(c, "LFO Rate"), Math.Max(0.15, Math.Abs(c.P.Bi("LFO Amt"))), c.Time + c.P.N("LFO Offset"), Widgets.Hot, 66, 127);
+                double up = Seconds(c.P.Sec("Env Attack")), down = Seconds(c.P.Sec("Env Release"));
+                f.Line(0, B, up, L, Lit(c, "Env Attack"));
+                f.Line(up, L, up + down * 0.8, B, Lit(c, "Env Release"));
+                f.VLine(57, L, B, Widgets.Grid);
+                double offset = c.P.N("LFO Offset");
+                Wave(f, ph => Widgets.WaveAt(Widgets.Wave.Sine, ph + offset), 1, 1, Lit(c, "LFO Offset"), 60, GraphEnd);
+                Side(c, f, SideAt, ("SMOOTH", "Mod Smooth"), ("GAIN", "Gain"));
             }),
-        };
+        ];
 
-        d["builtin:fx:vintage"] = new[]
-        {
+        d["builtin:fx:vintage"] =
+        [
             Page("Main", (c, f) =>
             {
-                double drive = 1 + c.P.N("Drive") * 8, wow = c.P.N("Wow"), flutter = c.P.N("Flutter");
-                Widgets.Shaper(f, x => Math.Tanh(x * drive) / Math.Tanh(drive), c.TrackLevel(), c.Time + wow * Math.Sin(c.Time * 3) * 4 + flutter * Math.Sin(c.Time * 37));
-                double noise = c.P.N("Noise"), crackle = c.P.N("Crackle");
-                for (int k = 0; k < (int)(noise * 24); k++) f.Dot(48 + Widgets.Hash(k + Math.Floor(c.Time * 20)) * 79, LedFrame.Top + Widgets.Hash(k * 7 + Math.Floor(c.Time * 20)) * 38, Widgets.Live);
-                if (crackle > 0.02 && Widgets.Hash(Math.Floor(c.Time * 9)) < crackle) f.VLine(48 + Widgets.Hash(Math.Floor(c.Time * 9) + 3) * 79, LedFrame.Top, LedFrame.Bottom, Widgets.Mark);
-            }),
+                var shape = Saturate(1 + c.P.N("Drive") * 8);
+                f.Box(0, L, 35, 35, Widgets.Grid);
+                f.Line(0, B, 34, L, Widgets.Grid, dotted: true);
+                f.Curve(x => 26 - 17 * shape(x / 17.0 - 1), 0, 34, Lit(c, "Drive"));
+                // The pitch wandering: slow by Wow, fast by Flutter.
+                f.HLine(40, GraphEnd, 26, Widgets.Dim, dotted: true);
+                double wow = c.P.N("Wow"), flutter = c.P.N("Flutter");
+                f.Curve(x => 26 - 10 * wow * Math.Sin((x - 40) / 47.0 * 2 * Math.PI) - 6 * flutter * Math.Sin((x - 40) / 47.0 * 18 * Math.PI), 40, GraphEnd, Lit(c, "Wow", "Flutter"));
+                Side(c, f, SideAt, ("TONE", "Tone"), ("NOISE", "Noise"), ("CRACKLE", "Crackle"), ("WEAR", "Wear"), ("MIX", "Mix"));
+            }, c => c.P.Txt("Mode")),
             Page("More", (c, f) =>
             {
-                Widgets.Sweep(f, RateHz(c, "Wow Rate"), Math.Max(0.1, c.P.N("Wow", 0.3)), 0.6, c.Time);
-                Widgets.Lfo(f, Widgets.Wave.Sine, RateHz(c, "Flutter Rate"), Math.Max(0.05, c.P.N("Flutter", 0.1)) * 0.4, c.Time, Widgets.Dim, zero: false);
+                LfoPane(f, Widgets.Wave.Sine, RateHz(c, "Wow Rate"), 0.8, 0, 42, L, 25, Lit(c, "Wow Rate"));
+                LfoPane(f, Widgets.Wave.Sine, RateHz(c, "Flutter Rate") / 2, 0.8, 0, 42, 28, B, Lit(c, "Flutter Rate"));
+                f.VLine(45, L, B, Widgets.Grid);
+                Response(f, hz => Db(Widgets.FilterMag(Widgets.FilterType.LowShelf, hz, 200, 0.7, 2, c.P.Db("Tone Low"))) + Db(Widgets.FilterMag(Widgets.FilterType.HighShelf, hz, 3000, 0.7, 2, c.P.Db("Tone High"))),
+                    48, GraphEnd, Lit(c, "Tone Low", "Tone High"), 14);
+                Side(c, f, SideAt, ("DRIFT", "Stereo Drift"), ("OUTPUT", "Output"));
             }),
-        };
+        ];
 
-        d["builtin:fx:orbit"] = new[]
-        {
+        d["builtin:fx:orbit"] = [Page("Main", Orbit, c => c.P.Txt("Rate"))];
+        d["builtin:fx:auto-shift"] = [Page("Main", PitchTrace, c => c.P.Txt("Shift"))];
+        d["builtin:fx:beat-repeat"] =
+        [
+            Page("Main", BeatRepeat, c => c.P.Txt("Interval") + " " + c.P.Txt("Grid")),
+            Page("Pitch · Filter", RepeatPitch, c => c.P.Txt("Pitch")),
+        ];
+        d["builtin:fx:crush"] = [Page("Main", Crush, c => c.P.Txt("Bits") + " BIT")];
+
+        d["builtin:fx:ceiling"] =
+        [
             Page("Main", (c, f) =>
             {
-                int shape = c.P.Step("Shape", 4);
-                var w = Widgets.WaveFromStep(shape, Widgets.Wave.Sine, Widgets.Wave.Triangle, Widgets.Wave.Square, Widgets.Wave.Saw);
-                double rate = RateHz(c, "Rate"), amt = c.P.N("Amount", 0.5);
-                Widgets.Lfo(f, w, rate, Math.Max(0.15, amt), c.Time, Widgets.Hot, 0, 127, LedFrame.Top, LedFrame.Bottom - 10);
-                double pan = amt * Widgets.WaveAt(w, rate * c.Time);
-                Widgets.Stereo(f, pan, 0.08, c.TrackLevel(), LedFrame.Bottom - 3);
-            }, c => HzShort(RateHz(c, "Rate"))),
-        };
-
-        d["builtin:fx:auto-shift"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                // A sung line (dim, wavering) and the corrected one (bright) pulled to the semitone
-                // grid at the speed and by the amount set.
-                double amount = c.P.N("Amount"), speed = c.P.N("Speed"), human = c.P.N("Human");
-                for (int s = 0; s <= 6; s++) f.HLine(0, 127, LedFrame.Top + 2 + s * 6, Widgets.Grid, dotted: true);
-                double prevC = double.NaN;
-                for (int x = 0; x < 128; x++)
+                double ceiling = c.P.Db("Ceiling"), gain = c.P.Db("Gain");
+                int n = c.Scope(out var s);
+                bool live = n > 2 && s[0] > -60;
+                TransferBox(f, 0, db => Math.Min(ceiling, db + gain), -36, live ? s[0] - gain : -99, Lit(c, "Ceiling", "Gain"));
+                foreach (var (label, x, v, down) in new[] { ("IN", 44, live ? (s[0] + 48) / 48 : 0, false), ("OU", 58, live ? (s[1] + 48) / 48 : 0, false), ("GR", 72, live ? s[2] / 18 : 0, true) })
                 {
-                    double t = c.Time * 0.6 + x / 60.0;
-                    double note = 3 + Math.Floor(Widgets.Hash(Math.Floor(t)) * 3) + 0.35 * Math.Sin(t * 9) + 0.2 * Math.Sin(t * 2.3);
-                    double target = Math.Round(note);
-                    double frac = t - Math.Floor(t);
-                    double pull = amount * (1 - Math.Exp(-frac * (2 + (1 - speed) * 0 + speed * 30))) * (1 - human * 0.4);
-                    double corr = note + (target - note) * pull;
-                    f.Dot(x, LedFrame.Top + 2 + (6 - note) * 6, Widgets.Live);
-                    double yc = LedFrame.Top + 2 + (6 - corr) * 6;
-                    if (!double.IsNaN(prevC)) f.Line(x - 1, prevC, x, yc, Widgets.Hot); else f.Dot(x, yc, Widgets.Hot);
-                    prevC = yc;
+                    Widgets.Meter(f, x, L, 9, 28, v, Widgets.Mark, down);
+                    f.Text(label, x + 1, B - 4, Widgets.Mid);
                 }
-            }, c => "AMT " + PctShort(c.P.N("Amount"))),
-        };
-
-        d["builtin:fx:beat-repeat"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                // A bar of 16 sixteenths: the repeat starts at the offset, slices of the grid size
-                // fill the gate, each a little quieter with the decay.
-                int offset = (int)Math.Round(c.P.N("Offset") * 15), gate = 1 + (int)Math.Round(c.P.N("Gate", 0.5) * 15);
-                double grid = 0.25 + c.P.N("Grid") * 1.75, decay = c.P.N("Decay"), chance = c.P.N("Chance", 1);
-                int step = (int)Math.Floor(c.Beats * 4) & 15;
-                for (int i = 0; i < 16; i++)
-                {
-                    bool rep = i >= offset && i < offset + gate;
-                    double h = rep ? Math.Pow(1 - decay * 0.6, (i - offset) / Math.Max(0.25, grid)) : 0.25;
-                    f.Rect(i * 8, LedFrame.Bottom - h * 34, 7, h * 34 + 1, i == step && c.Playing ? Widgets.Hot : rep ? (chance > 0.5 ? Widgets.Mark : Widgets.Mid) : Widgets.Grid + 1);
-                }
-            }, c => "CHANCE " + PctShort(c.P.N("Chance", 1))),
-            Page("Pitch · Filter", (c, f) =>
-            {
-                Widgets.FilterResponse(f, c.P.Hz("Filter Freq"), 0.2 + (1 - c.P.N("Filter Width")) * 0.6, Widgets.FilterType.BandPass);
-                double pitch = c.P.Bi("Pitch"), pd = c.P.N("Pitch Decay");
-                f.Line(0, LedFrame.Top + 18, 60, LedFrame.Top + 18 - pitch * 8 - pd * 6, Widgets.Mark);
-            }),
-        };
-
-        d["builtin:fx:crush"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                double bits = c.P.Raw("Bits", 8);
-                int levels = bits > 1.0001 ? (int)Math.Pow(2, Math.Clamp(bits, 1, 16)) : (int)Math.Pow(2, 1 + (1 - c.P.N("Bits")) * 0 + c.P.N("Bits") * 15);
-                int hold = 1 + (int)Math.Round((1 - c.P.N("Rate", 1)) * 12);
-                double drive = 1 + c.P.N("Drive") * 4;
-                int mid = (LedFrame.Top + LedFrame.Bottom) / 2;
-                f.HLine(0, 127, mid, Widgets.Grid, dotted: true);
-                f.Curve(x => mid - 17 * Math.Sin(2 * Math.PI * (x / 64.0 + c.Time * 0.05)), 0, 127, Widgets.Grid + 1);
-                f.Curve(x =>
-                {
-                    int xs = x - x % hold;
-                    double v = Math.Tanh(Math.Sin(2 * Math.PI * (xs / 64.0 + c.Time * 0.05)) * drive) / Math.Tanh(drive);
-                    double q = Math.Round(v * levels / 2) / (levels / 2.0);
-                    return mid - 17 * q;
-                }, 0, 127, Widgets.Hot);
-            }, c => c.P.Raw("Bits") > 1.0001 ? Math.Round(c.P.Raw("Bits")) + " BIT" : ""),
-        };
-
-        d["builtin:fx:ceiling"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                double ceil = c.P.Db("Ceiling", -0.3), gain = c.P.Db("Gain");
-                Widgets.Transfer(f, x => Math.Min(x + gain, ceil), ceil - gain, c.TrackLevelDb() - gain + c.GainReduction(), c.GainReduction());
+                f.HLine(58, 66, L + 28 * -ceiling / 48, Widgets.Hot);
+                Side(c, f, SideAt, ("RELEASE", "Release"), ("LOOKAHD", "Lookahead"), ("SC HP", "SC HP"));
             }, c => "GR " + c.GainReduction().ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)),
-        };
+        ];
 
-        d["builtin:fx:level"] = new[]
-        {
+        d["builtin:fx:strata"] =
+        [
             Page("Main", (c, f) =>
             {
-                Widgets.History(f, c.LevelHistory());
-                double target = c.P.Db("Target", -14), ceil = c.P.Db("Ceiling", -1);
-                f.HLine(0, 127, Widgets.YOfDb(target, 0, -60), Widgets.Hot);
-                f.HLine(0, 127, Widgets.YOfDb(ceil, 0, -60), Widgets.Mark, dotted: true);
-            }, c => DbShort(c.P.Db("Target", -14))),
-        };
-
-        d["builtin:fx:strata"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                int n = c.Scope(out var s, 16);
-                double progress = n > 5 ? s[5] : (c.Time * 0.25) % 1;
-                Widgets.History(f, c.LevelHistory(), Widgets.Live, LedFrame.Top, LedFrame.Bottom - 6);
-                f.Rect(0, LedFrame.Bottom - 3, 128, 3, Widgets.Grid);
-                f.Rect(0, LedFrame.Bottom - 3, Math.Round(progress * 128), 3, Widgets.Hot);
-                Widgets.Meter(f, 0, LedFrame.Top, 3, 30, c.P.N("Feedback"), Widgets.Mark);
-            }, c => "FB " + PctShort(c.P.N("Feedback"))),
-        };
-
-        d["builtin:fx:eq-3"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                double lf = c.P.Hz("Low Freq", 250), hf = c.P.Hz("High Freq", 2500);
-                var bands = new[]
+                const int mid = 26;
+                int n = c.Scope(out var s);
+                f.HLine(0, GraphEnd, mid, Widgets.Grid, dotted: true);
+                if (n > 3 && s[3] >= 1)
                 {
-                    new Widgets.EqBand(Widgets.FilterType.LowShelf, lf, Math.Max(-30, c.P.Db("Low")), 0.7),
-                    new Widgets.EqBand(Widgets.FilterType.Peak, Math.Sqrt(lf * hf), Math.Max(-30, c.P.Db("Mid")), 0.5),
-                    new Widgets.EqBand(Widgets.FilterType.HighShelf, hf, Math.Max(-30, c.P.Db("High")), 0.7),
-                };
-                Widgets.EqCurve(f, bands, 24, c.IsTurning("Low") || c.IsTurning("Low Freq") ? 0 : c.IsTurning("Mid") ? 1 : c.IsTurning("High") || c.IsTurning("High Freq") ? 2 : -1);
-            }),
-        };
+                    var wave = new float[GraphEnd + 1];
+                    int points = c.Track.Devices.ReadAudioEffectLayerWave(c.Address.Index, 0, wave, wave.Length);
+                    double at = Math.Clamp(s[2], 0, 1) * GraphEnd;
+                    for (int x = 0; x < points; x++) f.VLine(x, mid - Math.Min(1, Math.Abs(wave[x])) * 15, mid + Math.Min(1, Math.Abs(wave[x])) * 15, x <= at ? Widgets.Mark : Widgets.Dim);
+                    f.VLine(at, L, B, Widgets.Hot);
+                }
+                else Centred(f, "NO LOOP YET", mid - 2, Widgets.Mark, 0, GraphEnd);
+                Side(c, f, SideAt, ("FEEDBK", "Feedback"), ("INPUT", "InputGain"), ("SPEED", "Speed"));
+            }, c => c.Scope(out var s) > 3 && s[3] >= 1 ? Int((int)s[3]) + " LAYERS" : ""),
+        ];
 
-        d["builtin:fx:forge"] = new[]
-        {
+        d["builtin:fx:forge"] =
+        [
+            Page("Main", Forge, c => c.P.Txt("Amount")),
+            Page("Stages", ValueGrid("1 DRIVE", "2 DRIVE", "3 DRIVE", "1 OUT", "2 OUT", "3 OUT", "ENV TON")),
+        ];
+
+        d["builtin:fx:level"] =
+        [
             Page("Main", (c, f) =>
             {
-                double amt = 1 + c.P.N("Amount") * 10, bias = c.P.Bi("Bias") * 0.5;
-                double lfo = c.P.N("LFO Drive") * Math.Sin(2 * Math.PI * RateHz(c, "LFO Rate") * c.Time);
-                amt *= 1 + lfo * 0.5;
-                Widgets.Shaper(f, x => (Math.Tanh((x + bias) * amt) - Math.Tanh(bias * amt)) / Math.Tanh(amt), c.TrackLevel(), c.Time);
-            }, c => "AMT " + PctShort(c.P.N("Amount"))),
-            Page("Stages", Named(new[] { "S1 Drive", "S2 Drive", "S3 Drive", "S1 Out", "S2 Out", "S3 Out", "Env Tone" },
-                new[] { "D1", "D2", "D3", "O1", "O2", "O3", "TONE" })),
-        };
+                // From −48 dB to 0: the sound now, the loudness aimed at with the gain allowed around it, the ceiling.
+                static double X(double db) => Math.Clamp((db + 48) / 48, 0, 1) * GraphEnd;
+                double target = c.P.Db("Target"), reach = c.P.Db("Max Gain");
+                f.Rect(0, 15, GraphEnd + 1, 9, Widgets.Grid);
+                f.Rect(0, 15, X(c.TrackLevelDb()), 9, Widgets.Mark);
+                f.HLine(X(target - reach), X(target + reach), 28, Lit(c, "Max Gain"));
+                f.VLine(X(target), L, 30, Lit(c, "Target"));
+                f.VLine(X(c.P.Db("Ceiling")), 13, 25, Lit(c, "Ceiling"));
+                for (int db = -48; db <= 0; db += 12) f.VLine(X(db), 34, 35, Widgets.Dim);
+                Side(c, f, SideAt, ("TRIM", "Trim"), ("MAX GAIN", "Max Gain"));
+            }, c => c.P.Txt("Target")),
+        ];
 
-        // A custom audio effect (specs/127): its parameters are whatever its script declares,
-        // so the page's knobs as bars, over the track's output level.
-        d["builtin:fx:custom"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                Bars(c, f);
-                Widgets.Meter(f, 0, LedFrame.Bottom - 1, 128, 2, c.TrackLevel(), Widgets.Mid);
-            }),
-        };
-
-        d["builtin:fx:shutter"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                double th = c.P.Db("Threshold", -40), floor = c.P.Db("Floor", -60);
-                Widgets.Transfer(f, x => x >= th ? x : Math.Max(floor + x - th, x - 60), th, c.TrackLevelDb(), c.GainReduction());
-            }, c => DbShort(c.P.Db("Threshold", -40))),
+        d["builtin:fx:shutter"] =
+        [
+            Page("Main", Gate, c => c.P.Txt("Threshold")),
             Page("Pattern", (c, f) =>
             {
-                double depth = c.P.N("Pattern Depth"), cx = c.P.N("Pattern Complexity"), swing = c.P.N("Pattern Swing");
-                var v = new double[16];
-                for (int i = 0; i < 16; i++) v[i] = 1 - depth * (Widgets.Hash(i * 13 + Math.Round(cx * 7)) < 0.3 + cx * 0.5 ? 1 : 0) * (i % 2 == 1 ? 1 - swing * 0.3 : 1);
-                Widgets.Steps(f, v, c.Playing ? (int)Math.Floor(c.Beats * 4) & 15 : -1);
-            }),
-        };
-
-        d["builtin:fx:prism"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                double xl = c.P.Hz("Crossover Low", 200), xh = c.P.Hz("Crossover High", 2500);
-                double[] g = { c.P.Db("Low Gain"), c.P.Db("Mid Gain"), c.P.Db("High Gain") };
-                double gr = c.GainReduction();
-                double[] edges = { 0, Widgets.XOfHz(xl), Widgets.XOfHz(xh), 127 };
-                int zero = (int)Math.Round(Widgets.YOfDb(0, 18, -18));
-                f.HLine(0, 127, zero, Widgets.Mid, dotted: true);
-                for (int b = 0; b < 3; b++)
+                int steps = ShutterSteps[c.P.Step("Pattern Steps", ShutterSteps.Length)];
+                double w = (GraphEnd + 1.0) / steps, swing = c.P.N("Pattern Swing"), smooth = c.P.N("Pattern Smooth");
+                for (int i = 0; i < steps; i++)
                 {
-                    double y = Widgets.YOfDb(Math.Clamp(g[b], -18, 18), 18, -18);
-                    f.Rect(edges[b] + 1, Math.Min(y, zero), edges[b + 1] - edges[b] - 2, Math.Abs(y - zero) + 1, Widgets.Fill);
-                    f.HLine(edges[b] + 1, edges[b + 1] - 1, y, Widgets.Hot);
-                    double gy = Widgets.YOfDb(Math.Clamp(g[b] - gr * c.P.N("Amount", 0.5), -18, 18), 18, -18);
-                    f.HLine(edges[b] + 2, edges[b + 1] - 2, gy, Widgets.Mark, dotted: true);
+                    double v = c.P.N("Step " + Int(i + 1)), x = i * w + (i % 2 == 1 ? swing * w * 0.4 : 0), h = v * 21;
+                    f.Rect(x, 31 - h, Math.Max(1, w - 1 - (i % 2 == 1 ? swing * w * 0.4 : 0)), h + 1, Lit(c, "Pattern Swing", "Pattern Smooth") - 4);
+                    if (smooth > 0.02 && h > 1) f.HLine(x, x + w * 0.5 * smooth, 31 - h, Widgets.Hot);
                 }
-                f.VLine(edges[1], LedFrame.Top, LedFrame.Bottom, Widgets.Mark);
-                f.VLine(edges[2], LedFrame.Top, LedFrame.Bottom, Widgets.Mark);
-                Widgets.FreqTicks(f);
-            }, c => HzShort(c.P.Hz("Crossover Low", 200)) + " " + HzShort(c.P.Hz("Crossover High", 2500))),
-            Page("Thresholds", Named(new[] { "Low Above Thresh", "Mid Above Thresh", "High Above Thresh", "Low Above Ratio", "Mid Above Ratio", "High Above Ratio", "Low Below Thresh", "Mid Below Thresh" },
-                new[] { "LT", "MT", "HT", "LR", "MR", "HR", "LB", "MB" })),
-        };
+                // What the detector listens to.
+                double lo = Widgets.XOfHz(c.P.Hz("Det HP"), 0, GraphEnd), hi = Math.Max(lo, Widgets.XOfHz(c.P.Hz("Det LP"), 0, GraphEnd));
+                f.Line(lo - 5, B, lo, 36, Lit(c, "Det HP"));
+                f.HLine(lo, hi, 36, Widgets.Mid);
+                f.Line(hi, 36, hi + 5, B, Lit(c, "Det LP"));
+                Side(c, f, SideAt, ("SMOOTH", "Pattern Smooth"), ("SWING", "Pattern Swing"), ("COMPLEX", "Pattern Complexity"), ("LOOKAHD", "Lookahead"));
+            }, c => c.P.Txt("Pattern Rate")),
+        ];
 
-        d["builtin:fx:lens"] = new[]
-        {
-            Page("Display", (c, f) =>
-            {
-                var h = c.LevelHistory();
-                Widgets.History(f, h, Widgets.Mark);
-                double tilt = c.P.Bi("Spectrum Tilt");
-                f.Line(0, 28 + tilt * 10, 127, 28 - tilt * 10, Widgets.Grid + 1, dotted: true);
-                f.HLine(0, 127, Widgets.YOfDb(0, 0, -60), Widgets.Grid, dotted: true);
-            }, c => DbShort(Math.Round(c.TrackLevelDb()))),
-        };
+        d["builtin:fx:prism"] =
+        [
+            Page("Main", Prism, c => HzShort(c.P.Hz("Crossover Low")) + " " + HzShort(c.P.Hz("Crossover High"))),
+            Page("Thresholds", PrismCurves),
+        ];
 
-        d["builtin:fx:flanger"] = new[]
-        {
-            Page("Main", (c, f) => Widgets.Sweep(f, RateHz(c, "Rate"), Math.Max(0.05, c.P.N("Depth")), c.P.N("Delay"), c.Time,
-                Widgets.Wave.Triangle, c.P.N("Stereo") > 0.05 ? 2 : 1), c => HzShort(RateHz(c, "Rate"))),
-        };
+        d["builtin:fx:lens"] = [Page("Display", Lens, c => DbShort(Math.Round(c.TrackLevelDb())))];
 
-        d["builtin:fx:chorus"] = new[]
-        {
-            Page("Main", (c, f) => Widgets.Sweep(f, RateHz(c, "Rate"), Math.Max(0.05, c.P.N("Amount")), 0.5 + c.P.N("Offset") * 0.3, c.Time,
-                Widgets.Wave.Sine, 2 + (int)Math.Round(c.P.N("Width") * 1)), c => HzShort(RateHz(c, "Rate"))),
-        };
-
-        d["builtin:fx:phaser"] = new[]
-        {
+        d["builtin:fx:flanger"] =
+        [
             Page("Main", (c, f) =>
             {
-                double st = c.P.Raw("Stages", 4);
-                int stages = st > 1.0001 ? (int)Math.Round(st) : 2 + 2 * (int)Math.Round(c.P.N("Stages") * 5);
-                Widgets.Notches(f, c.P.Hz("Center", 800), c.P.N("Depth", 0.5), stages, RateHz(c, "Rate"), c.P.N("Feedback"), c.Time);
-            }, c => HzShort(RateHz(c, "Rate"))),
-        };
-
-        // Nota Color (#977): the notes it tunes to inside its band, as resonant peaks.
-        d["builtin:fx:color"] = new[]
-        {
-            Page("Main", (c, f) => ColorPeaks(c, f, false), c => { var (lo, hi) = ColorBand(c); return HzShort(lo) + "-" + HzShort(hi); }),
-            Page("Spectral", (c, f) => ColorPeaks(c, f, true), c => "MORPH " + PctShort(c.P.N("Morph"))),
-        };
-
-        d["builtin:fx:vocoder"] = new[]
-        {
+                DelaySweep(c, f, SineTriSquare[c.P.Step("Waveform", 3)], c.P.N("Delay"), c.P.N("Depth"), c.P.N("Stereo") / 2,
+                    InSweep(c, 3, 12, 13, 22), InSweep(c, 4, 12, 13, 22), Lit(c, "Rate", "Division", "Delay", "Depth", "Stereo"));
+                Side(c, f, SideAt, ("FEEDBK", "Feedback"), ("STEREO", "Stereo"), ("MIX", "Mix"));
+            }, c => c.P.Txt("Rate")),
+        ];
+        d["builtin:fx:chorus"] =
+        [
             Page("Main", (c, f) =>
             {
-                // The band levels: the track's level shaped by the formant and tilt, rippling.
-                int n = 16;
-                // Silent, the bands rest at a low level so the formant and tilt still show.
-                double formant = c.P.Bi("Formant"), tilt = c.P.Bi("Tilt"), lvl = 0.3 + 0.7 * c.TrackLevel();
-                for (int b = 0; b < n; b++)
-                {
-                    double pos = b / (double)(n - 1);
-                    double shape = 0.5 + 0.5 * Math.Sin(pos * 9 + formant * 3 + c.Time * 2) * (0.6 + 0.4 * Widgets.Hash(b + Math.Floor(c.Time * 8)));
-                    double v = Math.Clamp(lvl * (0.4 + shape) * (1 + tilt * (pos - 0.5) * 1.6), 0, 1);
-                    f.Rect(b * 8 + 1, LedFrame.Bottom - v * 36, 6, v * 36 + 1, Widgets.Mark);
-                }
-            }),
+                DelaySweep(c, f, "sine", 0.5, c.P.N("Amount"), c.P.N("Offset") / 2,
+                    InSweep(c, 3, 16, 17, 26), InSweep(c, 4, 16, 17, 26), Lit(c, "Rate", "Division", "Amount", "Offset"));
+                Side(c, f, SideAt, ("FEEDBK", "Feedback"), ("WIDTH", "Width"), ("WARMTH", "Warmth"), ("HPF", "HPF"), ("MIX", "Mix"));
+            }, c => c.P.Txt("Rate")),
+        ];
+        d["builtin:fx:phaser"] = [Page("Main", Phaser, c => c.P.Txt("Rate"))];
+
+        d["builtin:fx:color"] =
+        [
+            Page("Main", Color(false), c => HzShort(c.P.Hz("Low")) + "-" + HzShort(c.P.Hz("High"))),
+            Page("Spectral", Color(true), c => "MORPH " + PctShort(c.P.N("Morph"))),
+        ];
+
+        d["builtin:fx:vocoder"] =
+        [
+            Page("Main", (c, f) =>
+            {
+                Vocoder(c, f, 46);
+                Side(c, f, 53, 86, ("FORMANT", "Formant"), ("Q", "Q"), ("ATTACK", "Attack"), ("RELEASE", "Release"));
+                Side(c, f, SideAt, ("TILT", "Tilt"), ("PITCH", "Pitch"), ("UNVOICED", "Unvoiced"), ("MIX", "Mix"));
+            }, c => c.P.Txt("Pitch")),
             Page("Bands", (c, f) =>
             {
-                double bands = c.P.Raw("Bands", 16);
-                int n = bands > 1.0001 ? (int)Math.Round(bands) : 4 + (int)Math.Round(c.P.N("Bands") * 36);
-                double lo = c.P.Hz("Low", 100), hi = c.P.Hz("High", 8000);
-                Widgets.FreqTicks(f);
-                for (int b = 0; b < Math.Clamp(n, 1, 64); b++)
-                {
-                    double hz = lo * Math.Pow(hi / lo, b / Math.Max(1.0, n - 1));
-                    f.VLine(Widgets.XOfHz(hz), LedFrame.Top + 4, LedFrame.Bottom - 3, Widgets.Mark);
-                }
-            }, c => Math.Round(c.P.Raw("Bands", 16)) + " BANDS"),
-        };
+                Vocoder(c, f, GraphEnd);
+                Side(c, f, SideAt, ("MOD GAIN", "Mod gain"), ("GAIN", "Gain"));
+            }, c => c.P.Txt("Bands") + " BANDS"),
+        ];
 
-        d["builtin:fx:shifter"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                double offset = c.P.Bi(c.P.N("Mode") < .25 ? "Coarse" : "Frequency");
-                for (int i = 1; i < 9; i++)
-                {
-                    double x = i * 12 + 10;
-                    f.VLine(x, LedFrame.Bottom - 28.0 / i, LedFrame.Bottom, Widgets.Grid);
-                    f.VLine(x + offset * 16, LedFrame.Bottom - 34.0 / i, LedFrame.Bottom, Widgets.Mark);
-                }
-            }, c => PctShort(c.P.N("Dry/Wet"))),
+        d["builtin:fx:shifter"] =
+        [
+            Page("Main", ShifterPartials, c => c.P.Txt("Mode")),
             Page("Delay", (c, f) =>
             {
-                for (int i = 0; i < 10; i++)
-                    f.VLine(3 + i * (3 + 10 * c.P.N("Time")), LedFrame.Bottom - 35 * Math.Pow(c.P.N("Feedback"), i),
-                        LedFrame.Bottom, Widgets.Mark);
-            }, c => PctShort(c.P.N("Feedback"))),
-            Page("LFO", (c, f) => Widgets.Lfo(f, Widgets.Wave.Sine, .01 * Math.Pow(4000, c.P.N("Rate")),
-                Math.Max(.15, c.P.N("LFO amount")), c.Time, Widgets.Hot), c => PctShort(c.P.N("LFO amount"))),
-            Page("Stereo", (c, f) => Widgets.Stereo(f, c.P.Bi("Phase"), c.P.N("Width"), c.TrackLevel()),
-                c => PctShort(c.P.N("Width"))),
+                double seconds = c.P.On("Delay sync") ? DivisionBeats(c.P.Txt("Division")) * 60 / Math.Max(1, c.Transport.Bpm) : c.P.Sec("Time");
+                int level = c.P.On("Delay") ? Lit(c, "Delay", "Delay sync", "Time", "Division", "Feedback") : c.IsTurning("Delay") ? Widgets.Hot : Widgets.Dim;
+                double a = 1, step = Math.Max(1.5, seconds * 43);
+                for (double x = 0; x <= GraphEnd && a > 0.03; x += step, a *= c.P.N("Feedback")) f.Rect(x, B - a * (B - L), 2, a * (B - L) + 1, level);
+                Side(c, f, SideAt, ("TIME", "Time"), ("TONE", "Tone"), ("DRIVE", "Drive"), ("GAIN", "Gain"));
+            }, c => c.P.Txt(c.P.On("Delay sync") ? "Division" : "Time")),
+            Page("LFO", (c, f) =>
+            {
+                double hz = c.P.On("Sync") ? c.Transport.Bpm / 60 / Math.Max(0.05, DivisionBeats(c.P.Txt("Beat"))) : c.P.Hz("Rate"), at = c.P.N("Offset");
+                string[] names = ["sine", "tri", "saw", "square", "s&h"];
+                var wave = ShapeOf(names[c.P.Step("Waveform", names.Length)]);
+                double duty = 0.5 + c.P.Bi("Duty") * 0.4;
+                double Bend(double p) { p -= Math.Floor(p); return p < duty ? p / duty / 2 : 0.5 + (p - duty) / (1 - duty) / 2; }
+                Wave(f, ph => Widgets.WaveAt(wave, wave == Widgets.Wave.Noise ? Math.Floor(ph) / 16 : Bend(ph + at)), Math.Min(hz * 2, 24), 0.06 + 0.94 * Math.Max(c.P.N("LFO amount"), c.P.N("LFO Hz")),
+                    Lit(c, "Waveform", "Sync", "Rate", "Beat", "Duty", "Offset"), 0, GraphEnd);
+                Side(c, f, SideAt, ("AMOUNT", "LFO amount"), ("AMT HZ", "LFO Hz"), ("DUTY", "Duty"));
+            }, c => c.P.Txt(c.P.On("Sync") ? "Beat" : "Rate")),
+            Page("Stereo", ValueGrid("PHASE", "SPIN ON", "SPIN", "WIDTH", "MIDI", "GLIDE", "BEND")),
             Page("Envelope", (c, f) =>
             {
-                double peak = 6 + 48 * c.P.N("Attack");
-                f.Line(0, LedFrame.Bottom, peak, LedFrame.Top + 2, Widgets.Mark);
-                f.Line(peak, LedFrame.Top + 2, peak + 12 + 60 * c.P.N("Release"), LedFrame.Bottom, Widgets.Mark);
-            }, c => PctShort(c.P.N("Env amount"))),
-        };
+                double up = Seconds(c.P.Sec("Attack")), down = Seconds(c.P.Sec("Release"));
+                int on = c.P.On("Envelope") ? Widgets.Hot : Widgets.Mid;
+                f.Line(0, B, up * 1.4, L, Math.Min(on, Lit(c, "Attack", "Envelope")));
+                f.Line(up * 1.4, L, (up + down) * 1.4, B, Math.Min(on, Lit(c, "Release", "Envelope")));
+                f.HLine(0, GraphEnd, B, Widgets.Dim, dotted: true);
+                Side(c, f, SideAt, ("AMOUNT", "Env amount"), ("AMT HZ", "Env Hz"));
+            }, c => c.P.On("Envelope") ? "ON" : "OFF"),
+        ];
 
-        // Four hits: the input's envelope (dim) and the shaped one over it, lifted or cut at each
-        // onset by Attack and in each tail by Sustain; Speed sets how fast the attack part hands
-        // over to the sustain part, Release how long the tail rings.
-        d["builtin:fx:transient"] = new[]
-        {
+        d["builtin:fx:transient"] = [Page("Main", Transient, c => "A " + SignedPct(c.P.Num("Attack")) + " S " + SignedPct(c.P.Num("Sustain")))];
+
+        d["builtin:fx:fusion"] =
+        [
             Page("Main", (c, f) =>
             {
-                double atk = c.P.Bi("Attack"), sus = c.P.Bi("Sustain");
-                double fade = 1.5 + 8 * c.P.N("Speed"), ring = 6 + 22 * c.P.N("Release");
-                double h = LedFrame.Bottom - LedFrame.Top - 2;
-                double YIn(int x) => LedFrame.Bottom - Math.Exp(-(x % 32) / ring) * 0.5 * h;
-                double YOut(int x)
-                {
-                    double t = x % 32, onset = Math.Exp(-t / fade);
-                    double gain = Math.Pow(2, 1.5 * (atk * onset + sus * (1 - onset)));
-                    return LedFrame.Bottom - Math.Min(1, Math.Exp(-t / ring) * gain * 0.5) * h;
-                }
-                for (int x = 1; x < LedFrame.W; x++)
-                {
-                    bool onsetStep = x % 32 == 0;   // each hit rises straight up
-                    f.Line(onsetStep ? x : x - 1, onsetStep ? LedFrame.Bottom : YIn(x - 1), x, YIn(x), Widgets.Dim);
-                    f.Line(onsetStep ? x : x - 1, onsetStep ? LedFrame.Bottom : YOut(x - 1), x, YOut(x), Widgets.Hot);
-                }
-            }, c => "A " + SignedPct(c.P.Bi("Attack")) + " S " + SignedPct(c.P.Bi("Sustain"))),
-        };
+                // From A on the left to AUX on the right; X-fade sets how much is a plain fade.
+                Widgets.Xy(f, c.P.N("Morph"), c.P.N("X-fade"), 0, L, 35, Lit(c, "Morph", "X-fade"));
+                f.Text("A", 3, B - 7, Widgets.Mid);
+                f.Text("X", 29, B - 7, Widgets.Mid);
+                Side(c, f, 42, 80, ("DETAIL", "Detail"), ("GAMMA", "Gamma"), ("FORMANT", "Formant shift"));
+                Side(c, f, 88, ("TRANSNT", "Transient amount"), ("OUTPUT", "Output"), ("DRY WET", "Dry/wet"));
+            }, c => "MORPH " + PctShort(c.P.N("Morph"))),
+            Page("Shape", ValueGrid("CREST", "BLEED", "BLD REL", "RING", "TR LEN", "TR SENS", "A GAIN", "AUX GN")),
+            Page("Mix", ValueGrid("MORPH", "INPUT A", "AUX", "MRPH LC", "MRPH HC", "A LOCUT", "X LOCUT", "LIMITER")),
+        ];
 
-        d["builtin:fx:fusion"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                double mx = c.P.N("X-fade"), my = c.P.N("Morph");
-                int midY = (LedFrame.Top + LedFrame.Bottom) / 2;
-                for (int i = 0; i < 15; i++)
-                {
-                    double u = i / 14.0;
-                    int x = 8 + (int)Math.Round(u * 111);
-                    int half = 2 + (int)Math.Round(15 * Math.Abs(2 * u - 1));
-                    f.VLine(x, midY - half, midY + half, Widgets.Grid);
-                }
-                int px = 8 + (int)Math.Round(mx * 111), py = LedFrame.Bottom - 3 - (int)Math.Round(my * 34);
-                f.Rect(px - 2, py - 2, 5, 5, Widgets.Mark);
-            }, c => "M " + PctShort(c.P.N("Morph"))),
-            Page("Shape", (c, f) =>
-            {
-                double tr = c.P.N("Transient amount"), rg = c.P.N("Ring"), bl = c.P.N("Bleed");
-                for (int b = 0; b < 16; b++)
-                {
-                    double pos = b / 15.0;
-                    double v = Math.Clamp(0.2 + 0.5 * rg * Math.Sin(pos * 8 + c.Time) + 0.3 * (tr + bl) * 0.5, 0.08, 1.0);
-                    f.Rect(b * 8 + 1, LedFrame.Bottom - v * 34, 6, v * 34 + 1, Widgets.Mark);
-                }
-            }, c => "RING " + PctShort(c.P.N("Ring"))),
-            Page("Mix", (c, f) =>
-            {
-                double[] chs = { c.P.N("Morph level"), c.P.N("Input A level"), c.P.N("AUX level") };
-                for (int i = 0; i < 3; i++)
-                {
-                    double h = Math.Max(2, chs[i] * 34);
-                    f.Rect(16 + i * 36, LedFrame.Bottom - h, 24, h, Widgets.Mark);
-                }
-            }, c => "WET " + PctShort(c.P.N("Dry/wet"))),
-        };
+        // A custom effect (specs/127): its parameters are whatever its script declares.
+        d["builtin:fx:custom"] = [Page("Main", Bars)];
     }
 }

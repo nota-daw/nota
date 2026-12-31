@@ -19,7 +19,8 @@ public static class DisplayRenderer
     public static void Render(DisplayContext c, LedFrame f, string? overlay)
     {
         f.Clear();
-        var page = DeviceDisplays.Find(c.TypeKey, c.Page, c.PageName);
+        var page = DeviceDisplays.Find(c.TypeKey, c.Page, c.PageName, c.Pad)
+            ?? (EmptyRack(c) ? DeviceDisplays.PadPicture : null);
         string readout = "";
         try
         {
@@ -31,7 +32,29 @@ public static class DisplayRenderer
             f.Clear();
             try { DeviceDisplays.Bars(c, f); } catch (Exception) { f.Clear(); }
         }
-        Header(f, c.DeviceName, c.PageName, readout, overlay);
+        bool titled = c.Title is { Length: > 0 };   // a track or a pad can be without a name
+        Header(f, titled ? c.Title! : c.DeviceName, titled ? "" : c.PageName, readout, overlay);
+        Strip(f, c.Values, c.Turning);
+    }
+
+    // A Drum Rack without pads keeps its Pad page, which says what to do.
+    private static bool EmptyRack(DisplayContext c)
+        => c is { Page: 0, PageName: Controllers.DeviceWalk.PadPage } && c.Address.Section == FocusSection.Instrument && c.Track.Devices.InstrumentKind == Controllers.DeviceWalk.DrumRackKind;
+
+    /// <summary>Where each knob stands, one cell per knob, the turned one brighter; an empty knob has
+    /// no cell (specs/163 FR-001).</summary>
+    public static void Strip(LedFrame f, IReadOnlyList<double?> values, int turning)
+    {
+        const int rows = 2, width = 14;
+        for (int y = LedFrame.Strip - 2; y < LedFrame.H; y++)
+            for (int x = 0; x < LedFrame.W; x++) f.Put(x, y, 0);
+        for (int k = 0; k < values.Count && k < LedFrame.W / 16; k++)
+        {
+            if (values[k] is not { } v) continue;
+            int x = k * 16 + 1;
+            f.Rect(x, LedFrame.Strip, width, rows, 2);
+            f.Rect(x, LedFrame.Strip, 1 + Math.Round(Math.Clamp(v, 0, 1) * (width - 1)), rows, k == turning ? 15 : 8);
+        }
     }
 
     /// <summary>A frame that only says <paramref name="message"/> ("NO DEVICES").</summary>

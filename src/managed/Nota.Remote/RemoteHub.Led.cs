@@ -20,7 +20,7 @@ public sealed partial class RemoteHub
     {
         // Only phones that know the display get frames (an older client would drop them).
         if (c.Screen != "Macros" || !c.PagedMacros) { c.SentLed = null; c.SentLedKey = null; return; }
-        var devs = MacroDevicesFor(host, c.TrackId);
+        var devs = ShownDevices(host, c);
         string key;
         string json;
         if (devs.Count == 0)
@@ -39,9 +39,8 @@ public sealed partial class RemoteHub
         // the traffic, and queued old ones would hold back the knob values and page changes
         // behind them. The next tick sends the newest frame once the queue is clear.
         if (c.Backlog > 1) return;
-        int di = Math.Clamp(c.MacroDevice, 0, devs.Count - 1);
+        int di = c.MacroDevice, pg = c.MacroPage;
         var dev = devs[di];
-        int pg = Math.Clamp(c.MacroPage, 0, dev.Pages.Count - 1);
         key = DisplaySession.Key(dev, pg);
         var lp = _displays.Render(dev, pg);
         if (lp.Bytes is null) return;
@@ -70,7 +69,7 @@ public sealed partial class RemoteHub
     public LedFrame? RenderDisplay(int trackId, int di, int pg)
     {
         if (Host is not { } host) return null;
-        var devs = MacroDevicesFor(host, trackId);
+        var devs = MacroDevicesFor(host, trackId, _displays.Pads);
         if (di < 0 || di >= devs.Count || pg < 0 || pg >= devs[di].Pages.Count) return null;
         _tick++;
         _displays.NextTick();

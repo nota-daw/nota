@@ -4,6 +4,7 @@
 // End-to-end C ABI verification tests for `libnota_engine` (`modules/c_abi/`).
 
 #include "nota/nota_engine.h"
+#include <algorithm>
 #include <nota/math/Constants.h>
 
 #include <cmath>
@@ -362,6 +363,29 @@ std::string writeSteadyWav() {
     put(bytes, 4);
     for (uint32_t i = 0; i < rate; ++i) put(16384, 2);
     return path.string();
+}
+
+TEST_CASE("C ABI: a sample's peaks by id") {
+    NotaEngine* eng = nota_engine_create();
+    REQUIRE(eng != nullptr);
+    const std::string wav = writeSteadyWav();
+    const int32_t track = nota_engine_add_audio_track(eng);
+    REQUIRE(nota_track_add_audio_clip(eng, track, wav.c_str(), 0.0) == 0);
+    NotaAudioClipInfo clip{};
+    REQUIRE(nota_track_get_audio_clip_info(eng, track, 0, &clip) == 1);
+
+    // Few points come from the peak table, more points than frames from the samples themselves.
+    for (const int32_t points : {8, 1024, 100000}) {
+        std::vector<float> peaks(static_cast<size_t>(points) * 2, 9.0f);
+        REQUIRE(nota_sample_peaks(eng, clip.sample_id, peaks.data(), points) == points);
+        CHECK(std::all_of(peaks.begin(), peaks.end(), [](float v) { return std::abs(v - 0.5f) < 0.001f; }));
+    }
+    std::vector<float> none(16, 9.0f);
+    CHECK(nota_sample_peaks(eng, 0, none.data(), 8) == 0);
+    CHECK(nota_sample_peaks(eng, clip.sample_id, nullptr, 8) == 0);
+    CHECK(nota_sample_peaks(nullptr, clip.sample_id, none.data(), 8) == 0);
+    CHECK(none.front() == 9.0f);
+    nota_engine_destroy(eng);
 }
 
 TEST_CASE("C ABI: Clip ADSR curves") {

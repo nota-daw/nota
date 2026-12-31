@@ -8,8 +8,10 @@
 
 namespace Nota.Application.Controllers;
 
-/// <summary>Where a device sits in a track's chain (the instrument is index -1).</summary>
-public enum FocusSection { Midi = 0, Instrument = 1, Audio = 2 }
+/// <summary>Where a device sits in a track's chain (the instrument is index -1). <see cref="Track"/> is
+/// the track itself, with its volume, pan and sends (specs/163): only the surfaces walk to it, a
+/// hardware controller's knobs never do.</summary>
+public enum FocusSection { Midi = 0, Instrument = 1, Audio = 2, Track = 3 }
 
 /// <summary>A device inside a rack: the chain and its slot there; slot -1 is the chain's
 /// instrument. <see cref="Midi"/> = a MIDI effect of an instrument rack's chain.</summary>
@@ -19,6 +21,7 @@ public sealed record RackPath(int Chain, int Slot, bool Midi = false);
 public sealed record DeviceAddress(int TrackId, FocusSection Section, int Index, RackPath? Rack = null)
 {
     public static DeviceAddress Instrument(int trackId) => new(trackId, FocusSection.Instrument, -1);
+    public static DeviceAddress OfTrack(int trackId) => new(trackId, FocusSection.Track, 0);
 }
 
 /// <summary>The keys device pages are stored under (contracts/device-pages.md).</summary>

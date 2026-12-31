@@ -287,7 +287,7 @@ public sealed partial class RemoteHub
             _mixUndo.Clear();
             _heldFaders.Clear();
             _displays.Clear();
-            foreach (var client in _clients.Values) EndDrag(client);
+            foreach (var client in _clients.Values) { EndDrag(client); client.Pads?.Clear(); }
         }
 
         while (_inbox.TryDequeue(out var item))

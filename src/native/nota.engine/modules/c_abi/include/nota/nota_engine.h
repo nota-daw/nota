@@ -1857,6 +1857,9 @@ NOTA_API int32_t nota_sample_get_info(const NotaEngine* engine, int64_t sample_i
 /* Copies up to `cap` interleaved floats into `out`; returns the total count
  * (frames*channels). Pass out=NULL to query the size. */
 NOTA_API int64_t nota_sample_read(const NotaEngine* engine, int64_t sample_id, float* out, int64_t cap);
+/* The whole sample as `max_points` min/max pairs (all channels mixed) into `out_min_max`, from the
+ * sample's peak table: cheap however long it is. Returns the pairs written, 0 when the id is unknown. */
+NOTA_API int32_t nota_sample_peaks(const NotaEngine* engine, int64_t sample_id, float* out_min_max, int32_t max_points);
 /* Built-in Sampler settings; returns 1 if the instrument is a Sampler, else 0. */
 NOTA_API int32_t nota_track_sampler_info(const NotaEngine* engine, int32_t track_id, NotaSamplerInfo* out);
 /* Nota Grain (kind 10) sample info: sample_id / root_note into `out`. 1 = ok. */

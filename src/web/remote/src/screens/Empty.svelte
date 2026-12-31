@@ -4,8 +4,8 @@
 </script>
 
 <div class="empty">
-  <span class="t">{app.track?.name ?? 'This track'} is an audio track</span>
-  <span class="s">There is no instrument to play. Pick an instrument track, or use the transport to record.</span>
+  <span class="t">{app.track?.name ?? 'This track'} is {app.track?.kind === 'group' ? 'a group' : 'an audio track'}</span>
+  <span class="s">There is no instrument to play. {app.track?.kind === 'group' ? 'Its chain and level are on Macros.' : 'Pick an instrument track, or use the transport to record.'}</span>
   <button class="btn" onclick={() => (app.sheet = 'tracks')}>Choose another track</button>
 </div>
 

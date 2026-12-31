@@ -4,6 +4,7 @@
 // the link indicator, and Nota releases a silent phone's notes. On a drop it retries on its
 // own — the only state that needs the person is a forgotten device or an expired code.
 
+import { openable } from './tracks';
 import type { Articulations, Project, Transport, Mixer, Xy, Macros, Led, Session, Focus, ClipPreview, ClipsMessage, Learn, LinkState, Screen, Track } from './types';
 import { look } from './theme.svelte';
 import { migrateSessionGrid, type SessionGrid } from './grid';
@@ -136,7 +137,7 @@ export class App {
   }
 
   get playable(): Track[] {
-    return this.proj?.tracks.filter((t) => t.kind === 'drum' || t.kind === 'inst' || t.kind === 'audio') ?? [];
+    return openable(this.proj?.tracks ?? []);
   }
 
   get canControl() { return this.proj?.access !== 'play'; }
@@ -327,6 +328,8 @@ export class App {
     if (!first || !this.screenChosen) {
       if (t.kind === 'drum' && (this.screen === 'Keys' || this.screen === 'Pads')) this.screen = 'Pads';
       else if (t.kind === 'inst' && (this.screen === 'Pads' || this.screen === 'Keys')) this.screen = 'Keys';
+      // A group has nothing to play: its chain and level are on Macros (specs/163).
+      else if (t.kind === 'group' && (this.screen === 'Pads' || this.screen === 'Keys' || this.screen === 'CC')) this.screen = 'Macros';
     }
     this.sub();
   }

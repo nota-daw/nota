@@ -141,10 +141,25 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
         lead.Devices.RemoveAudioEffect(inRack);
         Tick();
 
+        // specs/163 FR-026: the knob turns what counts as soon as Sync is switched, not when the pages are read again.
+        int delay = lead.Devices.AddAudioEffectIndex(DevicePageCatalog.Known.First(k => k.TypeKey == "builtin:fx:delay").Kind);
+        int sync = Enumerable.Range(0, lead.Devices.GetAudioEffectParameterCount(delay)).First(i => lead.Devices.GetAudioEffectParameterName(delay, i) == "Sync");
+        lead.Devices.SetAudioEffectParameter(delay, sync, 0);
+        Tick();
+        Session.Focus.StepDevice(+1);
+        Tick();
+        string free = View.Knobs.Knob(0).NameText;
+        lead.Devices.SetAudioEffectParameter(delay, sync, 1);
+        Tick();
+        check(free == "Time L" && View.Knobs.Knob(0).NameText == "Div L", $"P5 A knob follows its device's Sync at once ({free} → {View.Knobs.Knob(0).NameText})");
+        lead.Devices.RemoveAudioEffect(delay);
+        Tick();
+
         Timeline.SelectTrackFromOutside(audio.Id);
         Tick();
-        check(Session.Device is null && !View.Knobs.Knob(0).Dial.IsEffectivelyVisible && View.Knobs.Knob(0).NameText == "Empty" && View.Led.Frame.Dots.Any(d => d > 0),
-            "P5 A track without devices says so and has eight knobs that do not turn");
+        // specs/163: the track itself comes before its devices, so there is always something to turn.
+        check(Session.Device?.Address.Section == FocusSection.Track && View.Knobs.Knob(0).Dial.IsEffectivelyVisible && View.Knobs.Knob(0).NameText == "Volume" && View.Led.Frame.Dots.Any(d => d > 0),
+            $"P5 A track without devices shows itself, with its volume on the first knob ({View.Knobs.Knob(0).NameText})");
         Shot("panel-no-devices");
         Timeline.SelectTrackFromOutside(lead.Id);
         Tick();

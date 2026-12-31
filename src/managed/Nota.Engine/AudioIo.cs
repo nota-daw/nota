@@ -60,6 +60,11 @@ public sealed partial class AudioIo
         return read < total ? buffer[..(int)read] : buffer;
     }
 
+    /// <summary>The whole sample as min/max pairs from its peak table: quick however long the sample is.
+    /// Returns the pairs read, 0 when it is gone.</summary>
+    public int ReadSamplePeaks(long sampleId, float[] outMinMax)
+        => outMinMax.Length < 2 ? 0 : NativeMethods.SamplePeaks(_engine.Handle, sampleId, outMinMax, outMinMax.Length / 2);
+
     private EngineResult StartOutput() => NativeMethods.Start(_engine.Handle);
     private EngineResult StopOutput() => NativeMethods.Stop(_engine.Handle);
 

@@ -7,6 +7,7 @@
      tint of it; a dot marks an automated parameter. A knob mapped with MIDI Learn shows what it
      drives instead. -->
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
   import type { Form } from '../lib/device.svelte';
   import { pct } from '../lib/fmt';
@@ -65,6 +66,9 @@
     active = -1;
     setTimeout(() => { if (active !== i) delete local[i]; }, 500);
   }
+  // The screen can change under a held knob: its release would never come.
+  onDestroy(up);
+
   // Keep the current page button in view when the row scrolls (a plug-in's many pages).
   $effect(() => {
     void pg;

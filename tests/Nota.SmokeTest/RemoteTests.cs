@@ -284,6 +284,73 @@ internal static class RemoteTests
         catch { return 0; }
     }
 
+    /// <summary>A phone from before device pages: its flat list has no entry for the track itself, so its
+    /// knobs must never be the track's under a device's name (specs/163).</summary>
+    private static IEnumerable<(bool, string)> OlderPhone(Nota.Engine.Engine e, RemoteHub hub, RemotePairing pairing, int port)
+    {
+        var track = e.Tracks.AddAudio();
+        int delay = track.Devices.AddAudioEffectIndex(DevicePageCatalog.Known.First(k => k.TypeKey == "builtin:fx:delay").Kind);
+        track.Devices.AddAudioEffectIndex(DevicePageCatalog.Known.First(k => k.TypeKey == "builtin:fx:chorus").Kind);
+        string name = track.Devices.GetAudioEffectName(delay);
+        var before = hub.Devices.Select(d => d.DeviceId).ToHashSet();
+        using var ws = new ClientWebSocket();
+        ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws"), CancellationToken.None).GetAwaiter().GetResult();
+        void Send(object m) => ws.SendAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(m)), WebSocketMessageType.Text, true, CancellationToken.None).GetAwaiter().GetResult();
+        var macros = new System.Collections.Concurrent.ConcurrentQueue<JsonElement>();
+        var reader = Task.Run(async () =>
+        {
+            var buf = new byte[1 << 18];
+            try
+            {
+                while (ws.State == WebSocketState.Open)
+                {
+                    int len = 0;
+                    WebSocketReceiveResult r;
+                    do { r = await ws.ReceiveAsync(new ArraySegment<byte>(buf, len, buf.Length - len), CancellationToken.None); len += r.Count; } while (!r.EndOfMessage);
+                    if (r.MessageType == WebSocketMessageType.Close) break;
+                    var m = JsonDocument.Parse(buf.AsMemory(0, len)).RootElement.Clone();
+                    if (m.GetProperty("t").GetString() == "mac") macros.Enqueue(m);
+                }
+            }
+            catch (Exception) { /* closed below */ }
+        });
+        JsonElement? Macros(Func<JsonElement, bool> where)
+        {
+            var until = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < until)
+            {
+                hub.Tick();
+                while (macros.TryDequeue(out var m)) if (where(m)) return m;
+                Thread.Sleep(20);
+            }
+            return null;
+        }
+        static string Entry(JsonElement m) => m.GetProperty("devs")[m.GetProperty("di").GetInt32()].GetString()!;
+        static string Knob(JsonElement m) => m.GetProperty("k")[0].GetProperty("n").GetString()!;
+
+        Send(new { t = "pair", code = pairing.Code, name = "Old phone", screen = "Mixer" });
+        for (int i = 0; i < 100 && hub.Devices.Count == before.Count; i++) { hub.Tick(); Thread.Sleep(20); }
+        for (int i = 0; i < 12; i++) hub.Tick();   // the track list is re-read every few ticks
+        Send(new { t = "sub", s = "Macros", i = 0 });
+        Send(new { t = "track", id = track.Id });
+        var first = Macros(m => m.GetProperty("id").GetInt32() == track.Id);
+        yield return (first is { } f && Entry(f).StartsWith(name, StringComparison.Ordinal) && Knob(f) != "Volume",
+            $"an older phone opens an audio track on its first effect, with that effect's knobs ({(first is { } g ? Entry(g) + ": " + Knob(g) : "nothing")})");
+        int last = first is { } l ? l.GetProperty("devs").GetArrayLength() - 1 : 0;
+        Send(new { t = "sub", s = "Macros", i = last });
+        var end = Macros(m => m.GetProperty("di").GetInt32() == last);
+        Send(new { t = "sub", s = "Macros", i = 0 });
+        var back = Macros(m => m.GetProperty("di").GetInt32() == 0);
+        yield return (last > 0 && end is not null && back is { } b && Entry(b).StartsWith(name, StringComparison.Ordinal) && Knob(b) != "Volume",
+            "an older phone picks the last entry of its list and the first again");
+
+        foreach (var id in hub.Devices.Select(d => d.DeviceId).Where(id => !before.Contains(id)).ToList()) hub.Forget(id);
+        try { ws.Abort(); } catch { }
+        reader.Wait(2000);
+        e.Tracks.Remove(track);
+        hub.Tick();
+    }
+
     /// <summary>Every built-in device page as a phone gets it: the frame draws, and a knob that
     /// moves puts its own name and value in the header. Needs a connected phone, which is what
     /// makes the hub list the tracks.</summary>
@@ -310,11 +377,13 @@ internal static class RemoteTests
         object live = displays.GetValue(hub)!;
         displays.SetValue(hub, new DisplaySession(e, () => 1000));
         var screen = new DisplaySession(e, () => 1000);
+        // The surfaces walk the track itself and a Drum Rack's pads too (specs/163).
+        var surface = new WalkSurface(e.Tracks.ReturnCount, screen.Pads);
         int compared = 0;
         var differ = new List<string>();
         foreach (var (key, track, address) in shown)
         {
-            var devs = DeviceWalk.For(track, a => FocusedDevice.Build(e.Tracks, a, ((IRemoteHost)host).DevicePages));
+            var devs = DeviceWalk.For(track, a => FocusedDevice.Build(e.Tracks, a, ((IRemoteHost)host).DevicePages), surface);
             int di = DeviceWalk.IndexOf(devs, address);
             for (int p = 0; di >= 0 && p < devs[di].Pages.Count; p++, compared++)
             {
@@ -330,7 +399,7 @@ internal static class RemoteTests
         int pages = 0, turned = 0;
         foreach (var (key, track, address) in shown)
         {
-            var devs = DeviceWalk.For(track, a => FocusedDevice.Build(e.Tracks, a, ((IRemoteHost)host).DevicePages));
+            var devs = DeviceWalk.For(track, a => FocusedDevice.Build(e.Tracks, a, ((IRemoteHost)host).DevicePages), surface);
             int di = DeviceWalk.IndexOf(devs, address);
             for (int p = 0; di >= 0 && p < devs[di].Pages.Count; p++)
             {
@@ -644,14 +713,14 @@ internal static class RemoteTests
         Wait("mac", 3000);
         Drain("mac");
         host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "Bass", e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? "", comp, 0, 2, "", 0, 0);
-        var mFol = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() > 0
+        var mFol = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() > 1
             && m.GetProperty("devs")[m.GetProperty("di").GetInt32()].GetString()!.StartsWith(e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? ""));   // a device of many knobs is paged ("· 1/3")
         Drain("mac");
-        Send(new { t = "sub", s = "Macros", i = 0 });
-        var mPick = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 0);
+        Send(new { t = "sub", s = "Macros", i = 1, id = inst });
+        var mPick = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 1);   // the first device: 0 is the track itself
         Drain("mac");
         Thread.Sleep(100); hub.Tick();
-        var mStay = Wait("mac", 300, m => m.GetProperty("di").GetInt32() != 0);
+        var mStay = Wait("mac", 300, m => m.GetProperty("di").GetInt32() != 1);
         yield return (mFol is not null && mPick is not null && mStay is null, "Macros turn to the controller's device; a pick on the phone stays until the focus moves");
         // Moved while Scenes showed: opening Macros keeps the controller's device, though the
         // phone sends its old pick (review of #930).
@@ -662,7 +731,7 @@ internal static class RemoteTests
         Drain("mac");
         Send(new { t = "sub", s = "Macros", i = 0 });
         var mOpen = Wait("mac", 3000);
-        yield return (mOpen is { } mo && mo.GetProperty("di").GetInt32() > 0
+        yield return (mOpen is { } mo && mo.GetProperty("di").GetInt32() > 1
                 && mo.GetProperty("devs")[mo.GetProperty("di").GetInt32()].GetString()!.StartsWith(e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(eq3) ?? ""),
             "Macros opened after the controller moved keep the controller's device");
         host.ControllerFocus = null;
@@ -671,14 +740,14 @@ internal static class RemoteTests
         // specs/114: Macros walks the chain one device at a time with the controller's pages, and
         // an LED frame comes with it; nav moves device and page, at the ends it stays.
         Drain("mac"); Drain("led");
-        Send(new { t = "nav", s = "deviceAt", i = 1 });
-        var mDev = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 1 && m.TryGetProperty("pgs", out var pgs) && pgs.GetArrayLength() == 2);
+        Send(new { t = "nav", s = "deviceAt", i = 2 });
+        var mDev = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 2 && m.TryGetProperty("pgs", out var pgs) && pgs.GetArrayLength() == 2);
         Send(new { t = "nav", s = "pageAt", i = 1 });
-        var mPage = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 1 && m.GetProperty("pg").GetInt32() == 1);
-        yield return (mDev is { } md2 && md2.GetProperty("devs")[1].GetString() == (e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? "")
+        var mPage = Wait("mac", 3000, m => m.GetProperty("di").GetInt32() == 2 && m.GetProperty("pg").GetInt32() == 1);
+        yield return (mDev is { } md2 && md2.GetProperty("devs")[2].GetString() == (e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? "")
                 && mPage is { } mp && mp.GetProperty("pgs")[1].GetString() == "Sidechain" && mp.GetProperty("k")[0].GetProperty("n").GetString() == "SC HP",
             "Macros: one entry per device; nav picks the Compressor and its Sidechain page, its knobs follow");
-        var led = Wait("led", 3000, m => m.GetProperty("di").GetInt32() == 1 && m.GetProperty("pg").GetInt32() == 1);
+        var led = Wait("led", 3000, m => m.GetProperty("di").GetInt32() == 2 && m.GetProperty("pg").GetInt32() == 1);
         var ledFrame = led is { } lf ? Nota.Application.Displays.LedFrame.FromRle4(Convert.FromBase64String(lf.GetProperty("f").GetString()!)) : null;
         yield return (led is { } l1 && l1.GetProperty("w").GetInt32() == 128 && l1.GetProperty("h").GetInt32() == 48 && l1.GetProperty("enc").GetString() == "rle4"
                 && ledFrame is not null && ledFrame.Dots.Count(d => d > 0) > 100,
@@ -689,20 +758,20 @@ internal static class RemoteTests
         yield return (ledStill is null, "Macros: an unchanged frame is not sent again");
         Send(new { t = "nav", s = "page", i = 1 });   // past the last page
         Thread.Sleep(80); hub.Tick();
-        var mPast = Wait("mac", 300, m => m.GetProperty("di").GetInt32() == 1 && m.GetProperty("pg").GetInt32() != 1);   // the Compressor, another page
+        var mPast = Wait("mac", 300, m => m.GetProperty("di").GetInt32() == 2 && m.GetProperty("pg").GetInt32() != 1);   // the Compressor, another page
         yield return (mPast is null, "Macros: Page ▶ on the last page stays");
 
         // A press that names a page the phone no longer shows drives nothing; the shown page does.
         int scHp = Enumerable.Range(0, e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameterCount(comp) ?? 0).First(k => (e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameterName(comp, k) ?? "") == "SC HP");
         float scHp0 = e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scHp) ?? 0;
         int learnCalls0 = host.PhoneControlCalls;
-        Send(new { t = "mac", i = 0, v = 0.9, ph = 1, id = inst, di = 1, pg = 0 });
-        Send(new { t = "mac", i = 0, v = 0.95, ph = 2, id = inst, di = 1, pg = 0 });
+        Send(new { t = "mac", i = 0, v = 0.9, ph = 1, id = inst, di = 2, pg = 0 });
+        Send(new { t = "mac", i = 0, v = 0.95, ph = 2, id = inst, di = 2, pg = 0 });
         Thread.Sleep(80); hub.Tick(); hub.Tick();
         float scHpStale = e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scHp) ?? 0;
         int learnCallsStale = host.PhoneControlCalls - learnCalls0;
-        Send(new { t = "mac", i = 0, v = 0.9, ph = 1, id = inst, di = 1, pg = 1 });
-        Send(new { t = "mac", i = 0, v = 0.9, ph = 2, id = inst, di = 1, pg = 1 });
+        Send(new { t = "mac", i = 0, v = 0.9, ph = 1, id = inst, di = 2, pg = 1 });
+        Send(new { t = "mac", i = 0, v = 0.9, ph = 2, id = inst, di = 2, pg = 1 });
         WaitFor(() => { hub.Tick(); return (e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scHp) ?? 0) != scHp0; }, 2000);
         yield return (scHpStale == scHp0 && learnCallsStale == 0 && (e.Tracks.FindById(inst)?.Devices.GetAudioEffectParameter(comp, scHp) ?? 0) != scHp0,
             "Macros: a touch from a page the phone no longer shows changes nothing (not even MIDI Learn); one from the shown page does");
@@ -735,7 +804,7 @@ internal static class RemoteTests
         // (its focus didn't move, so no foc arrives), not the track's instrument.
         host.ControllerFocus = new RemoteControllerFocus("KeyLab", "device", 0, inst, "", e.Tracks.FindById(inst)?.Devices.GetAudioEffectName(comp) ?? "", comp, 1, 2, "Sidechain", 0, 0)
             { Address = new Nota.Application.Controllers.DeviceAddress(inst, Nota.Application.Controllers.FocusSection.Audio, comp) };
-        Wait("mac", 3000, m => m.GetProperty("id").GetInt32() == inst && m.GetProperty("di").GetInt32() == 1 && m.GetProperty("pg").GetInt32() == 1);
+        Wait("mac", 3000, m => m.GetProperty("id").GetInt32() == inst && m.GetProperty("di").GetInt32() == 2 && m.GetProperty("pg").GetInt32() == 1);
         var away = Enumerable.Range(0, e.Tracks.Count).Select(k => e.Tracks.TryGetSnapshot(k, out var ti) ? ti : default).Where(ti => ti.Kind != Nota.Engine.TrackKind.Return && ti.Id > 0).Select(ti => ti.Id).ToList();
         int dir = away.IndexOf(inst) > 0 ? -1 : 1;
         Send(new { t = "nav", s = "track", i = dir });
@@ -743,7 +812,7 @@ internal static class RemoteTests
         Drain("mac");
         Send(new { t = "nav", s = "track", i = -dir });
         var mBack = Wait("mac", 3000, m => m.GetProperty("id").GetInt32() == inst);
-        yield return (mBack is { } mb && mb.GetProperty("di").GetInt32() == 1 && mb.GetProperty("pg").GetInt32() == 1,
+        yield return (mBack is { } mb && mb.GetProperty("di").GetInt32() == 2 && mb.GetProperty("pg").GetInt32() == 1,
             "Macros: stepping onto the controller's track lands on its device and page, not the instrument");
         host.ControllerFocus = null;
         Send(new { t = "sub", s = "Scenes" });
@@ -979,6 +1048,7 @@ internal static class RemoteTests
         yield return (queued && inst == replacement.Id && replacement.TryGetSnapshot(out var fresh) && !fresh.IsMuted,
             "a queued mixer edit for a closed project cannot mute a track with a reused ID");
 
+        foreach (var r in OlderPhone(e, hub, pairing, port)) yield return r;
         foreach (var r in EveryPageFrame(e, hub, host)) yield return r;
 
         // Forgetting in Nota drops the phone and its token.
