@@ -5,14 +5,12 @@
 
 #include "fixtures/TempDir.h"
 
-#include "nota/dsp/PluginContracts.h"
-#include "nota/pluginscanner/PluginFormatRegistry.h"
+#include "nota/plugins/PluginFormatRegistry.h"
 #include "nota/pluginscanner/PluginScannerModule.h"
 
 #include <cstdint>
 #include <filesystem>
 #include <string>
-#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -21,7 +19,7 @@ namespace {
 TEST_CASE("Pluginscanner: VST3 removed default paths excluded from discovery") {
     const auto tmp = nota::test::makeTempDir("nota-test-pluginscanner-vst3-removed");
     nota::pluginscanner::registerBuiltinFormatBackends();
-    auto cat = nota::pluginscanner::createCatalog(&nota::pluginscanner::PluginFormatRegistry::instance(), tmp.string());
+    auto cat = nota::pluginscanner::createCatalog(&nota::plugins::PluginFormatRegistry::instance(), tmp.string());
     REQUIRE(cat != nullptr);
 
     cat->loadScanPathsOnce();
@@ -34,7 +32,7 @@ TEST_CASE("Pluginscanner: VST3 removed default paths excluded from discovery") {
         CHECK(cat->removeScanPathFor("VST3", 0));
         CHECK(cat->isScanPathRemovedFor("VST3", def0));
         CHECK(!cat->isScanPathRemovedFor("VST2", def0));
-        const auto vst3Backend = nota::pluginscanner::PluginFormatRegistry::instance().find("VST3");
+        const auto vst3Backend = nota::plugins::PluginFormatRegistry::instance().find("VST3");
         REQUIRE(vst3Backend != nullptr);
         const auto candidates = vst3Backend->discoverCandidates(cat->scanPathsFor("VST3"), {});
         for (const auto& c : candidates) {

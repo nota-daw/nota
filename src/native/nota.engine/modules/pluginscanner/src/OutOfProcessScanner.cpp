@@ -3,10 +3,10 @@
 //
 // OutOfProcessScanner implementation — JUCE-free POSIX spawn/poll & Win32 child probe runner.
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "nota/pluginscanner/OutOfProcessScanner.h"
 
 #include "nota/core/Utf8Path.h"
-#include "nota/dsp/PluginContracts.h"
 #include "nota/pluginscanner/wire/ScanWireCodec.h"
 
 #include <algorithm>
@@ -348,9 +348,9 @@ bool OutOfProcessScanner::workerAvailable() const noexcept {
     return std::filesystem::is_regular_file(core::utf8ToPath(workerPath_), ec);
 }
 
-std::vector<dsp::PluginDescriptor> OutOfProcessScanner::scanDescriptions(
+std::vector<plugins::PluginDescriptor> OutOfProcessScanner::scanDescriptions(
     std::string_view formatId, std::string_view candidateId, Outcome* outcome, std::string* detail) const noexcept {
-    std::vector<dsp::PluginDescriptor> out;
+    std::vector<plugins::PluginDescriptor> out;
     Run run;
     try {
         run = runWorker(workerPath_, std::string(formatId), std::string(candidateId), timeoutMs_);

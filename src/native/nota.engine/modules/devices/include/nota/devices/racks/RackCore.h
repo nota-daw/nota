@@ -7,6 +7,7 @@
 
 #include "nota/devices/Export.h"
 #include "nota/dsp/Device.h"
+#include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/DeviceRegistry.h"
 #include "nota/dsp/Instrument.h"
 #include "nota/dsp/MacroTargets.h"
@@ -111,11 +112,8 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
         std::shared_ptr<RackCompensation> dryCompensation;
     };
 
-    struct PluginFactory {
-        std::function<std::shared_ptr<dsp::Instrument>(const std::string& id)> instrumentById;
-        std::function<std::shared_ptr<dsp::Device>(const std::string& id)> effectById;
-    };
-    static PluginFactory& pluginFactory();
+    // Used only during control-thread deserialization, including nested rack clones.
+    void setRestoreHost(const std::weak_ptr<dsp::IPluginHost>& host) { restoreHost_ = host; }
 
     RackCore();
     ~RackCore() override;
@@ -440,6 +438,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
     static bool isRackKind(int32_t kind) { return kind == 3 || kind == 4; }
 
   protected:
+    std::weak_ptr<dsp::IPluginHost> restoreHost_;
     int32_t maxChainLatency() const;
     static std::shared_ptr<dsp::Device> makeDevice(int32_t kind) {
         return dsp::DeviceRegistry::createChainEffect(kind);

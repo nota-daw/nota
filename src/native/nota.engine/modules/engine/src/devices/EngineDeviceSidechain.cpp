@@ -305,11 +305,11 @@ bool DeviceOps::setPluginState(int32_t trackId, int32_t deviceIndex, const uint8
     if (!t) return false;
     if (deviceIndex < 0) {
         if (!t->instrument) return false;
-        t->instrument->setState(data, size);
+        rt_.racks().restoreState(*t->instrument, data, size);
         return true;
     }
     if (deviceIndex < static_cast<int32_t>(t->devices.size()) && t->devices[static_cast<size_t>(deviceIndex)]) {
-        t->devices[static_cast<size_t>(deviceIndex)]->setState(data, size);
+        rt_.racks().restoreState(*t->devices[static_cast<size_t>(deviceIndex)], data, size);
         return true;
     }
     return false;
@@ -439,7 +439,7 @@ void DeviceOps::recomputePdc(bool resetChangedDelays) {
     }
 }
 
-int32_t DeviceOps::pluginEditorSleepSelftest(int32_t catalogIndex) {
+int32_t DeviceOps::pluginEditorSleepSelftest(int32_t catalogIndex, const std::shared_ptr<dsp::IPluginHost>& host) {
     if (catalogIndex < 0) return 1;
     constexpr int32_t kBlock = 128;
     constexpr double kSr = 48000.0;
@@ -462,7 +462,7 @@ int32_t DeviceOps::pluginEditorSleepSelftest(int32_t catalogIndex) {
     // --- Test A: PluginInstrument (stopped past hangover), muted keep-alive, and Hybrid live bypass ---
     bool supportsInstrument = false;
     {
-        auto ep = std::make_unique<EngineRuntime>();
+        auto ep = std::make_unique<EngineRuntime>(host);
         EngineRuntime& e = *ep;
         e.setRenderThreads(0);
         e.renderOffline(buf.data(), kBlock, kSr);
@@ -523,7 +523,7 @@ int32_t DeviceOps::pluginEditorSleepSelftest(int32_t catalogIndex) {
     }
 
     if (supportsInstrument) {
-        auto ehp = std::make_unique<EngineRuntime>();
+        auto ehp = std::make_unique<EngineRuntime>(host);
         EngineRuntime& eh = *ehp;
         eh.setRenderThreads(2);
         eh.setHybridBufferingMode(HybridBufferMode::Auto);
@@ -551,7 +551,7 @@ int32_t DeviceOps::pluginEditorSleepSelftest(int32_t catalogIndex) {
 
     // --- Test B: PluginEffect on stopped Audio track + Group bus ---
     {
-        auto ep = std::make_unique<EngineRuntime>();
+        auto ep = std::make_unique<EngineRuntime>(host);
         EngineRuntime& e = *ep;
         e.setRenderThreads(0);
         e.renderOffline(buf.data(), kBlock, kSr);
@@ -613,7 +613,7 @@ int32_t DeviceOps::pluginEditorSleepSelftest(int32_t catalogIndex) {
 
     // --- Test C: RackDevice & InstrumentRack propagation ---
     {
-        auto ep = std::make_unique<EngineRuntime>();
+        auto ep = std::make_unique<EngineRuntime>(host);
         EngineRuntime& e = *ep;
         e.setRenderThreads(0);
         e.renderOffline(buf.data(), kBlock, kSr);

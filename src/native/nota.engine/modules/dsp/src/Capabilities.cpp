@@ -16,8 +16,6 @@
 namespace nota::dsp {
 
 // Anchor vtables and RTTI typeinfo cleanly inside libnota_dsp across shared library boundaries.
-IPluginCatalog::~IPluginCatalog() = default;
-IPluginScanner::~IPluginScanner() = default;
 IPluginHost::~IPluginHost() = default;
 
 namespace capabilities {

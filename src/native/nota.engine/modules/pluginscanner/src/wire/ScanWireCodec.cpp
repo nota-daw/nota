@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "nota/pluginscanner/wire/ScanWireCodec.h"
 
-#include "nota/dsp/PluginContracts.h"
-#include "xml/SimpleXml.h"
+#include "SimpleXml.h"
 
 #include <string_view>
 #include <string>
@@ -14,14 +14,14 @@
 
 namespace nota::pluginscanner {
 
-std::string encodeScanResults(const std::vector<dsp::PluginDescriptor>& descriptors) {
-    detail::XmlNode root;
+std::string encodeScanResults(const std::vector<plugins::PluginDescriptor>& descriptors) {
+    plugins::detail::XmlNode root;
     root.tag = "plugins";
     root.children.reserve(descriptors.size());
     for (const auto& desc : descriptors) {
-        detail::XmlNode node = detail::pluginDescriptorToXmlNode(desc);
+        plugins::detail::XmlNode node = plugins::detail::pluginDescriptorToXmlNode(desc);
         if (!desc.serializedXml.empty()) {
-            detail::XmlNode backendXml;
+            plugins::detail::XmlNode backendXml;
             backendXml.tag = "BACKEND_XML";
             backendXml.text = desc.serializedXml;
             node.children.push_back(std::move(backendXml));
@@ -39,7 +39,7 @@ std::string encodeScanResults(const std::vector<dsp::PluginDescriptor>& descript
     return out;
 }
 
-bool decodeScanResults(std::string_view rawWorkerOutput, std::vector<dsp::PluginDescriptor>& outDescriptors) {
+bool decodeScanResults(std::string_view rawWorkerOutput, std::vector<plugins::PluginDescriptor>& outDescriptors) {
     outDescriptors.clear();
     const size_t begin = rawWorkerOutput.find(kScanWireBeginSentinel);
     if (begin == std::string_view::npos) return false;
@@ -49,12 +49,12 @@ bool decodeScanResults(std::string_view rawWorkerOutput, std::vector<dsp::Plugin
     const size_t bodyStart = begin + kScanWireBeginSentinel.size();
     const std::string_view payload = rawWorkerOutput.substr(bodyStart, end - bodyStart);
 
-    detail::XmlNode root;
-    if (!detail::parseXmlDocument(payload, root)) return false;
+    plugins::detail::XmlNode root;
+    if (!plugins::detail::parseXmlDocument(payload, root)) return false;
 
     for (const auto& child : root.children) {
-        dsp::PluginDescriptor desc;
-        if (detail::pluginDescriptorFromXmlNode(child, desc)) { outDescriptors.push_back(std::move(desc)); }
+        plugins::PluginDescriptor desc;
+        if (plugins::detail::pluginDescriptorFromXmlNode(child, desc)) { outDescriptors.push_back(std::move(desc)); }
     }
     return true;
 }

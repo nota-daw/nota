@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <vector>
 
-using namespace nota::pluginhost::detail;
+using namespace nota::plugins::detail;
 
 namespace {
 

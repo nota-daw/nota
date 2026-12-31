@@ -117,11 +117,11 @@ Status key: ✅ cleared · ⚠️ cleared with a condition · ⏳ planned · ❌
 ## Notes
 
 **1 — JUCE is AGPL, and it sets the terms for the whole build.**
-JUCE 8 is used here under the **AGPLv3**. It is statically linked into `nota_pluginhost`,
+JUCE 8 is used here under the **AGPLv3**. It is statically linked into `nota_plugins`
+and `nota-scanworker`,
 so the build is distributed under `AGPL-3.0-only` — this is why Nota's outbound license is
 AGPL and not GPL. The AGPL's §13 network clause applies to the combined work. The core
-engine is deliberately JUCE-free (see `ARCHITECTURE.md`); JUCE lives only in the
-pluginhost module.
+engine and `nota_pluginscanner` are deliberately JUCE-free (see `ARCHITECTURE.md`); JUCE stays in `nota_plugins` and the scan worker probe.
 
 **2 — VST3 SDK is MIT since 2025.**
 Steinberg relicensed the VST3 SDK to MIT; the copy bundled with JUCE 8 carries an MIT
@@ -190,8 +190,8 @@ as the name of the driver type (Preferences → Audio) and ships no ASIO logo.
 independently written C/C++ interface definitions for VST 2.x (`include/vst.h`) under
 **BSD-3-Clause**, compatible with `AGPL-3.0-only`. It contains no Steinberg SDK source or
 headers. Fetched at build time by CPM with pinned tarball hash and `DOWNLOAD_ONLY YES`;
-included privately only by `modules/pluginscanner/src/backends/vst2/` and
-`modules/pluginhost/src/backends/vst2/` (never exposed in public `include/` headers or
+included privately only by `modules/pluginscanner/src/worker/probes/` and
+`modules/plugins/src/backends/vst2/` (never exposed in public `include/` headers or
 shared-library exports). **Trademark:** "VST" is a registered trademark of Steinberg Media
 Technologies GmbH; Nota uses the term solely to identify plug-in format compatibility.
 
@@ -222,8 +222,8 @@ README and the manual. Nothing under that license is part of Nota's own source o
 
 **11 — The ARA SDK is Apache-2.0, on the host side only.**
 `Celemony/ARA_API` (interface headers) and `Celemony/ARA_Library` (the dispatch code JUCE's ARA
-hosting classes need) are pinned by commit and SHA256 and compiled into `nota_pluginhost` and the
-plug-in scanner. Apache-2.0 is one-way compatible with AGPL-3.0-only. The text ships as
+hosting classes need) are pinned by commit and SHA256 and compiled into `nota_plugins` and the
+plug-in scanning binaries. Apache-2.0 is one-way compatible with AGPL-3.0-only. The text ships as
 `Apache-2.0.txt`. **Trademark:** ARA Audio Random Access is a trademark of Celemony Software
 GmbH; Nota uses "ARA2" only to name what a plug-in supports.
 

@@ -410,3 +410,39 @@ TEST_CASE("C ABI: Clip ADSR curves") {
 }
 
 } // namespace
+
+#ifdef NOTA_TEST_CLAP_DIR
+namespace {
+void scanAcrossEngineLifetimes(bool scanFirst) {
+    const auto dir =
+        std::filesystem::temp_directory_path() / (scanFirst ? "nota-1596-scan-first" : "nota-1596-engine-first");
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    nota_set_data_dir(dir.string().c_str());
+    const auto scan = [] {
+        REQUIRE(nota_pluginhost_scan_format(NOTA_TEST_SCANWORKER, "CLAP", NOTA_TEST_CLAP_DIR, 0) == 2);
+    };
+    using Handle = std::unique_ptr<NotaEngine, decltype(&nota_engine_destroy)>;
+    if (scanFirst) scan();
+    Handle first(nota_engine_create(), nota_engine_destroy);
+    REQUIRE(first);
+    if (!scanFirst) scan();
+    Handle second(nota_engine_create(), nota_engine_destroy);
+    REQUIRE(second);
+    first.reset();
+    const auto index = nota_pluginhost_index_of_id("CLAP:org.nota.probe.synth");
+    REQUIRE(index >= 0);
+    CHECK(nota_engine_add_plugin_instrument_track(second.get(), index) > 0);
+    second.reset();
+    CHECK(nota_pluginhost_plugin_count() == 2);
+    nota_set_data_dir(nullptr);
+    std::filesystem::remove_all(dir);
+}
+TEST_CASE("Scan before engine creation") {
+    scanAcrossEngineLifetimes(true);
+}
+TEST_CASE("Scan after engine creation") {
+    scanAcrossEngineLifetimes(false);
+}
+} // namespace
+#endif

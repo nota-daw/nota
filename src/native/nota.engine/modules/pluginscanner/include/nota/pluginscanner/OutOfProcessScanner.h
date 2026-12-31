@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "nota/dsp/PluginContracts.h"
+#include "nota/plugins/PluginDescriptor.h"
 #include "nota/pluginscanner/Export.h"
 
 #include <string>
@@ -27,7 +27,7 @@ class NOTA_PLUGINSCANNER_API OutOfProcessScanner {
 
     explicit OutOfProcessScanner(std::string workerPath, int timeoutMs = kDefaultTimeoutMs) noexcept;
 
-    std::vector<dsp::PluginDescriptor> scanDescriptions(std::string_view formatId, std::string_view candidateId,
+    std::vector<plugins::PluginDescriptor> scanDescriptions(std::string_view formatId, std::string_view candidateId,
         Outcome* outcome = nullptr, std::string* detail = nullptr) const noexcept;
 
     bool workerAvailable() const noexcept;

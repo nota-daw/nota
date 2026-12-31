@@ -15,6 +15,8 @@ class Lv2TestWindow {
     int childCount() const;
 
   private:
+#if !defined(__APPLE__) && !defined(_WIN32)
     void* display_ = nullptr;
+#endif
     void* window_ = nullptr;
 };

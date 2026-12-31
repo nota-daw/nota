@@ -4,6 +4,7 @@
 #pragma once
 
 #include "nota/engine/Export.h"
+#include "nota/plugins/DefaultPluginHost.h"
 
 #include <cstdint>
 #include <memory>
@@ -50,7 +51,7 @@ class NOTA_ENGINE_CORE_API Engine {
 
     struct Impl;
 
-    Engine();
+    explicit Engine(std::shared_ptr<dsp::IPluginHost> host = plugins::defaultPluginHost());
     ~Engine();
 
     Engine(const Engine&) = delete;

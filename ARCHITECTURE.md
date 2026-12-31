@@ -29,7 +29,7 @@ engine embeddable and the UI replaceable.
 |  nota.engine (C++20)                                                |
 |    Engine, Transport, Graph, Track, devices, instruments            |
 |    audio backends - MIDI backends - warp / stretch                  |
-|    pluginhost (JUCE - VST3 / AU)  <- the ONLY JUCE-aware module     |
+|    plugins (catalog + host)    pluginscanner -> nota-scanworker     |
 +---------------------------------------------------------------------+
 ```
 
@@ -51,8 +51,8 @@ engine embeddable and the UI replaceable.
 | `src/native/nota.engine/modules/dsp` | Shared C++20 DSP primitives, filters, voices, RT utilities, device & plugin contracts (`nota_dsp`). |
 | `src/native/nota.engine/modules/devices` | Built-in effects, instruments, MIDI FX, racks, and `DeviceIds` registry (`nota_devices`). |
 | `src/native/nota.engine/modules/customdevice` | User-defined devices: the device-program verifier, the interpreter, the intrinsic registry and the Custom device hosts; depends on `dsp` only (`nota_customdevice`). |
-| `src/native/nota.engine/modules/pluginscanner` | Thread-safe `PluginCatalog`, format registry, out-of-process scan + `nota-scanworker` (`nota_pluginscanner`). |
-| `src/native/nota.engine/modules/pluginhost` | Native CLAP and VST2 hosting, JUCE-based VST3/AU hosting, play-head, editor windows, plugin device adapters (`nota_pluginhost`). |
+| `src/native/nota.engine/modules/plugins` | Unified plug-in domain module (`nota_plugins`): catalog, format discovery, format registries, `PluginSystem`, and in-process hosting (CLAP, LV2, VST2, VST3, macOS AU, play-head, editors, ARA). |
+| `src/native/nota.engine/modules/pluginscanner` | JUCE-free scan coordinator and wire codec (`nota_pluginscanner`), plus the separate `nota-scanworker` executable with private format probes. |
 | `src/native/nota.engine/modules/io` | Audio, MIDI, MPE, ASIO session, and gamepad hardware drivers (`nota_io`). |
 | `src/native/nota.engine/modules/engine` | Engine graph/transport/render/mixer/session/recording domain services + OOP C++20 API (`nota_engine_core`). |
 | `src/native/nota.engine/modules/c_abi` | Optional `nota_*` C ABI wrapper (`nota_engine`) and its public interop header (`include/nota/nota_engine.h`). |
@@ -149,7 +149,7 @@ a driver that won't start falls back to WASAPI. Backends report device latency
 
 ### Native module, readability, and formatting gates
 
-The native codebase (`src/native/nota.engine/`) enforces modular boundaries, file readability, and strict C++20 checks across `modules/{math,media,dsp,devices,customdevice,pluginscanner,pluginhost,io,engine,c_abi}`:
+The native codebase (`src/native/nota.engine/`) enforces modular boundaries, file readability, and strict C++20 checks across `modules/{math,media,dsp,devices,customdevice,plugins,pluginscanner,io,engine,c_abi}`:
 
 - **Module DAG & header isolation**: every module exposes only `include/` as `PUBLIC` and keeps `src/` `PRIVATE` (`cmake/NotaModuleHelpers.cmake`). Public headers (`modules/*/include/nota/**`) must stay cycle-free, compile standalone (`test_headers_compile`), and never include third-party SDK headers (`dr_*`, `FLAC`, `lame`, `juce`, `miniaudio`, `rtmidi`, `signalsmith`, `nlohmann`) or OS framework headers. Objective-C++ bridges live exclusively in `*_mac.mm` files (never override `.cpp` language to `OBJCXX`). Central OOP registries (`AudioCodecRegistry`, `DeviceRegistry`, `PluginFormatRegistry`, `AudioDriverRegistry`, `MidiDriverRegistry`) replace monolithic `switch` factories.
 - **File size & decomposition**: public `Engine::*` domain headers under `modules/engine/include/nota/engine/` stay concise (`< 180` lines each). Engine internals are decomposed by domain (`core/`, `model/`, `render/`, `tracks/`, `clips/`, `devices/`, `session/`, `recording/`, `automation/`, `io/`), and larger built-in devices (`> 400` lines) split into focused `Params` / `Dsp` / `Device` files so no `> 1,000`-line monolithic device or engine TU blocks comprehension.
@@ -216,28 +216,32 @@ Conventions:
 
 ## Plugin hosting
 
-JUCE is confined to `modules/pluginhost/` (and `modules/pluginscanner/src/backends/juce/`), built as shared libraries with hidden visibility and reached through
-`dsp/PluginContracts.h`, `pluginhost/PluginHostModule.h`, and `pluginscanner/PluginScannerModule.h`. **No JUCE type crosses that line** — the core engine has no JUCE
-dependency at all. VST3 is hosted everywhere; AU is macOS-only. Plugin scanning runs
-out-of-process in `nota-scanworker` so a crashing plugin cannot take the app down.
+Each engine retains its injected `dsp::IPluginHost`. Rack restore and cloning carry the
+same host through nested chains. The runtime target `nota::engine_runtime` links without
+either plug-in library. C++ clients using `nota::engine` get the default host at the call
+site. The C ABI uses the same process-wide host and catalog, whichever service starts first.
 
-Scanning is separated from hosting: `modules/pluginscanner/` holds the thread-safe
-`PluginCatalog`, format registry, `OutOfProcessScanner` coordinator, and
-`nota-scanworker`, while `modules/pluginhost/` holds the play-head, editor window, and
-plugin device classes. JUCE symbols stay hidden (`-fvisibility=hidden`) and unexported from
-both shared libraries so hosted plugins never coalesce symbols against Nota's JUCE.
+`nota_plugins` owns the catalog, format discovery (unified `FileFormatDiscovery` for CLAP/LV2/VST2 and headless JUCE discovery for VST3/AU), and the live host, supplying a read-only `IPluginLookup` to the host.
+`nota_pluginscanner` is JUCE-free and links to `nota_plugins` for catalog and format services. It starts workers, handles timeouts and retries,
+and updates the catalog. Only `nota-scanworker` probes candidates. It links its own
+private format probes (`modules/pluginscanner/src/worker/probes/`) and wire codec and can run without either library. A missing worker
+fails the scan. Live playback still runs in the application process.
+
+JUCE stays in `modules/plugins/` (private `src/` only) and `modules/pluginscanner/src/worker/probes/JuceProbe.cpp` (`nota-scanworker` only) for
+VST3 and macOS AU. Public headers expose no JUCE types. Hidden visibility and export
+filters keep JUCE symbols private to each binary.
 
 **ARA 2** (specs/155) splits the same way. `dsp/AraContracts.h` describes a track's clips in plain
 C++ (`IAraPlayer`, `AraVersion`, `AraRegion`). `engine/src/ara/AraOps` turns a published track into
 regions on the message thread, and `RenderAraClips.cpp` applies clip gain and mixes clips the
 plug-in can't play yet. The ARA document, its archives and the embedded editor are in
-`pluginhost/src/ara/` and `hosting/EmbeddedEditor`. The first capable device of an audio track gets
+`plugins/src/ara/` and `plugins/src/hosting/EmbeddedEditor`. The first capable device of an audio track gets
 the document before anything else is asked of its instance. Edits belong to a clip's *version* (its
 audio plus the edits), which split parts share. In the app `PluginEditorSlot` hosts the editor's
 native window, which lies over everything Nota draws in the same window.
 
-LV2 follows the same split: scanner and host link a static lilv and share the header-only
-`modules/lv2shared` inspection code. The catalog key is `LV2:<plug-in URI>`.
+The LV2 worker probe and host share the private `nota_lv2_model` target with static lilv
+and the inspection rules in `modules/plugins/src/backends/lv2/Lv2Model.h`. The catalog key is `LV2:<plug-in URI>`.
 
 CLAP has independent scanner and host backends. The worker enumerates each factory and
 records one product per descriptor ID. The catalog key is `CLAP:<descriptor-id>` and the
@@ -250,15 +254,14 @@ A JUCE-hosted plugin is found by its JUCE identifier, `<format>-<name>-<path has
 catalog entry matches exactly, the lookup falls back to format + name + uid, so a project
 still finds a plugin that lives at another path on this machine.
 
-Default scan folders are provided per plugin format (`PluginCatalog::defaultScanPathsFor`,
+Default scan folders are provided per plugin format (`PluginCatalogImpl::defaultScanPathsFor`,
 keyed by the registered format ID): the provider reads the format's own
 standard locations at runtime, so the Settings → Plug-ins listing can never drift from
 what the scan searches. The persisted list (`scanpaths.txt`) is backfilled with missing
 defaults once, on load — except paths the user removed (`scanpaths-removed.txt`),
 which stay removed until "Restore defaults" (or an explicit re-add) clears them.
 "Restore defaults" re-adds the missing ones without touching user-added
-folders. A future format (LV2) adds one provider entry — the backfill / remove /
-restore behavior stays format-agnostic.
+folders. Each format provides its own defaults and shares the same removal and restore logic.
 
 **Downloads** (Settings → Downloads, formerly Get Plug-ins; `IPluginStore` →
 `Infrastructure/PluginStore/`) installs open-source VST3, CLAP, LV2 and VST2 plugins listed in the

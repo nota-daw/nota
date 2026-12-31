@@ -7,7 +7,12 @@
 // answering. Run with no arguments it drives OutOfProcessScanner at those stubs
 // and checks every probe ends cleanly and on time. Exit code 0 = all passed.
 
-#include "nota/dsp/PluginContracts.h"
+#include "nota/core/Utf8Path.h"
+#include "nota/plugins/IPluginFormatBackend.h"
+#include "nota/plugins/PluginDescriptor.h"
+#include "nota/plugins/PluginFormatRegistry.h"
+#include "nota/pluginscanner/PluginScannerImpl.h"
+#include "nota/pluginscanner/PluginScannerModule.h"
 #include "nota/pluginscanner/OutOfProcessScanner.h"
 #include "nota/pluginscanner/wire/ScanWireCodec.h"
 
@@ -17,6 +22,7 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -81,14 +87,23 @@ std::string currentExecutablePath(const char* argv0) {
     return {};
 }
 
+auto processId() {
+#if defined(_WIN32)
+    return ::GetCurrentProcessId();
+#else
+    return ::getpid();
+#endif
+}
+
 void printAnswer() {
-    nota::dsp::PluginDescriptor d;
+    nota::plugins::PluginDescriptor d;
     d.name = "Stub";
     d.descriptiveName = "Stub";
     d.formatName = "VST3";
-    d.format = nota::dsp::PluginFormatKind::Vst3;
+    d.format = nota::plugins::PluginFormatKind::Vst3;
     d.fileOrIdentifier = "stub.vst3";
     d.uniqueId = 42;
+    d.version = std::to_string(processId());
     std::cout << nota::pluginscanner::encodeScanResults({d}) << std::endl;
 }
 
@@ -97,6 +112,11 @@ void printAnswer() {
 }
 
 int runStub(const std::string& mode) {
+    if (mode == "empty" || mode == "malformed") {
+        std::cout << nota::pluginscanner::kScanWireBeginSentinel << (mode == "empty" ? "<plugins/>" : "<broken")
+                  << nota::pluginscanner::kScanWireEndSentinel << std::endl;
+        return 0;
+    }
     if (mode == "hang") hang();
     if (mode == "answer-then-hang") {
         printAnswer();
@@ -134,6 +154,60 @@ void probe(const OutOfProcessScanner& scanner, const char* mode, Outcome want, s
             std::to_string(wantTypes) + "), " + std::to_string(ms) + " ms (max " + std::to_string(maxMs) + ")");
 }
 
+class StubDiscovery final : public nota::plugins::IPluginFormatBackend {
+  public:
+    std::vector<std::string> candidates;
+    nota::plugins::PluginFormatDescriptor descriptor() const override {
+        return {nota::plugins::PluginFormatKind::Unknown, "STUB", "Stub", false, true, true};
+    }
+    std::vector<std::string> defaultSearchPaths() const override { return {}; }
+    std::vector<std::string> discoverCandidates(const std::vector<std::string>&, const std::string&) const override {
+        return candidates;
+    }
+    bool candidateExists(const std::string&) const override { return true; }
+    int64_t candidateTimestampMs(const std::string&) const override { return 1; }
+    std::string candidateDisplayName(const std::string& id) const override { return id; }
+};
+
+void coordinatorChecks(const std::string& self) {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("nota-scanner-selftest-" + std::to_string(processId()));
+    if (!fs::create_directory(dir)) {
+        check(false, "create isolated catalogue");
+        return;
+    }
+    nota::plugins::PluginFormatRegistry registry;
+    const auto backend = std::make_shared<StubDiscovery>();
+    registry.registerBackend(backend);
+    const auto catalog = nota::pluginscanner::createCatalog(&registry, nota::core::pathToUtf8(dir));
+    nota::pluginscanner::PluginScannerImpl scanner(catalog, &registry, self, 1500, 1500);
+    backend->candidates = {"die", "ok"};
+    check(scanner.scanEx(self + ".missing", nullptr, 0) == -2 && catalog->count() == 0,
+        "missing worker fails before probing");
+    const auto found = scanner.scan(false);
+    const auto progress = scanner.progress();
+    check(found == 1 && catalog->failedCount() == 1 && progress.done == 3 && progress.total == 3 && !progress.scanning,
+        "a crashed candidate is retried once after the first pass");
+    backend->candidates = {"die"};
+    scanner.scan(false);
+    check(scanner.progress().total == 0, "unchanged failed candidate is skipped");
+    backend->candidates = {"hang", "hang"};
+    std::thread scan([&] { scanner.scan(false); });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (scanner.currentPlugin() != "hang" && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    scanner.stopScan();
+    scan.join();
+    const auto stopped = scanner.progress();
+    check(
+        !stopped.scanning && stopped.total == 2 && stopped.done > 0 && stopped.done <= 2 && catalog->failedCount() == 1,
+        "stop prevents deferred retries and keeps failure history");
+    backend->candidates = {"ok"};
+    check(scanner.scan(true) == 1 && scanner.progress().done == 1 && catalog->failedCount() == 0,
+        "a fresh scan clears failures and succeeds after stop");
+    fs::remove_all(dir);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -145,11 +219,17 @@ int main(int argc, char** argv) {
     constexpr int kSlack = 3000;
 
     std::cout << "-- out-of-process scanner --\n";
-    probe(scanner, "ok", Outcome::Ok, 1, kTimeoutMs);
+    const auto answer = scanner.scanDescriptions("STUB", "ok");
+    check(
+        answer.size() == 1 && !answer.front().version.empty() && answer.front().version != std::to_string(processId()),
+        "probe ran in another process");
     probe(scanner, "hang", Outcome::Timeout, 0, kTimeoutMs + kSlack);
     probe(scanner, "answer-then-hang", Outcome::Ok, 1, kTimeoutMs);
     probe(scanner, "noisy", Outcome::Ok, 1, kTimeoutMs);
     probe(scanner, "die", Outcome::NoAnswer, 0, kTimeoutMs);
+    probe(scanner, "empty", Outcome::Ok, 0, kTimeoutMs);
+    probe(scanner, "malformed", Outcome::Ok, 0, kTimeoutMs);
+    probe(scanner, "ok", Outcome::Ok, 1, kTimeoutMs);
 
     const OutOfProcessScanner missing("/nonexistent/nota-scanworker", kTimeoutMs);
     Outcome missingOutcome = Outcome::Ok;
@@ -182,6 +262,8 @@ int main(int argc, char** argv) {
                                                               std::to_string(ms) + " ms)" +
                                                               (wrong.empty() ? "" : ", wrong:" + wrong));
     }
+
+    coordinatorChecks(self);
 
 #if !defined(_WIN32)
     int status = 0;

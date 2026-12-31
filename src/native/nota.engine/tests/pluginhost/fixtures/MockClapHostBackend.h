@@ -3,10 +3,11 @@
 
 #pragma once
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/rt/TransportInfo.h"
-#include "nota/pluginhost/IHostedPluginInstance.h"
-#include "nota/pluginhost/IPluginHostBackend.h"
+#include "nota/plugins/IHostedPluginInstance.h"
+#include "nota/plugins/IPluginHostBackend.h"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +27,7 @@
 namespace nota::test {
 
 /// CLAP-flavoured hosted instance mock: gain-only DSP, optional fake editor, optional counters.
-class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
+class MockClapInstance final : public nota::plugins::IHostedPluginInstance {
   public:
     static inline std::array<nota::dsp::HostedMidiEvent, 32> received{};
     static inline size_t receivedCount = 0;
@@ -40,7 +41,7 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
         void* lastParentHandle = nullptr;
     };
 
-    MockClapInstance(nota::dsp::PluginDescriptor d, bool withEditor = false, EditorCounters* counters = nullptr)
+    MockClapInstance(nota::plugins::PluginDescriptor d, bool withEditor = false, EditorCounters* counters = nullptr)
         : desc_(std::move(d)), withEditor_(withEditor), counters_(counters) {
         ++alive;
         ++created;
@@ -52,7 +53,7 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
     std::string name() const override { return desc_.name; }
     std::string formatId() const override { return "CLAP"; }
     std::string identifier() const override { return desc_.identifier; }
-    nota::dsp::PluginDescriptor descriptor() const override { return desc_; }
+    nota::plugins::PluginDescriptor descriptor() const override { return desc_; }
     bool isParallelRenderSafe() const override { return true; }
     int32_t minProcessChannels(int32_t) const override { return 0; }
     bool prepare(double sr, int32_t) override {
@@ -105,8 +106,8 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
         if (listener_) listener_->onParameterChanged(0, v);
     }
     int32_t paramIndexOfId(const std::string& id) const override { return id == "clap-gain" ? 0 : -1; }
-    void setListener(nota::pluginhost::IHostedPluginListener* l) override { listener_ = l; }
-    nota::pluginhost::IHostedPluginListener* listener() const noexcept override { return listener_; }
+    void setListener(nota::plugins::IHostedPluginListener* l) override { listener_ = l; }
+    nota::plugins::IHostedPluginListener* listener() const noexcept override { return listener_; }
 
     std::vector<uint8_t> getState() const override {
         const auto* bytes = reinterpret_cast<const uint8_t*>(&gain_);
@@ -142,33 +143,33 @@ class MockClapInstance final : public nota::pluginhost::IHostedPluginInstance {
     void idleEditor() override {}
 
   private:
-    nota::dsp::PluginDescriptor desc_;
+    nota::plugins::PluginDescriptor desc_;
     double sr_ = 48000.0;
     float gain_ = 0.5f;
     bool sounding_ = false;
     bool withEditor_ = false;
     bool attached_ = false;
     EditorCounters* counters_ = nullptr;
-    nota::pluginhost::IHostedPluginListener* listener_ = nullptr;
+    nota::plugins::IHostedPluginListener* listener_ = nullptr;
 };
 
 /// CLAP host backend mock handing out MockClapInstance objects.
-class MockClapHostBackend final : public nota::pluginhost::IPluginHostBackend {
+class MockClapHostBackend final : public nota::plugins::IPluginHostBackend {
   public:
     explicit MockClapHostBackend(bool withEditor = false, MockClapInstance::EditorCounters* counters = nullptr) noexcept
         : withEditor_(withEditor), counters_(counters) {}
 
-    nota::dsp::PluginFormatDescriptor descriptor() const override {
-        return {nota::dsp::PluginFormatKind::Clap, "CLAP", "CLAP", false, true, true};
+    nota::plugins::PluginFormatDescriptor descriptor() const override {
+        return {nota::plugins::PluginFormatKind::Clap, "CLAP", "CLAP", false, true, true};
     }
-    bool supports(const nota::dsp::PluginDescriptor& p) const override { return p.formatName == "CLAP"; }
+    bool supports(const nota::plugins::PluginDescriptor& p) const override { return p.formatName == "CLAP"; }
     mutable int preparations = 0;
     bool latencyChanged = false;
     void prepareOnMainThread() const override { ++preparations; }
     bool serviceMainThread() override { return std::exchange(latencyChanged, false); }
-    bool preloadBinary(const nota::dsp::PluginDescriptor&, std::string&) const override { return true; }
-    std::unique_ptr<nota::pluginhost::IHostedPluginInstance> createInstance(
-        const nota::dsp::PluginDescriptor& p, double sr, int32_t maxBlock, std::string*) const override {
+    bool preloadBinary(const nota::plugins::PluginDescriptor&, std::string&) const override { return true; }
+    std::unique_ptr<nota::plugins::IHostedPluginInstance> createInstance(
+        const nota::plugins::PluginDescriptor& p, double sr, int32_t maxBlock, std::string*) const override {
         auto inst = std::make_unique<MockClapInstance>(p, withEditor_, counters_);
         inst->prepare(sr, maxBlock);
         return inst;

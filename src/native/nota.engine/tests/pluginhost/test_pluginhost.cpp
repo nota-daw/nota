@@ -3,12 +3,17 @@
 //
 // Format-agnostic pluginhost tests: host construction and catalog wiring.
 
+#include "nota/dsp/Device.h" // IWYU pragma: keep (complete returned device)
+#include "nota/plugins/PluginDescriptor.h"
 #include "fixtures/FakeCatalog.h"
 
-#include "nota/dsp/Device.h"
-#include "nota/pluginhost/PluginHostModule.h"
+#include "nota/plugins/PluginCatalogImpl.h"
+#include "nota/plugins/PluginHostBackendRegistry.h"
+#include "nota/plugins/PluginHostImpl.h"
+#include "nota/plugins/PluginSystem.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,9 +21,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #if defined(__APPLE__)
-#include "nota/pluginhost/PluginHostBackendRegistry.h"
 #include <AudioToolbox/AudioToolbox.h>
-#include <CoreFoundation/CoreFoundation.h>
+#include <CoreFoundation/CFString.h>
 #include <atomic>
 #endif
 
@@ -35,10 +39,10 @@ TEST_CASE("Audio Unit binary preload never calls the component factory") {
             return nullptr;
         });
     REQUIRE(component != nullptr);
-    nota::pluginhost::registerBuiltinHostBackends();
-    const auto backend = nota::pluginhost::PluginHostBackendRegistry::instance().find("AudioUnit");
+    nota::plugins::registerBuiltinHostBackends();
+    const auto backend = nota::plugins::PluginHostBackendRegistry::instance().find("AudioUnit");
     REQUIRE(backend != nullptr);
-    nota::dsp::PluginDescriptor plugin;
+    nota::plugins::PluginDescriptor plugin;
     plugin.formatName = "AudioUnit";
     plugin.fileOrIdentifier = "AudioUnit:Synths/aumu,NtPr,Nota";
     plugin.isInstrument = true;
@@ -50,7 +54,7 @@ TEST_CASE("Audio Unit binary preload never calls the component factory") {
 
 TEST_CASE("Pluginhost: Host with null and fake catalog") {
     SECTION("Null catalog") {
-        auto hostNoCat = nota::pluginhost::createPluginHost(nullptr);
+        auto hostNoCat = nota::plugins::createPluginHost(nullptr);
         REQUIRE(hostNoCat != nullptr);
         CHECK(hostNoCat->catalog() == nullptr);
         CHECK(hostNoCat->createInstrument(0, 48000.0, 512) == nullptr);
@@ -70,7 +74,7 @@ TEST_CASE("Pluginhost: Host with null and fake catalog") {
 
     SECTION("Fake catalog") {
         auto fakeCatalog = std::make_shared<nota::test::FakeCatalog>();
-        nota::dsp::PluginDescriptor fxOnly;
+        nota::plugins::PluginDescriptor fxOnly;
         fxOnly.identifier = "VST3-FakeFx-0-1";
         fxOnly.name = "FakeFx";
         fxOnly.formatName = "VST3";
@@ -78,7 +82,7 @@ TEST_CASE("Pluginhost: Host with null and fake catalog") {
         fxOnly.isInstrument = false;
         fakeCatalog->addEntry(fxOnly);
 
-        auto host = nota::pluginhost::createPluginHost(fakeCatalog);
+        auto host = nota::plugins::createPluginHost(fakeCatalog);
         REQUIRE(host != nullptr);
         CHECK(host->catalog() == fakeCatalog);
         // Asking for an instrument on an effect-only entry must cleanly reject without GUI/plugin instantiation.
@@ -90,7 +94,7 @@ TEST_CASE("Pluginhost: Host with null and fake catalog") {
     }
 
     SECTION("An effect that isn't installed keeps its place and state") {
-        auto host = nota::pluginhost::createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        auto host = nota::plugins::createPluginHost(std::make_shared<nota::test::FakeCatalog>());
         REQUIRE(host != nullptr);
         CHECK(host->createMissingEffect("", "Gone", 48000.0, 512) == nullptr);
         const auto gone = host->createMissingEffect("VST3-Gone-0-1", "Gone", 48000.0, 512);
@@ -105,6 +109,53 @@ TEST_CASE("Pluginhost: Host with null and fake catalog") {
             CHECK(d->getState() == std::vector<uint8_t>{1, 2, 3});
         }
     }
+}
+
+TEST_CASE("PluginSystem: isolated instances own independent catalog and registries") {
+    const auto baseDir = std::filesystem::temp_directory_path() / "nota_plugin_system_isolation_test";
+    const auto dirA = baseDir / "a";
+    const auto dirB = baseDir / "b";
+    std::error_code ec;
+    std::filesystem::remove_all(baseDir, ec);
+    std::filesystem::create_directories(dirA, ec);
+    std::filesystem::create_directories(dirB, ec);
+
+    nota::plugins::PluginSystem sysA(nota::plugins::PluginSystemOptions{
+        .supportDirOverride = dirA.string(),
+        .autoLoadCatalog = false,
+        .registerBuiltinHostBackends = false,
+    });
+    nota::plugins::PluginSystem sysB(nota::plugins::PluginSystemOptions{
+        .supportDirOverride = dirB.string(),
+        .autoLoadCatalog = false,
+        .registerBuiltinHostBackends = true,
+    });
+
+    CHECK(&sysA.catalog() != &sysB.catalog());
+    CHECK(&sysA.formatRegistry() != &sysB.formatRegistry());
+    CHECK(&sysA.hostBackendRegistry() != &sysB.hostBackendRegistry());
+    CHECK(&sysA.catalog() != &nota::plugins::PluginSystem::defaultInstance().catalog());
+
+    nota::plugins::PluginDescriptor desc;
+    desc.identifier = "CLAP-IsolatedA-0";
+    desc.name = "IsolatedA";
+    desc.formatName = "CLAP";
+    desc.fileOrIdentifier = "/nonexistent/IsolatedA.clap";
+    sysA.catalogPtr()->addDescriptor(desc);
+
+    CHECK(sysA.catalog().count() == 1);
+    CHECK(sysB.catalog().count() == 0);
+    CHECK(sysA.hostFormats().empty());
+    CHECK_FALSE(sysB.hostFormats().empty());
+    nota::plugins::registerBuiltinFormatBackends(sysB.formatRegistry());
+    CHECK(sysA.formatRegistry().listFormats().empty());
+    CHECK_FALSE(sysB.formatRegistry().listFormats().empty());
+    CHECK(sysA.hostPtr()->catalog() == sysA.catalogPtr());
+    CHECK(sysB.hostPtr()->catalog() == sysB.catalogPtr());
+    CHECK(&sysA.hostPtr()->backendRegistry() == &sysA.hostBackendRegistry());
+    CHECK(&sysB.hostPtr()->backendRegistry() == &sysB.hostBackendRegistry());
+
+    std::filesystem::remove_all(baseDir, ec);
 }
 
 } // namespace

@@ -3,6 +3,9 @@
 //
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
+#include "render/RenderTypes.h"
+#include "nota/dsp/PluginContracts.h"
+#include "io/MidiOutService.h"
 #include "core/EnginePrelude.h"
 #include "core/AudioThreadPool.h"
 #include "clips/ClipOps.h"
@@ -22,11 +25,10 @@
 #include "nota/dsp/rt/ScratchArena.h"
 #include "nota/devices/Register.h"
 #include "nota/devices/racks/MidiRack.h"
-#include "nota/io/audio/AudioConfigStore.h"
-#include "nota/io/audio/AudioDriverRegistry.h"
-#include "nota/io/midi/MidiDriverRegistry.h"
 #include "nota/media/Warp.h" // complete ClipWarpStream for wb_.stream (unique_ptr) destruction
 
+#include <string>
+#include <iterator>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -42,7 +44,8 @@
 
 namespace nota::detail {
 
-EngineRuntime::EngineRuntime() : authoring_(std::make_shared<Graph>()) {
+EngineRuntime::EngineRuntime(std::shared_ptr<dsp::IPluginHost> host)
+    : host_(std::move(host)), authoring_(std::make_shared<Graph>()) {
     authoring_->masterTrack = std::make_shared<Track>(kMasterTrackId, TrackType::Audio);
     devices::registerBuiltinDevices();
     scratch_.assign(kMaxBlock * 2, 0.0f);
@@ -62,7 +65,6 @@ EngineRuntime::EngineRuntime() : authoring_(std::make_shared<Graph>()) {
     graphHist_.publish(authoring_);
     hybrid_ = std::make_unique<HybridBufferController>(*this);
     hybrid_->onGraphChanged(authoring_);
-    racks().installPluginFactory(); // lets rack blobs rebuild hosted-plugin children on load
     // MIDI out (specs/115): test ports' outputs are the engine's, the rest the service opens.
     midiOut_.setTestHooks([this](const std::string& uid, const uint8_t* d, int32_t n,
                               uint64_t due) { return io_.deliverTestMidi(uid, d, n, due); },
