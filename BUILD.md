@@ -164,8 +164,8 @@ src/native/nota.engine/        # Modular C++20 engine + optional C ABI (libnota_
     media/                     # samples, warp, codecs, streaming, offline import (`nota_media`)
     dsp/                       # DSP building blocks, RT primitives, device contracts (`nota_dsp`)
     devices/                   # effects, instruments, MIDI FX, racks, DeviceIds (`nota_devices`)
-    pluginscanner/             # catalog, out-of-process scan + private JUCE backend (`nota_pluginscanner`)
-    pluginhost/                # JUCE VST3/AU hosting (`nota_pluginhost`)
+    plugins/                   # catalog, discovery, PluginSystem, and in-process host (`nota_plugins`)
+    pluginscanner/             # JUCE-free scan coordinator (`nota_pluginscanner`), separate nota-scanworker
     io/                        # audio, MIDI, MPE, ASIO session, gamepad drivers (`nota_io`)
     engine/                    # Engine core, render, transport, session, OOP C++ API (`nota_engine_core`)
     c_abi/                     # optional pure-C P/Invoke wrapper (`nota_engine`, NOTA_BUILD_C_ABI=ON)
@@ -188,8 +188,13 @@ govern the boundary between them. Native convention: every module publishes self
 headers under `modules/<name>/include/` and keeps private implementation details
 under `modules/<name>/src/` with hidden symbol visibility, explicit export macros (`AGPL`
 SPDX two-line header on every file), and CMake-generated symbol export filters
-(`NotaModuleHelpers.cmake`). `nota_pluginhost` and `pluginscanner/src/backends/juce/` own
-the private static JUCE linkages while exporting `0` JUCE symbols.
+(`NotaModuleHelpers.cmake`). JUCE is private to `plugins/src/` and `pluginscanner/src/worker/probes/JuceProbe.cpp` (`nota-scanworker`).
+The two libraries and worker export zero JUCE symbols.
+
+Rebuild C++ clients and deploy all siblings together when upgrading from a build with
+`nota_pluginhost`. Its replacement is `nota_plugins`. Use a clean staging directory to avoid
+packaging stale binaries. Link `nota::engine` for default construction or `nota::engine_runtime`
+when supplying an explicit host. The C ABI and existing project files require no changes.
 
 ## The Nota.UI Showcase
 
@@ -215,6 +220,23 @@ files for any web server; `index.html#meters` opens a page directly:
 dotnet publish showcase/Nota.UI.Showcase.Browser -c Release -o out   # the site is in out/wwwroot
 ```
 
+The Android and iOS galleries are not in the solution, so that it builds without their tools.
+Android needs the Android SDK and `dotnet workload install android`; iOS needs a Mac with Xcode
+and `dotnet workload install ios`:
+
+```bash
+dotnet publish showcase/Nota.UI.Showcase.Android -c Release -o out   # out/*-Signed.apk
+dotnet build showcase/Nota.UI.Showcase.iOS -c Release -r iossimulator-arm64
+```
+
+With an emulator or a simulator running, this opens every page there, turns the phone and saves
+pictures. On Android it also drags a knob and the page with a finger:
+
+```bash
+node showcase/check-phone.mjs android out/*-Signed.apk <folder>
+node showcase/check-phone.mjs ios <the .app from bin/> <folder>
+```
+
 This makes the `Nota.UI` package in `dist/nota-ui/`, checks its contents and tries it in an empty
 app that follows the package's README. It publishes nothing:
 
@@ -223,8 +245,10 @@ scripts/pack-nota-ui.sh
 ```
 
 CI runs the gallery's checks when the library or the gallery changes (`showcase.yml`). With each
-release, and on a manual run, it also builds the desktop and web galleries and the package, and
-opens every page of the web gallery in Chrome, Edge, Firefox and Safari's engine.
+release, and on a manual run, it also builds the desktop, web, Android and iOS galleries and the
+package. It opens every page in Chrome, Edge, Firefox and Safari's engine, on an Android emulator
+and on an iOS simulator. The iOS build is for the simulator: a real iPhone needs an app signed
+with an Apple developer account.
 
 ## Building the parts by hand
 

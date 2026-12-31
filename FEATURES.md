@@ -2524,7 +2524,8 @@ security boundary or make the session read-only.
   report where a change begins and ends, so an app can make it one undo step.
   Level and gain reduction meters, a colour picker, context-menu rows and a base for filter graphs are there too.
   The **Nota.UI Showcase** app (`showcase/`) shows the palettes, type, text states, shapes,
-  icons and each control in every state, with code to copy. It runs on the desktop and in a browser.
+  icons and each control in every state, with code to copy. It runs on the desktop, in a browser,
+  on Android and on iOS.
 - **Tests**: an engine smoke test after every build, and a performance gate on engine
   pull requests: instruction counts (fails above 1%) and timing (above 15%) per scenario
   against the base branch, plus an idle-CPU check on all three OSes

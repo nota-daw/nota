@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 cmake_minimum_required(VERSION 3.24)
 
 # Engine version: single source of truth is the VERSION file next to this one,
@@ -77,7 +78,7 @@ endif()
 include("${CPM_FILE}")
 
 # The engine ships as a shared library, and fetched static deps (FLAC, lame)
-# plus the static nota_pluginhost (with JUCE compiled in) link into it. Static
+# plus the static backend libraries inside nota_plugins (with JUCE compiled in) link into shared libs. Static
 # objects aren't PIC by default, so on Linux the .so link fails on non-PIC
 # relocations (R_X86_64_PC32 in libFLAC, local-exec TLS in JUCE). Build every
 # target position-independent so those objects are .so-safe (no-op on
@@ -117,8 +118,8 @@ add_subdirectory(modules/soundfont)
 add_subdirectory(modules/dsp)
 add_subdirectory(modules/customdevice)
 add_subdirectory(modules/devices)
+add_subdirectory(modules/plugins)
 add_subdirectory(modules/pluginscanner)
-add_subdirectory(modules/pluginhost)
 add_subdirectory(modules/io)
 add_subdirectory(modules/engine)
 

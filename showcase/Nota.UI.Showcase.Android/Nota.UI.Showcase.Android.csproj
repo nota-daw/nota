@@ -1,0 +1,27 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!-- The gallery as an Android app. Needs: dotnet workload install android, and the Android SDK.
+     Not in Nota.UI.Showcase.sln, which builds without either. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <ApplicationId>org.nota.ui.showcase</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>$(NotaVersion)</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- Only assemblies that say they can be trimmed are; Nota.UI finds its colours by name. -->
+    <TrimMode>partial</TrimMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="12.2.2" />
+    <ProjectReference Include="..\Nota.UI.Showcase\Nota.UI.Showcase.csproj" />
+    <AndroidResource Include="..\..\assets\icons\logo.png" Link="Resources\drawable\icon.png" />
+  </ItemGroup>
+
+</Project>

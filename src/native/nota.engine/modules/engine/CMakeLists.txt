@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 set(NOTA_ENGINE_PUBLIC_HEADERS
     include/nota/engine/Export.h
@@ -130,7 +131,7 @@ set(NOTA_ENGINE_SOURCES
 )
 
 nota_add_shared_module(nota_engine_core
-    ALIAS          engine
+    ALIAS          engine_runtime
     OUTPUT_NAME    nota_engine_core
     EXPORT_MACRO   NOTA_ENGINE_CORE
     EXPORT_NAMESPACES nota::Engine nota::engine
@@ -140,6 +141,7 @@ nota_add_shared_module(nota_engine_core
 
 target_link_libraries(nota_engine_core
     PUBLIC
+        nota::plugin_contracts
         nota::dsp
         nota::media
         nota::devices
@@ -147,8 +149,6 @@ target_link_libraries(nota_engine_core
     PRIVATE
         nota::math
         nota::customdevice
-        nota::pluginhost
-        nota::pluginscanner
 )
 
 if(WIN32)
@@ -157,3 +157,8 @@ if(WIN32)
 elseif(UNIX AND NOT APPLE)
     target_link_libraries(nota_engine_core PRIVATE pthread dl m)
 endif()
+
+# Default C++ clients get a host provider. Explicit injection needs only engine_runtime.
+add_library(nota_engine_client INTERFACE)
+add_library(nota::engine ALIAS nota_engine_client)
+target_link_libraries(nota_engine_client INTERFACE nota::engine_runtime nota::plugins)

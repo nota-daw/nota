@@ -41,12 +41,19 @@
 
 - **Turn a jam into a song.** Launch clips and scenes in **Session** while recording.
   Your performance lands on the **Arrangement** timeline, ready to edit track by track.
+- **Generate loops, samples and a cappella vocals with AI.** Describe a sound or
+  add lyrics for a vocal take. Preview variations in time with your project, all on
+  your computer.
+- **Play the on-screen MIDI controller by touch.** Open **View → Controller** to play
+  chords, tap out beats on 16 pads and turn eight knobs on your touchscreen.
 - **Patch the whole studio.** In **Modular**, follow the signal from a synth to the master
   output. Drag a cable to send a kick to a compressor’s sidechain or modulate a filter
   on another track.
 - **Start with 45+ built-in instruments and effects.** Load a recording into Aurora as
   a wavetable, play it as grains in Grain, or slice it in Sampler and send the hits to
-  Drum Rack. Add CLAP, VST3, VST2 or LV2 plug-ins on every platform, or Audio Units on macOS.
+  Drum Rack.
+- **Use VST2, VST3, CLAP and LV2 plug-ins.** Load instruments and effects on macOS,
+  Windows and Linux. Nota also supports Audio Units on macOS.
 - **Record the whole band.** Capture several audio and MIDI tracks in one take. Send
   a separate cue mix to the musicians’ headphones through spare interface outputs.
 - **Play from your phone.** Scan a QR code to launch scenes, tap out beats, play keys
@@ -106,8 +113,9 @@ shows how the sound changes as you turn a knob.
   a controller with MIDI Learn and play external synths from instrument tracks.
 - **Audio editing** — warp recordings to the beat, convert audio to MIDI or separate
   vocals, drums, bass and other instruments locally with a downloadable model.
-- **Generate audio** — describe a loop, melody or vocal and get it in time and in key, made on
-  your computer by an optional model: V1 Flash by [ACE Music](https://acemusic.ai), or ACE-Step 1.5.
+- **Generate audio** — choose **Loop**, **Melody** or **Vocal** in **View → Generate audio**.
+  Turn on **Voice only** for a cappella vocals. Nota saves the results in your sample
+  library. Download V1 Flash by [ACE Music](https://acemusic.ai) or ACE-Step 1.5 to get started.
 - **Sound design** — layer instruments in racks, map controls to macros and patch LFOs
   or envelope followers to device parameters. Automate knobs and MIDI CC messages.
 - **Mixing and export** — route tracks through nested groups and returns, check

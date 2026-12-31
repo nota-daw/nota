@@ -4,10 +4,10 @@
 // Proves the CLAP scan backend compiles, links, and probes a real CLAP bundle
 // without JUCE or nota_pluginscanner.
 
-#include "backends/clap/ClapScanBackend.h"
-#include "nota/dsp/PluginContracts.h"
-#include "nota/pluginscanner/IPluginFormatBackend.h"
-#include "nota/pluginscanner/PluginFormatRegistry.h"
+#include "nota/plugins/PluginDescriptor.h"
+#include "discovery/FileFormatDiscovery.h"
+#include "worker/Probes.h"
+#include "nota/plugins/PluginFormatRegistry.h"
 
 #include <string>
 #include <vector>
@@ -17,12 +17,12 @@
 namespace {
 
 TEST_CASE("CLAP scan backend probes a two-product bundle without JUCE") {
-    nota::pluginscanner::PluginFormatRegistry registry;
-    nota::pluginscanner::detail::registerClapFormatBackend(registry);
+    nota::plugins::PluginFormatRegistry registry;
+    nota::plugins::detail::registerClapFormatBackend(registry);
 
     const auto backend = registry.find("CLAP");
     REQUIRE(backend != nullptr);
-    CHECK(backend->descriptor().kind == nota::dsp::PluginFormatKind::Clap);
+    CHECK(backend->descriptor().kind == nota::plugins::PluginFormatKind::Clap);
     CHECK(backend->descriptor().isFileBased);
     CHECK(backend->descriptor().supportsOutOfProcessScan);
     CHECK_FALSE(backend->descriptor().supportsInProcessScan);
@@ -31,8 +31,8 @@ TEST_CASE("CLAP scan backend probes a two-product bundle without JUCE") {
     REQUIRE(backend->candidateExists(probe));
     CHECK(backend->candidateTimestampMs(probe) != 0);
 
-    std::vector<nota::dsp::PluginDescriptor> found;
-    REQUIRE(backend->probeInWorker(probe, found));
+    std::vector<nota::plugins::PluginDescriptor> found;
+    REQUIRE(nota::pluginscanner::worker::probeClap(probe, found));
     REQUIRE(found.size() == 2);
     CHECK(found[0].identifier == "CLAP:org.nota.probe.synth");
     CHECK(found[0].isInstrument);

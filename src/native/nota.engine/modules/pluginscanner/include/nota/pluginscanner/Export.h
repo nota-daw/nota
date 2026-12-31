@@ -3,7 +3,9 @@
 
 #pragma once
 
-#if defined(_WIN32)
+#if defined(NOTA_SCANWORKER)
+#define NOTA_PLUGINSCANNER_API
+#elif defined(_WIN32)
 #if defined(NOTA_PLUGINSCANNER_EXPORTS)
 #define NOTA_PLUGINSCANNER_API __declspec(dllexport)
 #else

@@ -17,7 +17,7 @@
 #include "nota/dsp/primitives/CompensationDelay.h"
 #include "nota/dsp/primitives/SpectrumAnalyzer.h"
 #include "nota/core/EditorKeys.h"
-#include "nota/pluginhost/PluginHostModule.h"
+#include "nota/plugins/PluginSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -104,19 +104,20 @@ NotaResult nota_device_plugin_load_action(NotaEngine* e, int32_t track_id, int32
 }
 
 void nota_pluginhost_autoload_scope(int32_t on) {
-    nota::pluginhost::sharedPluginHost().setPluginAutoloadScope(on != 0);
+    nota::plugins::PluginSystem::defaultInstance().pluginHost()->setPluginAutoloadScope(on != 0);
 }
 
 const char* nota_pluginhost_frozen_notice(void) {
-    return nota::c_abi::cacheThreadString(nota::pluginhost::sharedPluginHost().takeFrozenPluginNotice());
+    return nota::c_abi::cacheThreadString(
+        nota::plugins::PluginSystem::defaultInstance().pluginHost()->takeFrozenPluginNotice());
 }
 
 NotaResult nota_pluginhost_open_test_window(void) {
-    return nota::pluginhost::openTestWindow() ? NOTA_OK : NOTA_ERR_UNKNOWN;
+    return nota::plugins::PluginSystem::defaultInstance().openTestWindow() ? NOTA_OK : NOTA_ERR_UNKNOWN;
 }
 
 int32_t nota_pluginhost_pump(void) {
-    return nota::pluginhost::pumpMessageLoop();
+    return nota::plugins::PluginSystem::defaultInstance().pumpMessageLoop();
 }
 
 int32_t nota_clip_audio_mono(

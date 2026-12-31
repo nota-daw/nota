@@ -99,6 +99,8 @@ internal static class StretchChecks
         Check(!Shows(EditIcon.Stretch), "ordinary edge trims");
         using (var image = EditCursors.Render(EditIcon.Scissors, 64, out var hot))
             Check(hot == new PixelPoint(32, 26), "2x cut hotspot follows the pivot");
+        Check(EditCursors.PixelSize(2, pointSized: true) == 32, "a Retina cursor stays 32 points");
+        Check(EditCursors.PixelSize(2, pointSized: false) == 64, "a cursor measured in pixels follows the display scale");
         string original = Shape();
         void SelectAll() { var sel = Prop<HashSet<int>>(roll, "_selection"); sel.Clear(); for (int i = 0; i < notes().Count; i++) sel.Add(i); }
         // The last note's right edge, pressed with Alt: a stretch anchored at the first note-on.

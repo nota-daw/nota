@@ -29,7 +29,7 @@ internal static class Common
     }
 
     /// <summary>A card per built-in theme, drawn in that theme's own colours. A click puts it on.</summary>
-    public static Control ThemeCards() => Kit.Wrap(10, NotaThemes.BuiltIn.Select(theme =>
+    public static Control ThemeCards() => Kit.Cards(NotaThemes.BuiltIn.Select(theme =>
     {
         var bars = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*"), ColumnSpacing = 6, Margin = new Thickness(10), Height = 54 };
         (string Key, double Height)[] shown = [("Panel", 54), ("SurfaceRaised", 43), ("Accent", 30), ("TextPrimary", 19), ("Track4", 35)];
@@ -43,7 +43,7 @@ internal static class Common
         DockPanel.SetDock(kind, Dock.Right);
         var label = new DockPanel { Margin = new Thickness(10, 7), Children = { kind, Kit.Text(theme.Name) } };
         var frame = Kit.Panel(new StackPanel { Children = { new Border { Child = bars, Background = new SolidColorBrush(theme["BgApp"]) }, label } });
-        var card = new Button { Width = 196, Height = double.NaN, Padding = default, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = frame }.Class("ghost");
+        var card = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Height = double.NaN, Padding = default, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = frame }.Class("ghost");
         card.Click += (_, _) => App.Look.Theme = theme.Id;
         WhileWorn(card, () => frame.Res(Border.BorderBrushProperty, App.Look.Theme == theme.Id ? "Brush.TextPrimary" : "Brush.Seam"));
         return (Control)card;

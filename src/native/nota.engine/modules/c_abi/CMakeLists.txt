@@ -50,7 +50,7 @@ target_link_libraries(nota_engine
         nota::dsp
         nota::media
         nota::io
-        nota::pluginhost
+        nota::plugins
         nota::pluginscanner
 )
 

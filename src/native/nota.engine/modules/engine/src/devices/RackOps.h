@@ -9,14 +9,13 @@
 #include "devices/DeviceTypes.h"
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
-#include <utility>
 
 namespace nota::dsp {
 class Device;
 class MidiDevice;
+class Instrument;
 } // namespace nota::dsp
 
 namespace nota::devices {
@@ -38,7 +37,8 @@ class RackOps {
   public:
     explicit RackOps(EngineRuntime& rt) noexcept : rt_(rt) {}
 
-    void installPluginFactory();
+    void restoreState(dsp::Instrument& instrument, const uint8_t* data, int32_t size) const;
+    void restoreState(dsp::Device& device, const uint8_t* data, int32_t size) const;
     void syncCcRoutes(Graph& g);
     void reapplyCcRoutes();
     bool selfTest();
@@ -64,7 +64,7 @@ class RackOps {
     // the new chain / device index, or -1.
     int32_t addPluginInstrumentChain(int32_t trackId, int32_t deviceIndex, int32_t catalogIndex);
     int32_t addPluginChainDevice(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t catalogIndex);
-    RackCore* coreAt(int32_t trackId, int32_t deviceIndex) const; // null if not a rack
+    devices::RackCore* coreAt(int32_t trackId, int32_t deviceIndex) const; // null if not a rack
     dsp::Device* chainDeviceAt(int32_t trackId, int32_t rack, int32_t chain, int32_t slot) const;
     bool setChainDevicePluginParameter(
         int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value);
@@ -74,7 +74,7 @@ class RackOps {
     void remapNestedAfterRackEdit(int32_t trackId, int32_t host, const NestedMap& map);
     // The rack to apply an undoable edit to (#236): a fork of the rack at (trackId,
     // deviceIndex), republished in its track as one undo step. Null if not a rack.
-    RackCore* forEdit(int32_t trackId, int32_t deviceIndex);
+    devices::RackCore* forEdit(int32_t trackId, int32_t deviceIndex);
     // ⌘G on a contiguous run of devices (#257, #328): one new rack in their place holding the
     // instances themselves (nothing restarts), lanes / CV links / Arp CC targets / sidechain
     // keys following them into its chain, one undo step. Audio effects only → Audio Effect Rack
@@ -102,13 +102,13 @@ class RackOps {
     // the rewritten links of every track as one undo step.
     // fresh: a rack Group just built, whose Arps were rewritten already.
     void publishWithRefMap(
-        int32_t trackId, std::shared_ptr<Track> nt, const DeviceRefMap& map, const RackCore* fresh = nullptr);
+        int32_t trackId, std::shared_ptr<Track> nt, const DeviceRefMap& map, const devices::RackCore* fresh = nullptr);
     // An Arp's CC target through map; a changed Arp becomes a clone (shared with undo snapshots).
     // Retarget an Arp's authoring copy; the route goes live with the next published track.
-    void rewriteArpRef(MidiDevice& m, const DeviceRefMap& map);
+    void rewriteArpRef(dsp::MidiDevice& m, const DeviceRefMap& map);
     // The same for Arps inside the track's racks (a MIDI Effect Rack, the Instrument Rack's
     // chains): a rack holding one to change is forked into nt with clones in its chains.
-    void rewriteRackArps(Track& nt, const DeviceRefMap& map, const RackCore* fresh = nullptr);
+    void rewriteRackArps(Track& nt, const DeviceRefMap& map, const devices::RackCore* fresh = nullptr);
     // Drum Rack pad note per chain (-1 = all notes; instrument/effect racks ignore it).
     int32_t chainTriggerNote(int32_t trackId, int32_t deviceIndex, int32_t chain) const;
     void setChainTriggerNote(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t note);
@@ -154,7 +154,7 @@ class RackOps {
     // instrument is swapped for another; 0 for a bad address.
     int64_t chainId(int32_t trackId, int32_t deviceIndex, int32_t chain) const;
     // Load a sample into a chain's Nota Grain (a factory Grain preset's source), one undo step.
-    bool chainGrainInfo(int32_t trackId, int32_t deviceIndex, int32_t chain, SamplerInfo& out) const;
+    bool chainGrainInfo(int32_t trackId, int32_t deviceIndex, int32_t chain, engine::SamplerInfo& out) const;
     bool chainGrainSetSample(
         int32_t trackId, int32_t deviceIndex, int32_t chain, const std::string& path, int32_t rootNote);
     // Whether a chain of the rack at (trackId, deviceIndex) may take instrument `kind`.
@@ -164,14 +164,14 @@ class RackOps {
     bool chainMosaicSetProgram(
         int32_t trackId, int32_t deviceIndex, int32_t chain, const std::string& text, bool checkpoint);
     std::string chainMosaicProgram(int32_t trackId, int32_t deviceIndex, int32_t chain) const;
-    bool chainMosaicStatus(int32_t trackId, int32_t deviceIndex, int32_t chain, MosaicStatus* out) const;
+    bool chainMosaicStatus(int32_t trackId, int32_t deviceIndex, int32_t chain, engine::MosaicStatus* out) const;
     int64_t chainMosaicZoneSampleId(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t zone) const;
     // Chain MIDI effects (MIDI Effect Rack chains; Instrument Rack chains, #329).
     int32_t chainMidiCount(int32_t trackId, int32_t deviceIndex, int32_t chain) const;
     int32_t addChainMidi(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t kind);
     bool removeChainMidi(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t index);
     bool moveChainMidi(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t from, int32_t to);
-    MidiDevice* chainMidiAt(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t index) const;
+    dsp::MidiDevice* chainMidiAt(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t index) const;
     // A chain MIDI effect's param, moving a CV link's base on it (specs/044).
     void chainMidiParamSet(int32_t trackId, int32_t rack, int32_t chain, int32_t index, int32_t param, float value);
     void setChainMidiBypassed(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t index, bool b);
@@ -215,7 +215,7 @@ class RackOps {
     int32_t chainInstrumentGetState(
         int32_t trackId, int32_t deviceIndex, int32_t chain, uint8_t* out, int32_t cap) const;
     // Built-in Sampler in a chain (false / -1 if the chain instrument isn't a Sampler).
-    bool chainSamplerInfo(int32_t trackId, int32_t deviceIndex, int32_t chain, SamplerInfo* out) const;
+    bool chainSamplerInfo(int32_t trackId, int32_t deviceIndex, int32_t chain, engine::SamplerInfo* out) const;
     bool setChainSamplerRoot(int32_t trackId, int32_t deviceIndex, int32_t chain, int32_t rootNote);
     float chainSamplerPlayPosition(int32_t trackId, int32_t deviceIndex, int32_t chain) const;
     int32_t chainDeviceCount(int32_t trackId, int32_t deviceIndex, int32_t chain) const;

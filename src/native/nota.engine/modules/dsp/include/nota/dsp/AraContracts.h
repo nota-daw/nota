@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // What the engine and an ARA 2 plug-in tell each other about a track's audio clips (specs/155).
-// No ARA or JUCE types here: the document itself lives in modules/pluginhost.
+// No ARA or JUCE types here: the document itself lives in modules/plugins.
 
 #pragma once
 

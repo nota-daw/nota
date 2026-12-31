@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "nota/pluginscanner/PluginFormatRegistry.h"
+#include "nota/plugins/PluginFormatRegistry.h"
 #include "nota/pluginscanner/PluginScannerModule.h"
 
 namespace nota::test {
@@ -13,7 +13,7 @@ namespace nota::test {
 /// another test case (legacy single-binary behaviour). Returns true when backends are listed.
 inline bool ensureBuiltinFormatBackendsRegistered() {
     nota::pluginscanner::registerBuiltinFormatBackends();
-    return !nota::pluginscanner::PluginFormatRegistry::instance().listFormats().empty();
+    return !nota::plugins::PluginFormatRegistry::instance().listFormats().empty();
 }
 
 } // namespace nota::test

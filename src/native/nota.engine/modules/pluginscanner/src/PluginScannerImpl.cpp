@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+#include "nota/pluginscanner/IPluginScanner.h"
+#include "nota/plugins/IPluginCatalog.h"
 #include "nota/pluginscanner/PluginScannerImpl.h"
 
-#include "nota/pluginscanner/IPluginFormatBackend.h"
+#include "nota/plugins/IPluginFormatBackend.h"
 #include "nota/core/Utf8Path.h"
-#include "nota/dsp/PluginContracts.h"
 #include "nota/pluginscanner/OutOfProcessScanner.h"
-#include "nota/pluginscanner/PluginFormatRegistry.h"
-#include "nota/pluginscanner/PluginCatalogImpl.h"
+#include "nota/plugins/PluginFormatRegistry.h"
+#include "nota/plugins/PluginCatalogImpl.h"
 
 #include <algorithm>
 #include <atomic>
@@ -87,27 +88,28 @@ size_t probeThreads(size_t jobs) {
 }
 
 struct ProbeJob {
-    std::shared_ptr<IPluginFormatBackend> backend;
+    std::shared_ptr<plugins::IPluginFormatBackend> backend;
     std::string formatId;
     std::string candidateId;
 };
 
 } // namespace
 
-PluginScannerImpl::PluginScannerImpl(std::shared_ptr<PluginCatalogImpl> catalog, const PluginFormatRegistry* registry,
-    std::string workerPath, int probeTimeoutMs, int finalRetryTimeoutMs)
-    : catalog_(std::move(catalog)), registry_(registry != nullptr ? registry : &PluginFormatRegistry::instance()),
+PluginScannerImpl::PluginScannerImpl(std::shared_ptr<plugins::PluginCatalogImpl> catalog,
+    const plugins::PluginFormatRegistry* registry, std::string workerPath, int probeTimeoutMs, int finalRetryTimeoutMs)
+    : catalog_(std::move(catalog)),
+      registry_(registry != nullptr ? registry : &plugins::PluginFormatRegistry::instance()),
       workerPath_(std::move(workerPath)),
       probeTimeoutMs_(probeTimeoutMs > 0 ? probeTimeoutMs : OutOfProcessScanner::kDefaultTimeoutMs),
       finalRetryTimeoutMs_(finalRetryTimeoutMs > 0 ? finalRetryTimeoutMs : 120000) {}
 
 PluginScannerImpl::~PluginScannerImpl() = default;
 
-dsp::IPluginCatalog& PluginScannerImpl::catalog() {
+plugins::IPluginCatalog& PluginScannerImpl::catalog() {
     return *catalog_;
 }
 
-const dsp::IPluginCatalog& PluginScannerImpl::catalog() const {
+const plugins::IPluginCatalog& PluginScannerImpl::catalog() const {
     return *catalog_;
 }
 
@@ -192,7 +194,7 @@ int32_t PluginScannerImpl::scanEx(
     using Clock = std::chrono::steady_clock;
     std::mutex saveMutex;
     std::mutex clapUpdatesMutex;
-    std::vector<PluginCatalogImpl::ClapBundleUpdate> clapUpdates;
+    std::vector<plugins::PluginCatalogImpl::ClapBundleUpdate> clapUpdates;
     auto lastSave = Clock::now();
     auto saveNow = [&]() {
         catalog_->save();
@@ -218,7 +220,7 @@ int32_t PluginScannerImpl::scanEx(
             if (outcome == Outcome::Ok) {
                 const auto stamp = probe.backend->candidateTimestampMs(probe.candidateId);
                 std::lock_guard<std::mutex> lock(clapUpdatesMutex);
-                clapUpdates.push_back(PluginCatalogImpl::ClapBundleUpdate{probe.candidateId, descs, stamp});
+                clapUpdates.push_back(plugins::PluginCatalogImpl::ClapBundleUpdate{probe.candidateId, descs, stamp});
             }
         } else {
             for (const auto& desc : descs) catalog_->addDescriptor(desc);
@@ -278,8 +280,8 @@ int32_t PluginScannerImpl::scanEx(
     return totalKnown;
 }
 
-dsp::PluginScanProgress PluginScannerImpl::progress() const {
-    dsp::PluginScanProgress out;
+PluginScanProgress PluginScannerImpl::progress() const {
+    PluginScanProgress out;
     out.scanning = scanning_.load(std::memory_order_acquire);
     out.done = done_.load(std::memory_order_relaxed);
     out.total = total_.load(std::memory_order_relaxed);

@@ -24,6 +24,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Nota.UI Showcase on Android and iOS** (#1557). The gallery of Nota's shared controls now also builds for phones.
+  On a touch screen, a finger on a knob, slider or fader changes its value and no longer scrolls the page.
 - **A pad's wave on the LED display** (#1597). A Drum Rack opens on a **Pad** page in Nota Remote's Macros and on the
   on-screen controller: the pad you hit last, its wave with the playhead, and eight knobs for that pad. A pad you are
   turning stays for two seconds after you let go. A pad with a synth or an effect chain shows its sound as it plays.
@@ -41,6 +43,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 ### Fixed
 
 - Nota Remote lists groups when you choose a track (#1597).
+- Editing cursors on macOS are no longer twice their intended size on Retina displays.
 
 ## [0.65.1] — 2026-12-31
 

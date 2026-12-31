@@ -111,7 +111,7 @@ target_include_directories(nota_clap_headers SYSTEM INTERFACE "${clap_SOURCE_DIR
 
 # Xaymar clean-room VST 2.x SDK v0.4.0 (commit 339d4f31590bf77c0d0d248e09a380ac6285e069,
 # BSD-3-Clause, LICENSES/third-party.md note 9). Header-only (include/vst.h); consumed
-# privately by modules/pluginscanner/src/backends/vst2 and modules/pluginhost/src/backends/vst2.
+# privately by modules/pluginscanner/src/worker/probes and modules/plugins/src/backends/vst2.
 CPMAddPackage(
     NAME vst2sdk
     VERSION 0.4.0

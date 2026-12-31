@@ -15,8 +15,6 @@
 #include "nota/core/ConfigFile.h"
 #include "nota/dsp/rt/MidiControllerTypes.h"
 #include "nota/media/AudioCodecTypes.h"
-#include "nota/pluginhost/PluginHostModule.h"
-#include "nota/pluginscanner/PluginScannerModule.h"
 
 #include <algorithm>
 #include <array>
@@ -25,7 +23,6 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
-#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,8 +40,9 @@ const char* nota_engine_version(void) {
 }
 
 NotaEngine* nota_engine_create(void) {
-    nota::pluginhost::sharedPluginHost().setCatalog(nota::pluginscanner::sharedCatalogPtr());
-    return new (std::nothrow) NotaEngine{};
+    try {
+        return std::make_unique<NotaEngine>().release();
+    } catch (...) { return nullptr; }
 }
 
 void nota_engine_destroy(NotaEngine* engine) {

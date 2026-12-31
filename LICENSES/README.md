@@ -11,8 +11,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 ## Why AGPL and not GPL
 
 Nota hosts VST3 and AU plugins through [JUCE](https://juce.com), which is available
-under **AGPLv3** (among other terms). JUCE is statically linked into the
-`nota_pluginhost` module, so the combined build inherits AGPLv3 terms — including
+under **AGPLv3** (among other terms). JUCE is statically linked into
+`nota_plugins` and `nota-scanworker`, so the combined build inherits AGPLv3 terms — including
 the §13 network-use clause. Declaring GPL-3.0 while linking AGPL code would be a license
 mismatch, so the whole project is AGPL.
 

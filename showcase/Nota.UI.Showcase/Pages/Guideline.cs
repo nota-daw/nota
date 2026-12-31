@@ -17,16 +17,18 @@ internal static class Overview
     [
         Common.Heading("Themes"), Common.ThemeCards(),
         Common.Heading("Controls"),
-        Kit.Wrap(10, Page.All.Where(p => p.IsFamily).Select(Card).ToArray()),
+        Kit.Cards(Page.All.Where(p => p.IsFamily).Select(Card).ToArray()),
     ];
 
     private static Control Card(Page page)
     {
         var preview = new Border { Height = 58, Child = Preview(page).Still(), IsHitTestVisible = false };
+        var name = Kit.Text(page.Name, "TextPrimary", 12, FontWeight.SemiBold);
+        name.TextWrapping = TextWrapping.Wrap;
         var card = new Button
         {
-            Width = 196, Height = 130, Padding = new Thickness(12), HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = Kit.Column(10, preview, Kit.Column(2, Kit.Text(page.Name, "TextPrimary", 12, FontWeight.SemiBold), Kit.Text($"{page.Count} controls", "TextTertiary", 10))),
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Height = double.NaN, MinHeight = 130, VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(9, 12), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = Kit.Column(10, preview, Kit.Column(2, name, Kit.Text($"{page.Count} controls", "TextTertiary", 10))),
         };
         card.Click += (_, _) => card.FindAncestorOfType<MainView>()?.Open(page);
         return card;
@@ -40,7 +42,12 @@ internal static class Overview
             "Switches and segments" => Kit.Row(12, new ToggleSwitch { IsOn = true, IsShell = true }, Common.Segments(["Pre", "Post"], 0)),
             "Fields" => new TextBox { Text = "Lead vocal", Width = 120 }.Class("field"),
             "Menus and dialogs" => new ToolTip { Content = "Tooltip" }.In(":open"),
-            _ => new ThinScrollBar { Width = 140, Maximum = 100, ViewportSize = 40, Value = 20 },
+            "Knobs" => Kit.Row(12, new Knob { Accent = true, Value = 0.62 }, new Knob { Accent = true, Value = 0.35 }),
+            "Sliders and faders" => new SliderTrack { Shell = true, Width = 120, Value = 0.7, Label = "Volume", StringFormat = Value.Percent },
+            "Meters" => new MeterBar { Horizontal = true, Width = 120, Left = 0.7, Right = 0.45 },
+            "Tabs and lists" => new TabControl { Items = { new TabItem { Header = "Devices" }, new TabItem { Header = "Clip" } } },
+            "Graphs" => new WaveformGraph { Width = 120, Height = 58 },
+            _ => throw new ArgumentException($"{page.Name} has no preview", nameof(page)),
         };
         shown.HorizontalAlignment = HorizontalAlignment.Center;
         shown.VerticalAlignment = VerticalAlignment.Center;

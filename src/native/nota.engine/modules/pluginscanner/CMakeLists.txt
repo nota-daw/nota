@@ -1,19 +1,36 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Nota plugin scanner module: format-agnostic catalog, out-of-process coordinator,
-# wire codec, and private JUCE VST3/AU discovery/probing backend (no GUI).
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+# Nota plugin scanner module: JUCE-free out-of-process scan coordinator and
+# wire codec (`nota_pluginscanner`), plus the isolated `nota-scanworker`
+# executable carrying private per-format probes.
 
 set(NOTA_PLUGINSCANNER_PUBLIC_HEADERS
     include/nota/pluginscanner/Export.h
-    include/nota/pluginscanner/IPluginFormatBackend.h
-    include/nota/pluginscanner/PluginFormatRegistry.h
     include/nota/pluginscanner/OutOfProcessScanner.h
-    include/nota/pluginscanner/PluginCatalogImpl.h
+    include/nota/pluginscanner/IPluginScanner.h
     include/nota/pluginscanner/PluginScannerImpl.h
     include/nota/pluginscanner/PluginScannerModule.h
     include/nota/pluginscanner/wire/ScanWireCodec.h
 )
 
-set(NOTA_SCANNER_JUCE_DEFS
+# Coordinator library: pure C++20, zero JUCE, zero plugin-probing SDKs.
+nota_add_shared_module(nota_pluginscanner
+    ALIAS pluginscanner
+    EXPORT_MACRO NOTA_PLUGINSCANNER
+    PUBLIC_HEADERS ${NOTA_PLUGINSCANNER_PUBLIC_HEADERS}
+    SOURCES
+        src/wire/ScanWireCodec.cpp
+        src/OutOfProcessScanner.cpp
+        src/PluginScannerImpl.cpp
+        src/PluginScannerModule.cpp
+)
+target_link_libraries(nota_pluginscanner
+    PUBLIC nota::plugins
+    PRIVATE nota::core nota_plugin_xml
+)
+
+# --- Isolated worker probes (linked EXCLUSIVELY into nota-scanworker) --------
+set(NOTA_WORKER_JUCE_DEFS
     JUCE_STANDALONE_APPLICATION=0
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
@@ -22,139 +39,65 @@ set(NOTA_SCANNER_JUCE_DEFS
     JUCE_PLUGINHOST_ARA=1
 )
 if(APPLE)
-    list(APPEND NOTA_SCANNER_JUCE_DEFS JUCE_PLUGINHOST_AU=1)
+    list(APPEND NOTA_WORKER_JUCE_DEFS JUCE_PLUGINHOST_AU=1)
 endif()
 
-# Private JUCE backend static lib: compiles JUCE module sources once without applying
-# Nota's -Werror flags to third-party JUCE sources, while our own backend wrapper TU
-# retains strict compiler diagnostics.
-add_library(nota_pluginscanner_juce STATIC
-    src/backends/juce/JucePluginFormatBackend.cpp
-)
-nota_apply_common_target_settings(nota_pluginscanner_juce)
-set_target_properties(nota_pluginscanner_juce PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_compile_definitions(nota_pluginscanner_juce PRIVATE ${NOTA_SCANNER_JUCE_DEFS})
-target_include_directories(nota_pluginscanner_juce
-    PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-)
-target_link_libraries(nota_pluginscanner_juce
-    PRIVATE
-        nota::dsp
-        juce::juce_audio_processors
-        juce::juce_recommended_config_flags
-)
+add_library(nota_scanworker_juce STATIC)
+nota_apply_common_target_settings(nota_scanworker_juce)
+target_compile_definitions(nota_scanworker_juce PRIVATE ${NOTA_WORKER_JUCE_DEFS})
+target_link_libraries(nota_scanworker_juce PRIVATE
+    juce::juce_audio_processors juce::juce_recommended_config_flags)
 if(APPLE)
-    target_link_libraries(nota_pluginscanner_juce PRIVATE "-framework CoreAudioKit")
+    target_link_libraries(nota_scanworker_juce PRIVATE "-framework CoreAudioKit")
 endif()
 if(NOTA_ENABLE_SANITIZERS)
     if(MSVC)
-        target_compile_options(nota_pluginscanner_juce PRIVATE /fsanitize=address)
+        target_compile_options(nota_scanworker_juce PRIVATE /fsanitize=address)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(nota_pluginscanner_juce PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_compile_options(nota_scanworker_juce PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     endif()
 endif()
-if(NOT MSVC)
-    set_source_files_properties(src/backends/juce/JucePluginFormatBackend.cpp PROPERTIES
-        COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow;-Wnon-virtual-dtor;-Woverloaded-virtual;-Wnull-dereference;-Wformat=2;$<$<BOOL:${NOTA_STRICT_WARNINGS_AS_ERRORS}>:-Werror>")
-endif()
 
-# Private JUCE-free VST2 scan backend built over clean-room Xaymar/vst2sdk v0.4.0.
-add_library(nota_pluginscanner_vst2 STATIC
-    src/backends/vst2/Vst2ScanBackend.cpp
-)
-nota_apply_common_target_settings(nota_pluginscanner_vst2)
-nota_enable_strict_cxx(nota_pluginscanner_vst2)
-set_target_properties(nota_pluginscanner_vst2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(nota_pluginscanner_vst2
-    PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-)
-target_include_directories(nota_pluginscanner_vst2 SYSTEM PRIVATE
-    "${vst2sdk_SOURCE_DIR}/include"
-)
-target_link_libraries(nota_pluginscanner_vst2
-    PRIVATE
-        nota::core
-        nota::dsp
-)
-if(WIN32)
-    target_link_libraries(nota_pluginscanner_vst2 PRIVATE advapi32)
-endif()
+add_library(nota_probe_juce STATIC src/worker/probes/JuceProbe.cpp)
+nota_apply_common_target_settings(nota_probe_juce)
+nota_enable_strict_cxx(nota_probe_juce)
+target_include_directories(nota_probe_juce PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(nota_probe_juce SYSTEM PRIVATE
+    $<TARGET_PROPERTY:juce::juce_audio_processors,INTERFACE_INCLUDE_DIRECTORIES>)
+target_compile_definitions(nota_probe_juce PRIVATE ${NOTA_WORKER_JUCE_DEFS}
+    $<TARGET_PROPERTY:juce::juce_audio_processors,INTERFACE_COMPILE_DEFINITIONS>)
+target_link_libraries(nota_probe_juce PRIVATE nota::plugin_contracts nota_scanworker_juce)
 
-set(NOTA_PLUGINSCANNER_SOURCES
-    src/xml/SimpleXml.cpp
-    src/PluginFormatRegistry.cpp
-    src/wire/ScanWireCodec.cpp
-    src/OutOfProcessScanner.cpp
-    src/PluginCatalogImpl.cpp
-    src/PluginScannerImpl.cpp
-    src/PluginScannerModule.cpp
-)
+function(nota_worker_probe target source)
+    add_library(${target} STATIC "${source}")
+    nota_apply_common_target_settings(${target})
+    nota_enable_strict_cxx(${target})
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(${target} PRIVATE nota::core nota::plugin_contracts)
+endfunction()
 
-add_library(nota_pluginscanner_clap STATIC src/backends/clap/ClapScanBackend.cpp)
-nota_apply_common_target_settings(nota_pluginscanner_clap)
-nota_enable_strict_cxx(nota_pluginscanner_clap)
-set_target_properties(nota_pluginscanner_clap PROPERTIES
-    POSITION_INDEPENDENT_CODE ON
-    CXX_VISIBILITY_PRESET hidden
-    VISIBILITY_INLINES_HIDDEN ON
-)
-target_include_directories(nota_pluginscanner_clap PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-)
-target_compile_definitions(nota_pluginscanner_clap PRIVATE NOTA_PLUGINSCANNER_EXPORTS)
-target_link_libraries(nota_pluginscanner_clap PRIVATE nota::core nota::dsp nota_clap_headers)
+nota_worker_probe(nota_probe_vst2 src/worker/probes/Vst2Probe.cpp)
+target_include_directories(nota_probe_vst2 SYSTEM PRIVATE "${vst2sdk_SOURCE_DIR}/include")
+target_link_libraries(nota_probe_vst2 PRIVATE nota_plugin_xml)
 
-nota_add_shared_module(nota_pluginscanner
-    ALIAS         pluginscanner
-    OUTPUT_NAME   nota_pluginscanner
-    EXPORT_MACRO  NOTA_PLUGINSCANNER
-    PUBLIC_HEADERS ${NOTA_PLUGINSCANNER_PUBLIC_HEADERS}
-    SOURCES        ${NOTA_PLUGINSCANNER_SOURCES}
-)
+nota_worker_probe(nota_probe_clap src/worker/probes/ClapProbe.cpp)
+target_link_libraries(nota_probe_clap PRIVATE nota_clap_headers)
 
-target_link_libraries(nota_pluginscanner
-    PUBLIC
-        nota::dsp
-    PRIVATE
-        nota::core
-        nota_pluginscanner_juce
-        nota_pluginscanner_vst2
-        nota_pluginscanner_clap
-)
-if(APPLE)
-    target_link_libraries(nota_pluginscanner PRIVATE "-framework CoreAudioKit")
-endif()
+nota_worker_probe(nota_probe_lv2 src/worker/probes/Lv2Probe.cpp)
+target_link_libraries(nota_probe_lv2 PRIVATE nota_lv2_model)
 
-add_library(nota_pluginscanner_lv2 STATIC src/backends/lv2/Lv2ScanBackend.cpp)
-nota_apply_common_target_settings(nota_pluginscanner_lv2)
-nota_enable_strict_cxx(nota_pluginscanner_lv2)
-set_target_properties(nota_pluginscanner_lv2 PROPERTIES
-    POSITION_INDEPENDENT_CODE ON
-    CXX_VISIBILITY_PRESET hidden
-    VISIBILITY_INLINES_HIDDEN ON
-)
-target_include_directories(nota_pluginscanner_lv2 PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../lv2shared"
-)
-target_compile_definitions(nota_pluginscanner_lv2 PRIVATE NOTA_PLUGINSCANNER_EXPORTS)
-target_link_libraries(nota_pluginscanner_lv2 PRIVATE nota::core nota::dsp nota_lilv)
-target_link_libraries(nota_pluginscanner PRIVATE nota_pluginscanner_lv2)
-target_compile_definitions(nota_pluginscanner PRIVATE NOTA_HAS_LV2)
-
-# --- Out-of-process scan worker ---------------------------------------------
-add_executable(nota-scanworker
-    src/worker/main.cpp
-)
+# Loading candidates belongs exclusively to this process. Do not link either
+# application library here, even indirectly through an adapter.
+add_executable(nota-scanworker src/worker/main.cpp src/wire/ScanWireCodec.cpp)
 nota_apply_common_target_settings(nota-scanworker)
 nota_enable_strict_cxx(nota-scanworker)
-target_link_libraries(nota-scanworker PRIVATE nota::pluginscanner nota::dsp)
+target_include_directories(nota-scanworker PRIVATE include src)
+target_compile_definitions(nota-scanworker PRIVATE NOTA_SCANWORKER)
+target_link_libraries(nota-scanworker PRIVATE
+    nota_probe_juce nota_probe_vst2 nota_probe_clap nota_probe_lv2 nota_plugin_xml)
+if(WIN32)
+    target_link_libraries(nota-scanworker PRIVATE shell32)
+endif()
 
 # --- Out-of-process scanner resilience self-test ----------------------------
 add_executable(nota-scanner-selftest
@@ -162,4 +105,4 @@ add_executable(nota-scanner-selftest
 )
 nota_apply_common_target_settings(nota-scanner-selftest)
 nota_enable_strict_cxx(nota-scanner-selftest)
-target_link_libraries(nota-scanner-selftest PRIVATE nota::pluginscanner nota::dsp)
+target_link_libraries(nota-scanner-selftest PRIVATE nota::pluginscanner nota::core)

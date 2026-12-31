@@ -3,12 +3,13 @@
 //
 // Tests for the VST2 plugin format: worker probe scan and UTF-8 path handling.
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "fixtures/BuiltinFormats.h"
 #include "fixtures/TempDir.h"
 
 #include "nota/core/Utf8Path.h"
-#include "nota/dsp/PluginContracts.h"
-#include "nota/pluginscanner/PluginFormatRegistry.h"
+#include "nota/plugins/PluginFormatRegistry.h"
+#include "nota/pluginscanner/OutOfProcessScanner.h"
 #include "nota/pluginscanner/PluginScannerModule.h"
 
 #include <chrono>
@@ -29,19 +30,19 @@ TEST_CASE("Pluginscanner: VST2 worker probe scan") {
     const std::filesystem::path probeDir(NOTA_TEST_VST2_PROBE_DIR);
     if (std::filesystem::exists(probeDir) && std::filesystem::exists(NOTA_TEST_SCANWORKER)) {
         auto scanCat =
-            nota::pluginscanner::createCatalog(&nota::pluginscanner::PluginFormatRegistry::instance(), tmp.string());
+            nota::pluginscanner::createCatalog(&nota::plugins::PluginFormatRegistry::instance(), tmp.string());
         auto scanner = nota::pluginscanner::createScanner(
-            scanCat, &nota::pluginscanner::PluginFormatRegistry::instance(), NOTA_TEST_SCANWORKER);
+            scanCat, &nota::plugins::PluginFormatRegistry::instance(), NOTA_TEST_SCANWORKER);
         REQUIRE(scanCat != nullptr);
         REQUIRE(scanner != nullptr);
         const int32_t found = scanner->scanDirectory(probeDir.string());
         CHECK(found >= 1);
-        nota::dsp::PluginDescriptor d;
+        nota::plugins::PluginDescriptor d;
         bool foundProbe = false;
         for (int32_t i = 0; i < scanCat->count(); ++i) {
             if (scanCat->descriptorAt(i, d) && d.formatName == "VST2" && d.name == "Nota VST2 Probe") {
                 foundProbe = true;
-                CHECK(d.format == nota::dsp::PluginFormatKind::Vst2);
+                CHECK(d.format == nota::plugins::PluginFormatKind::Vst2);
                 CHECK(d.isInstrument);
                 CHECK(!d.identifier.empty());
                 break;
@@ -82,7 +83,7 @@ TEST_CASE("Pluginscanner: VST2 UTF-8 discovery with catalog round-trip") {
         std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
     CHECK(!ec);
 
-    auto vst2 = nota::pluginscanner::PluginFormatRegistry::instance().find("VST2");
+    auto vst2 = nota::plugins::PluginFormatRegistry::instance().find("VST2");
     REQUIRE(vst2 != nullptr);
     const auto found = vst2->discoverCandidates({nota::core::pathToUtf8(utf8Dir)}, "");
     REQUIRE(found.size() == 1);
@@ -95,8 +96,8 @@ TEST_CASE("Pluginscanner: VST2 UTF-8 discovery with catalog round-trip") {
     CHECK(actualTs != 0);
     CHECK(actualTs == expectedTs);
     CHECK(vst2->candidateDisplayName(found[0]) == "Nota_Café_żółć");
-    std::vector<nota::dsp::PluginDescriptor> descs;
-    CHECK(vst2->probeInWorker(found[0], descs));
+    const auto descs =
+        nota::pluginscanner::OutOfProcessScanner(NOTA_TEST_SCANWORKER).scanDescriptions("VST2", found[0]);
     REQUIRE(!descs.empty());
     CHECK(descs[0].fileOrIdentifier == found[0]);
 
@@ -104,18 +105,18 @@ TEST_CASE("Pluginscanner: VST2 UTF-8 discovery with catalog round-trip") {
         const auto utf8Cfg = tmp / nota::core::utf8ToPath("cfg_Café_żółć");
         std::filesystem::create_directories(utf8Cfg, ec);
         auto utf8Cat = nota::pluginscanner::createCatalog(
-            &nota::pluginscanner::PluginFormatRegistry::instance(), nota::core::pathToUtf8(utf8Cfg));
+            &nota::plugins::PluginFormatRegistry::instance(), nota::core::pathToUtf8(utf8Cfg));
         REQUIRE(utf8Cat != nullptr);
         utf8Cat->addDescriptor(descs[0]);
         utf8Cat->save();
         CHECK(std::filesystem::exists(utf8Cfg / "plugins.xml", ec));
 
         auto reloadedUtf8Cat = nota::pluginscanner::createCatalog(
-            &nota::pluginscanner::PluginFormatRegistry::instance(), nota::core::pathToUtf8(utf8Cfg));
+            &nota::plugins::PluginFormatRegistry::instance(), nota::core::pathToUtf8(utf8Cfg));
         REQUIRE(reloadedUtf8Cat != nullptr);
         reloadedUtf8Cat->loadOnce();
         CHECK(reloadedUtf8Cat->count() == 1);
-        nota::dsp::PluginDescriptor reloadedDesc;
+        nota::plugins::PluginDescriptor reloadedDesc;
         CHECK(reloadedUtf8Cat->descriptorAt(0, reloadedDesc));
         CHECK(reloadedDesc.fileOrIdentifier == found[0]);
     }

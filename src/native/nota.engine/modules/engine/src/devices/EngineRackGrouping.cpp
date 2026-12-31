@@ -317,6 +317,7 @@ int32_t RackOps::groupDevices(
     if (withInstrument) {
         // Instrument Rack: chain 0 = MIDI tail → instrument → audio head; the track keeps the rest.
         auto rack = std::make_shared<RackInstrument>();
+        rack->setRestoreHost(rt_.host_);
         freshRack = rack.get();
         rack->setSampleRate(sr);
         const int32_t c = rack->chainCount() > 0 ? 0 : rack->addChain(-1); // a MIDI Effect Rack starts with one
@@ -345,6 +346,7 @@ int32_t RackOps::groupDevices(
         result = -1;
     } else if (midiCount) {
         auto rack = std::make_shared<MidiRack>();
+        rack->setRestoreHost(rt_.host_);
         rack->adoptGroupedProcessors();
         freshRack = rack.get();
         rack->setSampleRate(sr, kMaxBlock);
@@ -368,6 +370,7 @@ int32_t RackOps::groupDevices(
         result = kMidiRackBase - a;
     } else {
         auto rack = std::make_shared<RackDevice>();
+        rack->setRestoreHost(rt_.host_);
         freshRack = rack.get();
         rack->setSampleRate(sr, kMaxBlock);
         const int32_t c = rack->chainCount() > 0 ? 0 : rack->addChain(-1); // a MIDI Effect Rack starts with one

@@ -19,7 +19,7 @@ internal static class EditCursors
 
     internal static Cursor EditCursor(this Control view, EditIcon icon)
     {
-        int size = Math.Clamp((int)Math.Round(32 * (TopLevel.GetTopLevel(view)?.RenderScaling ?? 1)), 32, 128);
+        int size = PixelSize(TopLevel.GetTopLevel(view)?.RenderScaling ?? 1, OperatingSystem.IsMacOS());
         if (Cache.TryGetValue((icon, size), out var cached)) return cached;
         try
         {
@@ -28,6 +28,11 @@ internal static class EditCursors
         }
         catch (NotSupportedException) { return Cache[(icon, size)] = Cursor.Default; }
     }
+
+    // Avalonia hands macOS a PNG without a DPI, so AppKit reads its pixels as points and scales
+    // them for Retina itself. Scaling here as well would double the cursor.
+    internal static int PixelSize(double renderScaling, bool pointSized) =>
+        pointSized ? 32 : Math.Clamp((int)Math.Round(32 * renderScaling), 32, 128);
 
     // Observe keys at the window even when another child has focus. Only the hovered
     // editor subscribes. A capture keeps its chosen cursor until the gesture finishes.

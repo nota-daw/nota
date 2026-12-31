@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+#include "devices/DeviceOps.h"
 #include "api/ApiImpl.h"
 
 #include "clips/ClipOps.h"
@@ -33,9 +34,7 @@
 #include "nota/media/IAudioDecoder.h"
 #include "nota/media/SampleBuffer.h"
 #include "nota/engine/Types.h"
-#include "nota/pluginhost/PluginHostImpl.h"
-#include "nota/pluginhost/PluginHostModule.h"
-#include "nota/pluginscanner/PluginScannerModule.h"
+#include "nota/dsp/PluginContracts.h"
 #include "session/SessionPass.h"
 
 #include <string>
@@ -53,11 +52,7 @@ namespace nota {
 #define NOTA_VERSION_STRING "dev"
 #endif
 
-Engine::Engine() {
-    auto& host = pluginhost::sharedPluginHost();
-    if (!host.catalog()) host.setCatalog(pluginscanner::sharedCatalogPtr());
-    impl_ = std::make_shared<Impl>();
-}
+Engine::Engine(std::shared_ptr<dsp::IPluginHost> host) : impl_(std::make_shared<Impl>(std::move(host))) {}
 Engine::~Engine() = default;
 Engine::Engine(Engine&&) noexcept = default;
 Engine& Engine::operator=(Engine&&) noexcept = default;
@@ -774,8 +769,9 @@ bool Engine::Diagnostics::sidechainRouteInUse(int32_t sourceTrackId, int32_t par
     auto p = impl_.lock();
     return p ? p->runtime.devices().sidechainRouteInUse(sourceTrackId, part) : false;
 }
-int32_t Engine::Diagnostics::pluginEditorSleepSelftest(int32_t catalogIndex) {
-    return detail::DeviceOps::pluginEditorSleepSelftest(catalogIndex);
+int32_t Engine::Diagnostics::pluginEditorSleepSelftest(
+    int32_t catalogIndex, const std::shared_ptr<dsp::IPluginHost>& host) {
+    return detail::DeviceOps::pluginEditorSleepSelftest(catalogIndex, host);
 }
 bool Engine::Diagnostics::xrunSelfTest() {
     auto p = impl_.lock();
