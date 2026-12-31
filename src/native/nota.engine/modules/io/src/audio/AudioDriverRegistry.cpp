@@ -72,8 +72,10 @@ void registerBuiltinAudioDrivers() {
         auto& reg = AudioDriverRegistry::instance();
 #if defined(__APPLE__)
         reg.registerDriver(detail::createCoreAudioDriver());
-#elif defined(_WIN32) || defined(__linux__)
+#elif defined(_WIN32) 
         reg.registerDriver(detail::createMiniaudioDriver());
+#elif defined(__linux__)
+        reg.registerDriver(detail::createLinuxDriver());
 #endif
 #if defined(NOTA_HAS_ASIO)
         reg.registerDriver(detail::createAsioDriver());

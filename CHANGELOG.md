@@ -26,6 +26,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **PipeWire audio backend on Linux** (#1565). Nota selects PipeWire when a bounded probe can open both playback and capture streams. It falls back to PulseAudio/ALSA via miniaudio when PipeWire is unavailable, times out, or either audio direction is missing.
 - **CLAP, LV2 and VST2 plug-ins in Downloads** (#1588). Settings → Downloads → Plug-ins lists plug-ins of
   all four formats from the registry, not only VST3.
   - Each row names the format, and a second row of filters shows one format at a time.
@@ -127,6 +128,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   family installed on this computer sets the interface's words, live and saved — over every
   skin, like a skin's own font.family. The Scripts editor keeps its monospace; under the New
   look the values and readouts follow the choice, under Classic they stay monospaced.
+>>>>>>> origin/develop
 - **On-screen controller** (#1483). A MIDI controller on the screen, for playing and shaping sound
   without hardware: the piano-keys button in the toolbar, View → Controller or the command palette
   shows it under the other panels, or in a window of its own.

@@ -6,13 +6,24 @@
 #include "nota/io/audio/IAudioDriver.h"
 
 #include <memory>
+#include <utility>
 
 namespace nota::io::audio::detail {
 
 #if defined(__APPLE__)
 std::shared_ptr<const IAudioDriver> createCoreAudioDriver();
-#elif defined(_WIN32) || defined(__linux__)
+#elif defined(_WIN32)
 std::shared_ptr<const IAudioDriver> createMiniaudioDriver();
+#elif defined(__linux__)
+std::shared_ptr<const IAudioDriver> createMiniaudioDriver();
+std::shared_ptr<const IAudioDriver> createLinuxDriver();
+std::shared_ptr<const IAudioDriver> selectLinuxDriver(bool pipewireAvailable);
+
+template <typename PipewireFactory, typename MiniaudioFactory>
+auto selectLinuxDriver(bool pipewireAvailable, PipewireFactory&& pipewireFactory, MiniaudioFactory&& miniaudioFactory) {
+    if (pipewireAvailable) return std::forward<PipewireFactory>(pipewireFactory)();
+    return std::forward<MiniaudioFactory>(miniaudioFactory)();
+}
 #endif
 
 #if defined(NOTA_HAS_ASIO)

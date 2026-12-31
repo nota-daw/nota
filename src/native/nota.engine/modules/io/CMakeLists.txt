@@ -82,6 +82,18 @@ elseif(WIN32 OR (UNIX AND NOT APPLE))
         src/midi/drivers/RtMidiDriver.cpp
         src/gamepad/drivers/GamepadStubDriver.cpp
     )
+    if(UNIX AND NOT APPLE)
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(NOTA_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+        list(APPEND NOTA_IO_SOURCES
+        src/audio/drivers/LinuxDriver_linux.cpp
+        src/audio/drivers/PipewireDriverApi_linux.cpp
+        src/audio/drivers/PipewireDriverAvailability_linux.cpp
+        src/audio/drivers/PipewireDriverDevices_linux.cpp
+        src/audio/drivers/PipewireDriver_linux.cpp
+    )
+    endif()
+
     if(WIN32)
         list(APPEND NOTA_IO_SOURCES
             src/audio/drivers/ComAsioDriver_win.cpp
@@ -152,6 +164,8 @@ elseif(WIN32 OR (UNIX AND NOT APPLE))
         target_link_libraries(nota_io PRIVATE winmm ole32 advapi32 user32 avrt)
     elseif(UNIX AND NOT APPLE)
         target_compile_definitions(nota_io PRIVATE __LINUX_ALSA__)
+        target_include_directories(nota_io SYSTEM PRIVATE ${NOTA_PIPEWIRE_INCLUDE_DIRS})
+        target_compile_options(nota_io PRIVATE ${NOTA_PIPEWIRE_CFLAGS_OTHER})
         target_link_libraries(nota_io PRIVATE asound pthread dl m)
     endif()
 endif()

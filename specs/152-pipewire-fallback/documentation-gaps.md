@@ -1,0 +1,3 @@
+# Documentation Gaps
+
+- **2026-12-29 — user manual EN+RU**: `../nota-docs` is not present in this environment, so the `nota-docs` workflow could not edit or build the English and Russian manual pages. The required topic is Linux audio backend selection: PipeWire is used only when both playback and capture streams open before the shared deadline; miniaudio is used when the library/server/negotiation fails, times out, or either direction is unavailable. `CHANGELOG.md` and `FEATURES.md` are updated in the main repository. This gap must be completed in the sibling docs checkout; it is not marked as documented here.
