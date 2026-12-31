@@ -22,6 +22,7 @@ public sealed class DisplayPage
     internal string ParamsKey = "";
     internal readonly double[] Knob = Enumerable.Repeat(double.NaN, DevicePage.Knobs).ToArray();
     internal int TurnKnob = -1;
+    internal int Pad = -1;
     internal long TurnUntil;
     internal int RenderedTick = -1;
     internal long LastUsed;
@@ -52,6 +53,9 @@ public sealed class DisplaySession
     private readonly Func<long> _clock;
     private readonly Dictionary<string, DisplayPage> _pages = new();
     private readonly LedFrame _frame = new();
+
+    /// <summary>Which Drum Rack pad each rack's Pad page shows (specs/163).</summary>
+    public PadFocus Pads { get; }
     private int _tick;
 
     /// <param name="engine">The engine the pages read.</param>
@@ -65,6 +69,7 @@ public sealed class DisplaySession
             clock = () => watch.ElapsedMilliseconds;
         }
         _clock = clock;
+        Pads = new PadFocus(clock);
     }
 
     /// <summary>A new UI tick: each page may render once more.</summary>
@@ -76,13 +81,18 @@ public sealed class DisplaySession
     /// <summary>A surface moved knob <paramref name="knob"/> of a page: show it at once.</summary>
     public void Turned(WalkedDevice dev, int page, int knob)
     {
+        if (dev.Pages[page].Knobs[knob] is { } p && ControlParams.OfPad(p)) Pads.Touch(p.TrackId);
         if (!_pages.TryGetValue(Key(dev, page), out var shown)) return;
         shown.TurnKnob = knob;
         shown.TurnUntil = _clock() + OverlayMs;
     }
 
     /// <summary>Forget every page (another project).</summary>
-    public void Clear() => _pages.Clear();
+    public void Clear()
+    {
+        _pages.Clear();
+        Pads.Clear();
+    }
 
     /// <summary>Forget pages nobody has watched for a while.</summary>
     public void Expire()
@@ -109,6 +119,15 @@ public sealed class DisplaySession
         string pk = dev.TypeKey + "|" + ParamCount(track.Devices, dev.Address);
         if (shown.Params is null || shown.ParamsKey != pk) { shown.Params = new DisplayParams(track, dev.Address); shown.ParamsKey = pk; }
 
+        // Another pad's knobs stand elsewhere: that is not a turn (specs/163).
+        int pad = page.Knobs.FirstOrDefault(p => p is not null && ControlParams.OfPad(p))?.DeviceIndex ?? -1;
+        if (pad != shown.Pad)
+        {
+            shown.Pad = pad;
+            Array.Fill(shown.Knob, double.NaN);
+            shown.TurnUntil = 0;
+        }
+
         // A knob that moved since the last frame (anyone's hand) takes the header.
         var names = new string?[DevicePage.Knobs];
         for (int k = 0; k < names.Length; k++)
@@ -127,7 +146,12 @@ public sealed class DisplaySession
 
         shown.State.NextFrame();
         var ctx = new DisplayContext(_engine, track, dev.Address, shown.Params, shown.State, now / 1000.0, dev.TypeKey,
-            DisplayRenderer.ShortName(dev.Name), pg, page.Name, names, turning);
+            DisplayRenderer.ShortName(dev.Name), pg, page.Name, names, turning)
+        {
+            Values = Array.ConvertAll(shown.Knob, v => double.IsNaN(v) ? (double?)null : v),
+            Pad = pad,
+            PadHit = Pads.Hit(track.Id),
+        };
         DisplayRenderer.Render(ctx, _frame, overlay);
         shown.Show(_frame.Rle4());
         return shown;
@@ -137,6 +161,7 @@ public sealed class DisplaySession
 
     private static int ParamCount(DeviceChain devices, DeviceAddress a) => a.Section switch
     {
+        FocusSection.Track => 0,
         FocusSection.Instrument => devices.GetPluginParameterCount(-1),
         FocusSection.Audio => devices.GetAudioEffectParameterCount(a.Index) + devices.GetPluginParameterCount(a.Index) * 1000,
         _ => devices.GetMidiEffectParameterCount(a.Index),

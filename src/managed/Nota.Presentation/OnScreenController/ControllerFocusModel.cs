@@ -73,9 +73,14 @@ public sealed class ControllerFocusModel
     /// <summary>What Nota has selected. <paramref name="page"/> is null without a hardware controller.</summary>
     public void Take(int trackId, DeviceAddress? device, int? page)
     {
+        var before = _nota;
         _nota = (trackId, device, page);
         if (!Follow || IndexOf(trackId) < 0) return;
         bool sameTrack = trackId == TrackId;
+        // Nota has no selection for the track itself (specs/163). It is left only for a device picked
+        // there: not for the one a track has selected from the start, nor when Nota says the same again.
+        bool picked = trackId == before.TrackId ? device != before.Device : device is not null && !Opening(trackId, device);
+        if (page is null && !picked && (!sameTrack || Device?.Section == FocusSection.Track)) device = null;
         if (device is { Rack: not null }) device = device with { Rack = null };   // shown as its rack, as on the phone
         var target = device ?? (sameTrack ? Device : null);
         bool same = sameTrack && target == Device;
@@ -119,8 +124,8 @@ public sealed class ControllerFocusModel
         int i = IndexOf(devices, device);
         if (i < 0)
         {
-            // A new track, or a device that has gone: the instrument, else the first device.
-            i = devices.Count == 0 ? -1 : Math.Max(0, devices.ToList().FindIndex(d => d.Address.Section == FocusSection.Instrument));
+            // A new track, or a device that has gone: the instrument, else the track itself.
+            i = DeviceWalk.Landing([.. devices.Select(d => d.Address)]);
             page = 0;
         }
         DeviceAddress? shown = i < 0 ? null : devices[i].Address;
@@ -129,6 +134,14 @@ public sealed class ControllerFocusModel
         if (trackId != TrackId && TrackId != 0) Leaving?.Invoke(TrackId);
         (TrackId, Device, Page) = (trackId, shown, page);
         Changed?.Invoke();
+    }
+
+    // The device Nota selects by itself on a track without an instrument: the first in the chain.
+    private bool Opening(int trackId, DeviceAddress device)
+    {
+        var devices = _tracks[IndexOf(trackId)].Devices;
+        return devices.Count > 1 && devices[0].Address.Section == FocusSection.Track && devices[1].Address == device
+            && !devices.Any(d => d.Address.Section == FocusSection.Instrument);
     }
 
     private IReadOnlyList<FocusDevice> Devices => TrackIndex is >= 0 and var i ? _tracks[i].Devices : [];

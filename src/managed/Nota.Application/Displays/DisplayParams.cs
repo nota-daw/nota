@@ -108,8 +108,58 @@ public sealed class DisplayParams
         _ => (0, 1),
     };
 
-    /// <summary>The engine's text for an instrument parameter; "" for the others.</summary>
-    public string TextAt(int i) => _kind == Kind.Plugin && i >= 0 && i < _names.Count ? _devices.GetPluginParameterText(_d, i).Trim() : "";
+    /// <summary>The value in the device card's units (specs/163), or null when it has none of its own.</summary>
+    public Reading? ReadingAt(int i) => i < 0 || i >= _names.Count ? null : ReadAs(i, NormAt(i), RawAt(i));
+
+    private Reading? ReadAs(int i, double v, double raw)
+    {
+        return _kind switch
+        {
+            Kind.Plugin when _d < 0 => InstrumentUnits.Read(_devices.InstrumentKind, IdAt(i), v, ById),
+            Kind.Device => EffectUnits.Audio(_devices.GetAudioEffectBuiltinKind(_d), _names[i], v, raw, n => N(n)),
+            Kind.Midi => EffectUnits.Midi(_devices.GetMidiEffectKind(_d), _names[i], raw),
+            _ => null,
+        };
+    }
+
+    public Reading? Reading(string name) => ReadingAt(IndexOf(name));
+
+    /// <summary>Whether a parameter turns both ways from its centre: its ends are as far below zero as above.</summary>
+    public bool IsBipolar(string name)
+    {
+        int i = IndexOf(name);
+        if (i < 0) return false;
+        if (_bipolar.TryGetValue(i, out bool known)) return known;
+        var (lo, hi) = RangeAt(i);
+        if (ReadAs(i, 0, lo) is { } a && ReadAs(i, 1, hi) is { } b)
+            return _bipolar[i] = a.Kind != UnitKind.Word && a.Value < 0 && Math.Abs(a.Value + b.Value) < 0.1 * Math.Abs(b.Value);
+        return _bipolar[i] = lo < 0 && Math.Abs(lo + hi) < 0.1 * hi;
+    }
+    private readonly Dictionary<int, bool> _bipolar = new();
+
+    private string IdAt(int i) => _devices.GetPluginParameterId(_d, i);
+
+    // A unit map asks for a sibling by id (a rate's sync). The ids are read on the first such question.
+    private Dictionary<string, int>? _byId;
+    private double ById(string id)
+    {
+        if (_byId is null)
+        {
+            _byId = new(StringComparer.Ordinal);
+            for (int i = 0; i < _names.Count; i++) _byId.TryAdd(IdAt(i), i);
+        }
+        return _byId.TryGetValue(id, out int k) ? NormAt(k) : 0;
+    }
+
+    /// <summary>The value as the device card prints it: its units, a plug-in's own text, or a percentage.</summary>
+    public string TextAt(int i)
+    {
+        if (i < 0 || i >= _names.Count) return "";
+        if (ReadingAt(i) is { } r) return r.Text;
+        string own = _kind == Kind.Plugin ? _devices.GetPluginParameterText(_d, i).Trim() : "";
+        if (own.Length > 0) return own;
+        return RangeAt(i) is { Lo: >= 0, Hi: <= 1.0001 } ? Units.Percent(NormAt(i)) : Units.Str(RawAt(i), "0.##");
+    }
 
     // ---- by name ---------------------------------------------------------------------------
 
@@ -121,7 +171,7 @@ public sealed class DisplayParams
 
     public bool On(string name) => N(name) >= 0.5;
 
-    /// <summary>The engine's value text of an instrument parameter ("" for effects and unknown names).</summary>
+    /// <summary>The value's text ("" for an unknown name).</summary>
     public string Txt(string name) => _byName.TryGetValue(name, out int i) ? TextAt(i) : "";
 
     /// <summary>A stepped parameter's step (0-based) out of <paramref name="steps"/>.</summary>
@@ -142,6 +192,7 @@ public sealed class DisplayParams
     public double Hz(string name, double fallback = 1000)
     {
         if (!_byName.TryGetValue(name, out int i)) return fallback;
+        if (ReadingAt(i) is { Kind: UnitKind.Hz } r) return r.Value;
         if (_kind is Kind.Device or Kind.Midi)
         {
             var (lo, hi) = RangeAt(i);
@@ -161,6 +212,7 @@ public sealed class DisplayParams
     public double Sec(string name, double fallback = 0.1)
     {
         if (!_byName.TryGetValue(name, out int i)) return fallback;
+        if (ReadingAt(i) is { Kind: UnitKind.Seconds } r) return r.Value;
         if (_kind is Kind.Device or Kind.Midi)
         {
             var (lo, hi) = RangeAt(i);
@@ -182,6 +234,7 @@ public sealed class DisplayParams
     public double Db(string name, double fallback = 0)
     {
         if (!_byName.TryGetValue(name, out int i)) return fallback;
+        if (ReadingAt(i) is { Kind: UnitKind.Db } r) return r.Value;
         if (_kind is Kind.Device or Kind.Midi)
         {
             var (lo, hi) = RangeAt(i);
@@ -211,6 +264,7 @@ public sealed class DisplayParams
     public double Num(string name, double fallback = 0)
     {
         if (!_byName.TryGetValue(name, out int i)) return fallback;
+        if (ReadingAt(i) is { } r) return r.Value;
         if (_kind is Kind.Device or Kind.Midi) return RawAt(i);
         return ParseUnit(TextAt(i), out double v, out _) ? v : NormAt(i);
     }

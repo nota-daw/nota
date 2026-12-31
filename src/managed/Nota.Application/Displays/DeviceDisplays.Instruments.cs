@@ -1,589 +1,570 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// The built-in instruments' LED pictures (specs/114), one per controller page
-// (DevicePages.json): a filter page shows the response over the instrument's live output, an
-// envelope page its envelope with a playhead, an oscillator page the waveform it makes, a
-// modulation page its LFOs, a mixer or level page bars. Parameter names are the engine's, as the
-// catalog uses them; the smoke test checks they resolve.
+// The built-in instruments' pages (specs/114, redrawn in specs/163). A synth's first page is its
+// filter with the measured spectrum and what the envelope does to it, beside the envelope; the
+// other pages draw what their knobs set, with a column of bars for the rest. Nothing moves that
+// Nota did not measure: envelopes follow the notes, grains and pendulum balls their telemetry.
+
+using Nota.Application.Controllers;
 
 namespace Nota.Application.Displays;
 
 public static partial class DeviceDisplays
 {
-    private static readonly Widgets.Wave[] SawSqTriSin = { Widgets.Wave.Saw, Widgets.Wave.Square, Widgets.Wave.Triangle, Widgets.Wave.Sine };
-    private static readonly Widgets.Wave[] SinTriSqSh = { Widgets.Wave.Sine, Widgets.Wave.Triangle, Widgets.Wave.Square, Widgets.Wave.Noise };
+    // ---- waves and LFOs ------------------------------------------------------------------------
 
-    // ---- shared page kinds -------------------------------------------------------------------
-
-    /// <summary>A filter page: cutoff, resonance, the type from its text (LP / HP / BP / Notch),
-    /// the slope (24 dB when the slope text says so), over the live spectrum.</summary>
-    private static PageDraw Filter(string freq, string reso, string? type = null, string? slope = null, string? drive = null) => (c, f) =>
+    /// <summary>The wave a choice's name stands for ("saw", "tri", "S&amp;H").</summary>
+    private static Widgets.Wave ShapeOf(string name) => name.ToLowerInvariant() switch
     {
-        var t = type is not null ? Widgets.FilterTypeFromName(c.P.Txt(type)) : Widgets.FilterType.LowPass;
-        int poles = slope is not null && (c.P.Txt(slope).Contains("24") || c.P.Txt(slope).Contains("4")) ? 4 : 2;
-        Widgets.FilterResponse(f, c.P.Hz(freq), c.P.N(reso), t, poles, c.Spectrum(), drive is null ? 0 : c.P.N(drive));
+        var s when s.Contains("saw") => Widgets.Wave.Saw,
+        var s when s.Contains("ramp") => Widgets.Wave.Ramp,
+        var s when s.Contains("sq") => Widgets.Wave.Square,
+        var s when s.Contains("pul") => Widgets.Wave.Pulse,
+        var s when s.Contains("tri") => Widgets.Wave.Triangle,
+        var s when s.Contains("s&h") || s.Contains("rand") || s.Contains("noise") || s.Contains("hold") || s == "sh" => Widgets.Wave.Noise,
+        _ => Widgets.Wave.Sine,
     };
 
-    private static Func<DisplayContext, string> HzOf(string name) => c => HzShort(c.P.Hz(name));
+    private static void Wave(LedFrame f, Func<double, double> wave, double cycles, double amp, int level, int x0, int x1, int top = L, int bottom = B)
+        => Widgets.Waveform(f, wave, cycles, level, 0, amp, x0, x1, top, bottom);
 
-    /// <summary>An ADSR page, with an optional second envelope dotted behind it.</summary>
-    private static PageDraw Env(string a, string d, string s, string r, string[]? second = null) => (c, f) =>
+    /// <summary>The length of a note value ("1/8", "1/4T", "1/8.", "2 bars") in beats; 0 when it is none.</summary>
+    public static double DivisionBeats(string name)
     {
-        if (second is { Length: 4 })
-            Widgets.Adsr(f, c.P.Sec(second[0]), c.P.Sec(second[1]), c.P.N(second[2]), c.P.Sec(second[3]), Widgets.Dim, 0, dotted: true);
-        Widgets.Adsr(f, c.P.Sec(a), c.P.Sec(d), c.P.N(s), c.P.Sec(r), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1);
-    };
-
-    /// <summary>The left half a filter, the right half an envelope (a synth's main page).</summary>
-    private static PageDraw FilterAndEnv(string freq, string reso, string? type, string a, string d, string s, string r, string? slope = null) => (c, f) =>
-    {
-        var t = type is not null ? Widgets.FilterTypeFromName(c.P.Txt(type)) : Widgets.FilterType.LowPass;
-        int poles = slope is not null && c.P.Txt(slope).Contains("24") ? 4 : 2;
-        double fc = c.P.Hz(freq), q = 0.5 + c.P.N(reso) * 11;
-        const double hi = 18, lo = -42;
-        var bands = c.Spectrum();
-        Widgets.SpectrumBars(f, bands, hz => Widgets.FilterMag(t, hz, fc, q, poles), Widgets.Live, 0, 74);
-        f.Curve(x => Widgets.YOfDb(20 * Math.Log10(Math.Max(1e-5, Widgets.FilterMag(t, Widgets.HzOfX(x, 0, 74), fc, q, poles))), hi, lo), 0, 74, Widgets.Hot, Widgets.Fill);
-        f.VLine(Widgets.XOfHz(fc, 0, 74), LedFrame.Top, LedFrame.Bottom, Widgets.Dim, dotted: true);
-        f.VLine(78, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-        Widgets.Adsr(f, c.P.Sec(a), c.P.Sec(d), c.P.N(s), c.P.Sec(r), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 81, 127);
-    };
-
-    /// <summary>Oscillators summed by level: each (wave step name, level name, pitch name or null).</summary>
-    private static PageDraw Oscs(params (string Wave, string? Level, string? Detune)[] oscs) => (c, f) =>
-    {
-        var waves = oscs.Select(o => Widgets.WaveFromStep(c.P.Step(o.Wave, 4), SawSqTriSin)).ToArray();
-        var levels = oscs.Select(o => o.Level is null ? 1.0 : c.P.N(o.Level)).ToArray();
-        var ratios = oscs.Select((o, i) => i == 0 || o.Detune is null ? 1.0 : 1 + (c.P.N(o.Detune) - 0.5) * 0.06 + i * 0.0).ToArray();
-        double sum = Math.Max(0.3, levels.Sum());
-        Widgets.Waveform(f, ph => Widgets.WaveAt(waves[0], ph), 2, Widgets.Dim, c.Time);
-        Widgets.Waveform(f, ph =>
-        {
-            double v = 0;
-            for (int i = 0; i < waves.Length; i++) v += levels[i] * Widgets.WaveAt(waves[i], ph * ratios[i] + (ratios[i] - 1) * c.Time * 20);
-            return v / sum;
-        }, 2, Widgets.Hot, c.Time, zero: false);
-    };
-
-    /// <summary>One or two LFOs (rate name, depth name, optional shape name).</summary>
-    private static PageDraw Lfos(string rate1, string depth1, string? shape1, string? rate2 = null, string? depth2 = null, string? shape2 = null) => (c, f) =>
-    {
-        if (rate2 is not null && depth2 is not null)
-            Widgets.Lfo(f, shape2 is null ? Widgets.Wave.Triangle : Widgets.WaveFromStep(c.P.Step(shape2, 4), SinTriSqSh), HzOfRate(c, rate2), Math.Max(0.15, c.P.N(depth2)), c.Time, Widgets.Dim);
-        Widgets.Lfo(f, shape1 is null ? Widgets.Wave.Sine : Widgets.WaveFromStep(c.P.Step(shape1, 4), SinTriSqSh), HzOfRate(c, rate1), Math.Max(0.15, c.P.N(depth1)), c.Time, Widgets.Hot, zero: rate2 is null);
-    };
-
-    /// <summary>An LFO rate in Hz: the text when it is in Hz, else 0.05–20 Hz on the knob.</summary>
-    private static double HzOfRate(DisplayContext c, string name)
-    {
-        if (DisplayParams.ParseUnit(c.P.Txt(name), out double v, out string u) && u.StartsWith("hz", StringComparison.Ordinal)) return Math.Clamp(v, 0.01, 40);
-        if (c.P.Raw(name) > 1.0001) return Math.Clamp(c.P.Raw(name), 0.01, 40);
-        return 0.05 * Math.Pow(400, c.P.N(name));
+        string s = name.Trim().ToLowerInvariant();
+        double k = s.EndsWith('t') ? 2.0 / 3 : s.EndsWith('.') || s.EndsWith('d') ? 1.5 : 1;
+        if (s.Contains("bar")) return DisplayParams.ParseUnit(s, out double bars, out _) ? bars * 4 : 4;
+        int slash = s.IndexOf('/');
+        if (slash <= 0) return 0;
+        static double Digits(string t) => double.TryParse(new string(t.Where(char.IsDigit).ToArray()), out double v) ? v : 0;
+        double over = Digits(s[(slash + 1)..]);
+        return over > 0 ? Digits(s[..slash]) * 4 / over * k : 0;
     }
 
-    private static PageDraw Named(string[] names, string[] labels, bool bipolar = false) => (c, f) => NamedBars(c, f, names, labels, bipolar);
+    /// <summary>An LFO's rate in Hz, from its own Hz or from the note value it follows.</summary>
+    private static double RateHz(DisplayContext c, string name)
+    {
+        var r = c.P.Reading(name);
+        if (r is { Kind: UnitKind.Hz } hz) return hz.Value;
+        double beats = DivisionBeats(r?.Text ?? c.P.Txt(name));
+        return beats > 0 ? c.Transport.Bpm / 60 / beats : 0.05 * Math.Pow(400, c.P.N(name));
+    }
 
-    // ---- the instruments -----------------------------------------------------------------------
+    /// <summary>Two seconds of an LFO: its shape and rate across, its depth up and down.</summary>
+    private static void LfoPane(LedFrame f, Widgets.Wave shape, double hz, double depth, int x0, int x1, int top, int bottom, int level)
+    {
+        double cycles = Math.Min(hz * 2, (x1 - x0) / 3.0);
+        double steps = shape == Widgets.Wave.Noise ? 1.0 / 16 : 1;   // one random step a cycle
+        Wave(f, ph => Widgets.WaveAt(shape, ph * steps), cycles, 0.06 + 0.94 * depth, level, x0, x1, top, bottom);
+    }
+
+    // ---- small parts -----------------------------------------------------------------------------
+
+    /// <summary>A few levels as upright bars with a letter or two under each.</summary>
+    private static void Levels(DisplayContext c, LedFrame f, int x0, int x1, params (string Label, string Param)[] rows)
+    {
+        double cell = (x1 - x0 + 1) / (double)rows.Length;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var (label, name) = rows[i];
+            int x = (int)Math.Round(x0 + i * cell), w = Math.Max(3, (int)cell - 2), level = c.IsTurning(name) ? Widgets.Hot : Widgets.Mark;
+            Widgets.Meter(f, x, L, w, B - L - 6, c.P.N(name), level);
+            f.Text(label, x + (w - LedFrame.TextWidth(label)) / 2, B - 4, c.IsTurning(name) ? Widgets.Hot : Widgets.Mid);
+        }
+    }
+
+    private static PageDraw Envs(string first, string second, string letter1, string letter2) => (c, f) =>
+    {
+        f.Text(letter1, 0, L, Widgets.Mid);
+        EnvPane(c, f, 6, 60, first + "Attack", first + "Decay", first + "Sustain", first + "Release");
+        f.VLine(63, L, B, Widgets.Grid);
+        f.Text(letter2, 67, L, Widgets.Mid);
+        EnvPane(c, f, 73, 127, second + "Attack", second + "Decay", second + "Sustain", second + "Release");
+    };
+
+    // ---- the instruments -------------------------------------------------------------------------
 
     private static void AddInstruments(Dictionary<string, PageDisplay[]> d)
     {
-        d["builtin:inst:synth"] = new[]
-        {
-            Page("Main", FilterAndEnv("Cutoff", "Resonance", "Filter Type", "Attack", "Decay", "Sustain", "Release"), HzOf("Cutoff")),
+        d["builtin:inst:synth"] =
+        [
+            TonePage("Main", new("Cutoff", "Resonance", "Attack", "Decay", "Sustain", "Release")
+            {
+                Type = "Filter Type", DefaultSlope = 12, Amount = "Env →Cutoff", Reach = p => p.Bi("Env →Cutoff") * 4, More = [("GLD", "Glide")],
+            }),
             Page("Osc", (c, f) =>
             {
-                var w = Widgets.WaveFromStep(c.P.Step("Wave", 4), SawSqTriSin);
-                double pw = 0.5 + (c.P.N("Pulse Width") - 0.5) * 0.9;
+                var shape = ShapeOf(c.P.Txt("Wave"));
+                double pw = c.P.Num("Pulse Width", 0.5), cycles = 2 * Math.Pow(2, Math.Clamp(c.P.Num("Octave"), -2, 2)), amp = c.P.N("Gain");
+                if (shape == Widgets.Wave.Square) shape = Widgets.Wave.Pulse;
                 int voices = 1 + (int)Math.Round(c.P.N("Unison") * 6);
-                double det = c.P.N("Detune");
-                for (int v = voices - 1; v >= 1; v--)
-                {
-                    double r = 1 + (v - voices / 2.0) * det * 0.02;
-                    Widgets.Waveform(f, ph => Widgets.WaveAt(w, ph * r + v * 0.13, pw), 2, Widgets.Dim - 1, c.Time, zero: false);
-                }
-                Widgets.Waveform(f, ph => Widgets.WaveAt(w == Widgets.Wave.Square ? Widgets.Wave.Pulse : w, ph, pw), 2, Widgets.Hot, c.Time);
+                for (int v = 1; v < voices; v++) Wave(f, ph => Widgets.WaveAt(shape, ph + v * 0.07, pw), cycles, amp, Widgets.Dim - 1, 0, 86);
+                Wave(f, ph => Widgets.WaveAt(shape, ph, pw), cycles, amp, Lit(c, "Wave", "Octave", "Unison", "Gain", "Pulse Width"), 0, 86);
+                Side(c, f, 94, ("PULSE W", "Pulse Width"), ("DETUNE", "Detune"), ("SPREAD", "Spread"), ("PAN", "Pan"));
+            }, c => c.P.Txt("Wave")),
+        ];
+
+        d["builtin:inst:sampler"] =
+        [
+            TonePage("Main", new("Filter Cutoff", "Filter Resonance", "Env Attack", "Env Decay", "Env Sustain", "Env Release")
+            {
+                Type = "Filter Type", Slope = "Filter Slope", DefaultSlope = 12, Drive = "Filter Drive", Amount = "Filter Env Amount",
+                Reach = p => p.Num("Filter Env Amount"), More = [("PIT", "Pitch Transpose")],
             }),
-        };
-
-        d["builtin:inst:sampler"] = new[]
-        {
-            Page("Main", FilterAndEnv("Filter Cutoff", "Filter Resonance", "Filter Type", "Env Attack", "Env Decay", "Env Sustain", "Env Release"), HzOf("Filter Cutoff")),
-            Page("Sample", SampleRegion("Sample Start", "Sample End", "Loop Start", "Loop End")),
-            Page("Mod", KnobBars),
-        };
-
-        d["builtin:inst:mosaic"] = new[]
-        {
-            Page("Main", FilterAndEnv("Filter Cutoff", "Filter Resonance", "Filter Type", "Env Attack", "Env Decay", "Env Sustain", "Env Release"), HzOf("Filter Cutoff")),
-            Page("Voice", Named(new[] { "Pitch Detune", "Voice Glide", "Out Volume", "Out Pan", "Release Volume", "Release Length", "Voice Velocity", "Filter Keytrack" },
-                new[] { "DET", "GLD", "VOL", "PAN", "RVOL", "RLEN", "VEL", "KEY" })),
-        };
-
-        d["builtin:inst:physical"] = new[]
-        {
-            Page("Main", (c, f) => Resonator(c, f, "Res1 Decay", "Res1 Bright", "Res1 Inharm", "Mallet Stiffness"), c => SecShort(c.P.Sec("Res1 Decay"))),
-            Page("Noise", (c, f) =>
-            {
-                Widgets.Adsr(f, c.P.Sec("Noise Attack"), c.P.Sec("Noise Decay"), c.P.N("Noise Sustain"), c.P.Sec("Noise Release"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 60, 127);
-                double fc = c.P.Hz("Noise Freq"), q = 0.5 + c.P.N("Noise Reso") * 10;
-                f.Curve(x => Widgets.YOfDb(20 * Math.Log10(Math.Max(1e-5, Widgets.FilterMag(Widgets.FilterType.BandPass, Widgets.HzOfX(x, 0, 55), fc, q))), 18, -42), 0, 55, Widgets.Hot, Widgets.Fill);
-                for (int x = 0; x <= 55; x += 2) f.Dot(x, LedFrame.Bottom - Widgets.Hash(x + Math.Floor(c.Time * 12)) * 20 * c.P.N("Noise Volume"), Widgets.Live);
-                f.VLine(58, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-            }, HzOf("Noise Freq")),
-            Page("Res 2", (c, f) => Resonator(c, f, "Res2 Decay", "Res2 Bright", "Res2 Inharm", null, "Res2 Ratio"), c => SecShort(c.P.Sec("Res2 Decay"))),
-        };
-
-        d["builtin:inst:aurora"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                // Two wavetable positions as two frames drawn over each other, the envelope at the right.
-                double p1 = c.P.N("Osc1 Position"), p2 = c.P.N("Osc2 Position");
-                Widgets.Waveform(f, ph => TableFrame(ph, p2), 1, Widgets.Dim, 0, x1: 74, zero: false);
-                Widgets.Waveform(f, ph => TableFrame(ph, p1), 1, Widgets.Hot, 0, x1: 74);
-                f.VLine(78, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                Widgets.Adsr(f, c.P.Sec("Attack"), c.P.Sec("Decay"), c.P.N("Sustain"), c.P.Sec("Release"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 81, 127);
-            }, c => "POS " + PctShort(c.P.N("Osc1 Position"))),
-            Page("Osc", Named(new[] { "Osc1 Warp", "Osc2 Warp", "Osc1 Level", "Osc2 Level", "Sub Level", "Unison", "Unison Detune", "Gain" },
-                new[] { "WRP1", "WRP2", "LVL1", "LVL2", "SUB", "UNI", "DET", "GAIN" })),
+            Page("Sample", Sample, c => c.P.Txt("Pitch Detune")),
             Page("Mod", (c, f) =>
             {
-                Widgets.Adsr(f, c.P.Sec("Env2 Attack"), c.P.Sec("Env2 Decay"), c.P.N("Env2 Sustain"), c.P.Sec("Env2 Release"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 0, 60);
-                f.VLine(63, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                Widgets.Lfo(f, Widgets.WaveFromStep(c.P.Step("LFO2 Shape", 4), SinTriSqSh), HzOfRate(c, "LFO2 Rate"), Math.Max(0.15, c.P.N("LFO2 Depth")), c.Time, Widgets.Dim, 66, 127);
-                Widgets.Lfo(f, Widgets.WaveFromStep(c.P.Step("LFO1 Shape", 4), SinTriSqSh), HzOfRate(c, "LFO1 Rate"), Math.Max(0.15, c.P.N("LFO1 Depth")), c.Time, Widgets.Hot, 66, 127, zero: false);
-            }),
-            Page("Tone", (c, f) =>
-            {
-                Widgets.FilterResponse(f, c.P.Hz("Cutoff"), c.P.N("Resonance"), Widgets.FilterTypeFromName(c.P.Txt("Filter 1 Type")), 2, c.Spectrum(), c.P.N("Drive"));
-            }, HzOf("Cutoff")),
-        };
+                LfoPane(f, ShapeOf(c.P.Txt("LFO Shape")), RateHz(c, "LFO Rate"), 0.8, 0, 34, L, B, Lit(c, "LFO Rate"));
+                Levels(c, f, 39, 64, ("P", "LFO Pitch"), ("C", "LFO Cutoff"), ("V", "LFO Volume"));
+                f.VLine(65, L, B, Widgets.Grid);
+                // The pitch envelope falls back to the note from the amount it starts at.
+                double amount = c.P.Bi("Pitch Env Amount"), fall = Seconds(c.P.Sec("Pitch Env Decay")) / 30 * 21;
+                f.HLine(68, 89, 26, Widgets.Grid, dotted: true);
+                f.Line(68, 26 - amount * 16, 68 + fall, 26, Lit(c, "Pitch Env Decay", "Pitch Env Amount"));
+                f.HLine(68 + fall, 89, 26, Lit(c, "Pitch Env Decay", "Pitch Env Amount"));
+                Side(c, f, 95, ("DRIVE", "Filter Drive"), ("SPREAD", "Stereo Spread"));
+            }, c => c.P.Txt("LFO Rate")),
+        ];
 
-        d["builtin:inst:volt"] = new[]
-        {
-            Page("Main", FilterAndEnv("Filter 1 Freq", "Filter 1 Reso", "Filter 1 Type", "Attack", "Decay", "Sustain", "Release", "Filter 1 Slope"),
-                c => Widgets.FilterTypeFromName(c.P.Txt("Filter 1 Type")) switch
-                {
-                    Widgets.FilterType.HighPass => "HP ", Widgets.FilterType.BandPass => "BP ", Widgets.FilterType.Notch => "NT ", _ => "LP ",
-                } + HzShort(c.P.Hz("Filter 1 Freq"))),
-            Page("Osc", Oscs(("Osc1 Wave", "Osc1 Level", null), ("Osc2 Wave", "Osc2 Level", "Osc2 Detune")),
-                c => WaveShort(c.P.Step("Osc1 Wave", 4)) + "+" + WaveShort(c.P.Step("Osc2 Wave", 4))),
+        d["builtin:inst:mosaic"] =
+        [
+            TonePage("Main", new("Filter Cutoff", "Filter Resonance", "Env Attack", "Env Decay", "Env Sustain", "Env Release")
+            {
+                Type = "Filter Type", DefaultSlope = 12, Amount = "Filter Env Amount", Reach = p => p.Num("Filter Env Amount"), More = [("PIT", "Pitch Transpose")],
+            }),
+            Page("Voice", ValueGrid("DETUNE", "GLIDE", "VOLUME", "PAN", "REL VOL", "REL LEN", "VELOC", "KEYTRK")),
+        ];
+
+        d["builtin:inst:physical"] =
+        [
+            Page("Main", (c, f) =>
+            {
+                Partials(c, f, 0, Lit(c, "Res1 Decay", "Res1 Material", "Res1 Bright", "Res1 Inharm"));
+                Side(c, f, 94, ("HARD", "Mallet Stiffness"), ("COLOUR", "Mallet Color"), ("RES MIX", "Res Mix"), ("VOLUME", "Volume"));
+            }, c => SecShort(c.P.Sec("Res1 Decay"))),
+            Page("Noise", (c, f) =>
+            {
+                FilterPane(c, f, 0, 44, c.P.Hz("Noise Freq"), c.P.N("Noise Reso"), Widgets.FilterTypeFromName(c.P.Txt("Noise Type")),
+                    level: Lit(c, "Noise Freq", "Noise Reso"), spectrum: false);
+                f.VLine(47, L, B, Widgets.Grid);
+                EnvPane(c, f, 50, 88, "Noise Attack", "Noise Decay", "Noise Sustain", "Noise Release");
+                Side(c, f, 94, ("VOLUME", "Noise Volume"), ("MALLET", "Mallet Noise"));
+            }, HzOf("Noise Freq")),
+            Page("Res 2", (c, f) =>
+            {
+                Partials(c, f, 1, c.P.On("Res2 On") ? Lit(c, "Res2 Decay", "Res2 Material", "Res2 Bright", "Res2 Inharm", "Res2 Ratio") : Widgets.Mid);
+                Side(c, f, 94, ("RES TUNE", "Res2 Tune"), ("TUNE", "Tune"), ("FINE", "Fine"));
+            }, c => c.P.On("Res2 On") ? SecShort(c.P.Sec("Res2 Decay")) : "OFF"),
+        ];
+
+        d["builtin:inst:aurora"] =
+        [
+            TonePage("Main", new("Cutoff", "Resonance", "Attack", "Decay", "Sustain", "Release")
+            {
+                Type = "Filter 1 Type", Slope = "Filter 1 Slope", DefaultSlope = 12, Drive = "Drive", Amount = "Filter 1 Env",
+                Reach = p => p.Bi("Filter 1 Env") * 4, More = [("PO1", "Osc1 Position"), ("PO2", "Osc2 Position")],
+            }),
+            Page("Osc", ValueGrid("WARP 1", "WARP 2", "LEVEL 1", "LEVEL 2", "SUB", "UNISON", "DETUNE", "GAIN")),
+            Page("Mod", (c, f) =>
+            {
+                EnvPane(c, f, 0, 58, "Env2 Attack", "Env2 Decay", "Env2 Sustain", "Env2 Release");
+                f.VLine(61, L, B, Widgets.Grid);
+                TwoLfos(c, f, 65, 127);
+            }),
+            Page("Tone", ValueGrid("DRIVE", "CHORUS", "CH RATE", "REVERB", "FLT ENV", "FLT LFO", "FLT KEY", "MOD WHL")),
+        ];
+
+        d["builtin:inst:volt"] =
+        [
+            TonePage("Main", new("Filter 1 Freq", "Filter 1 Reso", "Attack", "Decay", "Sustain", "Release")
+            {
+                Type = "Filter 1 Type", Slope = "Filter 1 Slope", DefaultSlope = 12, Drive = "Drive", Amount = "Filter 1 Env", Reach = p => p.Bi("Filter 1 Env") * 4,
+            }),
+            Page("Osc", (c, f) =>
+            {
+                Wave(f, ph => Widgets.WaveAt(ShapeOf(c.P.Txt("Osc1 Wave")), ph), 3, c.P.N("Osc1 Level"), Lit(c, "Osc1 Wave", "Osc1 Level"), 0, 86, L, 25);
+                Wave(f, ph => Widgets.WaveAt(ShapeOf(c.P.Txt("Osc2 Wave")), ph), 3, c.P.N("Osc2 Level"), Lit(c, "Osc2 Wave", "Osc2 Level"), 0, 86, 27, B);
+                Side(c, f, 94, ("DETUNE", "Osc2 Detune"), ("NOISE", "Noise"), ("UNISON", "Unison"), ("GLIDE", "Glide"));
+            }, c => c.P.Txt("Osc1 Wave") + "+" + c.P.Txt("Osc2 Wave")),
             Page("Filter", (c, f) =>
             {
-                Widgets.Adsr(f, c.P.Sec("Filter Attack"), c.P.Sec("Filter Decay"), c.P.N("Filter Sustain"), c.P.Sec("Filter Release"),
-                    Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 0, 74);
-                f.VLine(78, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                double fc = c.P.Hz("Filter 2 Freq"), q = 0.5 + c.P.N("Filter 2 Reso") * 11;
-                var t2 = Widgets.FilterTypeFromName(c.P.Txt("Filter 2 Type"));
-                int poles2 = c.P.Txt("Filter 2 Slope").Contains("24") ? 4 : 2;
-                f.Curve(x => Widgets.YOfDb(20 * Math.Log10(Math.Max(1e-5, Widgets.FilterMag(t2, Widgets.HzOfX(x, 81, 127), fc, q, poles2))), 18, -42), 81, 127, Widgets.Mark, Widgets.Fill);
-            }),
-            Page("LFO", Lfos("LFO1 Rate", "LFO1 Depth", "LFO1 Shape", "LFO2 Rate", "LFO2 Depth", "LFO2 Shape"), c => HzShort(HzOfRate(c, "LFO1 Rate"))),
-        };
+                EnvPane(c, f, 0, 42, "Filter Attack", "Filter Decay", "Filter Sustain", "Filter Release");
+                f.VLine(45, L, B, Widgets.Grid);
+                FilterPane(c, f, 48, 88, c.P.Hz("Filter 2 Freq"), c.P.N("Filter 2 Reso"), Widgets.FilterTypeFromName(c.P.Txt("Filter 2 Type")),
+                    SlopeOf(c, "Filter 2 Slope", 12), level: Lit(c, "Filter 2 Freq", "Filter 2 Reso"), spectrum: false);
+                Side(c, f, 94, ("VEL FLT", "Vel→Filter"), ("VEL AMP", "Vel→Amp"));
+            }, c => "F2 " + HzShort(c.P.Hz("Filter 2 Freq"))),
+            Page("LFO", (c, f) =>
+            {
+                TwoLfos(c, f, 0, 86);
+                Side(c, f, 94, ("VIB HZ", "Vibrato Rate"), ("VIBRATO", "Vibrato"), ("FLT LFO", "Filter 1 LFO"), ("VOLUME", "Volume"));
+            }, c => c.P.Txt("LFO1 Rate")),
+        ];
 
-        d["builtin:inst:bass"] = new[]
-        {
-            Page("Main", FilterAndEnv("Filter Freq", "Filter Reso", "Filter Type", "Attack", "Decay", "Sustain", "Release", "Filter Slope"), HzOf("Filter Freq")),
+        d["builtin:inst:bass"] =
+        [
+            TonePage("Main", new("Filter Freq", "Filter Reso", "Attack", "Decay", "Sustain", "Release")
+            {
+                Type = "Filter Type", Slope = "Filter Slope", Drive = "Filter Drive", Amount = "Filter Env", Reach = p => p.Bi("Filter Env") * 4,
+            }),
             Page("Tone", (c, f) =>
             {
-                double pw = 0.5 + (c.P.N("Pulse Width") - 0.5) * 0.9, shape = c.P.N("Osc Shape"), sub = c.P.N("Sub Level"), lvl = c.P.N("Osc Level");
-                Widgets.Waveform(f, ph => Widgets.WaveAt(Widgets.Wave.Sine, ph * 0.5), 2, Widgets.Dim, c.Time, amp: sub, x1: 74);
-                Widgets.Waveform(f, ph =>
-                {
-                    double saw = Widgets.WaveAt(Widgets.Wave.Saw, ph), pulse = Widgets.WaveAt(Widgets.Wave.Pulse, ph, pw);
-                    return (saw * (1 - shape) + pulse * shape) * Math.Max(0.2, lvl) + 0.5 * sub * Widgets.WaveAt(Widgets.Wave.Sine, ph * 0.5);
-                }, 2, Widgets.Hot, c.Time, x1: 74, zero: false);
-                f.VLine(78, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                Widgets.Adsr(f, c.P.Sec("Filter Attack"), c.P.Sec("Filter Decay"), c.P.N("Filter Sustain"), 0.2, Widgets.Mark, Widgets.Fill, -1, 81, 127);
+                double pw = c.P.Num("Pulse Width", 0.5), shape = c.P.N("Osc Shape");
+                Wave(f, ph => Widgets.WaveAt(Widgets.Wave.Saw, ph) * (1 - shape) + Widgets.WaveAt(Widgets.Wave.Pulse, ph, pw) * shape,
+                    4, c.P.N("Osc Level"), Lit(c, "Osc Shape", "Pulse Width", "Osc Level"), 0, 60, L, 27);
+                Wave(f, ph => Widgets.WaveAt(ShapeOf(c.P.Txt("Sub Wave")), ph), 2, c.P.N("Sub Level"), Lit(c, "Sub Level"), 0, 60, 30, B);
+                f.VLine(63, L, B, Widgets.Grid);
+                EnvPane(c, f, 67, 127, "Filter Attack", "Filter Decay", "Filter Sustain", "Filter Release", [("GLIDE", "Glide")]);
             }),
-        };
+        ];
 
-        d["builtin:inst:pendulum"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                // Balls on strings swinging at the motion rate, spread by the spread rate.
-                int n = Math.Clamp((int)Math.Round(c.P.Num("Balls Count", 4)), 1, 12);
-                if (!c.P.Has("Balls Count") || c.P.Num("Balls Count") <= 1.0001) n = 1 + (int)Math.Round(c.P.N("Balls Count") * 11);
-                double rate = 0.2 + c.P.N("Motion Rate") * 2, spread = c.P.N("Spread Rate");
-                double w = 128.0 / n;
-                for (int i = 0; i < n; i++)
-                {
-                    double ax = w * (i + 0.5), ang = Math.Sin(2 * Math.PI * c.Time * rate * (1 + spread * i * 0.08)) * 0.7;
-                    double len = 30, bx = ax + Math.Sin(ang) * len * 0.6, by = LedFrame.Top + Math.Cos(ang) * len;
-                    f.Line(ax, LedFrame.Top, bx, by, Widgets.Dim);
-                    f.Rect(bx - 1, by - 1, 3, 3, Widgets.Hot);
-                }
-                f.HLine(0, 127, LedFrame.Top, Widgets.Mid);
-            }),
+        d["builtin:inst:pendulum"] =
+        [
+            Page("Main", Pendulum, c => c.P.Txt("Balls Count") + " BALLS"),
             Page("Voice", (c, f) =>
             {
-                Widgets.Waveform(f, ph => Widgets.WaveAt(Widgets.WaveFromStep(c.P.Step("Voice Wave", 4), Widgets.Wave.Sine, Widgets.Wave.Triangle, Widgets.Wave.Saw, Widgets.Wave.Square), ph), 2, Widgets.Hot, c.Time, x1: 60);
-                f.VLine(63, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                Widgets.Adsr(f, c.P.Sec("Voice Attack"), c.P.Sec("Voice Length"), 0, c.P.Sec("Voice Release"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 66, 127);
-            }),
-        };
+                f.Text(LedFrame.Fit(c.P.Txt("Voice Wave"), 40), 0, L, Lit(c, "Voice Wave"));
+                // A note: it opens over the attack, stays for its length and closes over the release.
+                double a = Seconds(c.P.Sec("Voice Attack")), n = Seconds(c.P.Sec("Voice Length")), r = Seconds(c.P.Sec("Voice Release"));
+                const int top = L + 8;
+                f.Line(0, B, a, top, Lit(c, "Voice Attack"));
+                f.HLine(a, a + n, top, Lit(c, "Voice Length"));
+                f.Line(a + n, top, a + n + r, B, Lit(c, "Voice Release"));
+                f.HLine(0, 88, B, Widgets.Grid, dotted: true);
+                Side(c, f, 94, ("DETUNE", "Spread Detune"), ("PAN", "Spread Pan"), ("HUMAN", "Spread Humanize"), ("CURVE", "Motion Curve"));
+            }, c => c.P.Txt("Voice Length")),
+        ];
 
-        d["builtin:inst:operator"] = new[]
-        {
+        d["builtin:inst:operator"] =
+        [
             Page("Main", (c, f) =>
             {
-                OperatorAlgo(f, OperatorAlgoNumber(c), c.P.N("Feedback"), c.P.N("FM Depth"));
-                double fc = c.P.Hz("Filter Freq"), q = 0.5 + c.P.N("Filter Reso") * 11;
-                f.Curve(x => Widgets.YOfDb(20 * Math.Log10(Math.Max(1e-5, Widgets.FilterMag(Widgets.FilterType.LowPass, Widgets.HzOfX(x, 81, 127), fc, q))), 18, -42), 81, 127, Widgets.Mark, Widgets.Fill);
-                f.VLine(78, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-            }, c => "ALG " + OperatorAlgoNumber(c).ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            Page("Operators", (c, f) =>
-            {
-                var values = new double?[8];
-                string[] names = { "A Level", "B Level", "C Level", "D Level", "A Coarse", "B Coarse", "C Coarse", "D Coarse" };
-                int hi = -1;
-                for (int i = 0; i < 8; i++) { values[i] = c.P.N(names[i]); if (c.IsTurning(names[i])) hi = i; }
-                Widgets.Bars(f, values, hi, new[] { "A", "B", "C", "D", "XA", "XB", "XC", "XD" });
-            }),
-            Page("Env A · B", (c, f) => TwoEnvs(c, f, "A", "B")),
-            Page("Env C · D", (c, f) => TwoEnvs(c, f, "C", "D")),
-        };
+                Algorithm(c, f, (int)c.P.Num("Algorithm", 1) - 1);
+                f.VLine(48, L, B, Widgets.Grid);
+                FilterPane(c, f, 51, 88, c.P.Hz("Filter Freq"), c.P.N("Filter Reso"), Widgets.FilterTypeFromName(c.P.Txt("Filter Type")),
+                    level: Lit(c, "Filter Freq", "Filter Reso"));
+                Side(c, f, 94, ("GLIDE", "Glide"), ("VEL FM", "Vel to FM"), ("VOLUME", "Volume"));
+            }, c => "ALG " + c.P.Txt("Algorithm")),
+            Page("Operators", ValueGrid("A LEVEL", "B LEVEL", "C LEVEL", "D LEVEL", "A RATIO", "B RATIO", "C RATIO", "D RATIO")),
+            Page("Env A · B", Envs("A ", "B ", "A", "B")),
+            Page("Env C · D", Envs("C ", "D ", "C", "D")),
+        ];
 
-        d["builtin:inst:grain"] = new[]
-        {
+        d["builtin:inst:grain"] =
+        [
+            Page("Main", Grain, c => PctShort(c.P.N("Position"))),
+            Page("Pitch · Env", (c, f) =>
+            {
+                EnvPane(c, f, 0, 86, "Attack", "Decay", "Sustain", "Release");
+                Side(c, f, 94, ("COARSE", "Coarse"), ("FINE", "Fine"), ("SPREAD", "Spread"), ("POS RND", "Pos Rand"));
+            }, c => c.P.Txt("Coarse")),
+        ];
+
+        d["builtin:inst:flux"] =
+        [
             Page("Main", (c, f) =>
             {
-                // The sample as a band of grains: position, scan spray as spread, size as grain width, density as count.
-                double pos = c.P.N("Position"), spray = c.P.N("Spray"), size = c.P.N("Grain Size"), dens = c.P.N("Density");
-                for (int x = 0; x < 128; x++)
-                {
-                    double a = 0.25 + 0.75 * Math.Abs(Math.Sin(x * 0.11) * Math.Sin(x * 0.037 + 1));
-                    f.VLine(x, 28 - a * 15, 28 + a * 15, Widgets.Grid + 1);
-                }
-                int grains = 2 + (int)Math.Round(dens * 14);
-                double scan = c.P.N("Scan");
-                for (int g = 0; g < grains; g++)
-                {
-                    double life = (c.Time * (0.6 + dens) + g / (double)grains) % 1;
-                    double gx = (pos + (Widgets.Hash(g * 7 + Math.Floor(c.Time * (0.6 + dens) + g / (double)grains)) - 0.5) * spray + scan * life * 0.1) % 1;
-                    double gw = 1 + size * 10, amp = Math.Sin(Math.PI * life);
-                    f.Rect(gx * 127 - gw / 2, 28 - amp * 12, gw, 2, (int)Math.Round(6 + 9 * amp));
-                }
-                f.VLine(pos * 127, LedFrame.Top, LedFrame.Bottom, Widgets.Hot, dotted: true);
-            }, c => "POS " + PctShort(c.P.N("Position"))),
-            Page("Pitch · Env", Env("Attack", "Decay", "Sustain", "Release")),
-        };
+                double x = c.P.N("Vector X"), y = c.P.N("Vector Y"), r = 1 + c.P.N("Motion") * 10;
+                Widgets.Xy(f, x, y, 0, L, 35, Lit(c, "Vector X", "Vector Y"));
+                Ring(f, 1 + x * 32, B - 1 - y * 32, r, 1, 33, Lit(c, "Motion"));
+                // Where the motion has carried it now.
+                if (c.Scope(out var s) > 6 && s[6] > 0) f.Rect(1 + Math.Clamp(s[4], 0, 1) * 32, B - 1 - Math.Clamp(s[5], 0, 1) * 32, 2, 2, Widgets.Hot);
+                Side(c, f, 42, 80, ("MOTION", "Motion"), ("RATE", "Motion Rate"), ("FILTER", "Filter"));
+                Side(c, f, 88, ("ENV", "Env"), ("SPACE", "Space"), ("GAIN", "Gain"));
+            }, c => c.P.Txt("Motion Rate")),
+            Page("More", ValueGrid("LISTEN", "TARGET", "AGE", "GLIDE", "TUNE")),
+        ];
 
-        d["builtin:inst:flux"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                Widgets.Xy(f, c.P.N("Vector X"), c.P.N("Vector Y"), 2, LedFrame.Top, 38);
-                // The motion: the point's recent path around the vector.
-                double r = c.P.N("Motion") * 14, rate = 0.1 + c.P.N("Motion Rate") * 2;
-                for (int k = 0; k < 24; k++)
-                {
-                    double t = c.Time - k * 0.04;
-                    double x = 3 + c.P.N("Vector X") * 35 + Math.Sin(2 * Math.PI * rate * t) * r, y = LedFrame.Top + 37 - c.P.N("Vector Y") * 35 + Math.Cos(2 * Math.PI * rate * t * 1.3) * r;
-                    f.Dot(Math.Clamp(x, 3, 38), Math.Clamp(y, LedFrame.Top + 1, LedFrame.Bottom - 1), Math.Max(2, 12 - k / 2));
-                }
-                Widgets.HBar(f, "FILT", LedFrame.Top + 2, c.P.N("Filter"));
-                Widgets.HBar(f, "ENV", LedFrame.Top + 11, c.P.N("Env"));
-                Widgets.HBar(f, "SPACE", LedFrame.Top + 20, c.P.N("Space"));
-                Widgets.HBar(f, "GAIN", LedFrame.Top + 29, c.P.N("Gain"));
-            }),
-            Page("More", KnobBars),
-        };
-
-        d["builtin:inst:rhythm"] = new[]
-        {
-            Page("Levels", Named(RhythmVoices("Level"), RhythmLabels)),
-            Page("Tune", Named(RhythmVoices("Tune"), RhythmLabels, bipolar: true)),
+        d["builtin:inst:rhythm"] =
+        [
+            Page("Levels", Drums),
+            Page("Tune", Drums),
             Page("Decay", (c, f) =>
             {
-                // Each drum's decay as a falling line, side by side.
-                string[] names = RhythmVoices("Decay");
-                for (int i = 0; i < 8; i++)
+                for (int i = 0; i < 8 && i < c.Knobs.Count; i++)
                 {
-                    int x0 = i * 16, x1 = x0 + 14;
-                    double dsec = 0.05 + c.P.N(names[i]) * 1.5;
-                    Widgets.Decay(f, 0.002, dsec, c.IsTurning(names[i]) ? Widgets.Hot : Widgets.Mark, Widgets.Fill, 1.6, x0, x1, LedFrame.Top + 1, LedFrame.Bottom - 7);
-                    f.Text(RhythmLabels[i], x0 + Math.Max(0, (15 - LedFrame.TextWidth(RhythmLabels[i])) / 2), LedFrame.Bottom - 4, c.IsTurning(names[i]) ? Widgets.Hot : Widgets.Dim);
+                    int x = i % 4 * 32 + 1, y = i < 4 ? L : L + 18;
+                    double v = c.Values[i] ?? 0;
+                    f.Curve(k => y + 16 - 9 * Math.Exp(-(k - x) / (1 + v * 26)), x, x + 28, i == c.Turning ? Widgets.Hot : Widgets.Mark, Widgets.Fill, y + 16);
                 }
+                DrumNames(c, f, 18);
             }),
             Page("Perform", (c, f) =>
             {
-                // Sixteen steps with the swing pushing the off-beats, accent on the beats.
-                double swing = c.P.N("Perform Swing"), human = c.P.N("Perform Humanize"), accent = c.P.N("Perform Accent");
-                int step = (int)Math.Floor(c.Beats * 4) & 15;
+                // A bar of sixteenths: swing moves the off-beats, accent lifts the beats, humanize blurs each.
+                double swing = c.P.N("Perform Swing"), accent = c.P.N("Perform Accent"), human = c.P.N("Perform Humanize");
+                int step = c.Playing ? (int)Math.Floor(c.Beats * 4) & 15 : -1;
                 for (int i = 0; i < 16; i++)
                 {
-                    double x = i * 8 + (i % 2 == 1 ? swing * 4 : 0) + (Widgets.Hash(i * 3.1) - 0.5) * human * 3;
-                    double h = (i % 4 == 0 ? 0.6 + 0.4 * accent : 0.45) * 26;
-                    f.Rect(x, LedFrame.Bottom - 8 - h, 5, h, i == step && c.Playing ? Widgets.Hot : Widgets.Mark - 2);
+                    double x = i * 5.1 + 1 + (i % 2 == 1 ? swing * 2.5 : 0), h = i % 4 == 0 ? 17 + 17 * accent : 17;
+                    if (human > 0.01) f.Rect(x - 1, B - human * 14, 4, human * 14 + 1, Widgets.Live);
+                    f.Rect(x, B - h, 2, h + 1, i == step ? Widgets.Hot : Lit(c, "Perform Swing", "Perform Accent", "Perform Humanize") - 4);
                 }
-                Widgets.HBar(f, "MASTER", LedFrame.Bottom - 5, c.P.N("Master Volume"));
+                Side(c, f, 89, ("VOLUME", "Master Volume"), ("KICK PUN", "Kick Punch"), ("SNARE PUN", "Snare Punch"), ("KICK DRV", "Kick Drive"), ("SNARE DRV", "Snare Drive"));
             }),
-        };
+        ];
 
-        d["builtin:inst:monolith"] = new[]
-        {
-            Page("Main", FilterAndEnv("Filter Cutoff", "Filter Emphasis", null, "Filter-Env Attack", "Filter-Env Decay", "Filter-Env Sustain", "Filter-Env Decay"), HzOf("Filter Cutoff")),
+        d["builtin:inst:monolith"] =
+        [
+            TonePage("Main", new("Filter Cutoff", "Filter Emphasis", "Filter-Env Attack", "Filter-Env Decay", "Filter-Env Sustain", null)
+            {
+                Amount = "Filter Contour", Reach = p => p.N("Filter Contour") * 6, More = [("GLD", "Glide Time"), ("VOL", "Output Volume")],
+            }),
             Page("Mixer", (c, f) =>
             {
-                Widgets.Waveform(f, ph => (c.P.N("Mixer Osc1 Level") * Widgets.WaveAt(Widgets.WaveFromStep(c.P.Step("Osc1 Wave", 4), SawSqTriSin), ph)
-                    + c.P.N("Mixer Osc2 Level") * Widgets.WaveAt(Widgets.WaveFromStep(c.P.Step("Osc2 Wave", 4), SawSqTriSin), ph * (1.0 + (c.P.N("Osc2 Tune") - 0.5) * 0.04))
-                    + c.P.N("Mixer Osc3 Level") * Widgets.WaveAt(Widgets.WaveFromStep(c.P.Step("Osc3 Wave", 4), SawSqTriSin), ph * (1.0 + (c.P.N("Osc3 Tune") - 0.5) * 0.04))
-                    + c.P.N("Mixer Noise Level") * (Widgets.Hash(Math.Floor(ph * 40)) * 2 - 1))
-                    / Math.Max(0.4, c.P.N("Mixer Osc1 Level") + c.P.N("Mixer Osc2 Level") + c.P.N("Mixer Osc3 Level") + c.P.N("Mixer Noise Level")), 2, Widgets.Hot, c.Time, x1: 74);
-                f.VLine(78, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                Widgets.Adsr(f, c.P.Sec("Amp-Env Attack"), c.P.Sec("Amp-Env Decay"), c.P.N("Amp-Env Sustain", 0.7), c.P.Sec("Amp-Env Decay"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 81, 127);
+                Levels(c, f, 0, 43, ("1", "Mixer Osc1 Level"), ("2", "Mixer Osc2 Level"), ("3", "Mixer Osc3 Level"), ("N", "Mixer Noise Level"));
+                Side(c, f, 48, 78, ("TUNE 2", "Osc2 Tune"), ("TUNE 3", "Osc3 Tune"));
+                f.VLine(82, L, B, Widgets.Grid);
+                EnvPane(c, f, 86, 127, "Amp-Env Attack", "Amp-Env Decay", "Amp-Env Sustain", null);
             }),
-        };
+        ];
 
-        d["builtin:inst:pentad"] = new[]
-        {
-            Page("Main", FilterAndEnv("Filter Cutoff", "Filter Resonance", null, "Amp-Env Attack", "Amp-Env Decay", "Amp-Env Sustain", "Amp-Env Release"), HzOf("Filter Cutoff")),
+        d["builtin:inst:pentad"] =
+        [
+            TonePage("Main", new("Filter Cutoff", "Filter Resonance", "Amp-Env Attack", "Amp-Env Decay", "Amp-Env Sustain", "Amp-Env Release")
+            {
+                Amount = "Filter Env-Amount", Reach = p => p.N("Filter Env-Amount") * 9, More = [("GLD", "Glide Time")],
+            }),
             Page("Filter", (c, f) =>
             {
-                Widgets.Adsr(f, c.P.Sec("Filter-Env Attack"), c.P.Sec("Filter-Env Decay"), c.P.N("Filter-Env Sustain"), c.P.Sec("Filter-Env Release"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 0, 74);
-                f.VLine(78, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                MiniBars(f, 81, new[] { c.P.N("Mixer Osc-A Level"), c.P.N("Mixer Osc-B Level"), c.P.N("Mixer Noise Level"), c.P.N("LFO Rate") }, new[] { "A", "B", "N", "L" });
-            }),
-        };
+                EnvPane(c, f, 0, 72, "Filter-Env Attack", "Filter-Env Decay", "Filter-Env Sustain", "Filter-Env Release");
+                f.VLine(76, L, B, Widgets.Grid);
+                Levels(c, f, 80, 127, ("A", "Mixer Osc-A Level"), ("B", "Mixer Osc-B Level"), ("NS", "Mixer Noise Level"), ("LFO", "LFO Rate"));
+            }, c => "LFO " + c.P.Txt("LFO Rate")),
+        ];
 
-        d["builtin:inst:consort"] = new[]
-        {
-            Page("Main", FilterAndEnv("Filter Cutoff", "Filter Resonance", "Filter Mode", "Amp-Env Attack", "Amp-Env Decay", "Amp-Env Sustain", "Amp-Env Release"), HzOf("Filter Cutoff")),
+        d["builtin:inst:consort"] =
+        [
+            TonePage("Main", new("Filter Cutoff", "Filter Resonance", "Amp-Env Attack", "Amp-Env Decay", "Amp-Env Sustain", "Amp-Env Release")
+            {
+                Drive = "Mixer Drive", Amount = "Filter Env-Amount", Reach = p => p.Bi("Filter Env-Amount") * 7,
+            }),
             Page("Mixer", (c, f) =>
             {
-                MiniBars(f, 0, new[] { c.P.N("Mixer Osc-1"), c.P.N("Mixer Osc-2"), c.P.N("Mixer Osc-3"), c.P.N("Mixer Osc-4") }, new[] { "1", "2", "3", "4" }, 60);
-                f.VLine(63, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                Widgets.Adsr(f, c.P.Sec("Filter-Env Attack"), c.P.Sec("Filter-Env Decay"), c.P.N("Filter-Env Sustain"), c.P.Sec("Filter-Env Release"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 66, 127);
+                Levels(c, f, 0, 50, ("1", "Mixer Osc-1"), ("2", "Mixer Osc-2"), ("3", "Mixer Osc-3"), ("4", "Mixer Osc-4"));
+                f.VLine(53, L, B, Widgets.Grid);
+                EnvPane(c, f, 57, 127, "Filter-Env Attack", "Filter-Env Decay", "Filter-Env Sustain", "Filter-Env Release");
             }),
             Page("Effects", (c, f) =>
             {
-                Widgets.Lfo(f, Widgets.Wave.Triangle, HzOfRate(c, "LFO Rate"), Math.Max(0.15, c.P.N("LFO Cutoff")), c.Time, Widgets.Hot, 0, 60);
-                f.VLine(63, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-                MiniTaps(f, 66, 127, c.P.N("Delay Time"), c.P.N("Delay Feedback"), c.P.N("Delay Mix"));
-            }),
-        };
+                LfoPane(f, ShapeOf(c.P.Txt("LFO Wave")), RateHz(c, "LFO Rate"), c.P.N("LFO Cutoff"), 0, 40, L, B, Lit(c, "LFO Rate", "LFO Cutoff"));
+                f.VLine(43, L, B, Widgets.Grid);
+                // Two seconds of echoes.
+                double gap = c.P.Sec("Delay Time") / 2 * 41, a = 0.1 + 0.9 * c.P.N("Delay Mix"), fb = Math.Min(0.95, c.P.N("Delay Feedback"));
+                f.VLine(47, L, B, Widgets.Mid);
+                for (double x = 47 + gap; x <= 88 && a > 0.03; x += Math.Max(1, gap), a *= fb)
+                    f.VLine(x, B - a * (B - L), B, Lit(c, "Delay Time", "Delay Feedback", "Delay Mix"));
+                Side(c, f, 94, ("VOLUME", "Output Volume"), ("GLIDE", "Voice Glide-Time"), ("DRIFT", "Voice Drift"));
+            }, c => c.P.Txt("Delay Time")),
+        ];
 
         // External MIDI (specs/115): no knobs to picture — its destination, as a cable to a port.
-        d["builtin:inst:external-midi"] = new[]
-        {
+        d["builtin:inst:external-midi"] =
+        [
             Page("External", (c, f) =>
             {
                 var dest = c.Track.GetExternalMidi();
                 string port = dest is null || dest.Value.OutputUid.Length == 0 ? "NO OUTPUT"
                     : dest.Value.OutputName.Length > 0 ? dest.Value.OutputName : dest.Value.OutputUid;
                 string ch = dest is { Channel: 0 } ? "MPE" : $"CH {dest?.Channel ?? 1}";
-                int mid = (LedFrame.Top + LedFrame.Bottom) / 2;
+                const int mid = 20;
                 f.Box(4, mid - 8, 16, 16, Widgets.Hot);                 // the track
                 f.Line(20, mid, 100, mid, Widgets.Dim);                  // the cable
-                f.Box(100, mid - 8, 24, 16, c.Track.ExternalMidiStatus == 1 ? Widgets.Hot : Widgets.Dim);   // the port
-                f.Text(LedFrame.Normalize(ch), 104, mid - 2, Widgets.Hot);
-                f.Text(LedFrame.Normalize(port), 4, LedFrame.Bottom - 6, Widgets.Hot);
+                f.Box(100, mid - 8, 27, 16, c.Track.ExternalMidiStatus == 1 ? Widgets.Hot : Widgets.Dim);   // the port
+                f.Text(LedFrame.Fit(ch, 23), 103, mid - 2, Widgets.Hot);
+                f.Text(LedFrame.Fit(port, 120), 4, B - 6, Widgets.Hot);
             }),
-        };
-        // A custom instrument (specs/127 step 6): its parameters are whatever its script declares,
-        // so the page's knobs as bars, over the track's output level.
-        d["builtin:inst:custom"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                Bars(c, f);
-                Widgets.Meter(f, 0, LedFrame.Bottom - 1, 128, 2, c.TrackLevel(), Widgets.Mid);
-            }),
-        };
+        ];
 
-        d["builtin:inst:keys"] = new[]
-        {
+        // A custom instrument (specs/127 step 6): its parameters are whatever its script declares.
+        d["builtin:inst:custom"] = [Page("Main", Bars)];
+
+        d["builtin:inst:keys"] =
+        [
             Page("Main", (c, f) =>
             {
-                // A tine's ring: the hammer's hardness makes the attack, the resonator's decay the tail,
-                // the tremolo rides on it.
-                double dec = 0.3 + c.P.N("Resonator Decay") * 5, trem = c.P.N("Tremolo Depth"), rate = HzOfRate(c, "Tremolo Rate");
-                double bright = c.P.N("Resonator Bright"), hard = c.P.N("Hammer Hardness");
-                int mid = (LedFrame.Top + LedFrame.Bottom) / 2;
-                f.HLine(0, 127, mid, Widgets.Grid, dotted: true);
-                f.Curve(x =>
-                {
-                    double t = x / 127.0 * 3;
-                    double env = Math.Exp(-t * 2.3 / dec) * (1 - trem * 0.5 * (1 + Math.Sin(2 * Math.PI * rate * t)));
-                    double tone = Math.Sin(x * 0.9) + bright * 0.4 * Math.Sin(x * 2.7) + hard * 0.3 * Math.Exp(-t * 20) * Math.Sin(x * 5.1);
-                    return mid - 17 * env * tone / 1.5;
-                }, 0, 127, Widgets.Hot);
-            }, c => "TREM " + PctShort(c.P.N("Tremolo Depth"))),
+                // How long a note rings, with its high partials dotted under it, and the tremolo below.
+                double ring = 4 + 70 * c.P.N("Resonator Decay"), bright = c.P.N("Resonator Bright");
+                f.Curve(x => 28 - 18 * Math.Exp(-x / ring), 0, 86, Lit(c, "Resonator Decay"), Widgets.Fill, 28);
+                for (int x = 0; x <= 86; x += 2) f.Dot(x, 28 - 18 * bright * Math.Exp(-x / ring * 3), Lit(c, "Resonator Bright"));
+                bool on = c.P.On("Tremolo On");
+                LfoPane(f, Widgets.Wave.Sine, RateHz(c, "Tremolo Rate"), c.P.N("Tremolo Depth"), 0, 86, 31, B, on ? Lit(c, "Tremolo Rate", "Tremolo Depth") : Widgets.Dim);
+                Side(c, f, 94, ("HAMMER", "Hammer Hardness"), ("PICKUP", "Pickup Distance"), ("DRIVE", "Preamp Drive"), ("VOLUME", "Output Volume"));
+            }, c => c.P.On("Tremolo On") ? c.P.Txt("Tremolo Rate") : ""),
             Page("Tone", (c, f) =>
             {
-                var bands = new[]
-                {
-                    new Widgets.EqBand(Widgets.FilterType.LowShelf, 120, (c.P.N("Preamp Bass") - 0.5) * 24, 0.7),
-                    new Widgets.EqBand(Widgets.FilterType.HighShelf, 3000, (c.P.N("Preamp Treble") - 0.5) * 24, 0.7),
-                };
-                Widgets.EqCurve(f, bands, 18);
+                double bass = c.P.Db("Preamp Bass"), treble = c.P.Db("Preamp Treble");
+                f.HLine(0, 50, 17, Widgets.Dim, dotted: true);
+                f.Curve(x => 17 - (Db(Widgets.FilterMag(Widgets.FilterType.LowShelf, Widgets.HzOfX(x, 0, 50), 200, 0.7, 2, bass))
+                    + Db(Widgets.FilterMag(Widgets.FilterType.HighShelf, Widgets.HzOfX(x, 0, 50), 2500, 0.7, 2, treble))) * 0.6, 0, 50, Lit(c, "Preamp Bass", "Preamp Treble"));
+                LfoPane(f, Widgets.Wave.Sine, RateHz(c, "Phaser Rate"), c.P.N("Phaser Depth"), 0, 50, 28, B,
+                    c.P.On("Phaser On") ? Lit(c, "Phaser Rate", "Phaser Depth") : Widgets.Dim);
+                Side(c, f, 57, 88, ("CHORUS", "Chorus Mix"), ("DAMPER", "Damper Amount"));
+                Side(c, f, 95, ("AGE", "Play Age"), ("NOISE", "Hammer Noise"));
             }),
-        };
+        ];
 
-        d["builtin:inst:twin"] = new[]
-        {
-            Page("Main", (c, f) =>
-            {
-                Widgets.Xy(f, c.P.N("Pad X"), c.P.N("Pad Y"), 2, LedFrame.Top, 38);
-                f.Rect(44, LedFrame.Bottom - c.P.N("Pad Z") * 37, 3, c.P.N("Pad Z") * 37 + 1, Widgets.Mark);
-                Widgets.HBar(f, "MORPH", LedFrame.Top + 2, c.P.N("Lower · Morph"));
-                MiniBars(f, 56, new[] { c.P.N("Lower · Macros Macro1"), c.P.N("Lower · Macros Macro2"), c.P.N("Lower · Macros Macro3"), c.P.N("Lower · Macros Macro4") },
-                    new[] { "1", "2", "3", "4" }, 127, LedFrame.Top + 11);
-            }),
-            Page("Macros", KnobBars),
-            Page("Lower A", FilterAndEnv("Lower A · Multimode Cutoff", "Lower A · Multimode Resonance", null,
-                "Lower A · AmpEnv Attack", "Lower A · AmpEnv Decay", "Lower A · AmpEnv Sustain", "Lower A · AmpEnv Release"), HzOf("Lower A · Multimode Cutoff")),
-        };
+        AddTwin(d);
     }
 
-    private static readonly string[] RhythmLabels = { "KICK", "SNR", "CLAP", "RIM", "CH", "OH", "TOM", "PERC" };
-
-    private static string[] RhythmVoices(string what) => new[]
+    /// <summary>LFO 1 above LFO 2.</summary>
+    private static void TwoLfos(DisplayContext c, LedFrame f, int x0, int x1)
     {
-        $"Kick {what}", $"Snare {what}", $"Clap {what}", $"Rim {what}", $"Closed Hat {what}", $"Open Hat {what}", $"Tom {what}", $"Perc {what}",
-    };
-
-    private static string WaveShort(int step) => step switch { 0 => "SAW", 1 => "SQR", 2 => "TRI", _ => "SIN" };
-
-    /// <summary>One frame of a wavetable at position 0..1: a sine that grows harmonics and folds.</summary>
-    private static double TableFrame(double ph, double pos)
-    {
-        double s = Math.Sin(2 * Math.PI * ph);
-        double h = pos * 0.8 * Math.Sin(2 * Math.PI * ph * 3) + pos * pos * 0.5 * Math.Sin(2 * Math.PI * ph * 5);
-        return Math.Tanh((s + h) * (1 + pos * 2)) / Math.Tanh(1 + pos * 2);
-    }
-
-    /// <summary>A physical resonator: its partials as lines (inharmonicity spreads them, brightness
-    /// lifts the high ones), each decaying over <paramref name="decay"/>.</summary>
-    private static void Resonator(DisplayContext c, LedFrame f, string decay, string bright, string inharm, string? stiffness, string? ratio = null)
-    {
-        double dec = c.P.Sec(decay), br = c.P.N(bright), inh = c.P.N(inharm);
-        double baseHz = 110 * (ratio is null ? 1 : 0.5 + c.P.N(ratio) * 3);
-        // The ring's decay across the top, dotted, so the length reads even with few partials.
-        Widgets.Decay(f, 0.002, Math.Max(0.05, dec), Widgets.Dim, 0, Math.Max(0.5, dec * 1.3), 0, 127, LedFrame.Top, LedFrame.Top + 14);
-        for (int k = 1; k <= 14; k++)
+        for (int n = 1; n <= 2; n++)
         {
-            double hz = baseHz * k * Math.Sqrt(1 + inh * 0.08 * k * k);
-            if (hz > 18000) break;
-            double amp = Math.Pow(k, -1.6 + br * 1.3);
-            double x = Widgets.XOfHz(hz);
-            double life = Math.Exp(-k * 0.15 / Math.Max(0.05, dec));
-            f.VLine(x, LedFrame.Bottom - amp * life * 36, LedFrame.Bottom, k == 1 ? Widgets.Hot : Widgets.Mark);
-        }
-        if (stiffness is not null)
-        {
-            double st = c.P.N(stiffness);
-            f.Text("MALLET", 0, LedFrame.Top, Widgets.Dim);
-            f.Rect(26, LedFrame.Top + 1, 1 + st * 30, 3, Widgets.Mark);
-        }
-        Widgets.FreqTicks(f);
-    }
-
-    /// <summary>A sample's region: a waveform with start / end brackets and the loop shaded.</summary>
-    private static PageDraw SampleRegion(string start, string end, string loopStart, string loopEnd) => (c, f) =>
-    {
-        double s = c.P.N(start), e = c.P.N(end, 1), ls = c.P.N(loopStart), le = c.P.N(loopEnd, 1);
-        int mid = (LedFrame.Top + LedFrame.Bottom) / 2;
-        for (int x = 0; x < 128; x++)
-        {
-            double t = x / 127.0;
-            double a = (0.2 + 0.8 * Math.Exp(-t * 3)) * (0.5 + 0.5 * Math.Abs(Math.Sin(x * 0.7) * Math.Cos(x * 0.13)));
-            bool inside = t >= s && t <= e;
-            f.VLine(x, mid - a * 17, mid + a * 17, inside ? Widgets.Mark : Widgets.Grid);
-            if (t >= ls && t <= le) f.Dot(x, LedFrame.Bottom, Widgets.Hot);
-        }
-        f.VLine(s * 127, LedFrame.Top, LedFrame.Bottom, Widgets.Hot);
-        f.VLine(e * 127, LedFrame.Top, LedFrame.Bottom, Widgets.Hot);
-        f.VLine(ls * 127, LedFrame.Top, LedFrame.Bottom, Widgets.Dim, dotted: true);
-        f.VLine(le * 127, LedFrame.Top, LedFrame.Bottom, Widgets.Dim, dotted: true);
-    };
-
-    /// <summary>Operator's four operators: carriers on the bottom row, modulators above them,
-    /// stacked by algorithm (a simplified map of its 11), the feedback loop on A.</summary>
-    private static void OperatorAlgo(LedFrame f, int algo, double feedback, double fm)
-    {
-        // Each algorithm as rows of operators from top (modulators) to bottom (carriers).
-        string[][] layouts =
-        {
-            new[] { "A", "B", "C", "D" }, new[] { "AB", "C", "D" }, new[] { "A", "BC", "D" }, new[] { "A", "B", "CD" },
-            new[] { "AB", "CD" }, new[] { "A", "BCD" }, new[] { "AC", "BD" }, new[] { "ABC", "D" },
-            new[] { "A", "B", "C", "D" }, new[] { "AB", "CD" }, new[] { "ABCD" },
-        };
-        var rows = layouts[Math.Clamp(algo - 1, 0, layouts.Length - 1)];
-        int rh = 36 / rows.Length;
-        var pos = new Dictionary<char, (int X, int Y)>();
-        for (int r = 0; r < rows.Length; r++)
-        {
-            int y = LedFrame.Top + r * rh + 1;
-            for (int k = 0; k < rows[r].Length; k++)
-            {
-                int x = 4 + k * 18 + (4 - rows[r].Length) * 9;
-                bool carrier = r == rows.Length - 1;
-                f.Box(x, y, 12, Math.Min(rh - 2, 8), carrier ? Widgets.Hot : Widgets.Mark);
-                f.Text(rows[r][k].ToString(), x + 4, y + 1 + Math.Max(0, (Math.Min(rh - 2, 8) - 7) / 2), carrier ? Widgets.Hot : Widgets.Mark);
-                pos[rows[r][k]] = (x + 6, y);
-            }
-            if (r > 0)
-                foreach (char ch in rows[r])
-                {
-                    var (cx, cy) = pos[ch];
-                    f.VLine(cx, cy - rh + Math.Min(rh - 2, 8), cy - 1, (int)Math.Round(3 + fm * 10));
-                }
-        }
-        if (pos.TryGetValue('A', out var a) && feedback > 0.02)
-        {
-            f.HLine(a.X + 6, a.X + 9, a.Y + 1, Widgets.Mid);
-            f.VLine(a.X + 9, a.Y - 1, a.Y + 1, Widgets.Mid);
-            f.HLine(a.X - 1, a.X + 9, a.Y - 1, (int)Math.Round(4 + feedback * 10), dotted: true);
+            string lfo = "LFO" + Int(n);
+            LfoPane(f, ShapeOf(c.P.Txt(lfo + " Shape")), RateHz(c, lfo + " Rate"), c.P.N(lfo + " Depth"), x0, x1, n == 1 ? L : 27, n == 1 ? 25 : B,
+                Lit(c, lfo + " Rate", lfo + " Sync", lfo + " Depth"));
         }
     }
 
-    /// <summary>Operator's algorithm, 1..11: the number in its text, else its step on the knob.</summary>
-    private static int OperatorAlgoNumber(DisplayContext c)
+    /// <summary>The loaded sample with its region, its loop and where it plays.</summary>
+    private static void Sample(DisplayContext c, LedFrame f)
     {
-        if (DisplayParams.ParseUnit(c.P.Txt("Algorithm"), out double v, out _) && v >= 1) return Math.Clamp((int)Math.Round(v), 1, 11);
-        if (c.P.Raw("Algorithm") > 1.0001) return Math.Clamp((int)Math.Round(c.P.Raw("Algorithm")), 1, 11);
-        return 1 + c.P.Step("Algorithm", 11);
-    }
-
-    private static void TwoEnvs(DisplayContext c, LedFrame f, string op1, string op2)
-    {
-        Widgets.Adsr(f, c.P.Sec($"{op1} Attack"), c.P.Sec($"{op1} Decay"), c.P.N($"{op1} Sustain"), c.P.Sec($"{op1} Release"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 0, 60);
-        f.Text(op1, 0, LedFrame.Top, Widgets.Hot);
-        f.VLine(63, LedFrame.Top, LedFrame.Bottom, Widgets.Grid);
-        Widgets.Adsr(f, c.P.Sec($"{op2} Attack"), c.P.Sec($"{op2} Decay"), c.P.N($"{op2} Sustain"), c.P.Sec($"{op2} Release"), Widgets.Hot, Widgets.Fill, c.Playing ? c.Time : -1, 66, 127);
-        f.Text(op2, 66, LedFrame.Top, Widgets.Hot);
-    }
-
-    /// <summary>A few labelled vertical bars in a column range.</summary>
-    private static void MiniBars(LedFrame f, int x0, double[] values, string[] labels, int x1 = LedFrame.W - 1, int top = LedFrame.Top + 1)
-    {
-        int n = values.Length, bottom = LedFrame.Bottom - 7;
-        double cw = (x1 - x0 + 1) / (double)n;
-        for (int i = 0; i < n; i++)
+        const int mid = 24, half = 13;
+        if (!c.Track.TryGetSamplerInfo(out var info) || c.Wave(info.SampleId) is not { } wave) { Centred(f, "NO SAMPLE", 24, Widgets.Mark); }
+        else
         {
-            int x = (int)Math.Round(x0 + i * cw) + 1, w = Math.Max(2, (int)cw - 3);
-            Widgets.Meter(f, x, top, w, bottom - top + 1, values[i], Widgets.Mark);
-            f.Text(labels[i], x + Math.Max(0, (w - LedFrame.TextWidth(labels[i])) / 2), LedFrame.Bottom - 4, Widgets.Dim);
+            double start = c.P.N("Sample Start"), end = Math.Max(start, c.P.N("Sample End", 1)), at = c.Track.SamplerPlayPosition;
+            double gain = Math.Pow(10, Math.Clamp(c.P.Db("Sample Gain"), -40, 24) / 20) * c.P.N("Out Volume", 1);
+            f.HLine(0, 127, mid, Widgets.Grid, dotted: true);
+            SampleWave(f, wave, 0, 127, mid, half, u => (u < start || u > end ? Widgets.Grid : at >= 0 && u <= at ? Widgets.Hot : Widgets.Mid, gain));
+            if (at >= 0) f.VLine(at * 127, L, 37, Widgets.Hot);
+        }
+        foreach (string edge in new[] { "Sample Start", "Sample End" }) f.VLine(c.P.N(edge) * 127, L, 37, c.IsTurning(edge) ? Widgets.Hot : Widgets.Mark);
+        // The loop lies under the wave; the crossfade slopes its end.
+        bool loops = c.P.N("Loop Mode") > 0.01;
+        double from = c.P.N("Loop Start") * 127, to = Math.Max(from, c.P.N("Loop End", 1) * 127), fade = c.P.N("Loop Crossfade") * 24;
+        int level = Turns(c, "Loop Start", "Loop End", "Loop Crossfade") ? Widgets.Hot : loops ? Widgets.Mark : Widgets.Dim - 1;
+        f.VLine(from, 39, B, level);
+        f.HLine(from, to, B, level);
+        f.Line(to, B, to - fade, 39, level);
+        if (Turns(c, "Out Volume", "Sample Gain", "Pitch Detune")) f.HLine(c.P.N("Pitch Detune") * 127, 63.5, 38, c.IsTurning("Pitch Detune") ? Widgets.Hot : Widgets.Dim);
+    }
+
+    /// <summary>A resonator's partials as the engine rings them: low ones at the bottom, each as long as
+    /// it sounds and as bright as it is struck.</summary>
+    private static void Partials(DisplayContext c, LedFrame f, int bank, int level)
+    {
+        int n = c.Scope(out var data);
+        var partials = PhysicalModel.Bank(data.AsSpan(0, n), bank);
+        double loudest = partials.Length > 0 ? Math.Max(1e-9, partials.Max(p => p.Amp)) : 1;
+        foreach (var (ratio, amp, tau) in partials)
+        {
+            double db = Db(amp / loudest);
+            if (db < -48 || ratio <= 0) continue;
+            double y = B - Math.Log2(Math.Max(1, ratio)) / 5 * (B - L);
+            if (y >= L) f.HLine(0, 4 + 82 * Math.Clamp(Math.Log10(1 + tau * 100) / 3.3, 0, 1), y, Math.Max(2, (int)Math.Round(level * (1 + db / 56))));
         }
     }
 
-    /// <summary>Echo bars in a column range: the delay time as spacing, feedback as decay, mix as height.</summary>
-    private static void MiniTaps(LedFrame f, int x0, int x1, double time01, double feedback01, double mix01)
+    private static void Pendulum(DisplayContext c, LedFrame f)
     {
-        int mid = (LedFrame.Top + LedFrame.Bottom) / 2;
-        double gap = 4 + time01 * 20, a = 1;
-        f.HLine(x0, x1, mid, Widgets.Grid, dotted: true);
-        f.VLine(x0 + 1, mid - 16, mid + 16, Widgets.Hot);
-        for (double x = x0 + 1 + gap; x <= x1; x += gap)
+        c.State.Pendulum ??= new PendulumModel.Snapshot();
+        int n = c.Scope(out var data);
+        PendulumModel.Parse(data.AsSpan(0, n), c.State.Pendulum);
+        int balls = Math.Clamp((int)c.P.Num("Balls Count", 4), 1, PendulumModel.MaxBalls);
+        double pitch = Math.Min(8, (B - L + 1) / (double)balls), rate = c.P.Num("Motion Rate"), spread = c.P.N("Spread Rate");
+        f.VLine(0, L, B, Widgets.Dim);
+        f.VLine(86, L, B, Widgets.Dim);
+        for (int i = 0; i < balls; i++)
         {
-            a *= Math.Clamp(feedback01, 0, 0.95);
-            if (a < 0.04) break;
-            int h = (int)Math.Round(a * 16 * (0.3 + 0.7 * mix01));
-            f.VLine(x, mid - h, mid + h, Widgets.Mark);
+            var ball = c.State.Pendulum.BallState[i];
+            double x = 2 + Math.Clamp(ball.Pos, 0, 1) * 82, y = L + 1 + (i + 0.5) * pitch;
+            // Its tail is as long as it is fast: the rate, and the share the spread gives it.
+            double tail = Math.Min(40, 3 + Math.Abs(rate) * 8 * (1 + spread * i / balls));
+            // At rest it lies ahead: how far the ball will come.
+            int back = c.State.Pendulum.Playing && ball.Dir != 0 ? Math.Sign(ball.Dir) : -1;
+            f.Line(x, y, Math.Clamp(x - back * tail, 1, 85), y, Lit(c, "Motion Rate", "Spread Rate") / 2);
+            f.Rect(x - 1, y - 1, 2, Math.Min(3, pitch - 1), ball.Since is >= 0 and < 0.15 && c.State.Pendulum.Playing ? Widgets.Hot : Lit(c, "Balls Count"));
+        }
+        Side(c, f, 92, ("TONE", "Voice Tone"), ("BRIGHT", "Voice Bright"), ("FM", "Voice FM"), ("DECAY", "Voice Decay"), ("VOLUME", "Volume"));
+    }
+
+    // Where each operator of an algorithm goes: another operator, or 4 for the output (Operator.h).
+    private static readonly int[][] AlgorithmTargets =
+    [
+        [1, 2, 3, 4], [2, 2, 3, 4], [1, 3, 3, 4], [1, 3, 4, 4], [3, 3, 3, 4], [1, 4, 3, 4], [3, 4, 4, 4], [1, 2, 4, 4], [4, 3, 4, 4], [2, 4, 4, 4], [4, 4, 4, 4],
+    ];
+
+    /// <summary>Operator's four operators as the algorithm wires them: what sounds at the bottom, what
+    /// modulates above it, with the FM depth as a bar beside it; the hook on A is its feedback.</summary>
+    private static void Algorithm(DisplayContext c, LedFrame f, int algorithm)
+    {
+        var target = AlgorithmTargets[Math.Clamp(algorithm, 0, AlgorithmTargets.Length - 1)];
+        var place = new (int Col, int Row)[4];
+        var taken = new HashSet<(int, int)>();
+        for (int op = 3; op >= 0; op--)
+        {
+            int row = target[op] < 4 ? place[target[op]].Row + 1 : 0, col = target[op] < 4 ? place[target[op]].Col : 0;
+            while (!taken.Add((col, row))) col++;
+            place[op] = (col, row);
+        }
+        (int X, int Y) At(int op) => (3 + place[op].Col * 11, B - 7 - place[op].Row * 9);
+        double fm = c.P.N("FM Depth"), feedback = c.P.N("Feedback");
+        int box = Lit(c, "Algorithm");
+        for (int op = 0; op < 4; op++)
+        {
+            var (x, y) = At(op);
+            f.Box(x, y, 8, 8, target[op] == 4 ? box : Widgets.Mid);
+            f.Text(((char)('A' + op)).ToString(), x + 3, y + 1, box, overwrite: true);
+            if (target[op] >= 4) continue;
+            var (tx, ty) = At(target[op]);
+            f.Line(x + 3, y + 8, tx + 3, ty - 1, Widgets.Mid);
+            f.VLine(x + 9, y, y + 7, Widgets.Grid);
+            if (fm > 0.01) f.VLine(x + 9, y + 7 - fm * 7, y + 7, Lit(c, "FM Depth"));
+        }
+        var (ax, ay) = At(0);
+        if (feedback > 0.01) f.Box(ax - 3, ay + 1, 4, 1 + (int)Math.Round(feedback * 6), Lit(c, "Feedback"));
+    }
+
+    private static void Grain(DisplayContext c, LedFrame f)
+    {
+        const int right = 86, mid = 22, half = 12;
+        double at = c.P.N("Position"), spray = c.P.N("Spray"), size = c.P.N("Grain Size");
+        if (c.Track.TryGetGrainInfo(out var info) && c.Wave(info.SampleId) is { } wave)
+        {
+            double mix = c.P.N("Dry/Wet", 1);
+            f.HLine(0, right, mid, Widgets.Grid, dotted: true);
+            SampleWave(f, wave, 0, right, mid, half, u => (Math.Abs(u - at) <= spray / 2 + 0.01 ? Widgets.Mid : Widgets.Live, 0.25 + 0.75 * mix));
+        }
+        else Centred(f, "NO SAMPLE", mid - 2, Widgets.Mark, 0, right);
+        f.VLine(at * right, L, 35, Lit(c, "Position"));
+        // Below: how far the grains scatter, and how long one is.
+        f.HLine(Math.Max(0, (at - spray / 2) * right), Math.Min(right, (at + spray / 2) * right), 38, Lit(c, "Spray"));
+        f.Rect(0, 41, 2 + size * (right - 2), 3, Lit(c, "Grain Size"));
+        int n = c.Scope(out var s);
+        for (int i = 0, count = n > 1 ? (int)s[1] : 0; i < count && 4 + i * 3 < n; i++)
+        {
+            double level = Math.Clamp(s[4 + i * 3], 0, 1);
+            if (level > 0.01) f.VLine(Math.Clamp(s[2 + i * 3], 0, 1) * right, mid - 2 - level * 9, mid + 2 + level * 9, Widgets.Mark + (int)Math.Round(level * 5));
+        }
+        Side(c, f, 94, ("DENSITY", "Density"), ("SCAN", "Scan"), ("FILTER", "Filter Freq"), ("RESO", "Filter Reso"), ("MIX", "Dry/Wet"));
+    }
+
+    private static readonly string[] DrumLabels = ["KICK", "SNARE", "CLAP", "RIM", "CLOSED", "OPEN", "TOM", "PERC"];
+
+    /// <summary>One value per drum; a drum's name lights while it sounds.</summary>
+    private static void Drums(DisplayContext c, LedFrame f)
+    {
+        Values(c, f, DrumLabels);
+        DrumNames(c, f, 20);
+    }
+
+    private static void DrumNames(DisplayContext c, LedFrame f, int rowPitch)
+    {
+        c.Track.ReadSoundingNotes(out ulong low, out _);
+        for (int i = 0; i < DrumLabels.Length; i++)
+            f.Text(DrumLabels[i], i % 4 * 32 + 1, i < 4 ? L : L + rowPitch, (low >> RhythmModel.MidiNotes[i] & 1) != 0 || i == c.Turning ? Widgets.Hot : Widgets.Mid);
+    }
+
+    private static void Ring(LedFrame f, double cx, double cy, double r, double x0, double x1, int level)
+    {
+        for (int a = 0; a < 44; a++)
+        {
+            double x = cx + Math.Cos(a / 7.0) * r, y = cy + Math.Sin(a / 7.0) * r;
+            if (x >= x0 && x <= x1 && y > L && y < B) f.Dot(x, y, level);
         }
     }
 }

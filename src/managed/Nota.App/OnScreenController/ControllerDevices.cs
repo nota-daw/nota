@@ -40,10 +40,10 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
             display.Clear();
         }
         if (trackId <= 0 || tracks.FindById(trackId) is not { } track) return [];
-        string shape = Shape(track.Devices);
+        string shape = Shape(track);
         long now = Environment.TickCount64;
         if (_walks.TryGetValue(trackId, out var walk) && walk.Shape == shape && now - walk.At < KeepMs) return walk.Devices;
-        walk = new(shape, now, DeviceWalk.For(track, a => FocusedDevice.Build(tracks, a, pages())));
+        walk = new(shape, now, DeviceWalk.For(track, a => FocusedDevice.Build(tracks, a, pages()), new WalkSurface(tracks.ReturnCount, display.Pads)));
         _walks[trackId] = walk;
         return walk.Devices;
     }
@@ -63,7 +63,7 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
 
     public double Default(ControlParam p)
     {
-        if (tracks.FindById(p.TrackId)?.Devices is not { } d) return double.NaN;
+        if (tracks.FindById(p.TrackId) is not { Devices: var d } track) return double.NaN;
         return p.Kind switch
         {
             ControlParamKind.DeviceParam => Norm(d.GetAudioEffectParameterDefault(p.DeviceIndex, p.ParamIndex),
@@ -71,7 +71,9 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
             ControlParamKind.MidiParam => Norm(d.GetMidiEffectParameterDefault(p.DeviceIndex, p.ParamIndex),
                 d.GetMidiEffectParameterMin(p.DeviceIndex, p.ParamIndex), d.GetMidiEffectParameterMax(p.DeviceIndex, p.ParamIndex)),
             ControlParamKind.PluginParam => d.GetPluginParameterDefault(p.DeviceIndex, p.ParamIndex),
-            _ => double.NaN,
+            ControlParamKind.RackMacro => double.NaN,
+            ControlParamKind.PadInstrument => track.Rack.GetChainInstrumentParameterDefault(p.DeviceIndex, p.ParamIndex),
+            _ => ControlParams.MixDefault(p.Kind),
         };
         static double Norm(float value, float min, float max) => max > min ? Math.Clamp((value - min) / (max - min), 0, 1) : double.NaN;
     }
@@ -90,6 +92,7 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
     private ulong Identity(DeviceAddress a)
     {
         if (tracks.FindById(a.TrackId)?.Devices is not { } d) return 0;
+        if (a.Section == FocusSection.Track) return ulong.MaxValue;   // one to a track, and it never goes
         return a.Section switch
         {
             FocusSection.Instrument => (ulong)d.InstrumentId,
@@ -98,9 +101,19 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
         };
     }
 
-    private static string Shape(DeviceChain d)
+    // What the walk reads. A Drum Rack's Pad page has the knobs of the pad that was struck last.
+    private string Shape(Track track)
     {
+        var d = track.Devices;
         var s = new System.Text.StringBuilder();
+        s.Append(tracks.ReturnCount).Append('/');
+        if (d.InstrumentKind == DeviceWalk.DrumRackKind)
+        {
+            int pad = display.Pads.Shown(track);
+            s.Append(pad);
+            if (pad >= 0) s.Append(',').Append(track.Rack.GetChainInstrumentKind(pad)).Append(',').Append(track.Rack.GetChainInstrumentParameterCount(pad));
+            s.Append('/');
+        }
         s.Append(d.InstrumentKind).Append(':').Append(d.InstrumentId).Append(':').Append(d.GetPluginParameterCount(-1));
         for (int m = 0, n = d.MidiEffectCount; m < n; m++) s.Append("|m").Append(d.GetMidiEffectIdentity(m)).Append(':').Append(d.GetMidiEffectKind(m));
         for (int a = 0, n = d.AudioEffectCount; a < n; a++) s.Append("|a").Append(d.GetAudioEffectId(a)).Append(':').Append(d.GetPluginParameterCount(a));
@@ -121,17 +134,25 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
         public KnobGesture(ControllerDevices owner, WalkedDevice device, int page, int knob, ControlParam param)
         {
             (_owner, _device, _page, _knob, _param) = (owner, device, page, knob, param);
-            _identity = owner.Identity(device.Address);
+            _identity = Identity();
+            var track = owner.Tracks.FindById(param.TrackId);
+            ControlParams.Begin(track, param);
+            if (ControlParams.OfPad(param)) owner.Display.Pads.Hold(param.TrackId, this);   // the page keeps this pad
             _project = owner.Mixer.ProjectGeneration;
             _undo = ControlParams.UndoTarget(param) is { } target ? owner.Mixer.BeginMixGesture(target) : 0;
         }
 
         public ControlParam Param => _param;
 
+        // A pad's knob belongs to the pad: its chain may move or go while the rack stays.
+        private ulong Identity() => !ControlParams.OfPad(_param) ? _owner.Identity(_device.Address)
+            : _owner.Tracks.FindById(_param.TrackId) is { } track && _param.DeviceIndex < track.Rack.ChainCount
+                ? (ulong)track.Devices.EffectRackAt(-1).GetChainId(_param.DeviceIndex) : 0;
+
         /// <summary>False when the device is no longer there; the gesture is over then.</summary>
         public bool Turn(double norm)
         {
-            if (!_owner.Mixer.IsCurrentProject(_project) || _identity != _owner.Identity(_device.Address)
+            if (!_owner.Mixer.IsCurrentProject(_project) || _identity != Identity()
                 || _owner.Tracks.FindById(_param.TrackId) is not { } track) return false;
             ControlParams.Set(_owner.Automation, track, _param, norm);
             _owner.Display.Turned(_device, _page, _knob);
@@ -140,6 +161,7 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
 
         public void End()
         {
+            _owner.Display.Pads.Release(this);
             if (_owner.Mixer.IsCurrentProject(_project)) _owner.Mixer.EndMixGesture(_undo);
         }
     }

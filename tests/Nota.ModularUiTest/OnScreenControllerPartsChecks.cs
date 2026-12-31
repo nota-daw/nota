@@ -143,8 +143,9 @@ internal sealed class OnScreenControllerPartsChecks(Action<bool, string> check, 
 
         Timeline.SelectTrackFromOutside(audio.Id);
         Tick();
-        check(Session.Device is null && !View.Knobs.Knob(0).Dial.IsEffectivelyVisible && View.Knobs.Knob(0).NameText == "Empty" && View.Led.Frame.Dots.Any(d => d > 0),
-            "P5 A track without devices says so and has eight knobs that do not turn");
+        // specs/163: the track itself comes before its devices, so there is always something to turn.
+        check(Session.Device?.Address.Section == FocusSection.Track && View.Knobs.Knob(0).Dial.IsEffectivelyVisible && View.Knobs.Knob(0).NameText == "Volume" && View.Led.Frame.Dots.Any(d => d > 0),
+            $"P5 A track without devices shows itself, with its volume on the first knob ({View.Knobs.Knob(0).NameText})");
         Shot("panel-no-devices");
         Timeline.SelectTrackFromOutside(lead.Id);
         Tick();

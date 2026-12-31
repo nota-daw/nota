@@ -16,22 +16,98 @@ namespace Nota.Application.Controllers;
 public sealed record WalkedPage(string Name, IReadOnlyList<ControlParam?> Knobs);
 
 /// <summary>One device of the track's chain with its controller pages.</summary>
-public sealed record WalkedDevice(string Name, DeviceAddress Address, string TypeKey, IReadOnlyList<WalkedPage> Pages);
+public sealed record WalkedDevice(string Name, DeviceAddress Address, string TypeKey, IReadOnlyList<WalkedPage> Pages)
+{
+    /// <summary>How many of the first pages only the surfaces have (a Drum Rack's Pad page, specs/163).
+    /// A page number shared with a hardware controller starts after them.</summary>
+    public int ExtraPages { get; init; }
+}
+
+/// <summary>What a surface walks beyond the devices themselves (specs/163): the track with its sends,
+/// and the Drum Rack pad that <paramref name="Pads"/> shows.</summary>
+public sealed record WalkSurface(int Returns, PadFocus Pads);
 
 public static class DeviceWalk
 {
-    /// <summary>List the track's devices in chain order with their controller pages.</summary>
-    public static List<WalkedDevice> For(Track track, Func<DeviceAddress, FocusedDevice?> resolve)
+    public const string TrackKeyPrefix = "track:";
+    public const string AudioTrack = "track:audio", GroupTrack = "track:group", InstrumentTrack = "track:inst";
+    /// <summary>The name of a Drum Rack's extra page.</summary>
+    public const string PadPage = "Pad";
+    public const int DrumRackKind = 4;
+
+    /// <summary>List the track's devices in chain order with their controller pages. For a
+    /// <paramref name="surface"/> the track itself comes first, and a Drum Rack opens on its Pad page.</summary>
+    public static List<WalkedDevice> For(Track track, Func<DeviceAddress, FocusedDevice?> resolve, WalkSurface? surface = null)
     {
         var list = new List<WalkedDevice>();
         int trackId = track.Id;
         var devices = track.Devices;
+        if (surface is not null && TrackEntry(track, surface.Returns) is { } entry) list.Add(entry);
         for (int m = 0, count = devices.MidiEffectCount; m < count; m++)
             Add(list, track, new DeviceAddress(trackId, FocusSection.Midi, m), resolve);
         if (devices.InstrumentKind != -2) Add(list, track, DeviceAddress.Instrument(trackId), resolve);
+        if (surface is not null && devices.InstrumentKind == DrumRackKind && list.Count > 0 && list[^1] is { Address.Section: FocusSection.Instrument } rack)
+            list[^1] = rack with { Pages = [PadKnobs(track, surface.Pads.Shown(track)), .. rack.Pages], ExtraPages = 1 };
         for (int d = 0, count = devices.AudioEffectCount; d < count; d++)
             Add(list, track, new DeviceAddress(trackId, FocusSection.Audio, d), resolve);
         return list;
+    }
+
+    /// <summary>The device a track opens on: its instrument, else the track itself, else the first one; −1 when there is none.</summary>
+    public static int Landing(IReadOnlyList<DeviceAddress> devices)
+    {
+        for (int i = 0; i < devices.Count; i++) if (devices[i].Section == FocusSection.Instrument) return i;
+        return devices.Count > 0 ? 0 : -1;   // the track is always first
+    }
+
+    // The track as a device: volume and pan, then its sends, eight knobs to a page.
+    private static WalkedDevice? TrackEntry(Track track, int returns)
+    {
+        if (!track.TryGetSnapshot(out var info) || info.Kind == TrackKind.Return) return null;
+        const string device = "Track";
+        int id = track.Id;
+        var knobs = new List<ControlParam?>
+        {
+            new(ControlParamKind.TrackVolume, id, -1, 0, "Volume", device),
+            new(ControlParamKind.TrackPan, id, -1, 0, "Pan", device),
+        };
+        for (int bus = 0; bus < returns; bus++)
+            knobs.Add(new(ControlParamKind.TrackSend, id, -1, bus, "Send " + SendLetter(bus), device));
+        var pages = new List<WalkedPage>();
+        for (int at = 0; at < knobs.Count; at += DevicePage.Knobs)
+        {
+            var page = new ControlParam?[DevicePage.Knobs];
+            for (int k = 0; k < DevicePage.Knobs && at + k < knobs.Count; k++) page[k] = knobs[at + k];
+            pages.Add(new WalkedPage(at == 0 ? "Mix" : "Sends " + (at / DevicePage.Knobs + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), page));
+        }
+        string key = info.Kind switch { TrackKind.Group => GroupTrack, TrackKind.Audio => AudioTrack, _ => InstrumentTrack };
+        return new WalkedDevice(device, DeviceAddress.OfTrack(id), key, pages);
+    }
+
+    private static string SendLetter(int bus) => bus < 26 ? ((char)('A' + bus)).ToString() : (bus + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    // The knobs of one pad; what its instrument does not have stays empty.
+    private static WalkedPage PadKnobs(Track track, int chain)
+    {
+        var knobs = new ControlParam?[DevicePage.Knobs];
+        if (chain >= 0)
+        {
+            string pad = track.Rack.GetChainName(chain);
+            ControlParam P(ControlParamKind kind, string name, int param = 0) => new(kind, track.Id, chain, param, name, pad);
+            knobs[0] = P(ControlParamKind.PadVolume, "Volume");
+            knobs[1] = P(ControlParamKind.PadPan, "Pan");
+            knobs[2] = P(ControlParamKind.PadTune, "Tune");
+            knobs[3] = P(ControlParamKind.PadDecay, "Decay");
+            (string Id, string Name)[] own = [("start", "Start"), ("end", "End"), ("cutoff", "Cutoff"), ("resonance", "Resonance")];
+            bool sampler = track.Rack.GetChainInstrumentKind(chain) == SamplerModel.Kind;
+            for (int i = 0, n = track.Rack.GetChainInstrumentParameterCount(chain); i < n; i++)
+            {
+                string id = track.Rack.GetChainInstrumentParameterId(chain, i);
+                int k = Array.FindIndex(own, o => o.Id == id);
+                if (k >= 0 && (k >= 2 || sampler)) knobs[4 + k] ??= P(ControlParamKind.PadInstrument, own[k].Name, i);
+            }
+        }
+        return new WalkedPage(PadPage, knobs);
     }
 
     private static void Add(List<WalkedDevice> list, Track track, DeviceAddress a, Func<DeviceAddress, FocusedDevice?> resolve)

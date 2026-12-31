@@ -845,8 +845,12 @@ own window — see
   the knobs a 128 × 48 dot-matrix display shows a picture of the page — filter curves over the
   live spectrum, envelopes, oscillators, LFOs, EQ and dynamics curves, Reverb's tail with your
   audio's measured tail, delay taps, modulation sweeps, notes for MIDI effects — for every
-  built-in device (plug-ins and racks show their knobs as bars); turning a knob puts its name
-  and value on the top row. Nota renders the dots and sends them, so every client shows the
+  built-in device (plug-ins and racks show their knobs as bars), with all eight knobs on a line under
+  it; turning a knob puts its name and value, in the units of the device's card, on the top row.
+  A Drum Rack's **Pad** page shows the wave of the pad played last with its playhead, and its eight
+  knobs turn that pad. Each track has an entry before its devices, with volume, pan and sends: an audio
+  track shows the wave of the clip that plays, a group the sound of its tracks. Groups are in the
+  track list. Nota renders the dots and sends them, so every client shows the
   same picture. **Follow** (per phone) makes Macros go wherever the controller goes; on its side
   the phone lines the knobs up in one row under a larger display, and the display opens full
   screen.

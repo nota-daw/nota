@@ -2,6 +2,7 @@
 <!-- Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms. -->
 <script lang="ts">
   import { app, store } from '../lib/app.svelte';
+  import { silent } from '../lib/tracks';
   import { controllers, restoreSliders, type Slider } from '../lib/cc';
 
   import Articulations from './Articulations.svelte';
@@ -67,7 +68,7 @@
   </nav>
   {#if showMaps}
     <Articulations />
-  {:else if app.track?.kind === 'audio'}
+  {:else if silent(app.track)}
     <p>Select an instrument track to send MIDI CC.</p>
   {:else}
   <div class="bank">

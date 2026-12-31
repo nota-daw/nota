@@ -33,43 +33,22 @@ public static partial class DeviceDisplays
     public static IReadOnlyList<PageDisplay> PagesOf(string typeKey)
         => _all.Value.TryGetValue(typeKey, out var p) ? p : Array.Empty<PageDisplay>();
 
+    /// <summary>What a Drum Rack's Pad page shows, also before it has a pad.</summary>
+    internal static PageDisplay PadPicture => Pad;
+
     /// <summary>The picture for page <paramref name="page"/> named <paramref name="pageName"/>, or null (bars).</summary>
-    public static PageDisplay? Find(string typeKey, int page, string pageName)
+    public static PageDisplay? Find(string typeKey, int page, string pageName, int pad = -1)
     {
+        if (OfTrack(typeKey, pageName, pad) is { } own) return own;
         if (!_all.Value.TryGetValue(typeKey, out var pages)) return null;
         foreach (var p in pages)
             if (string.Equals(p.Page, pageName, StringComparison.OrdinalIgnoreCase)) return p;
         return page >= 0 && page < pages.Length ? pages[page] : null;
     }
 
-    /// <summary>The fallback: the page's eight knob values as bars.</summary>
-    public static void Bars(DisplayContext c, LedFrame f)
-    {
-        var values = new double?[8];
-        for (int k = 0; k < 8; k++)
-            values[k] = k < c.Knobs.Count && c.Knobs[k] is { Length: > 0 } n ? c.P.N(n) : null;
-        Widgets.Bars(f, values, c.Turning);
-    }
-
     // ---- helpers the pictures share ------------------------------------------------------------
 
     private static PageDisplay Page(string name, PageDraw draw, Func<DisplayContext, string>? readout = null) => new(name, draw, readout);
-
-    /// <summary>The knob values of the page as bars (for pages whose controls are a set of levels).</summary>
-    private static readonly PageDraw KnobBars = Bars;
-
-    /// <summary>Bars of the named parameters, labelled.</summary>
-    private static void NamedBars(DisplayContext c, LedFrame f, string[] names, string[] labels, bool bipolar = false)
-    {
-        var values = new double?[names.Length];
-        int hi = -1;
-        for (int i = 0; i < names.Length; i++)
-        {
-            values[i] = c.P.Has(names[i]) ? c.P.N(names[i]) : null;
-            if (c.IsTurning(names[i])) hi = i;
-        }
-        Widgets.Bars(f, values, hi, labels, bipolar);
-    }
 
     /// <summary>Hz as the header prints it: "890HZ", "1.2K".</summary>
     internal static string HzShort(double hz) => hz >= 1000

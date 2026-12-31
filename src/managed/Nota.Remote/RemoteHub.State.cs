@@ -311,11 +311,12 @@ public sealed partial class RemoteHub
     private void ResolveTrack(IRemoteHost host, RemoteClient c)
     {
         if (_tracks.Count == 0) { c.TrackId = 0; return; }
-        bool Playable(TrackRow r) => r.Kind is "drum" or "inst" or "audio";
+        bool Playable(TrackRow r) => r.Kind is "drum" or "inst" or "audio" or "group";
         if (c.Follow && host.SelectedTrackId > 0 && host.SelectedTrackId != c.TrackId
             && _tracks.FirstOrDefault(r => r.Id == host.SelectedTrackId) is { } sel && Playable(sel))
         {
             c.TrackId = sel.Id;
+            LandOnTrack(c);
             _devicesDirty = true;
             return;
         }
@@ -332,6 +333,7 @@ public sealed partial class RemoteHub
                 ?? _tracks.FirstOrDefault(r => r.Kind is "drum" or "inst")
                 ?? _tracks.FirstOrDefault(Playable);
         c.TrackId = pick?.Id ?? 0;
+        LandOnTrack(c);
         _devicesDirty = true;
         if (wasDeleted && pick is not null) Toast(c, $"That track was deleted in Nota. Now playing {pick.Name}.");
     }
@@ -499,11 +501,29 @@ public sealed partial class RemoteHub
         if (_macroCacheTick != _tick) { _macroCache.Clear(); _macroCacheTick = _tick; }
         if (_macroCache.TryGetValue(trackId, out var cached)) return cached;
         var row = _tracks.FirstOrDefault(r => r.Id == trackId);
-        var list = row is { Kind: not "group" } && FindTrack(trackId) is { } track
-            ? DeviceWalk.For(track, address => Nota.Application.Controllers.FocusedDevice.Build(_engine.Tracks, address, host.DevicePages))
+        var list = row is not null && FindTrack(trackId) is { } track
+            ? DeviceWalk.For(track, address => Nota.Application.Controllers.FocusedDevice.Build(_engine.Tracks, address, host.DevicePages),
+                new WalkSurface(_engine.Tracks.ReturnCount, _displays.Pads))
             : [];
         _macroCache[trackId] = list;
         return list;
+    }
+
+    // The phone's track changed: open it on its instrument, or on the track itself (specs/163).
+    private static void LandOnTrack(RemoteClient c) { c.MacroDevice = -1; c.MacroPage = 0; }
+
+    /// <summary>The devices of the phone's track, with its device and page put on real ones: a new
+    /// track, or a device that went, opens on <see cref="DeviceWalk.Landing"/> (−1 only when there are none).</summary>
+    private List<WalkedDevice> ShownDevices(IRemoteHost host, RemoteClient c)
+    {
+        var devs = MacroDevicesFor(host, c.TrackId);
+        if (c.MacroDevice < 0 || c.MacroDevice >= devs.Count)
+        {
+            c.MacroDevice = DeviceWalk.Landing(devs.ConvertAll(d => d.Address));
+            c.MacroPage = 0;
+        }
+        else if (c.MacroPage < 0 || c.MacroPage >= devs[c.MacroDevice].Pages.Count) c.MacroPage = 0;
+        return devs;
     }
 
     // The device index as the older `md` field numbers it: −1 the instrument, ≥ 0 an audio effect.
@@ -514,12 +534,14 @@ public sealed partial class RemoteHub
         _ => null,
     };
 
-    /// <summary>Every page of every device as one list, as phones before specs/114 pick them.</summary>
+    /// <summary>Every page of every device as one list, as phones before specs/114 pick them. They
+    /// open the first entry, so the track itself is not among them (specs/163).</summary>
     internal static List<(string Name, int Device, int Page)> FlatMacros(IReadOnlyList<WalkedDevice> devs)
     {
         var list = new List<(string, int, int)>();
         for (int d = 0; d < devs.Count; d++)
         {
+            if (devs[d].Address.Section == Nota.Application.Controllers.FocusSection.Track) continue;
             int n = devs[d].Pages.Count;
             for (int p = 0; p < n; p++) list.Add((n > 1 ? $"{devs[d].Name} · {p + 1}/{n}" : devs[d].Name, d, p));
         }
@@ -528,17 +550,15 @@ public sealed partial class RemoteHub
 
     private string BuildMacros(IRemoteHost host, RemoteClient c)
     {
-        var devs = MacroDevicesFor(host, c.TrackId);
-        if (c.MacroDevice >= devs.Count || c.MacroDevice < 0) { c.MacroDevice = 0; c.MacroPage = 0; }
-        var dev = devs.Count > 0 ? devs[c.MacroDevice] : null;
-        if (dev is not null && (c.MacroPage >= dev.Pages.Count || c.MacroPage < 0)) c.MacroPage = 0;
+        var devs = ShownDevices(host, c);
+        var dev = c.MacroDevice >= 0 ? devs[c.MacroDevice] : null;
         return Json(w =>
         {
             w.WriteString("t", "mac");
             w.WriteNumber("id", c.TrackId);
             if (c.PagedMacros)
             {
-                w.WriteNumber("di", c.MacroDevice);
+                w.WriteNumber("di", Math.Max(0, c.MacroDevice));
                 w.WriteStartArray("devs");
                 foreach (var d in devs) w.WriteStringValue(d.Name);
                 w.WriteEndArray();
@@ -632,7 +652,7 @@ public sealed partial class RemoteHub
                : f.MacroIndex is { } md ? devs.FindIndex(d => LegacyIndex(d.Address) == md)
                : -1;
         if (at < 0) return;
-        int page = Math.Clamp(f.Page, 0, Math.Max(0, devs[at].Pages.Count - 1));
+        int page = Math.Clamp(f.Page + devs[at].ExtraPages, 0, Math.Max(0, devs[at].Pages.Count - 1));
         if (at == c.MacroDevice && page == c.MacroPage) return;
         c.MacroDevice = at;
         c.MacroPage = page;

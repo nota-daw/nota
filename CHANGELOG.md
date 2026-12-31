@@ -22,6 +22,26 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+
+- **A pad's wave on the LED display** (#1597). A Drum Rack opens on a **Pad** page in Nota Remote's Macros and on the
+  on-screen controller: the pad you hit last, its wave with the playhead, and eight knobs for that pad. A pad you are
+  turning stays for two seconds after you let go. A pad with a synth or an effect chain shows its sound as it plays.
+- **Tracks and groups on the LED display** (#1597). Every track has an entry of its own before its devices, with volume, pan and
+  sends on the knobs. An audio track shows the wave of the clip that plays, a group the sound of its tracks.
+
+### Changed
+
+- **LED screens redrawn for every built-in device** (#1597). Nearly every knob now changes the picture above it, the values read
+  as on the device's card, and names no longer overlap or repeat. A line under the picture shows all eight knobs.
+  - Nota Twin has eight new pages, and Delay's are split into Main, Time and More.
+  - While a device follows the tempo, its Rate and Time knobs turn the note values that are in use.
+  - Pages you edited yourself stay as they are.
+
+### Fixed
+
+- Nota Remote lists groups when you choose a track (#1597).
+
 ## [0.65.1] — 2026-12-31
 
 ### Added

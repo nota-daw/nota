@@ -26,17 +26,44 @@ public sealed class FocusedDevice
     public required string DeviceName { get; init; }
     // Per page: the knobs' targets and parameter names (null = empty knob).
     private readonly List<(ControllerTarget? Target, string Name)[]> _knobs = new();
+    // Knobs whose parameter gives way to another while a setting is on (specs/163 FR-026).
+    private readonly Dictionary<(int Page, int Knob), (Func<bool> When, ControllerTarget Target, string Name)> _instead = new();
 
     public int PageCount => Pages.Count;
 
     /// <summary>Knob <paramref name="knob"/> (0..7) on <paramref name="page"/>: its target, or null.</summary>
     public ControllerTarget? Target(int page, int knob)
-        => page >= 0 && page < _knobs.Count && knob >= 0 && knob < DevicePage.Knobs ? _knobs[page][knob].Target : null;
+        => page >= 0 && page < _knobs.Count && knob >= 0 && knob < DevicePage.Knobs ? InEffect(page, knob).Target : null;
 
     public (ControllerTarget? Target, string Name)[] Knobs(int page)
-        => page >= 0 && page < _knobs.Count ? _knobs[page] : new (ControllerTarget?, string)[DevicePage.Knobs];
+    {
+        var knobs = new (ControllerTarget? Target, string Name)[DevicePage.Knobs];
+        if (page >= 0 && page < _knobs.Count)
+            for (int k = 0; k < knobs.Length; k++) knobs[k] = InEffect(page, k);
+        return knobs;
+    }
+
+    private (ControllerTarget? Target, string Name) InEffect(int page, int knob)
+        => _instead.TryGetValue((page, knob), out var other) && other.When() ? (other.Target, other.Name) : _knobs[page][knob];
 
     public string PageName(int page) => page >= 0 && page < Pages.Count ? Pages[page].Name ?? "" : "";
+
+    // ---- a rate in Hz or in note values ---------------------------------------------------------
+
+    /// <summary>The parameter that counts in place of <paramref name="name"/> while <c>Sync</c> is on: a free
+    /// time or rate does nothing then. Null when the device has no such pair.</summary>
+    internal static (string Sync, string Instead)? WhenSynced(string typeKey, string name) => (typeKey, name) switch
+    {
+        ("builtin:fx:delay", "Time L") => ("Sync", "Div L"),
+        ("builtin:fx:delay", "Time R") => ("Sync", "Div R"),
+        ("builtin:fx:orbit" or "builtin:fx:flanger" or "builtin:fx:phaser" or "builtin:fx:chorus", "Rate") => ("Sync", "Division"),
+        // Their LFO Sync is the note value itself, with "free" first.
+        ("builtin:inst:volt" or "builtin:inst:aurora", "LFO1 Rate") => ("LFO1 Sync", "LFO1 Sync"),
+        ("builtin:inst:volt" or "builtin:inst:aurora", "LFO2 Rate") => ("LFO2 Sync", "LFO2 Sync"),
+        ("builtin:inst:twin", "Lower A · LFO1 Rate" or "Lower A · LFO2 Rate" or "Lower A · LFO3 Rate" or "Lower A · Delay Time")
+            => (name[..name.LastIndexOf(' ')] + " Sync", name[..name.LastIndexOf(' ')] + " Division"),
+        _ => null,
+    };
 
     // ---- the focus rule ------------------------------------------------------------------------
 
@@ -54,7 +81,11 @@ public sealed class FocusedDevice
     // ---- resolving --------------------------------------------------------------------------
 
     // How to read one device's parameters: count, name, stable id (plug-ins), target.
-    private sealed record Access(int Count, Func<int, string> Name, Func<int, string> Id, Func<int, ControllerTarget> Target, Func<int, ControllerTarget>? Macro = null);
+    private sealed record Access(int Count, Func<int, string> Name, Func<int, string> Id, Func<int, ControllerTarget> Target, Func<int, ControllerTarget>? Macro = null)
+    {
+        /// <summary>The value as the device holds it: 0 and "off" are the same in every one asked for.</summary>
+        public Func<int, float>? Value { get; init; }
+    }
 
     /// <summary>Resolve <paramref name="a"/>; null when it no longer exists.</summary>
     public static FocusedDevice? Build(TrackCollection tracks, DeviceAddress a, IDevicePageSource? edited)
@@ -83,6 +114,7 @@ public sealed class FocusedDevice
 
         var f = new FocusedDevice { Address = a, TypeKey = key, Pages = pages, DeviceName = name };
         Dictionary<string, int>? byName = null, byId = null;
+        bool shipped = edited?.PagesFor(key) is not { Count: > 0 };   // an edited page is kept as it is (FR-027)
         foreach (var page in pages)
         {
             var knobs = new (ControllerTarget?, string)[DevicePage.Knobs];
@@ -107,6 +139,12 @@ public sealed class FocusedDevice
                     if (!byName.TryGetValue(r, out idx)) continue;
                 }
                 knobs[k] = (acc.Target(idx), acc.Name(idx));
+                if (shipped && acc.Value is { } value && WhenSynced(key, r) is { } pair
+                    && (byName ??= Index(acc.Count, acc.Name)) is var all && all.TryGetValue(pair.Sync, out int sync) && all.TryGetValue(pair.Instead, out int other))
+                {
+                    double on = pair.Sync == pair.Instead ? 1.0 / 14 : 0.5;   // the first of eight choices is "free"
+                    f._instead[(f._knobs.Count, k)] = (() => value(sync) >= on, acc.Target(other), acc.Name(other));
+                }
             }
             f._knobs.Add(knobs);
         }
@@ -238,13 +276,14 @@ public sealed class FocusedDevice
         var devices = track.Devices;
         switch (a.Section)
         {
+            case FocusSection.Track: return null;   // the surfaces' own entry (specs/163), no device
             case FocusSection.Instrument:
             {
                 int kind = devices.InstrumentKind;
                 if (kind == -2) return null;
                 string pid = devices.InstrumentPluginId;
                 var acc = new Access(devices.GetPluginParameterCount(-1), i => devices.GetPluginParameterName(-1, i), i => devices.GetPluginParameterId(-1, i),
-                    i => ControllerTarget.PluginParam(t, -1, i), i => ControllerTarget.PluginParam(t, -1, i));
+                    i => ControllerTarget.PluginParam(t, -1, i), i => ControllerTarget.PluginParam(t, -1, i)) { Value = i => devices.GetPluginParameter(-1, i) };
                 return (pid.Length > 0 ? DeviceTypeKey.Plugin(pid) : DeviceTypeKey.Builtin(FocusSection.Instrument, kind),
                     BuiltinName(FocusSection.Instrument, kind), acc);
             }
@@ -262,7 +301,7 @@ public sealed class FocusedDevice
                     return (pid.Length > 0 ? DeviceTypeKey.Plugin(pid) : DeviceTypeKey.RackAudio, devices.GetAudioEffectName(di), acc);
                 }
                 var bacc = new Access(devices.GetAudioEffectParameterCount(di), i => devices.GetAudioEffectParameterName(di, i), i => devices.GetAudioEffectParameterName(di, i),
-                    i => ControllerTarget.DeviceParam(t, di, i));
+                    i => ControllerTarget.DeviceParam(t, di, i)) { Value = i => devices.GetAudioEffectParameter(di, i) };
                 return (DeviceTypeKey.Builtin(FocusSection.Audio, kind), devices.GetAudioEffectName(di), bacc);
             }
             default:
@@ -305,14 +344,15 @@ public sealed class FocusedDevice
                     int kind = rack.GetChainInstrumentKind(c);
                     string pid = rack.GetChainInstrumentPluginId(c);
                     var acc = new Access(rack.GetChainInstrumentParameterCount(c), i => rack.GetChainInstrumentParameterName(c, i),
-                        i => rack.GetChainInstrumentParameterId(c, i), i => ControllerTarget.RackChainInstrumentParam(t, -1, c, i));
+                        i => rack.GetChainInstrumentParameterId(c, i), i => ControllerTarget.RackChainInstrumentParam(t, -1, c, i))
+                        { Value = i => rack.GetChainInstrumentParameter(c, i) };
                     return (pid.Length > 0 ? DeviceTypeKey.Plugin(pid) : DeviceTypeKey.Builtin(FocusSection.Instrument, kind),
                         rack.GetChainInstrumentName(c), acc);
                 }
                 if (s >= rack.GetChainDeviceCount(c)) return null;
                 string Name(int i) => rack.GetChainDeviceParameterName(c, s, i);
                 var dacc = new Access(rack.GetChainDeviceParameterCount(c, s), Name, Name,
-                    i => ControllerTarget.RackChainDeviceParam(t, -1, c, s, i));
+                    i => ControllerTarget.RackChainDeviceParam(t, -1, c, s, i)) { Value = i => rack.GetChainDeviceParameter(c, s, i) };
                 return (DeviceTypeKey.Builtin(FocusSection.Audio, rack.GetChainDeviceBuiltinKind(c, s)), rack.GetChainDeviceName(c, s), dacc);
             }
             case FocusSection.Audio when !rp.Midi:
@@ -322,7 +362,7 @@ public sealed class FocusedDevice
                 if (s < 0 || s >= rack.GetChainDeviceCount(c)) return null;
                 string Name(int i) => rack.GetChainDeviceParameterName(c, s, i);
                 var acc = new Access(rack.GetChainDeviceParameterCount(c, s), Name, Name,
-                    i => ControllerTarget.RackChainDeviceParam(t, di, c, s, i));
+                    i => ControllerTarget.RackChainDeviceParam(t, di, c, s, i)) { Value = i => rack.GetChainDeviceParameter(c, s, i) };
                 return (DeviceTypeKey.Builtin(FocusSection.Audio, rack.GetChainDeviceBuiltinKind(c, s)), rack.GetChainDeviceName(c, s), acc);
             }
         }

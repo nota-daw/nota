@@ -81,9 +81,14 @@
       {"name": "External", "params": [null, null, null, null, null, null, null, null]}
     ],
     "builtin:inst:twin": [
-      {"name": "Main", "params": ["Lower · Morph", "Pad X", "Pad Y", "Pad Z", "Lower · Macros Macro1", "Lower · Macros Macro2", "Lower · Macros Macro3", "Lower · Macros Macro4"]},
-      {"name": "Macros", "params": ["Lower · Macros Macro5", "Lower · Macros Macro6", "Lower · Macros Macro7", "Lower · Macros Macro8", "Lower · Out Volume", "Lower · Voice Glide", "Arp Gate", "Sequencer Rate"]},
-      {"name": "Lower A", "params": ["Lower A · Multimode Cutoff", "Lower A · Multimode Resonance", "Lower A · Ladder Cutoff", "Lower A · Ladder Resonance", "Lower A · AmpEnv Attack", "Lower A · AmpEnv Decay", "Lower A · AmpEnv Sustain", "Lower A · AmpEnv Release"]}
+      {"name": "Play", "params": ["Lower · Morph", "Pad X", "Pad Y", "Pad Z", "Lower · Macros Macro1", "Lower · Macros Macro2", "Lower · Macros Macro3", "Lower · Macros Macro4"]},
+      {"name": "Macros", "params": ["Lower · Macros Macro1", "Lower · Macros Macro2", "Lower · Macros Macro3", "Lower · Macros Macro4", "Lower · Macros Macro5", "Lower · Macros Macro6", "Lower · Macros Macro7", "Lower · Macros Macro8"]},
+      {"name": "Osc", "params": ["Lower A · Osc1 Wave", "Lower A · Osc2 Wave", "Lower A · Osc2 Coarse", "Lower A · Osc2 Fine", "Lower A · Osc1 Level", "Lower A · Osc2 Level", "Lower A · Noise Level", "Lower · Voice Glide"]},
+      {"name": "Filter", "params": ["Lower A · Multimode Cutoff", "Lower A · Multimode Resonance", "Lower A · Ladder Cutoff", "Lower A · Ladder Resonance", "Lower A · Multimode Env", "Lower A · Ladder Env", "Lower A · Filters Brute", "Lower A · Filters Drive"]},
+      {"name": "Env", "params": ["Lower A · AmpEnv Attack", "Lower A · AmpEnv Decay", "Lower A · AmpEnv Sustain", "Lower A · AmpEnv Release", "Lower A · FilterEnv Attack", "Lower A · FilterEnv Decay", "Lower A · FilterEnv Sustain", "Lower A · FilterEnv Release"]},
+      {"name": "LFO", "params": ["Lower A · LFO1 Rate", "Lower A · LFO1 Amount", "Lower A · LFO2 Rate", "Lower A · LFO2 Amount", "Lower A · LFO3 Rate", "Lower A · LFO3 Amount", "Lower A · LFO1 Shape", "Lower A · Perform Vibrato"]},
+      {"name": "FX", "params": ["Lower A · ModFX Rate", "Lower A · ModFX Depth", "Lower A · ModFX Mix", "Lower A · Delay Time", "Lower A · Delay Feedback", "Lower A · Delay Mix", "Lower A · Reverb Size", "Lower A · Reverb Mix"]},
+      {"name": "Seq", "params": ["Sequencer Pattern", "Sequencer Rate", "Sequencer Swing", "Arp Mode", "Arp Octaves", "Arp Gate", "Lower · Voice Octave", "Lower · Out Volume"]}
     ],
     "builtin:fx:eq-8": [
       {"name": "Bands 1–4", "params": ["1 Freq", "1 Gain", "2 Freq", "2 Gain", "3 Freq", "3 Gain", "4 Freq", "4 Gain"]},
@@ -100,7 +105,8 @@
     ],
     "builtin:fx:delay": [
       {"name": "Main", "params": ["Time L", "Time R", "Feedback", "Dry/Wet", "Low Cut", "High Cut", "Wow Depth", "Width"]},
-      {"name": "More", "params": ["Div L", "Div R", "Spread", "Wow Rate", "Diffuse", "Dry Level", "Output"]}
+      {"name": "Time", "params": ["Sync", "Link L/R", "Div L", "Div R", "Spread", "Ping-Pong", "Freeze", "Tape Mode"]},
+      {"name": "More", "params": ["Wow Rate", "Wow Depth", "Diffuse", "Dry Level", "Output"]}
     ],
     "builtin:fx:utility": [
       {"name": "Main", "params": ["Gain", "Balance", "Width", "Mono Freq", "Mono Slope", "TP Ceiling"]}

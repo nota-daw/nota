@@ -89,7 +89,7 @@ public sealed partial class DeviceChainView
     /// False when the panel shows another track or the device isn't there.</summary>
     public bool SelectAddress(DeviceAddress a)
     {
-        if (a.TrackId != _trackId || _trackId <= 0) return false;
+        if (a.TrackId != _trackId || _trackId <= 0 || a.Section == FocusSection.Track) return false;
         var kind = a.Section switch { FocusSection.Midi => ChainKind.Midi, FocusSection.Instrument => ChainKind.Instrument, _ => ChainKind.Effect };
         int count = kind switch { ChainKind.Midi => MidiCount, ChainKind.Effect => FxCount, _ => 1 };
         if (kind != ChainKind.Instrument && (a.Index < 0 || a.Index >= count)) return false;

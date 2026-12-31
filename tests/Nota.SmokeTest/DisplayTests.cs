@@ -20,6 +20,96 @@ internal static class DisplayTests
     {
         foreach (var r in Frame()) yield return r;
         foreach (var r in EveryDevice()) yield return r;
+        foreach (var r in TracksAndPads()) yield return r;
+        foreach (var r in SyncedKnobs()) yield return r;
+    }
+
+    // specs/163: the track itself, a Drum Rack's pad and a group, as the surfaces walk them.
+    private static IEnumerable<(bool, string)> TracksAndPads()
+    {
+        using var engine = new Nota.Engine.Engine();
+        long now = 0;
+        var session = new DisplaySession(engine, () => now);
+        List<WalkedDevice> Walk(Nota.Engine.Track t)
+            => DeviceWalk.For(t, a => FocusedDevice.Build(engine.Tracks, a, null), new WalkSurface(engine.Tracks.ReturnCount, session.Pads));
+        LedFrame Draw(WalkedDevice d, int page) { session.NextTick(); return LedFrame.FromRle4(session.Render(d, page).Bytes!)!; }
+
+        string wav = Path.Combine(Path.GetTempPath(), $"nota-display-{Guid.NewGuid():N}.wav");
+        WriteBurst(wav);
+        try
+        {
+            var audio = engine.Tracks.AddAudio();
+            audio.Name = "Break";
+            audio.Clips.AddAudio(wav, 0);
+            var rack = engine.Tracks.AddInstrument();
+            rack.Devices.TrySetBuiltinInstrument(DeviceWalk.DrumRackKind);
+            var group = engine.Tracks.AddGroup()!;
+            engine.Tracks.SetGroup(audio, group);
+
+            var a = Walk(audio);
+            yield return (a.Count == 1 && a[0].TypeKey == DeviceWalk.AudioTrack && a[0].Pages[0].Knobs[0] is { Name: "Volume" } && a[0].Pages[0].Knobs[1] is { Name: "Pan" },
+                "track screens: an audio track without devices still has its own entry with Volume and Pan");
+            var wave = Draw(a[0], 0);
+            int lit = Lit(wave);
+            audio.Clips.Remove(0);
+            now += 5000;
+            int empty = Lit(Draw(a[0], 0));
+            yield return (lit > empty + 200, $"track screens: an audio track draws its clip's wave ({lit} dots, {empty} without the clip)");
+
+            var g = Walk(group);
+            yield return (g[0].TypeKey == DeviceWalk.GroupTrack && Lit(Draw(g[0], 0)) > 20, "track screens: a group has its own entry and picture");
+
+            var bare = Walk(rack);
+            yield return (bare[1].Pages[0] is { Name: DeviceWalk.PadPage } page && page.Knobs.All(k => k is null) && Lit(Draw(bare[1], 0)) > 100,
+                "pad screen: a Drum Rack without pads keeps the page, with a hint and no knobs");
+            foreach (int note in new[] { 36, 38 }) rack.Rack.SetChainTriggerNote(rack.Rack.AddSamplerChain(wav, 60, false), note);
+            var pads = Walk(rack);
+            var idle = Draw(pads[1], 0);
+            yield return (pads[1].ExtraPages == 1 && pads[1].Pages[0].Knobs.Count(k => k is not null) == 8 && Lit(idle) > 300,
+                $"pad screen: a sampled pad shows its wave and eight knobs ({Lit(idle)} dots)");
+            int seq = session.Render(pads[1], 0).Seq;
+            now += 700;
+            Draw(pads[1], 0);
+            yield return (session.Render(pads[1], 0).Seq == seq, "pad screen: at rest no new picture is made");
+
+            var knob = pads[1].Pages[0].Knobs[0]!;
+            double was = ControlParams.Get(rack, knob);
+            ControlParams.Set(engine.Automation, rack, knob, 0.3);
+            yield return (Math.Abs(ControlParams.Get(rack, knob) - 0.3) < 0.02 && Math.Abs(was - 0.3) > 0.1 && Differs(idle, Draw(pads[1], 0)),
+                "pad screen: turning the pad's Volume changes it and its wave");
+        }
+        finally { File.Delete(wav); }
+    }
+
+    // FR-026: while a delay follows the tempo, the Time knobs turn the note values.
+    private static IEnumerable<(bool, string)> SyncedKnobs()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var track = engine.Tracks.AddAudio();
+        int at = track.Devices.AddAudioEffectIndex(DevicePageCatalog.Known.First(k => k.TypeKey == "builtin:fx:delay").Kind);
+        var device = FocusedDevice.Build(engine.Tracks, new DeviceAddress(track.Id, FocusSection.Audio, at), null)!;
+        int sync = Enumerable.Range(0, track.Devices.GetAudioEffectParameterCount(at)).First(i => track.Devices.GetAudioEffectParameterName(at, i) == "Sync");
+        track.Devices.SetAudioEffectParameter(at, sync, 1);
+        string synced = device.Knobs(0)[0].Name;
+        track.Devices.SetAudioEffectParameter(at, sync, 0);
+        yield return (synced == "Div L" && device.Knobs(0)[0].Name == "Time L", "device pages: the Delay's first knob is the note value while Sync is on, the time while it is off");
+    }
+
+    private static int Lit(LedFrame f)
+    {
+        int n = 0;
+        for (int y = LedFrame.Top; y <= LedFrame.Bottom; y++) for (int x = 0; x < LedFrame.W; x++) if (f[x, y] > 0) n++;
+        return n;
+    }
+
+    // Half a second of a decaying tone, 48 kHz 16-bit mono.
+    private static void WriteBurst(string path)
+    {
+        const int rate = 48000, n = rate / 2;
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write("RIFF"u8); w.Write(36 + n * 2); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+        w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(n * 2);
+        for (int i = 0; i < n; i++) w.Write((short)(Math.Sin(i * 0.06) * Math.Exp(-i / 6000.0) * 30000));
     }
 
     private static IEnumerable<(bool, string)> Frame()
@@ -55,7 +145,7 @@ internal static class DisplayTests
         var threw = new List<string>();
         var dark = new List<string>();
         var still = new List<string>();
-        int pagesDrawn = 0;
+        int pagesDrawn = 0, used = 0, shows = 0;
         foreach (var (section, kind, key) in known)
         {
             var track = engine.Tracks.AddInstrument();
@@ -93,22 +183,22 @@ internal static class DisplayTests
                 catch (Exception ex) { threw.Add($"{key}/{pageName}: {ex.GetType().Name} {ex.Message}"); continue; }
                 pagesDrawn++;
                 int lit = 0;
-                for (int y = LedFrame.Top; y < LedFrame.H; y++)
+                for (int y = LedFrame.Top; y <= LedFrame.Bottom; y++)
                     for (int x = 0; x < LedFrame.W; x++) if (first[x, y] > 0) lit++;
                 if (lit < 40) dark.Add($"{key}/{pageName} ({lit})");
 
-                // Turn each knob of the page in turn: the picture or its readout must move for at least one.
+                // Turn each knob of the page in turn: the picture must move for nearly every one (specs/163, SC-001).
                 bool moved = false;
-                var before = first.Rle4();
-                for (int k = 0; k < knobs.Length && !moved; k++)
+                for (int k = 0; k < knobs.Length; k++)
                 {
                     if (fd.Target(p, k) is not { } tg) continue;
                     var old = Read(track.Devices, tg);
-                    Write(track.Devices, tg, old < 0.5 ? 0.95 : 0.05);
+                    used++;
                     try
                     {
-                        var after = Draw(1.0, -1).Rle4();   // the same Turning both times: a highlight alone must not pass
-                        moved = !after.AsSpan().SequenceEqual(before);
+                        // The same Turning every time: a highlight alone must not pass.
+                        var at = new[] { 0.02, 0.5, 0.98 }.Select(v => { Write(track.Devices, tg, v); return Draw(1.0, -1); }).ToArray();
+                        if (Differs(at[0], at[1]) || Differs(at[0], at[2])) { moved = true; shows++; }
                     }
                     catch (Exception ex) { threw.Add($"{key}/{pageName} knob {k + 1}: {ex.GetType().Name} {ex.Message}"); }
                     Write(track.Devices, tg, old);
@@ -128,7 +218,15 @@ internal static class DisplayTests
         yield return (misnamed.Count == 0, $"displays: their pages match the controller's pages by name{(misnamed.Count > 0 ? " — " + string.Join("; ", misnamed.Take(10)) : "")}");
         yield return (threw.Count == 0, $"displays: every page draws on a fresh device ({pagesDrawn} pages){(threw.Count > 0 ? " — " + string.Join("; ", threw.Take(8)) : "")}");
         yield return (dark.Count == 0, $"displays: every page lights its graph area{(dark.Count > 0 ? " — dark: " + string.Join(", ", dark.Take(10)) : "")}");
+        yield return (used > 700 && shows >= 0.9 * used, $"displays: at least nine knobs in ten move their picture ({shows} of {used})");
         yield return (still.Count == 0, $"displays: turning a page's knobs changes its picture{(still.Count > 0 ? " — still: " + string.Join(", ", still.Take(12)) : "")}");
+    }
+
+    // The graph area alone: the header names the knob anyway, and the strip shows every one.
+    private static bool Differs(LedFrame a, LedFrame b)
+    {
+        int from = LedFrame.Top * LedFrame.W, to = (LedFrame.Bottom + 1) * LedFrame.W;
+        return !a.Dots.AsSpan(from, to - from).SequenceEqual(b.Dots.AsSpan(from, to - from));
     }
 
     private static string Safe(string s) => new(s.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());

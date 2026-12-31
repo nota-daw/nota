@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Nota.App.Input;
 using Nota.App.OnScreenController;
+using Nota.Application.Controllers;
 using Nota.Application.Displays;
 using Nota.Presentation.OnScreenController;
 using Nota.Presentation.Shell;
@@ -95,13 +96,15 @@ public partial class MainWindow
         {
             var controllers = _window._controllers;
             if (_window.Timeline.SelectedTrackId != focus.TrackId) controllers?.SelectTrackFromRemote(focus.TrackId);
-            if (focus.Device is not { } device || _window._deviceChain is not { } chain) return;
+            // The track itself has no card to select (specs/163): Nota keeps its device.
+            if (focus.Device is not { Section: not FocusSection.Track } device || _window._deviceChain is not { } chain) return;
             if (controllers?.Focused?.Address != device)
             {
                 if (chain.TrackId != device.TrackId) _window.ShowDevices(device.TrackId, takeOverPanel: false);
                 chain.SelectAddress(device);
             }
-            controllers?.SetPage(focus.Page);
+            int page = focus.Page - (_dock?.View.Session.Device?.ExtraPages ?? 0);
+            if (page >= 0) controllers?.SetPage(page);
         }
 
         // The track may have been deleted a moment ago.

@@ -52,13 +52,71 @@ public sealed class DisplayContext
     public IReadOnlyList<string?> Knobs { get; }
     /// <summary>The knob being turned (0..7), −1 for none.</summary>
     public int Turning { get; }
+    /// <summary>The page's knob positions, 0..1 (null = an empty knob).</summary>
+    public IReadOnlyList<double?> Values { get => _values ??= KnobValues(); init => _values = value; }
+    private IReadOnlyList<double?>? _values;
+    /// <summary>The Drum Rack chain a Pad page shows, −1 for none, and its level since it was last struck (specs/163).</summary>
+    public int Pad { get; init; } = -1;
+    public IReadOnlyList<(long Ms, float Level)> PadHit { get; init; } = [];
+    public Transport Transport => _engine.Transport;
+    public TrackCollection Tracks => _engine.Tracks;
+    public Mixer Mixer => _engine.Mixer;
+    public Session Session => _engine.Session;
+    public Recorder Recorder => _engine.Recorder;
+    public AudioIo Audio => _engine.Audio;
+    public DisplayState State => _state;
     public bool Playing => _engine.Transport.IsPlaying;
+    /// <summary>What the header names in place of the device and page (a pad, a clip), set while the picture is drawn.</summary>
+    public string? Title { get; set; }
+
+    /// <summary>Seconds since the track's newest note began and since the last one ended; −1 when none is
+    /// held, or none was heard yet.</summary>
+    public (double On, double Off) Note()
+    {
+        _notes ??= _state.Notes.Update(Track, Time);
+        return _notes.Value;
+    }
+    private (double, double)? _notes;
+
+    /// <summary>The bar and beat a song position falls in, both counted from 1.</summary>
+    public (int Bar, int Beat) BarOf(double beats)
+    {
+        _meter ??= _engine.Transport.GetMeterMarkers();
+        beats = Math.Max(0, beats);
+        double at = 0;
+        for (int i = 0; ; i++)
+        {
+            var m = i < _meter.Length ? _meter[i] : new MeterMarker(0, 4, 4);
+            double unit = 4.0 / Math.Max(1, m.Denominator), bar = Math.Max(1, m.Numerator) * unit;
+            double next = i + 1 < _meter.Length ? at + (_meter[i + 1].Bar - m.Bar) * bar : double.PositiveInfinity;
+            if (beats >= next) { at = next; continue; }
+            double into = beats - at + 1e-9;
+            int bars = (int)(into / bar);
+            return (m.Bar + bars + 1, (int)((into - bars * bar) / unit) + 1);
+        }
+    }
+    private MeterMarker[]? _meter;
+
+    /// <summary>What <paramref name="key"/> holds, made anew by <paramref name="read"/> at most once per
+    /// <paramref name="seconds"/> or when the key changes.</summary>
+    public float[]? Kept(string key, double seconds, Func<float[]?> read) => _state.Kept(key, Time, seconds, read);
+
+    /// <summary>A sample as min/max pairs, read once while its page is watched; null when it is gone.</summary>
+    public float[]? Wave(long sampleId) => _state.Wave(_engine.Audio, sampleId);
 
     /// <summary>The name of the knob being turned, or null.</summary>
     public string? TurningName => Turning >= 0 && Turning < Knobs.Count ? Knobs[Turning] : null;
 
     /// <summary>Whether <paramref name="name"/> is the parameter being turned.</summary>
     public bool IsTurning(string name) => TurningName is { } n && string.Equals(n, name, StringComparison.OrdinalIgnoreCase);
+
+    private double?[] KnobValues()
+    {
+        var values = new double?[DevicePage.Knobs];
+        for (int k = 0; k < values.Length; k++)
+            values[k] = k < Knobs.Count && Knobs[k] is { Length: > 0 } n && P.Has(n) ? P.N(n) : null;
+        return values;
+    }
 
     // ---- live taps ----------------------------------------------------------------------------
 
@@ -121,11 +179,56 @@ public sealed class DisplayContext
 public sealed class DisplayState
 {
     internal readonly DisplaySpectrum Spectrum = new();
+    internal readonly NoteClock Notes = new();
     internal readonly double[] Silent = Enumerable.Repeat(-120.0, DisplaySpectrum.BandCount).ToArray();
     private float[] _scope = Array.Empty<float>();
     private double _level;
     private readonly List<double> _history = new();
     private bool _pushed;
+
+    /// <summary>Pairs in <see cref="Wave"/>.</summary>
+    public const int WavePoints = 1024;
+    private long _waveId;
+    private float[]? _wave;
+
+    internal float[]? Wave(AudioIo audio, long sampleId)
+    {
+        if (sampleId == 0) return null;
+        if (_waveId == sampleId) return _wave;
+        _waveId = sampleId;
+        var samples = audio.TryGetSampleInfo(sampleId, out var info) ? audio.ReadSample(sampleId) : [];
+        return _wave = samples.Length > 0 ? SamplerModel.Peaks(samples, info.Channels, WavePoints) : null;
+    }
+
+    internal PendulumModel.Snapshot? Pendulum;
+
+    private string _keptKey = "";
+    private double _keptAt;
+    private float[]? _kept;
+
+    internal float[]? Kept(string key, double now, double seconds, Func<float[]?> read)
+    {
+        if (key == _keptKey && now - _keptAt < seconds && now >= _keptAt) return _kept;
+        (_keptKey, _keptAt) = (key, now);
+        return _kept = read();
+    }
+
+    // The waves of an audio track's clips near the playhead. A stretched clip's wave follows its markers,
+    // which nothing here can see, so each is read again after a while.
+    private readonly Dictionary<int, (object Key, double At, float[]? Wave)> _clips = new();
+
+    internal float[]? Clip(int index, object key, double now, Func<float[]?> read)
+    {
+        const double fresh = 2;
+        if (_clips.TryGetValue(index, out var kept) && kept.Key.Equals(key) && now - kept.At < fresh && now >= kept.At) return kept.Wave;
+        if (_clips.Count > 16) _clips.Clear();
+        var wave = read();
+        _clips[index] = (key, now, wave);
+        return wave;
+    }
+
+    /// <summary>The output of the track, left and right, one entry per frame, oldest first.</summary>
+    internal readonly List<(float L, float R)> Output = new();
 
     /// <summary>Called once per rendered frame.</summary>
     public void NextFrame() => _pushed = false;
@@ -142,5 +245,29 @@ public sealed class DisplayState
     {
         _level = v > _level ? v : _level * 0.85 + v * 0.15;
         return _level;
+    }
+}
+
+/// <summary>When the notes of a track began and ended, from which of them sound now: what an envelope's
+/// playhead follows (specs/163 FR-002).</summary>
+public sealed class NoteClock
+{
+    private ulong _low, _high;
+    private double _on = double.NaN, _off = double.NaN;
+
+    internal (double On, double Off) Update(Track track, double now)
+    {
+        track.ReadSoundingNotes(out ulong low, out ulong high);
+        return Update(low, high, now);
+    }
+
+    /// <summary>Take the notes sounding at <paramref name="now"/>, as a 128-bit set.</summary>
+    public (double On, double Off) Update(ulong low, ulong high, double now)
+    {
+        bool before = (_low | _high) != 0, held = (low | high) != 0;
+        if (((low & ~_low) | (high & ~_high)) != 0) { _on = now; _off = double.NaN; }
+        else if (before && !held) _off = now;
+        (_low, _high) = (low, high);
+        return (held && !double.IsNaN(_on) ? now - _on : -1, !held && !double.IsNaN(_off) ? now - _off : -1);
     }
 }
