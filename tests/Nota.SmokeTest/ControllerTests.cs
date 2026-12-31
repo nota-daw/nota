@@ -115,6 +115,19 @@ internal static class ControllerTests
                       && ControlClassifier.Classify(pair) == new ClassifiedControl(ControlMessage.Cc14, 1, 7, EncoderMode.Absolute)
                       && ControlClassifier.Classify(nrpn) == new ClassifiedControl(ControlMessage.Nrpn, 2, (1 << 7) | 5, EncoderMode.Absolute),
             "classify: a sweep is an absolute CC; n then n + 32 is 14-bit; 99/98 + 6/38 is NRPN");
+
+        var nrpnSwitch = new List<(int, int, int, int)>
+        {
+            (0xB0, 0, 99, 1), (0xB0, 0, 98, 5),   // selector pair for 133, no data
+            (0xB0, 0, 99, 2), (0xB0, 0, 98, 7),   // then the pair for 263
+            (0xB0, 0, 6, 64), (0xB0, 0, 38, 0),   // data for 263 only
+        };
+        yield return (ControlClassifier.Classify(nrpnSwitch) == new ClassifiedControl(ControlMessage.Nrpn, 0, (2 << 7) | 7, EncoderMode.Absolute)
+                      && ControlClassifier.Classify(nrpnSwitch.Skip(2).ToList()) == new ClassifiedControl(ControlMessage.Nrpn, 0, (2 << 7) | 7, EncoderMode.Absolute),
+            "classify: NRPN learns the number selected when its data arrives, not the first selector pair (#1017)");
+        var midMessage = new List<(int, int, int, int)> { (0xB0, 0, 6, 63), (0xB0, 0, 38, 0) }.Concat(nrpnSwitch.Skip(2)).ToList();
+        yield return (ControlClassifier.Classify(midMessage) == new ClassifiedControl(ControlMessage.Nrpn, 0, (2 << 7) | 7, EncoderMode.Absolute),
+            "classify: a capture that starts with data still learns the NRPN from the first whole selector pair");
         yield return (ControlClassifier.Classify(Cc(0, 16, 1, 1, 0x7F, 0x7F))?.Encoder == EncoderMode.RelativeTwos
                       && ControlClassifier.Classify(Cc(0, 16, 1, 1, 0x41, 0x41))?.Encoder == EncoderMode.RelativeSignBit
                       && ControlClassifier.Classify(Cc(0, 16, 0x41, 0x41, 0x3F, 0x3F))?.Encoder == EncoderMode.RelativeOffset,
@@ -451,6 +464,40 @@ internal static class ControllerTests
         yield return (ns == 1 && nl == 1 && learn[0] == 0 && learn[2] == 20,
             "while MIDI Learn listens a claimed CC reaches both queues");
 
+        // #1018 through the claims and the queue: a profile that doesn't take the whole port still
+        // gets the RPN selectors of its NRPN's channel, and only of that channel.
+        var nrpnKnob = new ControlDecl(new ControlRole(ControlRoleKind.Knob, 0), ControlMessage.Nrpn, 0, 133, EncoderMode.Absolute, false, null);
+        var nrpnProfile = new ControllerProfile("t", "T", ControllerProtocol.Generic, null, Array.Empty<System.Text.RegularExpressions.Regex>(), null,
+            Array.Empty<byte[]>(), Array.Empty<byte[]>(), false, false, new[] { nrpnKnob }, ProfileOrigin.User, "t.json");
+        bool nrpnClaimed = e.Midi.TrySetClaims(RoleRouter.BuildClaims(nrpnProfile, src, new HashSet<(bool, int, int)>()).ToArray());
+        var rpnDecoder = new ControlDecoder();
+        List<double> Moves(params byte[] bytes)
+        {
+            e.Midi.TryInjectTestMessage(src, bytes);
+            int count = e.Midi.ReadSurfaceEvents(surface);
+            var moves = new List<double>();
+            for (int i = 0; i < count; i++)
+            {
+                int s = surface[i * 5], status = surface[i * 5 + 1], ch = surface[i * 5 + 2], d1 = surface[i * 5 + 3], d2 = surface[i * 5 + 4];
+                rpnDecoder.Observe(s, status, ch, d1, d2);
+                if (RoleRouter.Find(nrpnProfile, status, ch, d1, rpnDecoder.NrpnParam(s, ch)) is { } decl
+                    && rpnDecoder.Decode(decl, s, status, ch, d1, d2) is { } moved) moves.Add(moved.Position);
+            }
+            return moves;
+        }
+        var selected = Moves(0xB0, 99, 1, 0xB0, 98, 5, 0xB0, 6, 64);
+        var afterRpn = Moves(0xB0, 101, 0, 0xB0, 100, 0, 0xB0, 6, 2, 0xB0, 38, 0);
+        var reselected = Moves(0xB0, 99, 1, 0xB0, 98, 5, 0xB0, 6, 32);
+        yield return (nrpnClaimed && selected.Count == 1 && afterRpn.Count == 0 && reselected.Count == 1,
+            $"an RPN reaches a profile's NRPN control through its claims and stops it until it is selected again (#1018; {selected.Count}, {afterRpn.Count}, {reselected.Count} moves)");
+        e.Midi.ReadControlEvents(learn);
+        e.Midi.TryInjectTestMessage(src, new byte[] { 0xB1, 101, 0, 0xB1, 100, 0 });
+        yield return (e.Midi.ReadSurfaceEvents(surface) == 0 && e.Midi.ReadControlEvents(learn) == 2,
+            "an RPN on another channel stays with the instruments and MIDI Learn");
+        var cc101 = new ControlDecl(new ControlRole(ControlRoleKind.Knob, 1), ControlMessage.Cc, 0, 101, EncoderMode.Absolute, false, null);
+        yield return (ReferenceEquals(RoleRouter.Find(nrpnProfile with { Controls = new[] { nrpnKnob, cc101 } }, 0xB0, 0, 101), cc101),
+            "a control declared on CC 101 still answers when an NRPN is listed before it");
+
         yield return (!e.Midi.TrySetClaims([new(src, false, 0xC0, 0, 0)]),
             "a program-change claim is refused");
 
@@ -620,6 +667,31 @@ internal static class ControllerTests
         yield return (d.Decode(note, 0, 0x90, 0, 94, 127) is { Position: 1.0 } && d.Decode(note, 0, 0x90, 0, 94, 0) is { Position: 0.0 }
                       && d.Decode(note, 0, 0x80, 0, 94, 64) is { Position: 0.0 },
             "decode: a note button reads 1 on press, 0 on release (note-off or velocity 0)");
+
+        // #1018: 6 / 38 are shared by both families — an RPN selected after an NRPN takes the Data
+        // Entry with it, and the NRPN mapping resumes only when its selector pair is sent again.
+        var rpnSwitch = new ControlDecoder();
+        var nrpn133 = Decl(ControlRoleKind.Knob, ControlMessage.Nrpn, 133);
+        foreach (var (d1, d2) in new[] { (99, 1), (98, 5) }) rpnSwitch.Observe(0, 0xB0, 0, d1, d2);
+        bool firstRouted = rpnSwitch.NrpnParam(0, 0) == 133 && rpnSwitch.Decode(nrpn133, 0, 0xB0, 0, 6, 64) is { Position: var fp };
+        foreach (var (d1, d2) in new[] { (101, 0), (100, 0) }) rpnSwitch.Observe(0, 0xB0, 0, d1, d2);
+        var rpnData = rpnSwitch.Decode(nrpn133, 0, 0xB0, 0, 6, 2);
+        bool holds = rpnSwitch.NrpnParam(0, 0) is null;
+        foreach (var (d1, d2) in new[] { (99, 1), (98, 5) }) rpnSwitch.Observe(0, 0xB0, 0, d1, d2);
+        var resumed = rpnSwitch.Decode(nrpn133, 0, 0xB0, 0, 6, 2);
+        yield return (firstRouted && rpnData is null && holds && resumed is { Position: var rpv } && Math.Abs(rpv - (2 << 7) / 16383.0) < 1e-9,
+            "decode: an RPN selector (101 / 100) takes the shared Data Entry off the NRPN until its 99 / 98 pair is sent again (#1018)");
+
+        foreach (var (d1, d2) in new[] { (101, 0), (100, 0), (98, 5) }) rpnSwitch.Observe(0, 0xB0, 0, d1, d2);
+        yield return (rpnSwitch.NrpnParam(0, 0) == 133,
+            "decode: an RPN leaves the NRPN's number alone, so a controller that resends only its 98 returns to it (#1018)");
+
+        var otherChannel = new ControlDecoder();
+        foreach (var (d1, d2) in new[] { (99, 1), (98, 5) }) otherChannel.Observe(0, 0xB0, 0, d1, d2);
+        foreach (var (d1, d2) in new[] { (101, 0), (100, 0) }) otherChannel.Observe(0, 0xB0, 1, d1, d2);
+        var kept = otherChannel.Decode(nrpn133, 0, 0xB0, 0, 6, 64);
+        yield return (otherChannel.NrpnParam(0, 0) == 133 && kept is { Position: var kp } && Math.Abs(kp - (64 << 7) / 16383.0) < 1e-9,
+            "decode: an RPN on another channel leaves the NRPN selection alone (#1018)");
     }
 
     // Story 7 (T091 / T095): unbinds and pins, global vs project, track positions; page edits.

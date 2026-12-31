@@ -349,7 +349,12 @@ public sealed class SessionTools(TrackCollection tracks, Session session, Record
     [McpServerTool(Name = "record_session_slot"), ToolSafety(Safety.Change), Description(
         "Record a take into a session slot (MIDI: overdub, or a fresh take in an empty slot; audio: capture the track's input). "
         + "A fresh take runs until stop_session_record and is cut to whole bars, or to the fixed record length.")]
-    public Task RecordSessionSlot(int trackId, int scene) => Mutate(() => recorder.RecordSlot(RequireTrack(trackId), scene));
+    public Task RecordSessionSlot(int trackId, int scene) => Mutate(() =>
+    {
+        recorder.RecordSlot(RequireTrack(trackId), scene);
+        if (recorder.StartStatus == RecordingStartStatus.ArrangementTakeRunning)
+            throw new InvalidOperationException("An Arrangement audio take is recording — stop it before recording audio into a session slot.");
+    });
 
     [McpServerTool(Name = "record_session_scene"), ToolSafety(Safety.Change), Description(
         "Session Record: record into the first armed track that has an empty slot in this scene. Returns that track id, or 0 "

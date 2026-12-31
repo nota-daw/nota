@@ -13,7 +13,7 @@ namespace Nota.Infrastructure;
 public static class RegistryIndex
 {
     /// <summary>Highest index schema this build understands.</summary>
-    public const int SupportedSchema = 1;
+    public const int SupportedSchema = 2;
 
     /// <summary>Asset keys the running process can load, most specific first. A plugin must match
     /// the process architecture (an x64 Nota under Rosetta loads x64 plugins).</summary>
@@ -51,6 +51,12 @@ public static class RegistryIndex
 
     private static StorePlugin ParsePlugin(JsonElement p, IReadOnlyList<string> platformKeys)
     {
+        // One entry is one format; one this build doesn't know is skipped, like a malformed entry.
+        var provides = p.GetProperty("provides").EnumerateArray().ToList();
+        var format = provides.Select(x => Str(x, "format")).FirstOrDefault(f => f is not null && PluginStoreFormats.All.Contains(f))
+                     ?? throw new FormatException("plug-in format");
+        provides.RemoveAll(x => Str(x, "format") != format);
+
         var latest = p.GetProperty("versions")[0];
         StoreAsset? asset = null;
         var assets = latest.GetProperty("assets");
@@ -78,11 +84,12 @@ public static class RegistryIndex
             Repo: p.GetProperty("repo").GetString()!,
             Homepage: Str(p, "homepage"),
             Tags: p.TryGetProperty("tags", out var t) ? t.EnumerateArray().Select(x => x.GetString()!).ToList() : [],
-            Provides: p.GetProperty("provides").EnumerateArray()
-                .Where(x => Str(x, "format") == "VST3").Select(x => x.GetProperty("name").GetString()!).ToList(),
+            Provides: provides.Select(x => x.GetProperty("name").GetString()!).ToList(),
             Version: latest.GetProperty("version").GetString()!,
             Asset: asset)
         {
+            Format = format,
+            ProvidesIds = PluginStoreFormats.HasIds(format) ? provides.Select(x => Str(x, "id")).OfType<string>().ToList() : [],
             Notes = Str(p, "notes"),
             Platforms = assets.EnumerateObject().Select(a => a.Name).ToList(),
         };
@@ -92,9 +99,15 @@ public static class RegistryIndex
         => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     /// <summary>Splits a hosted-plugin catalog identifier ("VST3-Surge XT-1a2b3c-4d5e6f", i.e.
-    /// format-name-pathhash-uid) into its format and name; null if it isn't one.</summary>
-    public static (string Format, string Name)? ParseIdentifier(string identifier)
+    /// format-name-pathhash-uid) into its format and name, or one with an id of its own
+    /// ("CLAP:org.example.synth", "LV2:urn:example:synth") into its format and that id; null if
+    /// it is neither.</summary>
+    public static (string Format, string Key)? ParseIdentifier(string identifier)
     {
+        int colon = identifier.IndexOf(':');
+        if (colon > 0 && PluginStoreFormats.HasIds(identifier[..colon]))
+            return colon + 1 < identifier.Length ? (identifier[..colon], identifier[(colon + 1)..]) : null;
+
         int first = identifier.IndexOf('-');
         int uid = identifier.LastIndexOf('-');
         int hash = uid > 0 ? identifier.LastIndexOf('-', uid - 1) : -1;

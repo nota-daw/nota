@@ -186,14 +186,14 @@ void AutomationOps::applyAutomation(Graph* g, double beat, double beatEnd) {
     if (beatEnd < beat) beatEnd = beat;
     if (const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr) {
         for (const auto& cat : plan->automatedTracks())
-            if (cat.track)
+            if (cat.track && !cat.track->off)
                 applyCompiledTrackLanes(*cat.track, cat.laneTargets, cat.hasAnyPluginStepLane, beat, beatEnd);
         if (g->masterTrack && !g->masterTrack->automation.empty())
             applyCompiledTrackLanes(*g->masterTrack, plan->masterLaneTargets(), false, beat, beatEnd);
     } else {
         // Fallback when no routing plan is attached (e.g. unit self-tests).
         for (auto& tptr : g->tracks)
-            if (!tptr->automation.empty()) applyTrackLanes(*tptr, beat, beatEnd);
+            if (!tptr->automation.empty() && !tptr->off) applyTrackLanes(*tptr, beat, beatEnd);
         if (g->masterTrack && !g->masterTrack->automation.empty()) applyTrackLanes(*g->masterTrack, beat, beatEnd);
     }
     // Master-volume lane (graph-level, M9 follow-up): write the master gain atomic.
@@ -369,6 +369,7 @@ int32_t AutomationOps::addPluginAutomationLane(int32_t trackId, int32_t deviceIn
     }
     auto nt = rt_.cloneTrack(*old);
     TrackLane lane;
+    lane.id = rt_.nextLaneId_++;
     lane.target = AutomationTarget::PluginParam;
     lane.deviceIndex = deviceIndex;
     lane.paramId = id;
@@ -432,6 +433,7 @@ int32_t AutomationOps::addNestedAutomationLane(int32_t trackId, int32_t target, 
             (tgt == AutomationTarget::PluginParam ? l.paramId == lane.paramId : l.paramIndex == paramIndex))
             return static_cast<int32_t>(i);
     }
+    lane.id = rt_.nextLaneId_++;
     auto nt = rt_.cloneTrack(*old);
     nt->automation.write().push_back(std::move(lane));
     const int32_t index = static_cast<int32_t>(nt->automation.size()) - 1;

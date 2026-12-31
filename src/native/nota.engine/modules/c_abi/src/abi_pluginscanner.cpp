@@ -20,10 +20,16 @@ extern "C" NOTA_API int32_t nota_pluginhost_scan(const char* worker_path) {
 }
 
 extern "C" NOTA_API int32_t nota_pluginhost_scan_ex(const char* worker_path, const char* only_dir, int32_t flags) {
+    return nota_pluginhost_scan_format(worker_path, nullptr, only_dir, flags);
+}
+
+extern "C" NOTA_API int32_t nota_pluginhost_scan_format(
+    const char* worker_path, const char* format, const char* only_dir, int32_t flags) {
     if (worker_path == nullptr) return -1;
     try {
         nota::pluginhost::sharedPluginHost().setCatalog(nota::pluginscanner::sharedCatalogPtr());
-        return nota::pluginscanner::sharedScanner().scanEx(worker_path, only_dir, flags);
+        return nota::pluginscanner::sharedScanner().scanEx(
+            worker_path, only_dir, flags, format != nullptr ? format : "");
     } catch (...) {
         return -3; // AR-7: nothing unwinds across the C ABI
     }
@@ -75,6 +81,13 @@ extern "C" NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaP
             descriptor.category.c_str(), descriptor.isInstrument ? 1 : 0};
         return NOTA_OK;
     } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
+extern "C" NOTA_API int32_t nota_pluginhost_plugin_has_ara(int32_t index) {
+    auto& catalog = nota::pluginscanner::sharedCatalog();
+    catalog.loadOnce();
+    nota::dsp::PluginDescriptor descriptor;
+    return catalog.descriptorAt(index, descriptor) && descriptor.hasAra ? 1 : 0;
 }
 
 extern "C" NOTA_API const char* nota_pluginhost_plugin_id(int32_t index) {

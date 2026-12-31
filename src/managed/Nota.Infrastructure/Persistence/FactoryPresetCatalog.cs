@@ -15,7 +15,7 @@ using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
-public sealed class FactoryPresetCatalog : IFactoryPresets
+public sealed partial class FactoryPresetCatalog : IFactoryPresets
 {
     // Built-in instrument kinds: Synth 0, Physical 2, Aurora 5, Volt 6, Bass 7.
     // Built-in effect kinds: EQ 0, Compressor 1, Reverb 2, Delay 3, Utility 4.
@@ -717,7 +717,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
                                              ("dcoarse", 0.0667f), ("dlevel", 1f), ("datk", 0.14f), ("dsus", 0.85f), ("drel", 0.3f),
                                              ("veltofm", 0.85f), ("filfreq", 0.7f), ("volume", 0.8f));
 
-        // ---- Nota Grain (kind 10) — granular, 50 presets. Every preset outside Basics brings its
+        // ---- Nota Grain (kind 10) — granular. Every preset outside Basics brings its
         //      own source (GrainSources: rendered once, then loaded with the preset); Basics shape
         //      whatever sample is loaded. Scan Mode 0 Scan · .5 Freeze · 1 Key (C4 reads Position,
         //      an octave moves a third of the file, unpitched); Scan .5 = still (±4×, .625 = 1×);
@@ -788,7 +788,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Grain("Detuned Swarm", "strings",      ("scanmode", 0.5f), ("fine", 0.52f), ("pitchrand", 0.03f), ("grainsize", 0.55f), ("density", 1f), ("spread", 1f), ("panrand", 0.7f), ("attack", 0.6f), ("release", 0.7f), ("volume", 0.75f));
         Grain("Metal Rain",    "chimes",       ("scanmode", 0.5f), ("grainshape", 1f), ("grainsize", 0.1f), ("density", 0.6f), ("spray", 0.7f), ("posrand", 0.7f), ("pitchrand", 0.25f), ("panrand", 1f), ("spread", 1f), ("attack", 0.02f), ("release", 0.6f), ("volume", 1f));
 
-        // ---- Nota Flux (kind 11) — vector-morph synth, 25 presets. Vector (X,Y) blends the
+        // ---- Nota Flux (kind 11) — vector-morph synth. Vector (X,Y) blends the
         //      corners WARM (0,0) · GLASS (1,0) · MOOG (0,1) · GRAIN (1,1); target: 0 Filter,
         //      1/3 Pitch, 2/3 Space, 1 Vector; motrate 0 1/1 · .2 1/2 · .4 1/4 · .6 1/8 ·
         //      .8 1/8T · 1 1/16; env 0 pad → 1 pluck; tune 0.5 = 0 ct. React needs a source
@@ -1862,8 +1862,24 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         //      Crossover 20·1000^v Hz (180 Hz .318, 2.4 kHz .693); Above Thresh −60+60·v dB; Above Ratio
         //      = 1 − 1/ratio (.5 = 2:1, .75 = 4:1, 1 = ∞:1, 0 = off); Below Thresh −80+80·v dB; Below Ratio
         //      4^((v−.5)·2) (.5 = 1:1, .75 = 2:1 expansion, .25 = 2:1 upward); Attack 0.1·3000^v ms;
-        //      Release 5·600^v ms; Gain / Output (v−.5)·48 dB; Floor v·48 dB; Knee v·24 dB; Lookahead v·10 ms.
+        //      Release 5·600^v ms; Gain / Input / Output (v−.5)·48 dB; Floor v·48 dB; Knee v·24 dB; Lookahead v·10 ms.
         Section("Mix & Bus");
+        // OTT — stereo-power RMS multiband dynamics: 88.3 Hz / 2.5 kHz LR4,
+        // 10 ms stereo-power RMS, fast-rise / smooth-fall linear envelope (tA 7.17 / 3.36 / 2.025 ms,
+        // tR 70.5 / 70.5 / 33 ms), Depth-scaled pre/post band weights, 2-sample sync, uniform +36 dB lift.
+        Fx("prism", 21, "OTT",                ("Amount", 1f), ("Mix", 1f), ("Time", 0.5f), ("Input", 0.5f), ("Output", 0.5f),
+                                              ("Upward", 1f), ("Downward", 1f), ("Detect", 0.5f), ("Soft Clip", 1f),
+                                              ("Stereo Link", 1f), ("Depth Scale", 0f),
+                                              ("Crossover Low", 0.2149769f), ("Crossover High", 0.6989700f),
+                                              ("Low Above Thresh", 26.2f / 60), ("Low Above Ratio", 0.999f), ("Low Attack", 0.533637f), ("Low Release", 0.413663f),
+                                              ("Low Below On", 1f), ("Low Below Thresh", 39.2f / 80), ("Low Below Ratio", 0f), ("Low Below Attack", 0.533637f), ("Low Below Release", 0.413663f),
+                                              ("Low Gain", 0.5f), ("Low Floor", 36f / 48), ("Low Knee", 0f),
+                                              ("Mid Above Thresh", 29.8f / 60), ("Mid Above Ratio", 0.99f), ("Mid Attack", 0.438966f), ("Mid Release", 0.413663f),
+                                              ("Mid Below On", 1f), ("Mid Below Thresh", 38.2f / 80), ("Mid Below Ratio", 0f), ("Mid Below Attack", 0.438966f), ("Mid Below Release", 0.413663f),
+                                              ("Mid Gain", 0.5f), ("Mid Floor", 36f / 48), ("Mid Knee", 0f),
+                                              ("High Above Thresh", 24.5f / 60), ("High Above Ratio", 0.99f), ("High Attack", 0.375720f), ("High Release", 0.294996f),
+                                              ("High Below On", 1f), ("High Below Thresh", 39.2f / 80), ("High Below Ratio", 0f), ("High Below Attack", 0.375720f), ("High Below Release", 0.294996f),
+                                              ("High Gain", 0.5f), ("High Floor", 36f / 48), ("High Knee", 0f));
         Fx("prism", 21, "Bus Glue",           ("Amount", 0.74f), ("Output", 0.525f), ("Soft Clip", 1f),
                                               ("Low Above Thresh", 0.767f), ("Low Above Ratio", 0.667f), ("Low Gain", 0.529f),
                                               ("Mid Below On", 1f), ("Mid Below Thresh", 0.475f), ("Mid Below Ratio", 0.6214f),
@@ -1885,6 +1901,35 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
                                               ("Low Above Thresh", 0.5f), ("Low Above Ratio", 0.9f), ("Low Attack", 0.4248f), ("Low Release", 0.4334f), ("Low Gain", 0.625f),
                                               ("Mid Above Thresh", 0.5f), ("Mid Above Ratio", 0.9f), ("Mid Attack", 0.4248f), ("Mid Release", 0.4334f), ("Mid Gain", 0.625f),
                                               ("High Above Thresh", 0.5f), ("High Above Ratio", 0.9f), ("High Attack", 0.4248f), ("High Release", 0.4334f), ("High Gain", 0.625f));
+        Fx("prism", 21, "Gentle OTT",         ("Amount", 0.35f), ("Mix", 0.5f), ("Detect", 0.5f), ("Soft Clip", 1f), ("Stereo Link", 1f),
+                                              ("Crossover Low", 0.2149769f), ("Crossover High", 0.6989700f),
+                                              ("Low Above Thresh", 26.2f / 60), ("Low Above Ratio", 0.999f), ("Low Attack", 0.533637f), ("Low Release", 0.413663f),
+                                              ("Low Below On", 1f), ("Low Below Thresh", 39.2f / 80), ("Low Below Ratio", 0f), ("Low Below Attack", 0.533637f), ("Low Below Release", 0.413663f),
+                                              ("Low Floor", 36f / 48), ("Low Knee", 0f),
+                                              ("Mid Above Thresh", 29.8f / 60), ("Mid Above Ratio", 0.99f), ("Mid Attack", 0.438966f), ("Mid Release", 0.413663f),
+                                              ("Mid Below On", 1f), ("Mid Below Thresh", 38.2f / 80), ("Mid Below Ratio", 0f), ("Mid Below Attack", 0.438966f), ("Mid Below Release", 0.413663f),
+                                              ("Mid Floor", 36f / 48), ("Mid Knee", 0f),
+                                              ("High Above Thresh", 24.5f / 60), ("High Above Ratio", 0.99f), ("High Attack", 0.375720f), ("High Release", 0.294996f),
+                                              ("High Below On", 1f), ("High Below Thresh", 39.2f / 80), ("High Below Ratio", 0f), ("High Below Attack", 0.375720f), ("High Below Release", 0.294996f),
+                                              ("High Floor", 36f / 48), ("High Knee", 0f));
+        Fx("prism", 21, "Warm Feedback Glue", ("Detect", 1f), ("Feedback", 1f), ("Stereo Link", 0.7f), ("Auto Makeup", 1f), ("Soft Clip", 1f),
+                                              ("Crossover Low", 0.2917f), ("Crossover High", 0.7254f),
+                                              ("Low Above Thresh", 0.667f), ("Low Above Ratio", 0.5f), ("Low Attack", 0.6897f), ("Low Release", 0.5767f), ("Low Knee", 0.5f), ("Low Auto Release", 1f),
+                                              ("Mid Above Thresh", 0.667f), ("Mid Above Ratio", 0.5f), ("Mid Attack", 0.6258f), ("Mid Release", 0.5317f), ("Mid Knee", 0.5f), ("Mid Auto Release", 1f),
+                                              ("High Above Thresh", 0.633f), ("High Above Ratio", 0.6f), ("High Attack", 0.5473f), ("High Release", 0.4683f), ("High Knee", 0.5f), ("High Auto Release", 1f));
+        Fx("prism", 21, "Mud Cleaner",        ("Crossover Low", 0.2594f), ("Crossover High", 0.4337f), ("Detect", 1f), ("Lookahead", 0.1f),
+                                              ("Low On", 0f), ("High On", 0f),
+                                              ("Mid Above Thresh", 0.633f), ("Mid Above Ratio", 0.667f), ("Mid Attack", 0.5940f), ("Mid Release", 0.4683f), ("Mid Knee", 0.375f), ("Mid Auto Release", 1f));
+        Fx("prism", 21, "Harshness Tamer",    ("Crossover Low", 0.6667f), ("Crossover High", 0.8257f), ("Detect", 1f), ("Lookahead", 0.2f),
+                                              ("Low On", 0f), ("High On", 0f),
+                                              ("Mid Above Thresh", 0.6f), ("Mid Above Ratio", 0.714f), ("Mid Attack", 0.4248f), ("Mid Release", 0.3885f), ("Mid Knee", 0.25f));
+        Fx("prism", 21, "Mid-Side Width",     ("Mid/Side", 1f), ("Stereo Link", 0f), ("Low Side Suppress", 1f), ("Detect", 1f), ("Soft Clip", 1f),
+                                              ("Crossover Low", 0.2917f), ("Crossover High", 0.7254f),
+                                              ("Low Above Thresh", 0.667f), ("Low Above Ratio", 0.667f), ("Low Attack", 0.6618f), ("Low Release", 0.5317f), ("Low Knee", 0.25f),
+                                              ("Mid Above Thresh", 0.7f), ("Mid Above Ratio", 0.5f), ("Mid Attack", 0.5752f), ("Mid Release", 0.4968f),
+                                              ("Mid Below On", 1f), ("Mid Below Thresh", 0.5f), ("Mid Below Ratio", 0.3537f), ("Mid Floor", 0.125f),
+                                              ("High Above Thresh", 0.667f), ("High Above Ratio", 0.5f), ("High Attack", 0.4886f), ("High Release", 0.4334f), ("High Gain", 0.5208f),
+                                              ("High Below On", 1f), ("High Below Thresh", 0.475f), ("High Below Ratio", 0.3537f), ("High Floor", 0.125f));
         Section("Mastering");
         Fx("prism", 21, "Low-End Tamer",      ("Crossover Low", 0.2594f), ("Crossover High", 0.699f),
                                               ("Low Above Thresh", 0.6f), ("Low Above Ratio", 0.75f), ("Low Attack", 0.6618f), ("Low Release", 0.5317f),
@@ -1896,6 +1941,19 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("prism", 21, "Air Lift",           ("Crossover High", 0.8257f), ("Low Above Ratio", 0f), ("Mid Above Ratio", 0f),
                                               ("High Above Thresh", 0.6f), ("High Above Ratio", 0.5f), ("High Gain", 0.5417f),
                                               ("High Below On", 1f), ("High Below Thresh", 0.4375f), ("High Below Ratio", 0.25f), ("High Floor", 0.25f));
+        Fx("prism", 21, "Mid-Side Master",    ("Mid/Side", 1f), ("Stereo Link", 0.35f), ("Low Side Suppress", 1f), ("Detect", 1f), ("Lookahead", 0.3f), ("Soft Clip", 1f),
+                                              ("Crossover Low", 0.2594f), ("Crossover High", 0.7477f),
+                                              ("Low Above Thresh", 0.7f), ("Low Above Ratio", 0.333f), ("Low Attack", 0.7124f), ("Low Release", 0.6116f), ("Low Knee", 0.5f), ("Low Auto Release", 1f),
+                                              ("Mid Above Thresh", 0.7f), ("Mid Above Ratio", 0.333f), ("Mid Attack", 0.6618f), ("Mid Release", 0.5767f), ("Mid Knee", 0.5f), ("Mid Auto Release", 1f),
+                                              ("High Above Thresh", 0.667f), ("High Above Ratio", 0.5f), ("High Attack", 0.5752f), ("High Release", 0.4968f), ("High Knee", 0.5f), ("High Auto Release", 1f), ("High Gain", 0.5104f));
+        Fx("prism", 21, "Broadcast Loudness", ("Detect", 1f), ("Lookahead", 0.4f), ("Auto Makeup", 1f), ("Soft Clip", 1f),
+                                              ("Crossover Low", 0.2917f), ("Crossover High", 0.7254f),
+                                              ("Low Above Thresh", 0.633f), ("Low Above Ratio", 0.6f), ("Low Attack", 0.6618f), ("Low Release", 0.5767f), ("Low Knee", 0.375f), ("Low Auto Release", 1f),
+                                              ("Low Below On", 1f), ("Low Below Thresh", 0.55f), ("Low Below Ratio", 0.3537f), ("Low Floor", 0.125f),
+                                              ("Mid Above Thresh", 0.633f), ("Mid Above Ratio", 0.6f), ("Mid Attack", 0.6258f), ("Mid Release", 0.5317f), ("Mid Knee", 0.375f), ("Mid Auto Release", 1f),
+                                              ("Mid Below On", 1f), ("Mid Below Thresh", 0.55f), ("Mid Below Ratio", 0.3537f), ("Mid Floor", 0.125f),
+                                              ("High Above Thresh", 0.6f), ("High Above Ratio", 0.6f), ("High Attack", 0.5473f), ("High Release", 0.4683f), ("High Knee", 0.375f), ("High Auto Release", 1f),
+                                              ("High Below On", 1f), ("High Below Thresh", 0.5f), ("High Below Ratio", 0.3537f), ("High Floor", 0.125f));
         Section("Vocals");
         Fx("prism", 21, "Vocal Control",      ("Amount", 0.8f), ("Detect", 1f), ("Lookahead", 0.3f), ("Output", 0.55f), ("Auto Makeup", 1f),
                                               ("Crossover Low", 0.2917f), ("Crossover High", 0.7993f),
@@ -1905,6 +1963,19 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("prism", 21, "De-Esser",           ("Crossover Low", 0.534f), ("Crossover High", 0.8257f), ("Lookahead", 0.2f),
                                               ("Low Above Ratio", 0f), ("Mid Above Ratio", 0f),
                                               ("High Above Thresh", 0.5f), ("High Above Ratio", 0.833f), ("High Attack", 0.2876f), ("High Release", 0.36f), ("High Knee", 0.125f));
+        Fx("prism", 21, "Vocal Presence",     ("Detect", 1f), ("Lookahead", 0.2f), ("Auto Makeup", 1f), ("Soft Clip", 1f),
+                                              ("Crossover Low", 0.3181f), ("Crossover High", 0.7477f),
+                                              ("Low Above Thresh", 0.633f), ("Low Above Ratio", 0.667f), ("Low Attack", 0.6258f), ("Low Release", 0.5317f), ("Low Gain", 0.4792f),
+                                              ("Mid Above Thresh", 0.667f), ("Mid Above Ratio", 0.5f), ("Mid Attack", 0.5473f), ("Mid Release", 0.4968f), ("Mid Auto Release", 1f),
+                                              ("Mid Below On", 1f), ("Mid Below Thresh", 0.55f), ("Mid Below Ratio", 0.3537f), ("Mid Floor", 0.125f),
+                                              ("High Above Thresh", 0.6f), ("High Above Ratio", 0.75f), ("High Attack", 0.3742f), ("High Release", 0.3885f), ("High Gain", 0.5313f));
+        Fx("prism", 21, "Podcast & Dialogue", ("Detect", 1f), ("Lookahead", 0.3f), ("Auto Makeup", 1f), ("Soft Clip", 1f),
+                                              ("Crossover Low", 0.3333f), ("Crossover High", 0.7670f),
+                                              ("Low Above Thresh", 0.6f), ("Low Above Ratio", 0.75f), ("Low Attack", 0.5752f), ("Low Release", 0.4968f), ("Low Gain", 0.4792f),
+                                              ("Low Below On", 1f), ("Low Below Thresh", 0.4375f), ("Low Below Ratio", 0.75f), ("Low Floor", 0.25f),
+                                              ("Mid Above Thresh", 0.633f), ("Mid Above Ratio", 0.667f), ("Mid Attack", 0.5473f), ("Mid Release", 0.4968f), ("Mid Auto Release", 1f),
+                                              ("Mid Below On", 1f), ("Mid Below Thresh", 0.4f), ("Mid Below Ratio", 0.75f), ("Mid Floor", 0.25f),
+                                              ("High Above Thresh", 0.567f), ("High Above Ratio", 0.75f), ("High Attack", 0.3742f), ("High Release", 0.3885f));
         Section("Drums & Bass");
         Fx("prism", 21, "Drum Punch",         ("Crossover Low", 0.3333f), ("Crossover High", 0.7253f), ("Output", 0.52f),
                                               ("Low Above Thresh", 0.8f), ("Low Attack", 0.7124f), ("Low Release", 0.4683f), ("Low Gain", 0.5417f),
@@ -1913,9 +1984,40 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
                                               ("Mid Below On", 1f), ("Mid Below Thresh", 0.5625f), ("Mid Below Ratio", 0.75f), ("Mid Floor", 0.25f),
                                               ("High Above Thresh", 0.8f), ("High Attack", 0.5752f), ("High Release", 0.36f),
                                               ("High Below On", 1f), ("High Below Thresh", 0.5f), ("High Below Ratio", 0.75f), ("High Floor", 0.25f));
+        Fx("prism", 21, "Drum Bus Glue",      ("Feedback", 1f), ("Stereo Link", 0.85f), ("Soft Clip", 1f),
+                                              ("Crossover Low", 0.2917f), ("Crossover High", 0.7670f),
+                                              ("Low Above Thresh", 0.7f), ("Low Above Ratio", 0.667f), ("Low Attack", 0.7124f), ("Low Release", 0.4683f), ("Low Gain", 0.5208f), ("Low Knee", 0.25f),
+                                              ("Mid Above Thresh", 0.7f), ("Mid Above Ratio", 0.667f), ("Mid Attack", 0.6897f), ("Mid Release", 0.4683f), ("Mid Auto Release", 1f), ("Mid Knee", 0.25f),
+                                              ("High Above Thresh", 0.667f), ("High Above Ratio", 0.5f), ("High Attack", 0.5473f), ("High Release", 0.3885f), ("High Knee", 0.25f));
         Fx("prism", 21, "Two-Band Bass",      ("Bands", 0.5f), ("Crossover Low", 0.3333f), ("Detect", 1f),
                                               ("Low Above Thresh", 0.667f), ("Low Above Ratio", 0.75f), ("Low Attack", 0.6618f), ("Low Release", 0.5767f),
                                               ("Mid Above Thresh", 0.6f), ("Mid Attack", 0.4886f), ("Mid Release", 0.4683f));
+        Fx("prism", 21, "Tight Sub & Bass",   ("Detect", 1f), ("Lookahead", 0.2f), ("Crossover Low", 0.2594f), ("Crossover High", 0.6514f),
+                                              ("Low Above Thresh", 0.633f), ("Low Above Ratio", 0.8f), ("Low Attack", 0.6258f), ("Low Release", 0.5317f), ("Low Gain", 0.5208f),
+                                              ("Low Below On", 1f), ("Low Below Thresh", 0.525f), ("Low Below Ratio", 0.3537f), ("Low Floor", 0.125f),
+                                              ("Mid Above Thresh", 0.667f), ("Mid Above Ratio", 0.5f), ("Mid Attack", 0.5473f), ("Mid Release", 0.4683f),
+                                              ("High On", 0f));
+        Fx("prism", 21, "Cymbal & Overhead Tamer", ("Crossover Low", 0.4660f), ("Crossover High", 0.7670f), ("Lookahead", 0.2f), ("Stereo Link", 0.6f),
+                                              ("Low On", 0f), ("Mid On", 0f),
+                                              ("High Above Thresh", 0.633f), ("High Above Ratio", 0.75f), ("High Attack", 0.3742f), ("High Release", 0.4334f), ("High Knee", 0.25f));
+        Section("Instruments");
+        Fx("prism", 21, "Acoustic Guitar Polish", ("Lookahead", 0.2f), ("Crossover Low", 0.3333f), ("Crossover High", 0.7477f),
+                                              ("Low Above Thresh", 0.633f), ("Low Above Ratio", 0.714f), ("Low Attack", 0.6258f), ("Low Release", 0.5317f), ("Low Gain", 0.4792f),
+                                              ("Mid Above Thresh", 0.7f), ("Mid Above Ratio", 0.5f), ("Mid Attack", 0.6618f), ("Mid Release", 0.5317f), ("Mid Knee", 0.375f),
+                                              ("High Above Thresh", 0.633f), ("High Above Ratio", 0.667f), ("High Attack", 0.4248f), ("High Release", 0.4137f), ("High Gain", 0.5208f));
+        Fx("prism", 21, "Electric Guitar Chug", ("Crossover Low", 0.2594f), ("Crossover High", 0.4143f), ("Lookahead", 0.1f),
+                                              ("Low On", 0f), ("High On", 0f),
+                                              ("Mid Above Thresh", 0.667f), ("Mid Above Ratio", 0.75f), ("Mid Attack", 0.5752f), ("Mid Release", 0.4334f), ("Mid Knee", 0.25f));
+        Fx("prism", 21, "Synth & Pad Sculpt", ("Mid/Side", 1f), ("Stereo Link", 0.4f), ("Low Side Suppress", 1f), ("Detect", 1f),
+                                              ("Crossover Low", 0.3181f), ("Crossover High", 0.7254f),
+                                              ("Low Above Thresh", 0.633f), ("Low Above Ratio", 0.667f), ("Low Attack", 0.6618f), ("Low Release", 0.5767f),
+                                              ("Mid Above Thresh", 0.667f), ("Mid Above Ratio", 0.5f), ("Mid Attack", 0.6258f), ("Mid Release", 0.5317f), ("Mid Auto Release", 1f),
+                                              ("High Above Thresh", 0.667f), ("High Above Ratio", 0.5f), ("High Attack", 0.5473f), ("High Release", 0.4968f),
+                                              ("High Below On", 1f), ("High Below Thresh", 0.475f), ("High Below Ratio", 0.3537f), ("High Floor", 0.125f));
+        Fx("prism", 21, "Piano & Keys Balance", ("Detect", 1f), ("Stereo Link", 0.7f), ("Crossover Low", 0.3656f), ("Crossover High", 0.6990f),
+                                              ("Low Above Thresh", 0.667f), ("Low Above Ratio", 0.6f), ("Low Attack", 0.6897f), ("Low Release", 0.5767f), ("Low Knee", 0.5f), ("Low Auto Release", 1f),
+                                              ("Mid Above Thresh", 0.667f), ("Mid Above Ratio", 0.5f), ("Mid Attack", 0.6258f), ("Mid Release", 0.5317f), ("Mid Knee", 0.5f), ("Mid Auto Release", 1f),
+                                              ("High Above Thresh", 0.667f), ("High Above Ratio", 0.5f), ("High Attack", 0.5752f), ("High Release", 0.4968f), ("High Knee", 0.5f), ("High Auto Release", 1f));
 
         // ---- Nota Lens (kind 22) — analyzer, all params normalized 0..1 (unnamed params reset to
         //      their defaults: a 4096-point Hann spectrum, −6 dB top over 90 dB). Discrete choices:
@@ -1998,7 +2100,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("lens", 22, "Waterfall · Vocal Formants",("Graph", 1f), ("Waterfall Speed", 0.5f), ("Spectrum FFT", 0.667f), ("Waterfall Overlap", 0.667f),
                                                ("Waterfall Gain", 0.6667f), ("Waterfall Floor", 0.4f), ("Waterfall Contrast", 0.75f), ("Spectrum Smooth", 0.3f));
 
-        // ---- Compressor (kind 1) — 31 presets, raw units: Thresh −60..0 dB, Ratio 1..20, Attack .1..100 ms,
+        // ---- Compressor (kind 1) — raw units: Thresh −60..0 dB, Ratio 1..20, Attack .1..100 ms,
         //      Release 5..1000 ms, Makeup 0..24 dB, Knee 0..24 dB, Mix 0..100 %, Lookahead 0..10 ms,
         //      Range 0..48 dB (48 = off), SC HP 20..2000 Hz (20 = off), SC LP 200..20000 Hz (20000 = off),
         //      SC Gain ±24 dB, Hold 0..500 ms, SC Q .5..4. Character: Clean 0 / Glue 1 / Punch 2 / Opto 3 /
@@ -2041,9 +2143,9 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("comp", 1, "EDM Pump",          ("Character", 0f), ("Thresh", -30f), ("Ratio", 20f), ("Attack", 0.1f), ("Release", 180f), ("Knee", 0f),  ("SC LP", 200f), ("Hold", 30f));
         Fx("comp", 1, "Gentle Duck",       ("Character", 1f), ("Thresh", -24f), ("Ratio", 3f),  ("Attack", 10f),  ("Release", 250f), ("Knee", 8f),  ("SC LP", 400f), ("Hold", 10f));
         Fx("comp", 1, "Voice-over Duck",   ("Character", 3f), ("Thresh", -30f), ("Ratio", 4f),  ("Attack", 20f),  ("Release", 500f), ("Knee", 10f), ("Detection", 1f), ("Range", 10f), ("SC HP", 150f), ("SC LP", 5000f));
-        Fx("comp", 1, "Bass Under Kick",   ("Character", 2f), ("Thresh", -24f), ("Ratio", 4f),  ("Attack", 1f),   ("Release", 90f),  ("Knee", 3f),  ("SC LP", 150f), ("Hold", 20f), ("Range", 8f));
+        Fx("comp", 1, "Bass Under Kick",   ("Character", 2f), ("Thresh", -24f), ("Ratio", 4f),  ("Attack", 1f),   ("Release", 90f),  ("Knee", 3f),  ("SC LP", 200f), ("Hold", 20f), ("Range", 8f));
 
-        // ---- Reverb (kind 2) — 30 presets, all params normalized 0..1. Algorithm: Hall 0 / Room .333 /
+        // ---- Reverb (kind 2) — all params normalized 0..1. Algorithm: Hall 0 / Room .333 /
         //      Plate .667 / Chamber 1. Decay = ln(RT60 / 0.2) / ln(60) (1.9 s ≈ .55) · Pre-Delay = ms / 200 ·
         //      Low Cut = log(Hz / 20) / log(50) · High Cut = log(Hz / 1000) / log(20) (1 = 20 kHz) ·
         //      Mod Rate = log(Hz / .05) / log(100) · Bass Mono = log(Hz / 30) / log(16.7) (0 = off) ·
@@ -2087,7 +2189,7 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("reverb", 2, "Send · Plate",   ("Wet Only", 1f), ("Algorithm", 0.667f), ("Decay", 0.47f), ("HF Damp", 0.3f), ("Pre-Delay", 0.08f), ("Diffusion", 0.85f), ("Low Cut", 0.52f), ("Bass Mono", 0.57f), ("Early Refl", 0f), ("Dry/Wet", 1f));
         Fx("reverb", 2, "Send · Room",    ("Wet Only", 1f), ("Algorithm", 0.333f), ("Decay", 0.3f), ("HF Damp", 0.5f), ("Pre-Delay", 0.03f), ("Size", 0.45f), ("Low Cut", 0.46f), ("Bass Mono", 0.49f), ("Dry/Wet", 1f));
 
-        // ---- Delay (kind 3) — 29 presets, all params normalized 0..1. Div: 1/16 0 · 1/8T .143 ·
+        // ---- Delay (kind 3) — all params normalized 0..1. Div: 1/16 0 · 1/8T .143 ·
         //      1/8 .286 · 1/8. .429 · 1/4T .571 · 1/4 .714 · 1/4. .857 · 1/2 1. Time L/R = ms / 2000.
         //      Low Cut = log(Hz / 20) / log(100) · High Cut = log(Hz / 200) / log(100) (1 = off) ·
         //      Bass Mono = log(Hz / 30) / log(16.7) (0 = off) · Wow Rate = log(Hz / .05) / log(160) ·
@@ -2496,6 +2598,26 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Fx("shifter", 30, "Envelope bells", ("Mode", 1f), ("Frequency", .58f), ("Envelope", 1f), ("Env Hz", .59f));
         Fx("shifter", 30, "Stepped metal", ("Mode", 1f), ("Frequency", .56f), ("Drive", 1f),
             ("Waveform", 1f), ("Sync", 1f), ("Beat", 2f / 12), ("LFO Hz", .1f));
+
+        // Nota Transient (specs/151): raw units — Attack / Sustain in %, Speed / Release in ms,
+        // Focus 0 Full · 1 Low · 2 High, Split in Hz, Gain in dB, Clip 0 / 1, Dry/Wet in %.
+        Section("Transient");
+        Fx("transient", 31, "Punchy kick", ("Attack", 60f), ("Sustain", -10f), ("Speed", 8f), ("Release", 120f), ("Gain", -1.5f), ("Clip", 1f));
+        Fx("transient", 31, "Tight snare", ("Attack", 30f), ("Sustain", -45f), ("Speed", 6f), ("Release", 150f));
+        Fx("transient", 31, "Less room", ("Sustain", -60f), ("Speed", 10f), ("Release", 250f));
+        Fx("transient", 31, "Soft pick", ("Attack", -45f), ("Sustain", 10f), ("Speed", 4f), ("Release", 120f));
+        Fx("transient", 31, "Snappy toms", ("Attack", 50f), ("Sustain", -25f), ("Speed", 8f), ("Release", 200f));
+        Fx("transient", 31, "Fat snare", ("Attack", 20f), ("Sustain", 45f), ("Speed", 10f), ("Release", 220f), ("Gain", -2f));
+        Fx("transient", 31, "Click kick", ("Attack", 80f), ("Speed", 3f), ("Release", 80f), ("Focus", 2f), ("Split", 1500f), ("Clip", 1f));
+        Fx("transient", 31, "Smack bus", ("Attack", 35f), ("Sustain", -15f), ("Speed", 15f), ("Release", 180f), ("Clip", 1f), ("Dry/Wet", 60f));
+        Fx("transient", 31, "Short hats", ("Attack", 15f), ("Sustain", -55f), ("Speed", 2f), ("Release", 60f));
+        Fx("transient", 31, "Tame cymbals", ("Attack", -40f), ("Sustain", -20f), ("Speed", 3f), ("Release", 300f), ("Focus", 2f), ("Split", 4000f));
+        Fx("transient", 31, "Pluck guitar", ("Attack", 40f), ("Sustain", -20f), ("Speed", 5f), ("Release", 150f));
+        Fx("transient", 31, "Soft keys", ("Attack", -35f), ("Sustain", 15f), ("Speed", 8f), ("Release", 300f));
+        Fx("transient", 31, "Dry vocal", ("Sustain", -35f), ("Speed", 12f), ("Release", 300f), ("Dry/Wet", 80f));
+        Fx("transient", 31, "Room up", ("Attack", -10f), ("Sustain", 60f), ("Speed", 10f), ("Release", 400f), ("Gain", -3f));
+        Fx("transient", 31, "Low punch", ("Attack", 60f), ("Sustain", -10f), ("Speed", 10f), ("Release", 150f), ("Focus", 1f), ("Split", 150f));
+        Fx("transient", 31, "Air snap", ("Attack", 50f), ("Sustain", -10f), ("Speed", 3f), ("Release", 100f), ("Focus", 2f), ("Split", 3000f));
 
         // AUX sidechain morphing patches — route another track into AUX to morph A ↔ AUX.
         Section("Fusion");
@@ -3093,6 +3215,8 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         Rnd("Frozen Groove",      chance: 1f,   vel: 0.4f, time: 0.25f, skip: 0.2f, seed: 42);
         Rnd("Frozen Arp Shuffle", chance: 0.7f, note: 7, oct: 0.5f, dist: 1, scale: true, seed: 128);
         Rnd("Frozen Melody",      chance: 0.9f, note: 5, dist: 2, scale: true, seed: 311);
+
+        MorePresets();   // specs/160: the rest of the library, one file per device
     }
 
     public IReadOnlyList<FactoryPresetInfo> All()
@@ -3540,6 +3664,8 @@ public sealed class FactoryPresetCatalog : IFactoryPresets
         _sectionGroup = group;
         _sectionPending = false;
         string id = group + "/" + name;
+        if (_byId.ContainsKey(id))                                    // the name is the id
+            throw new System.InvalidOperationException($"Factory preset '{id}' is there twice.");
         var map = new Dictionary<string, float>(ps.Length);
         foreach (var (key, value) in ps) map[key] = value;
         var doc = new PresetDocument { DisplayName = name, Type = type, BuiltinKind = kind, NamedParams = map };

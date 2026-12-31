@@ -4,6 +4,7 @@
 // Disk-streamed audio sources (`StreamingAudioSource`) and low-latency live +
 // anticipative lookahead buffering (`HybridBufferController`) (#1050).
 
+using Nota.Application.Samples;
 using Nota.Engine;
 using Nota.Infrastructure;
 
@@ -32,6 +33,9 @@ internal static class DiskStreamingAndHybridBufferTests
             yield return CheckStreamedWarpDuringPlayback(longWav, 5, "RePitch");
             yield return CheckHybridLiveBypassAndLookaheadHits(longWav);
             yield return CheckHybridInvalidationAndParity(longWav);
+            yield return CheckStreamedStemsPersistAcrossSaveAndCleanup(tmpDir);
+            yield return CheckUnlinkedStreamedSourceFallback(tmpDir);
+            yield return CheckShortenedSourceIsNotSaved(tmpDir);
         }
         finally
         {
@@ -517,5 +521,225 @@ internal static class DiskStreamingAndHybridBufferTests
         bool ok = stAuto.CacheHits > 0 && invDelta > 0 && pcmAuto.All(float.IsFinite) &&
                   peak > 0.02 && maxDiff < 1e-4;
         return (ok, $"hybrid invalidation & parity (hits={stAuto.CacheHits}, invDelta={invDelta}, maxDiff={maxDiff:0.0e0}, peak={peak:0.000})");
+    }
+
+    // Regression for #1549: Separate Stems writes temp WAVs that exceed the disk-streaming
+    // threshold on real songs; disposing StemFiles must not delete them while streamed,
+    // ProjectService.Save + reload + offline render must keep all 4 distinct non-silent stems,
+    // and Engine.Reset / Dispose must clean up retained temp files with no leaks.
+    private static (bool Ok, string Label) CheckStreamedStemsPersistAcrossSaveAndCleanup(string tmpDir)
+    {
+        const double seconds = 3.0; // ~1.1 MiB float32 stereo @ 48 kHz (> 256 KiB test threshold)
+        string srcWav = Path.Combine(tmpDir, "stem_source.wav");
+        Nota.SmokeTest.WavWriter.WriteStereo(srcWav, seconds, Rate,
+            i => (0.35 * Math.Sin(2 * Math.PI * 180.0 * i / Rate), 0.35 * Math.Sin(2 * Math.PI * 180.0 * i / Rate)));
+
+        double[] freqs = [220.0, 330.0, 440.0, 550.0];
+        var stemPaths = new string[4];
+        for (int s = 0; s < 4; s++)
+        {
+            double f = freqs[s];
+            stemPaths[s] = Path.Combine(tmpDir, $"nota-stem-test-{s}-{Guid.NewGuid():N}.wav");
+            Nota.SmokeTest.WavWriter.WriteStereo(stemPaths[s], seconds, Rate,
+                i => (0.4 * Math.Sin(2 * Math.PI * f * i / Rate), 0.4 * Math.Sin(2 * Math.PI * (f + 7.0) * i / Rate)));
+        }
+
+        string bundleDir = Path.Combine(tmpDir, $"stems-bundle-{Guid.NewGuid():N}.nota");
+        var transport = new TransportState(120.0, 1.0, false, false);
+
+        bool allStreamed = false;
+        bool keptAfterDispose = false;
+        int saveWarnings = -1;
+        int distinctSampleFiles = 0;
+        double offlinePeakPastHead = 0.0;
+        bool reloadedAllAudible = false;
+        bool cleanedOnReset = false;
+        bool shortDeletedImmediately = false;
+        string? freezeTempPath = null;
+
+        using (var eng = new Nota.Engine.Engine())
+        {
+            eng.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+            eng.Samples.ThresholdBytes = 256 * 1024;
+            eng.Transport.SetBpm(120);
+            eng.Transport.SetMetronome(false);
+
+            var samples = new SampleProvenance(eng.Tracks);
+            var srcTrack = eng.Tracks.AddAudio();
+            srcTrack.Name = "Mix";
+            int srcClip = srcTrack.Clips.AddAudio(srcWav, 0, 0, 0, 1f);
+
+            var ai = eng.ClipAi(new ModelStore(tmpDir, [], null), samples);
+            var job = ai.ReadStemSource(srcTrack.Id, srcClip);
+            int groupId;
+            using (var stems = new StemFiles { Paths = [.. stemPaths] })
+                groupId = ai.ApplyStems(job, stems);
+
+            keptAfterDispose = stemPaths.All(File.Exists);
+
+            var stemTracks = Enumerable.Range(0, eng.Tracks.Count)
+                .Select(i => { eng.Tracks.TryGetSnapshot(i, out var ti); return ti; })
+                .Where(ti => ti.GroupId == groupId)
+                .Select(ti => eng.Tracks.FindById(ti.Id)!)
+                .ToList();
+
+            allStreamed = stemTracks.Count == 4 && stemTracks.All(t =>
+                t.Clips.TryGetAudioClipInfo(0, out var ci) && eng.Samples.IsStreaming(ci.SampleId));
+
+            // Offline render well past StreamingAudioSource::kHeadPages (16384 frames ≈ 0.34s @ 48 kHz).
+            eng.Transport.Seek(3.0); // 1.5s at 120 BPM
+            eng.Transport.Play();
+            var blk = new float[2048 * 2];
+            eng.RenderOffline(blk, 2048, Rate);
+            eng.Transport.Stop();
+            offlinePeakPastHead = blk.Max(Math.Abs);
+
+            // Save to bundle and verify 4 distinct non-silent stem files (+ 1 source = 5 WAVs).
+            var warnings = new List<string>();
+            var doc = ProjectService.Capture(eng.Project(samples), transport, warnings);
+            saveWarnings = warnings.Count;
+            ProjectService.Save(doc, bundleDir, eng.Audio);
+            string samplesDir = Path.Combine(bundleDir, "samples");
+            distinctSampleFiles = Directory.Exists(samplesDir) ? Directory.GetFiles(samplesDir, "*.wav").Length : 0;
+
+            // Reload into a fresh engine and verify all 4 stems read back non-zero audio.
+            using (var dst = new Nota.Engine.Engine())
+            {
+                dst.Samples.ThresholdBytes = 256 * 1024;
+                var rw = ProjectService.Apply(ProjectService.Load(bundleDir), dst.Project(), bundleDir);
+                var reloadedStems = Enumerable.Range(0, dst.Tracks.Count)
+                    .Select(i => dst.Tracks.At(i)!)
+                    .Where(t => StemSeparator.Stems.Contains(t.Name))
+                    .ToList();
+                reloadedAllAudible = rw.Count == 0 && reloadedStems.Count == 4 && reloadedStems.All(t =>
+                {
+                    if (!t.Clips.TryGetAudioClipInfo(0, out var ci)) return false;
+                    var pcm = dst.Audio.ReadSample(ci.SampleId);
+                    return pcm.Length > 0 && pcm.Max(Math.Abs) > 0.1f;
+                });
+            }
+
+            // A reset deletes the retained temp files. Windows can't delete one that is still open, and the
+            // engine keeps the old graph until renders have moved past it: those go with a later reset.
+            eng.Reset();
+            bool firstReset = OperatingSystem.IsWindows() || stemPaths.All(p => !File.Exists(p));
+            for (int i = 0; i < 3; i++) eng.RenderOffline(blk, 2048, Rate);
+            eng.Reset();
+            cleanedOnReset = firstReset && stemPaths.All(p => !File.Exists(p));
+
+            // Short RAM-resident stems (< threshold) are still deleted immediately on ApplyStems/Dispose.
+            string shortSrcWav = Path.Combine(tmpDir, "stem_source_short.wav");
+            Nota.SmokeTest.WavWriter.WriteSine(shortSrcWav, seconds: 0.25, freq: 180.0, sampleRate: Rate);
+            var shortPaths = new string[4];
+            for (int s = 0; s < 4; s++)
+            {
+                shortPaths[s] = Path.Combine(tmpDir, $"nota-stem-short-{s}-{Guid.NewGuid():N}.wav");
+                Nota.SmokeTest.WavWriter.WriteSine(shortPaths[s], seconds: 0.25, freq: freqs[s], sampleRate: Rate);
+            }
+            var shortTrack = eng.Tracks.AddAudio();
+            int shortClip = shortTrack.Clips.AddAudio(shortSrcWav, 0, 0, 0, 1f);
+            var shortAi = eng.ClipAi(new ModelStore(tmpDir, [], null), new SampleProvenance(eng.Tracks));
+            var shortJob = shortAi.ReadStemSource(shortTrack.Id, shortClip);
+            using (var shortStems = new StemFiles { Paths = [.. shortPaths] })
+                shortAi.ApplyStems(shortJob, shortStems);
+            shortDeletedImmediately = shortPaths.All(p => !File.Exists(p));
+
+            // AddTempAudio (used by Flatten / Live Freeze) retains a streamed temp WAV even if a
+            // caller's finally block invokes ReleaseOrRetainTempFile(0, path), then cleans on Dispose.
+            string freezeWav = Path.Combine(tmpDir, $"nota-freeze-test-{Guid.NewGuid():N}.wav");
+            Nota.SmokeTest.WavWriter.WriteStereo(freezeWav, seconds, Rate,
+                i => (0.3 * Math.Sin(2 * Math.PI * 293.66 * i / Rate), 0.3 * Math.Sin(2 * Math.PI * 293.66 * i / Rate)));
+            var freezeTrack = eng.Tracks.AddAudio();
+            eng.Samples.AddTempAudio(freezeTrack, freezeWav, 0);
+            eng.Samples.ReleaseOrRetainTempFile(0, freezeWav);
+            keptAfterDispose &= File.Exists(freezeWav);
+            // Verified deleted after the using block disposes `eng`.
+            freezeTempPath = freezeWav;
+        }
+        bool cleanedOnDispose = freezeTempPath is not null && !File.Exists(freezeTempPath);
+
+        bool ok = allStreamed && keptAfterDispose && saveWarnings == 0 && distinctSampleFiles == 5
+                  && offlinePeakPastHead > 0.05 && reloadedAllAudible && cleanedOnReset && cleanedOnDispose && shortDeletedImmediately;
+        return (ok, $"streamed stems/temp persist across save/reload & clean up (#1549: streamed={allStreamed}, kept={keptAfterDispose}, warnings={saveWarnings}, files={distinctSampleFiles}, peak={offlinePeakPastHead:0.000}, reloaded={reloadedAllAudible}, resetClean={cleanedOnReset}, disposeClean={cleanedOnDispose}, shortDeleted={shortDeletedImmediately})");
+    }
+
+    // A streamed file that lost its end after it was loaded: saving goes on, says so and writes no
+    // file for it, whether or not its content name was known before.
+    private static (bool Ok, string Label) CheckShortenedSourceIsNotSaved(string tmpDir)
+    {
+        string wav = Path.Combine(tmpDir, $"shortened-{Guid.NewGuid():N}.wav");
+        Nota.SmokeTest.WavWriter.WriteStereo(wav, 3.0, Rate,
+            i => (0.4 * Math.Sin(2 * Math.PI * 370.0 * i / Rate), 0.4 * Math.Sin(2 * Math.PI * 370.0 * i / Rate)));
+        using var eng = new Nota.Engine.Engine();
+        eng.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        eng.Samples.ThresholdBytes = 256 * 1024;
+        var track = eng.Tracks.AddAudio();
+        int clip = track.Clips.AddAudio(wav, 0, 0, 0, 1f);
+        bool streaming = track.Clips.TryGetAudioClipInfo(clip, out var info) && eng.Samples.IsStreaming(info.SampleId);
+        var transport = new TransportState(120.0, 1.0, false, false);
+        var known = ProjectService.Capture(eng.Project(), transport, []);   // names the sample while it is whole
+
+        // In place, as another program would: the engine has the file open.
+        try
+        {
+            using var file = new FileStream(wav, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            file.SetLength(file.Length / 3);
+        }
+        catch (IOException) when (OperatingSystem.IsWindows())
+        {
+            return (streaming, "a shortened streamed source is not saved (skipped: Windows keeps the open file from changing)");
+        }
+
+        int read = eng.Audio.ReadSample(info.SampleId).Length;
+        string bundle = Path.Combine(tmpDir, $"shortened-{Guid.NewGuid():N}.nota");
+        var warnings = new List<string>();
+        string error = "";
+        try { ProjectService.Save(known, bundle, eng.Audio, warnings); }
+        catch (Exception e) { error = e.GetType().Name; }
+        string samples = Path.Combine(bundle, "samples");
+        int files = Directory.Exists(samples) ? Directory.GetFiles(samples).Length : 0;
+        bool ok = streaming && read < (int)(3.0 * Rate) * 2 && error.Length == 0 && warnings.Count == 1 && files == 0;
+        return (ok, $"a shortened streamed source is not saved (streaming={streaming}, read={read}, warnings={warnings.Count}, files={files}, error={error})");
+    }
+
+    // Defensive fallback for #1549: on POSIX (macOS/Linux), if an external streamed source file
+    // is unlinked while open, ReadSample and offline RenderOffline past the head cache must still
+    // decode real audio through asyncDec_ instead of silently returning zeros.
+    private static (bool Ok, string Label) CheckUnlinkedStreamedSourceFallback(string tmpDir)
+    {
+        if (OperatingSystem.IsWindows())
+            return (true, "unlinked streamed source POSIX fallback (skipped on Windows: open file prevents unlink)");
+
+        string wav = Path.Combine(tmpDir, $"unlinked-stream-{Guid.NewGuid():N}.wav");
+        Nota.SmokeTest.WavWriter.WriteStereo(wav, 3.0, Rate,
+            i => (0.45 * Math.Sin(2 * Math.PI * 370.0 * i / Rate), 0.45 * Math.Sin(2 * Math.PI * 370.0 * i / Rate)));
+
+        using var eng = new Nota.Engine.Engine();
+        eng.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        eng.Samples.ThresholdBytes = 256 * 1024;
+        eng.Transport.SetBpm(120);
+        eng.Transport.SetMetronome(false);
+
+        var tr = eng.Tracks.AddAudio();
+        int clip = tr.Clips.AddAudio(wav, 0, 0, 0, 1f);
+        AudioClipInfo info = default;
+        bool infoOk = clip >= 0 && tr.Clips.TryGetAudioClipInfo(clip, out info);
+        bool streaming = infoOk && eng.Samples.IsStreaming(info.SampleId);
+
+        // Unlink the file on disk while the stream's asyncDec_ still holds the open descriptor.
+        File.Delete(wav);
+
+        float[] full = infoOk ? eng.Audio.ReadSample(info.SampleId) : [];
+        float readPeak = full.Length > 0 ? full.Max(Math.Abs) : 0f;
+
+        eng.Transport.Seek(3.0); // 1.5s at 120 BPM — past kHeadPages (0.34s)
+        eng.Transport.Play();
+        var blk = new float[2048 * 2];
+        eng.RenderOffline(blk, 2048, Rate);
+        eng.Transport.Stop();
+        float offlinePeak = blk.Max(Math.Abs);
+
+        bool ok = streaming && full.Length == (int)(3.0 * Rate * 2) && readPeak > 0.3f && offlinePeak > 0.2f;
+        return (ok, $"unlinked streamed source POSIX fallback (streaming={streaming}, readLen={full.Length}, readPeak={readPeak:0.000}, offlinePeak={offlinePeak:0.000})");
     }
 }

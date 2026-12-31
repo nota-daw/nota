@@ -29,7 +29,7 @@ internal sealed class ModularWindow : NotaWindow
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetBody(Host);
         MainWindow.ReleaseTextFocusOnOutsidePress(this);
-        AddHandler(KeyDownEvent, (_, e) => _owner?.HandleTransportKeyTunnel(e), RoutingStrategies.Tunnel);
+        _owner?.TakeKeysFrom(this);
     }
     protected override void OnKeyDown(KeyEventArgs e)
     {

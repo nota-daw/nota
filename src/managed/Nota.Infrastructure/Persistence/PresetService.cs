@@ -23,8 +23,9 @@ public static class PresetService
 
     /// <summary>Snapshot a track's device (deviceIndex &lt; 0 = its instrument) into a preset.
     /// Returns null if the target has nothing capturable (e.g. a built-in synth).</summary>
+    /// <param name="sampleData">False leaves the Sampler's audio out: for a sound that stays in this session.</param>
     public static PresetDocument? Capture(Track track, AudioIo audio, SampleProvenance samples, int deviceIndex, string displayName,
-        IProjectCustomDevices? custom = null)
+        IProjectCustomDevices? custom = null, bool sampleData = true)
     {
         var devices = track.Devices;
         var doc = new PresetDocument { DisplayName = displayName, DeviceName = devices.GetAudioEffectName(deviceIndex) };
@@ -71,7 +72,7 @@ public static class PresetService
                 if (ik == SamplerModel.Kind && track.TryGetSamplerInfo(out var sampler))
                 {
                     doc.StateBase64 = Convert.ToBase64String(devices.GetPluginState(-1));
-                    doc.SamplerSource = SamplerPresetSource.Capture(audio, samples, sampler);
+                    if (sampleData) doc.SamplerSource = SamplerPresetSource.Capture(audio, samples, sampler);
                 }
                 // A Custom instrument: its state, script and samples travel with the sound (specs/127).
                 if (ik == (int)InstrumentKind.Custom && !CaptureCustomInstrument(doc, track, custom)) return null;
@@ -272,20 +273,28 @@ public static class PresetService
     /// <summary>All presets in the folder (path + parsed doc), name-sorted.</summary>
     public static IEnumerable<(string Path, PresetDocument Doc)> List(string presetsDir)
     {
-        IEnumerable<string> files;
-        try { files = Directory.EnumerateFiles(presetsDir, "*" + Extension); }
-        catch { yield break; }
-        foreach (var path in files)
+        foreach (var file in Files(presetsDir))
+            if (TryLoad(file.FullName) is { } doc)
+                yield return (file.FullName, doc);
+    }
+
+    /// <summary>The preset files in the folder; none when it can't be read.</summary>
+    internal static IReadOnlyList<FileInfo> Files(string presetsDir)
+    {
+        try { return new DirectoryInfo(presetsDir).GetFiles("*" + Extension); }
+        catch { return []; }
+    }
+
+    /// <summary>A preset with its name (the file's, when it has none), or null for a file that can't be read.</summary>
+    internal static PresetDocument? TryLoad(string path)
+    {
+        try
         {
-            PresetDocument? doc = null;
-            try { doc = Load(path); } catch { /* skip corrupt */ }
-            if (doc is not null)
-            {
-                if (string.IsNullOrEmpty(doc.DisplayName))
-                    doc.DisplayName = Path.GetFileNameWithoutExtension(path);
-                yield return (path, doc);
-            }
+            var doc = Load(path);
+            if (string.IsNullOrEmpty(doc.DisplayName)) doc.DisplayName = Path.GetFileNameWithoutExtension(path);
+            return doc;
         }
+        catch { return null; }
     }
 
     public static PresetDocument Load(string path)
@@ -368,6 +377,7 @@ public static class PresetService
 
     private const int FusionKind = 29;
     private const int LensKind = 22; // Nota Lens
+    private const int PrismKind = 21;
 
     // An effect preset's named params as today's device names them. Nota Lens called its graph
     // "View" until the card got an S / L size (#531), which took that name: an older Lens
@@ -396,6 +406,12 @@ public static class PresetService
                 else if (resetUnnamed) set(i, defaultValue(i));
             }
             else if (i < doc.Params.Length) set(i, doc.Params[i]);
+            // Positional Prism presets predate these controls. Reset them when replacing
+            // a sound so that, for example, its input trim does not carry over.
+            else if (kind == PrismKind && name(i) is ("Time" or "Upward" or "Downward" or "Input"
+                or "Low On" or "Mid On" or "High On" or "Stereo Link" or "Mid/Side"
+                or "Low Side Suppress" or "Feedback" or "Delta" or "Depth Scale"))
+                set(i, defaultValue(i));
             else if (kind == 27 && name(i) is ("Mute low" or "Mute high" or "Pre" or "Post" or "Pre enabled"))
                 set(i, defaultValue(i));
         }

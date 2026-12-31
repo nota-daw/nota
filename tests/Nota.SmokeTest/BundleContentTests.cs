@@ -26,7 +26,7 @@ internal static class BundleContentTests
         WavWriter.WriteSine(wav, seconds: 0.5, freq: 330, sampleRate: 44100);
         string dir = Path.Combine(tmp, "nota-smoke-bundle-" + Guid.NewGuid().ToString("N") + ".nota");
         string legacy = Path.Combine(tmp, "nota-smoke-bundle-legacy-" + Guid.NewGuid().ToString("N") + ".nota");
-        string lib = string.Empty, rhythmDir = string.Empty;
+        string lib = string.Empty, rhythmDir = string.Empty, stateless = string.Empty;
         var transport = new TransportState(120.0, 1.0, false, false);
         try
         {
@@ -116,6 +116,21 @@ internal static class BundleContentTests
             yield return (first.TryGetSnapshot(out var info) && info.GroupId < 0 && info.ClipCount == 2,
                 "legacy bundle still loads its clips when a saved group reference is invalid");
 
+            // A state file that isn't there (#1574), for example not downloaded yet from a cloud
+            // folder: the device opens with its defaults and a warning names it.
+            stateless = Path.Combine(tmp, "nota-smoke-stateless-" + Guid.NewGuid().ToString("N") + ".nota");
+            using (var se = new Nota.Engine.Engine())
+            {
+                var devices = se.Tracks.AddInstrument().Devices;
+                string rack = devices.GetAudioEffectName(devices.AddAudioEffectIndex(5));   // Audio Effect Rack
+                ProjectService.Save(ProjectService.Capture(se.Project(), transport, new List<string>()), stateless, se.Audio);
+                Directory.Delete(Path.Combine(stateless, "plugin-states"), true);
+                using var so = new Nota.Engine.Engine();
+                var sw = ProjectService.Apply(ProjectService.Load(stateless), so.Project(), stateless);
+                yield return (sw.Count == 2 && sw[0].StartsWith("Track 1: the instrument ") && sw[1].StartsWith($"Track 1: \"{rack}\" "),
+                    $"missing plugin states are reported by device ({string.Join(" | ", sw)})");
+            }
+
             // Rhythm (#608): a voice's one-shot is stored under a content hash, so its name
             // travels beside the path; reopening gives the name back, not the hash.
             lib = Path.Combine(AppContext.BaseDirectory, "nota608-" + Guid.NewGuid().ToString("N")[..8]);
@@ -189,6 +204,7 @@ internal static class BundleContentTests
         {
             try { Directory.Delete(lib, true); } catch { }
             try { Directory.Delete(rhythmDir, true); } catch { }
+            try { Directory.Delete(stateless, true); } catch { }
             try { Directory.Delete(dir, true); } catch { }
             try { Directory.Delete(legacy, true); } catch { }
             try { File.Delete(wav); } catch { }

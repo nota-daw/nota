@@ -360,7 +360,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
             return seg;
         }
         Control StopChips(string id, string[] names, float[] stops, bool fill = false)
-            => Chips(id, names, () => NearestExact(G(id), stops), iv => { SetP(id, stops[iv]); Touch(); }, fill);
+            => Chips(id, names, () => PickedCell.NearestExact(G(id), stops), iv => { SetP(id, stops[iv]); Touch(); }, fill);
 
         Control Toggle(string label, string id, Func<string>? live = null)
         {
@@ -379,7 +379,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
         // ---- the wheels rail ------------------------------------------------------
         Control Wheel(string id, double def, bool spring)
         {
-            var w = new PerformWheel { Default = def, Spring = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
+            var w = new PerformWheel { Default = def, Springs = spring, VerticalAlignment = VerticalAlignment.Stretch, Norm = G(id), HorizontalAlignment = HorizontalAlignment.Center };
             w.ValueChanged += v => { SetP(id, (float)v); Touch(); };
             w.GestureBegin += () => Begin(id);
             w.GestureEnd += () => End(id);

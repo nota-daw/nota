@@ -68,12 +68,40 @@ public sealed partial class PreferencesWindow
                 Row(Loc.T("preferences.add_note_with"), AddNoteChoice(settings)),
                 Caption(Loc.T("preferences.add_note_with_hint")), detachedDevices),
             Section(Loc.T("preferences.arrangement"), 10, splitFades,
-                Caption(Loc.T("preferences.splitting_an_audio_clip_adds"))),
+                Caption(Loc.T("preferences.splitting_an_audio_clip_adds")),
+                Row(Loc.T("preferences.default_new_instrument"), DefaultNewInstrumentChoice(settings)),
+                Caption(Loc.T("preferences.default_new_instrument_hint"))),
             Section(Loc.T("preferences.session"), 10,
                 Row(Loc.T("preferences.session_grid"), SessionGridChoice(settings)),
                 Caption(Loc.T("preferences.session_grid_hint"))),
             Section(Loc.T("preferences.detail_panel"), 10, openOnSelect,
                 Caption(Loc.T("preferences.off_a_click_only_selects"))));
+    }
+
+    // Nota Volt / None (#451): what a new instrument track starts with.
+    private static Control DefaultNewInstrumentChoice(ISettingsService? settings)
+    {
+        string[] labels = { Loc.T("preferences.default_instrument_volt"), Loc.T("preferences.default_instrument_none") };
+        string[] values = { "volt", "none" };
+        int cur = string.Equals(settings?.Current.DefaultNewInstrument, "none", System.StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var segs = new ToggleButton[labels.Length];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int idx = i;
+            segs[i] = new ToggleButton { Classes = { "seg" }, FontSize = 11, IsChecked = i == cur, Content = labels[i] };
+            segs[i].Click += (_, _) =>
+            {
+                cur = idx;
+                for (int k = 0; k < segs.Length; k++) segs[k].IsChecked = k == cur;
+                string v = values[idx];
+                if (settings is null || string.Equals(settings.Current.DefaultNewInstrument, v, System.StringComparison.OrdinalIgnoreCase)) return;
+                settings.Current.DefaultNewInstrument = v;
+                settings.Save();
+            };
+            strip.Children.Add(segs[i]);
+        }
+        return new Border { Classes = { "segmented" }, Child = strip, HorizontalAlignment = HorizontalAlignment.Left };
     }
 
     // Single click / Double click (#1224): how the Select tool adds a note on empty grid.

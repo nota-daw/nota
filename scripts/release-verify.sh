@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Checks the GitHub release the workflow drafted for vX.Y.Z: all six platform files are
+# Checks the GitHub release the workflow drafted for vX.Y.Z: all eight platform files are
 # attached and the body matches, word for word, what scripts/release-notes.sh renders
 # from release-notes/. Needs the gh CLI signed in to an account that can see drafts.
 #
@@ -32,7 +32,7 @@ else
 fi
 
 assets="$(jq -r '.assets[].name' <<<"$json")"
-for pattern in "-arm64.dmg" "-x86_64.dmg" "-x64.exe" "-arm64.exe" "-x86_64.AppImage" "-aarch64.AppImage"; do
+for pattern in "-arm64.dmg" "-x86_64.dmg" "-x64.exe" "-arm64.exe" "-x86_64.AppImage" "-aarch64.AppImage" "-x86_64.rpm" "-aarch64.rpm"; do
   if grep -q -- "${version}${pattern}\$" <<<"$assets"; then
     echo "ok    asset *${version}${pattern}"
   else

@@ -67,12 +67,25 @@ public sealed class ConnectedController
         }
     }
 
-    internal void ReleaseFeedback()
+    // The controller goes back to its own ways: the profile's release messages, no feedback.
+    internal void HandBack(Nota.Engine.MidiIo midi)
     {
         Surface?.Release();
         Surface = null;
         MiniLab?.Release();
         MiniLab = null;
+        if (Profile is { } p && OutputUid.Length > 0)
+            foreach (var m in p.Release) midi.TrySend(OutputUid, m);
+        Stage = ControllerStage.Matched;
+    }
+
+    // It was plugged in again: nothing about what it was is certain.
+    internal void Forget()
+    {
+        Identity = null;
+        Profile = null;
+        Leds.Clear();
+        Values.Clear();
     }
 
     internal void Disconnect()
@@ -101,16 +114,29 @@ public sealed class ConnectedController
             {
                 MiniLab = null;
                 OutputUid = output;
+                Values.Clear();
                 if (Stage == ControllerStage.Active) StartFeedback(midi);
                 if (output.Length > 0) Surface?.Connect();
             }
         }
         return sourceChanged || priorFeedback != MiniLab;
     }
-    // Last value-feedback sent per control (a ring, a motor fader), 14-bit.
-    internal Dictionary<ControlDecl, int> Values { get; } = new(ReferenceEqualityComparer.Instance);
+
+    // The most recent input known to encode to the packet delivered to this output.
+    internal Dictionary<ControlDecl, (int Value, byte[] Packet)> Values { get; } = new(ReferenceEqualityComparer.Instance);
+
+    internal void SendValue(Nota.Engine.MidiIo midi, ControlDecl control, string template, int value)
+    {
+        bool sent = Values.TryGetValue(control, out var last);
+        if (sent && last.Value == value) return;
+        if (ControlFeedback.Fill(template, value) is not { } packet) return;
+        if (sent && last.Packet.AsSpan().SequenceEqual(packet))
+            Values[control] = (value, last.Packet);
+        else if (midi.TrySend(OutputUid, packet))
+            Values[control] = (value, packet);
+    }
+
     // Pinned buttons held down (a press fires once).
-    internal Dictionary<ControlDecl, bool> PinDown { get; } = new(ReferenceEqualityComparer.Instance);
 
     public bool HasKnobs => Profile?.Controls.Any(c => c.Role.Kind == ControlRoleKind.Knob) == true
                             || Profile?.Protocol is ControllerProtocol.Mcu or ControllerProtocol.Hui;
@@ -130,6 +156,7 @@ public sealed class ControllerService
     private readonly Nota.Engine.Recorder _recorder;
     private readonly Nota.Engine.Mixer _mixer;
     private readonly ControlApplier _applier;
+    private readonly HeldButtons<(ConnectedController By, ControlDecl Control), MidiTarget> _pins;   // pinned buttons that are down
     private readonly ISettingsService _settings;
     private readonly ILogSink? _log;
     private readonly string _userDir;
@@ -155,6 +182,7 @@ public sealed class ControllerService
         _recorder = recorder;
         _mixer = mixer;
         _applier = applier;
+        _pins = new(applier.Trigger, applier.Release);
         _settings = settings;
         _userDir = userProfileDir;
         _log = log;
@@ -215,10 +243,17 @@ public sealed class ControllerService
         }
     }
 
+    /// <summary>A held pin's clip is in another row now. The pins keep theirs.</summary>
+    internal void RowsMoved(Func<int, int> map) => _pins.Move(t => t.AfterRowsMoved(map));
+
+    private readonly PinChanges _pinChanges = new();
+
     private void OverridesChanged()
     {
         _claimsDirty = true;
-        foreach (var c in _controllers.Values) { c.Pickups.Clear(); c.PinDown.Clear(); }
+        var moved = _pinChanges.Read(_overrides?.Pins ?? []);   // the other pins keep what they hold
+        _pins.LetGo(b => b.By.Profile is { } p && moved.Contains((p.Id, ControllerOverrides.ControlKey(b.Control))));
+        foreach (var c in _controllers.Values) c.Pickups.Clear();
         UpdateGhosts();
         ControllersChanged?.Invoke();
     }
@@ -296,8 +331,7 @@ public sealed class ControllerService
     public void PinControl(ConnectedController c, ControlDecl control, MidiTarget t)
         => _overrides?.Pin(c.Profile!.Id, ControllerOverrides.ControlKey(control), ControlLabel(control), Store(t));
 
-    private ControlPin? Pin(ConnectedController c, ControlDecl d)
-        => c.Profile is { } p ? _overrides?.PinOf(p.Id, ControllerOverrides.ControlKey(d)) : null;
+    private ControlPin? Pin(ConnectedController c, ControlDecl d) => c.Profile is { } p ? _overrides?.PinOf(p.Id, ControllerOverrides.ControlKey(d)) : null;
 
     private static MidiTarget? RoleTarget(ControlRoleKind k) => k switch
     {
@@ -481,6 +515,7 @@ public sealed class ControllerService
         _learn = learn;
         learn.MappingsChanged += () => _claimsDirty = true;
         learn.PendingChanged += () => _midi.SetLearnListening(learn.Pending is not null);
+        learn.PendingChanged += () => _pins.LetGo(_ => learn.Pending is not null);   // pins hear nothing until it is bound
     }
 
     // ---- profiles ---------------------------------------------------------------------------
@@ -553,6 +588,7 @@ public sealed class ControllerService
     /// <summary>A project opened: every controller back to its first bank and page, knobs on the device.</summary>
     public void ResetSessionState()
     {
+        _pins.Forget();
         foreach (var c in _controllers.Values)
         {
             c.State.Reset();
@@ -679,10 +715,7 @@ public sealed class ControllerService
             changed = true;
             c ??= new ConnectedController { Uid = p.Uid };
             c.UpdatePort(p, ports, _midi);
-            c.Identity = null;
-            c.Profile = null;
-            c.Leds.Clear();
-            c.Values.Clear();
+            c.Forget();
             _controllers[p.Uid] = c;
             if (p.OutputUid.Length > 0 && _midi.TrySend(p.OutputUid, IdentityReply.Request))
             {
@@ -695,6 +728,8 @@ public sealed class ControllerService
         foreach (var c in _controllers.Values.Where(c => !present.Contains(c.Uid) && c.Stage != ControllerStage.Gone))
         {
             bankGone |= c.Stage == ControllerStage.Active;
+            _pins.LetGo(b => b.By == c);
+            _learn?.InputLeft();
             c.Disconnect();
             _claimsDirty = true;
             _log?.Info($"Controller gone: {c.Name}");
@@ -774,10 +809,8 @@ public sealed class ControllerService
 
     private void Release(ConnectedController c)
     {
-        c.ReleaseFeedback();
-        if (c.Profile is { } p && c.OutputUid.Length > 0)
-            foreach (var m in p.Release) _midi.TrySend(c.OutputUid, m);
-        c.Stage = ControllerStage.Matched;
+        _pins.LetGo(b => b.By == c);
+        c.HandBack(_midi);
         _claimsDirty = true;
     }
 
@@ -791,6 +824,7 @@ public sealed class ControllerService
     public void Capture(string? uid)
     {
         _captureUid = uid;
+        _pins.LetGo(b => b.By.Uid == uid);
         _captured.Clear();
         _claimsDirty = true;
     }
@@ -885,13 +919,13 @@ public sealed class ControllerService
                     if (Pin(c, d) is not null)
                     {
                         // A pinned button or pad is claimed now (its role left it free).
-                        foreach (var (st, num) in msgs)
+                        foreach (var (st, num) in ControlDecoder.ClaimedMessages(d))
                             if (!own.Any(x => x.Status == st && x.Channel == d.Channel && x.Data1 == num))
                                 own.Add(new Nota.Engine.MidiMessageClaim(c.Source, false, st, d.Channel, num));
                     }
                     else if (RoleTarget(d.Role.Kind) is { } rt && o.IsUnbound(Store(rt)))
                         // A transport / master role the user unbound lets go of its control (FR-032).
-                        own.RemoveAll(x => msgs.Any(m => m.status == x.Status && m.number == x.Data1) && x.Channel == d.Channel);
+                        own.RemoveAll(x => ControlDecoder.ClaimedMessages(d).Any(m => m.status == x.Status && m.number == x.Data1) && x.Channel == d.Channel);
                 }
             claims.AddRange(own);
         }
@@ -948,13 +982,8 @@ public sealed class ControllerService
             {
                 // A pinned control drives its target, whatever the bank, instead of its role.
                 var pt = FromStored(pin.Target);
-                if (pt.IsButton)
-                {
-                    bool down = value.IsRelative ? value.Steps != 0 : decl.Message == ControlMessage.Note ? value.Position > 0 : value.Position >= 0.5;
-                    bool was = c.PinDown.TryGetValue(decl, out var w) && w;
-                    c.PinDown[decl] = !value.IsRelative && down;
-                    if (down && (value.IsRelative || !was)) _applier.Trigger(pt);
-                }
+                if (pt.IsButton && value.IsRelative) { if (value.Steps != 0) _applier.Trigger(pt); }
+                else if (pt.IsButton) _pins.Set((c, decl), pt, decl.Message == ControlMessage.Note ? value.Position > 0 : value.Position >= 0.5);
                 else if (value.IsRelative) _applier.Nudge(pt, value.Steps * RoleRouter.StepFraction);
                 else Apply(c, decl, pt, value.Position);
                 continue;
@@ -1021,15 +1050,16 @@ public sealed class ControllerService
     // least amount that keeps it inside.
     private void StepTrack(ConnectedController c, int delta, List<int> trackIds)
     {
-        // The order on screen: the Session's own columns while it shows (it folds groups on its
-        // own), else the track list with the Arrangement's folds.
-        var order = VisibleTrackOrder?.Invoke()
-                    ?? ControllerTrackStep.Order(ArrangementView.HierarchyOrder(_tracks).Select(r => (r.Id, r.ParentGroupId)),
-                                                 id => GroupCollapsed?.Invoke(id) == true);
-        if (ControllerTrackStep.Step(order, _selectedTrack, delta) is not { } to) return;
+        if (ControllerTrackStep.Step(TrackStepOrder(), _selectedTrack, delta) is not { } to) return;
         SelectTrack?.Invoke(to);
         if (c.State.BankFollow(trackIds.IndexOf(to), trackIds.Count)) BankChanged?.Invoke();
     }
+
+    /// <summary>The order on screen: the Session's own columns while it shows (it folds groups on
+    /// its own), else the track list with the Arrangement's folds.</summary>
+    public List<int> TrackStepOrder()
+        => VisibleTrackOrder?.Invoke()
+           ?? ControllerTrackStep.Order(ArrangementView.HierarchyOrder(_tracks).Select(r => (r.Id, r.ParentGroupId)), id => GroupCollapsed?.Invoke(id) == true);
 
     /// <summary>Select <paramref name="trackId"/> as Track ◀ ▶ do — the selection, then the bank of
     /// the lead controller (the one Macros follows, as FocusSummary picks it) moved the least amount
@@ -1211,10 +1241,8 @@ public sealed class ControllerService
                 {
                     // A ring or a motor fader: the value of what it drives now, through the template.
                     trackIds ??= TrackIds();
-                    if (ValueTarget(c, d, trackIds) is not { } vt || _applier.CurrentNormalized(vt) is not { } v) continue;
-                    int v14 = (int)Math.Round(Math.Clamp(v, 0, 1) * 16383);
-                    if (c.Values.TryGetValue(d, out int was) && was == v14) continue;
-                    if (ControlFeedback.Fill(template, v14) is { } msg && _midi.TrySend(c.OutputUid, msg)) c.Values[d] = v14;
+                    if (ValueTarget(c, d, trackIds) is { } vt && _applier.CurrentNormalized(vt) is { } v)
+                        c.SendValue(_midi, d, template, (int)Math.Round(Math.Clamp(v, 0, 1) * 16383));
                     continue;
                 }
                 bool? on = d.Role.Kind switch

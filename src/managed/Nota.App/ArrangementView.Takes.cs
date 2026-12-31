@@ -17,6 +17,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Nota.Engine;
 using Nota.Presentation;
+using Nota.Presentation.Arrangement;
 using Nota.Application.Localization;
 
 namespace Nota.App;
@@ -190,11 +191,7 @@ public sealed partial class ArrangementView
 
     private sealed partial class LaneControl
     {
-        // A swipe on a take lane: the take, its track, and the snapped range so far.
-        // A press that never travels is a click and leaves the comp alone (spec US3).
-        private (int trackId, int takeId, double a, double b)? _takeSwipe;
-        private double _takePressX;
-        private bool _takeMoved;
+        private readonly TakeSwipe _takeSwipe = new(DragThreshold);
 
         private double BeatAt(double x) => _o.XToBeat(x);
 
@@ -211,9 +208,7 @@ public sealed partial class ArrangementView
             }
             if (!pt.Properties.IsLeftButtonPressed) return true;
             double a = Math.Max(0, _o.SnapMaybe(BeatAt(pt.Position.X), e.KeyModifiers));
-            _takePressX = pt.Position.X;
-            _takeMoved = false;
-            _takeSwipe = (trackId, hit.take.Id, a, a);
+            _takeSwipe.Press(trackId, hit.take.Id, pt.Position.X, a);
             e.Pointer.Capture(this);
             InvalidateVisual();
             return true;
@@ -221,25 +216,17 @@ public sealed partial class ArrangementView
 
         private void TakeSwipeMoved(PointerEventArgs e)
         {
-            if (_takeSwipe is not { } s) return;
             var pos = e.GetPosition(this);
-            if (!_takeMoved && Math.Abs(pos.X - _takePressX) < DragThreshold) return;
-            _takeMoved = true;
-            double b = Math.Max(0, _o.SnapMaybe(BeatAt(pos.X), e.KeyModifiers));
-            if (b == s.b) return;
-            _takeSwipe = s with { b = b };
-            InvalidateVisual();
+            if (_takeSwipe.Travels(pos.X) && _takeSwipe.ExtendTo(_o.SnapMaybe(BeatAt(pos.X), e.KeyModifiers))) InvalidateVisual();
         }
 
         private void TakeSwipeReleased(PointerReleasedEventArgs e)
         {
-            var s = _takeSwipe!.Value;
-            bool moved = _takeMoved;
-            _takeSwipe = null;
-            _takeMoved = false;
+            var (track, take) = (_takeSwipe.TrackId, _takeSwipe.TakeId);
+            var range = _takeSwipe.Release();
             e.Pointer.Capture(null);
             InvalidateVisual();
-            if (moved) _o.CompTake(s.trackId, s.takeId, s.a, s.b);
+            if (range is { } r) _o.CompTake(track, take, r.Start, r.End);
         }
 
         // The lanes under a track's clip area: each take's recorded range dimmed, the sections
@@ -278,9 +265,9 @@ public sealed partial class ArrangementView
                     }
                 }
 
-                if (_takeSwipe is { } s && s.trackId == t.Id && s.takeId == take.Id && s.a != s.b)
+                if (_takeSwipe.RangeOn(t.Id, take.Id) is { } swipe)
                 {
-                    double sx0 = _o.BeatToX(Math.Min(s.a, s.b)), sx1 = _o.BeatToX(Math.Max(s.a, s.b));
+                    double sx0 = _o.BeatToX(swipe.Start), sx1 = _o.BeatToX(swipe.End);
                     var band = new Rect(sx0, y + 1, sx1 - sx0, TakeLaneH - 2);
                     ctx.FillRectangle(RubberBand.Fill, band);
                     ctx.DrawRectangle(null, RubberBand.Edge, band);

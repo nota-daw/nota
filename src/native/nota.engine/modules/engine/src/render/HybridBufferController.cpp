@@ -240,7 +240,7 @@ bool HybridBufferController::isTrackAnticipativeEligible(
     const Graph& g, const Track& t, int32_t capTrackId, int32_t recSrc, uint32_t keyNeeds, bool feedsKey) noexcept {
     if (g.tempoMap) return false; // dynamic tempo maps render exact block boundaries on RT
     if (t.type() != TrackType::Audio && t.type() != TrackType::Instrument) return false;
-    if (t.armed() || t.monitor()) return false;
+    if (t.off || t.armed() || t.monitor()) return false;
     // MIDI effects have held keys and delayed events. A newly patched route
     // needs their present state, which can't be recovered from ahead-of-time
     // processing. Ordinary instruments can still use cached audio.
@@ -275,6 +275,7 @@ bool HybridBufferController::isTrackAnticipativeEligible(
     }
     for (const auto& d : t.devices) {
         if (!d) continue;
+        if (const auto* p = d->araPlayer(); p != nullptr && p->playsClips()) return false; // specs/155
         const auto* rack = d->asRack();
         if (deviceHasDynamicKeyOrNonParallel(*d) || d->editorOpen() || (rack && rack->chainsHaveOpenEditor(false)))
             return false;
@@ -342,7 +343,7 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
         const Track* t = g->tracks[i].get();
         if (!t || sl.trackId != t->id()) continue;
         // Guard against marking live tracks early before classifyLeaves runs.
-        if (t->armed() || t->monitor() || t->midiSourceCount() > 0 ||
+        if (t->off || t->armed() || t->monitor() || t->midiSourceCount() > 0 ||
             (t->liveHeld && t->liveHeld->fanIn.hasSources()) ||
             (t->sessionPlayer && t->sessionPlayer->playing.load(std::memory_order_relaxed) >= 0))
             continue;

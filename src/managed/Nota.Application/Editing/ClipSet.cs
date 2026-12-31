@@ -84,6 +84,10 @@ public sealed class ClipSet
     public int IndexOf(int trackId, int clipIndex) => _clips.FindIndex(c => c.TrackId == trackId && c.ClipIndex == clipIndex);
     public bool IsEditable(int slot) => slot >= 0 && slot < _clips.Count && !_clips[slot].IsReference;
 
+    /// <summary>How far beats counted from the active clip's start moved since the set held <paramref name="before"/>.</summary>
+    public double StartShift(IEnumerable<OpenClip> before)
+        => (before.FirstOrDefault(c => c.TrackId == ActiveClip.TrackId && c.ClipIndex == ActiveClip.ClipIndex) ?? ActiveClip).StartBeat - ActiveClip.StartBeat;
+
     public double EditorStart(int slot) => _clips[slot].StartBeat - Origin;
     public double EditorEnd(int slot) => _clips[slot].EndBeat - Origin;
     public double ToEditor(int slot, double localBeat) => localBeat + EditorStart(slot);
@@ -109,6 +113,17 @@ public sealed class ClipSet
         if (slot < 0 || slot >= _clips.Count || slot == Active || _clips[slot].IsReference == on) return false;
         _clips[slot] = _clips[slot] with { IsReference = on };
         return true;
+    }
+
+    /// <summary>The clips moved to other indices: every slot keeps its clip. One that is gone gets index −1,
+    /// which no clip has.</summary>
+    public void Reindex(Func<int, int, (int Track, int Clip)?> where)
+    {
+        for (int i = 0; i < _clips.Count; i++)
+        {
+            var (track, clip) = where(_clips[i].TrackId, _clips[i].ClipIndex) ?? (_clips[i].TrackId, -1);
+            _clips[i] = _clips[i] with { TrackId = track, ClipIndex = clip };
+        }
     }
 
     /// <summary>Drops a clip that no longer exists. Returns its old slot (or −1); notes owned by

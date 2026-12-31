@@ -86,7 +86,9 @@ public static class AnchorRegistry
         A("ui:transport.snap", "SnapToggle");
         A("ui:transport.automation", "AutomationToggle");
         A("ui:transport.mixer", "MixerToggle");
+        A("ui:transport.controller", "ControllerToggle");
         A("ui:transport.assistant", "AssistantToggle");
+        A("ui:transport.generate-audio", "GenerateToggle");
         A("ui:transport.midi-learn", "MidiLearnBtn");
         A("ui:transport.remote", "RemoteBtn");
         A("ui:transport.dsp", "CpuMeter");
@@ -146,7 +148,9 @@ public static class AnchorRegistry
         Cmd("view.session", "ui:view.session");
         Cmd("view.modular", "ui:view.modular");
         Cmd("view.mixer", "ui:transport.mixer");
+        Cmd("view.controller", "ui:transport.controller");
         Cmd("view.assistant", "ui:transport.assistant");
+        Cmd("view.generateAudio", "ui:transport.generate-audio");
         Cmd("view.automation", "ui:transport.automation");
         Cmd("view.follow", "ui:transport.follow");
         Cmd("view.midiLearn", "ui:transport.midi-learn");

@@ -48,7 +48,7 @@ catch (Exception error)
 static Report Measure(string inputs, bool final, string? commit = null, ChangeScope? scope = null)
 {
     const string home = "tests/Nota.ArchitectureTests";
-    var inventoryFiles = CompilerInputs.Run("git", "ls-files", "-z", "--", "src/managed/Nota.App", "src/managed/Nota.Presentation")
+    var inventoryFiles = CompilerInputs.Run("git", "ls-files", "-z", "--", "src/managed/Nota.App", "src/managed/Nota.Presentation", "src/managed/Nota.UI")
         .Split('\0').Where(p => p.EndsWith(".cs") || p.EndsWith(".axaml")).ToArray();
     var files = scope?.Paths.Where(ChangeScope.RequiresInventory).ToArray() ?? inventoryFiles;
     var seed = File.ReadLines("specs/128-avalonia-ui-refactor/inventory.tsv").Skip(1).Select(s => s.Split('\t')[1]);
@@ -67,7 +67,7 @@ static Report Measure(string inputs, bool final, string? commit = null, ChangeSc
     string sdk = CompilerInputs.Run("dotnet", "--version");
     var models = new List<Microsoft.CodeAnalysis.SemanticModel>();
     var findings = new List<Finding>();
-    foreach (string name in new[] { "Engine", "Application", "Presentation", "Infrastructure", "Remote", "Mcp", "Scripting", "App" })
+    foreach (string name in new[] { "Engine", "UI.Core", "UI", "Application", "Presentation", "Infrastructure", "Remote", "Mcp", "Scripting", "App" })
         findings.AddRange(CompilerInputs.Read(inputs, "Nota." + name, models, sdk));
     var sources = models.Select(m => m.SyntaxTree.FilePath).ToHashSet(StringComparer.Ordinal);
     var missing = files.Where(p => p.EndsWith(".cs", StringComparison.Ordinal) && !sources.Contains(p)).ToArray();

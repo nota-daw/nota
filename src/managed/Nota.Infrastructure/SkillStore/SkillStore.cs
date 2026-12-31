@@ -7,7 +7,7 @@
 //
 // Layout under <data>/skills:
 //   <id>/SKILL.md …         an installed skill (the folder the skill library reads)
-//   registry-index.json     last fetched index (offline fallback, 24 h freshness)
+//   registry-index-<source>.json   last index fetched from that source (offline fallback, 24 h freshness)
 //   installed.json          what was installed, which version, which archive
 // An archive's entries are checked against the format's allow-list before anything is written
 // (only .md / .json / .txt, no hidden or escaping paths, 256 KB a file, 1 MB in all, SKILL.md
@@ -43,8 +43,8 @@ public sealed class SkillStore : ISkillStore
         SkillsDir = root;
         Directory.CreateDirectory(root);
         var env = Environment.GetEnvironmentVariable("NOTA_SKILL_REGISTRY");
-        _registry = new RegistryClient(indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env),
-                                       Path.Combine(root, "registry-index.json"), "skill registry", "Nota-SkillStore", handler);
+        var source = indexSource ?? (string.IsNullOrEmpty(env) ? DefaultIndexUrl : env);
+        _registry = new RegistryClient(source, RegistryClient.CachePath(root, source), "skill registry", "Nota-SkillStore", handler);
         RecoverSwaps();
         _installed = LoadInstalled();
     }

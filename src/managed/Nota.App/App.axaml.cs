@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application.Samples;
+using Nota.Application.Tools;
 using Nota.Engine;
 using System;
 using System.Linq;
@@ -11,6 +12,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
+using Nota.Application.Generation;
 using Nota.Application.Localization;
 using Nota.Infrastructure;
 using Nota.Presentation;
@@ -29,6 +31,9 @@ public partial class App : Avalonia.Application
         NotaNum.Install();
         // One typeface with tabular figures, so digits keep their width everywhere.
         NotaFonts.InstallTabular();
+        ValueGrab.IsCancel = e => Input.Keys.Is(e, "edit.cancel");   // a held value goes back on the user's own key
+        ControlMark.Painter = AutomationMarker.Draw;   // the library's controls wear the automation dot
+        UiText.Lookup = Nota.Application.Localization.Loc.ForLibrary;   // and speak the app's language
         NotaTextSize.Install();
         // A skin's typeface and corner radii (spec 087), by the same kind of coercion.
         NotaSkin.Install();
@@ -56,6 +61,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Midi);
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().History);
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Session);
+        services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Samples);
         services.AddSingleton(sp => new SampleProvenance(sp.GetRequiredService<Nota.Engine.Engine>().Tracks));
         services.AddSingleton(new EngineBuildInfo(Nota.Engine.Engine.Version));
         // Application ports → Infrastructure implementations.
@@ -80,6 +86,15 @@ public partial class App : Avalonia.Application
         services.AddSingleton<LanguageCatalog>();
         services.AddSingleton<IAppUpdater>(_ => new AppUpdater(AppInfo.Version));
         services.AddSingleton<IClipAi, ClipAi>();
+        // Generate audio (specs/152): the models, the choice between them, and the clips made.
+        services.AddSingleton<IAudioGenerator>(sp => new Nota.Infrastructure.Generation.AudioGenerator(
+            sp.GetRequiredService<IModelStore>(), sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogSink>()));
+        services.AddSingleton<GeneratorChoice>();
+        services.AddSingleton<GeneratedClips>();
+        services.AddSingleton<IAuditionCopies, Nota.Infrastructure.Generation.AuditionCopies>();
+        services.AddSingleton(_ => new PromptIdeas(Nota.Mcp.Skills.SkillLibrary.Shared.List("genre")
+            .Select(s => (s.Id, s.Title, s.Tags))));
+        services.AddSingleton<GenerateServices>();
         services.AddSingleton<IPresetLibrary, PresetLibrary>();
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().Audio);
         services.AddSingleton(sp => new ProjectReset(sp.GetRequiredService<Nota.Engine.Engine>().Reset));
@@ -87,6 +102,7 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IProjectStore>(sp => sp.GetRequiredService<ProjectStore>());
         services.AddSingleton<IProjectHistory>(_ => new ProjectHistory(AppInfo.Version));
         services.AddSingleton<IPresetStore, PresetStore>();
+        services.AddSingleton<Nota.Application.Presets.UserPresets>();
         // Built-in device skills plus those installed under <data>/skills (specs/143 part B).
         Nota.Mcp.Skills.SkillLibrary.UseInstalledFolder(NotaPaths.SubDir("skills"));
         // Skills from the registry, and the prompt that asks before an agent downloads anything (specs/143 part C).
@@ -102,7 +118,9 @@ public partial class App : Avalonia.Application
         services.AddSingleton<IBrowserLibrary, BrowserLibraryService>();
         services.AddSingleton<Nota.Application.Midi.MidiRouteResolver>();   // specs/115
         services.AddSingleton<GamepadNotifications>();
-        services.AddSingleton<IAudioExporter, AudioExporter>();
+        services.AddSingleton<IAudioExporter>(sp => new AudioExporter(
+            sp.GetRequiredService<Nota.Engine.Engine>(),
+            action => Avalonia.Threading.Dispatcher.UIThread.Invoke(action)));
         services.AddSingleton<IProcessCpu, ProcessCpuSampler>();
         services.AddTransient<ISystemUsageReader, SystemUsageReader>();
         // UI-thread timer factory lives in the App layer (over DispatcherTimer).
@@ -127,23 +145,34 @@ public partial class App : Avalonia.Application
             sp.GetRequiredService<Nota.App.Controllers.ControlApplier>(),
             sp.GetRequiredService<ISettingsService>(), NotaPaths.SubDir("controllers"), sp.GetService<ILogSink>()));
         // MCP server (AI drives the app) — off unless enabled in Preferences.
-        services.AddSingleton<Nota.Mcp.IEngineDispatch, AvaloniaEngineDispatch>();
+        services.AddSingleton<IEngineDispatch, AvaloniaEngineDispatch>();
         services.AddSingleton<ArrangementRefresh>();
-        services.AddSingleton<Nota.Mcp.IArrangementRefresh>(sp => sp.GetRequiredService<ArrangementRefresh>());
+        services.AddSingleton<IArrangementRefresh>(sp => sp.GetRequiredService<ArrangementRefresh>());
         services.AddSingleton<ProjectVersionsBridge>();
-        services.AddSingleton<McpService>();
+        services.AddSingleton<McpToolServices>();
+        services.AddSingleton<Func<ICustomDeviceAuthoring>>(sp => () => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
+        services.AddSingleton(sp => new Nota.Mcp.ToolHost(sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogSink>(),
+            sp.GetRequiredService<McpToolServices>().RegisterToolServices));
+        services.AddSingleton<IToolServer>(sp => sp.GetRequiredService<Nota.Mcp.ToolHost>());
+        // The Assistant acts in the project through the same tools, in process (specs/124 US3).
+        services.AddSingleton<Nota.Application.Assistant.Model.IAssistantTools>(sp => new Nota.Mcp.Assistant.AssistantTools(
+            () => sp.GetRequiredService<Nota.Mcp.ToolHost>().Catalog, sp.GetRequiredService<Nota.Engine.TrackCollection>(),
+            sp.GetRequiredService<Nota.Engine.EditHistory>(), sp.GetRequiredService<Nota.Engine.Recorder>(),
+            sp.GetRequiredService<IEngineDispatch>(), sp.GetRequiredService<IArrangementRefresh>(),
+            () => AssistantFocus.PinnedTools, AssistantFocus.Describe));
         services.AddSingleton(sp => sp.GetRequiredService<Nota.Engine.Engine>().CustomDevices);
         // Scripts and user tools (specs/127): the library, trust and the runtime; the MCP server
         // publishes the tools and the project store embeds the project's.
         services.AddSingleton(sp =>
         {
-            var mcp = sp.GetRequiredService<McpService>();
+            var mcp = sp.GetRequiredService<Nota.Mcp.ToolHost>();
             var resolved = sp.GetRequiredService<Nota.Engine.Engine>();
             var scripting = new Nota.Scripting.ScriptingService(NotaPaths.SubDir("scripting"), () => mcp.Catalog,
                 resolved.Tracks, resolved.Transport, resolved.Mixer, resolved.History,
-                sp.GetRequiredService<Nota.Mcp.IEngineDispatch>(),
-                sp.GetRequiredService<Nota.Mcp.IArrangementRefresh>());
-            mcp.Scripting = scripting.Tools;
+                sp.GetRequiredService<IEngineDispatch>(),
+                sp.GetRequiredService<IArrangementRefresh>());
+            mcp.UserTools = scripting.Tools;
+            sp.GetRequiredService<McpToolServices>().Drafts = scripting.Tools;
             if (sp.GetRequiredService<IProjectStore>() is ProjectStore store) store.Scripts = scripting;
             return scripting;
         });
@@ -160,7 +189,9 @@ public partial class App : Avalonia.Application
         });
         services.AddSingleton<ICustomDeviceEditing>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
         services.AddSingleton<ISavedDevices>(sp => sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>());
-        services.AddSingleton<RemoteService>();
+        services.AddSingleton<Nota.Application.Remote.IPhoneRemote>(sp => new Nota.Remote.RemoteService(
+            sp.GetRequiredService<Nota.Engine.Engine>(), sp.GetRequiredService<ISettingsService>(), sp.GetRequiredService<ILogSink>(),
+            System.IO.Path.Combine(NotaPaths.SubDir("remote"), "trusted.json")));
         // Presentation.
         services.AddSingleton(sp =>
         {
@@ -169,6 +200,12 @@ public partial class App : Avalonia.Application
         });
         services.AddSingleton<Nota.Application.Browser.IProjectSummaries, ProjectSummaryReader>();   // spec 092
         services.AddSingleton<BrowserViewModel>();
+        services.AddSingleton<Func<IScriptRuns>>(sp => () => sp.GetRequiredService<Nota.Scripting.ScriptingService>().Host);
+        // Through a Func: the container would dispose the service once more for a second registration.
+        services.AddSingleton<Func<Nota.Application.Scripts.IScriptLibrary>>(sp => () => sp.GetRequiredService<Nota.Scripting.ScriptingService>());
+        services.AddSingleton<Func<Func<string, string, string, System.Threading.Tasks.Task<bool>>, Nota.Presentation.Scripts.ScriptsModel>>(sp => ask => new(
+            sp.GetRequiredService<Nota.Scripting.ScriptingService>(), sp.GetRequiredService<Nota.Scripting.Devices.CustomDeviceService>(), ask,
+            action => Avalonia.Threading.Dispatcher.UIThread.Post(action), time => NotaNum.Unit(time.TotalMilliseconds, "0", "ms")));
         services.AddSingleton<MainWindowViewModel>();
         Services = services.BuildServiceProvider();
         SkillsPage.Use(() => Services.GetRequiredService<ISkillStore>(), Nota.Mcp.Skills.SkillLibrary.IsBuiltIn);
@@ -231,9 +268,9 @@ public partial class App : Avalonia.Application
         // Colour theme (Preferences → Appearance), applied before the first window paints so
         // nothing flashes one theme on the way to another. Old Dark / Light / System
         // settings resolve onto the Studio themes (Appearance.Resolve).
-        foreach (var err in NotaThemes.LoadErrors) log.Error($"Colour theme skipped — {err}", null);
+        foreach (var err in System.Linq.Enumerable.Concat(NotaThemes.LoadErrors, ClassicThemes.LoadErrors)) log.Error($"Colour theme skipped — {err}", null);
         // User themes (spec 087) load first, so a stored user theme id resolves to itself.
-        NotaThemes.ReloadUser();
+        UserThemes.Reload();
         foreach (var (file, reason) in NotaThemes.UserLoadProblems) log.Info($"User theme skipped — {file}: {reason}");
         // The accent (spec 084) is resolved with it, so the first frame already wears it too.
         var startSettings = Services.GetRequiredService<ISettingsService>().Current;
@@ -241,13 +278,26 @@ public partial class App : Avalonia.Application
             Services.GetRequiredService<ISettingsService>().Current, NotaThemeService.KnownThemes);
         // The look (spec 091) too: a classic first frame, not a new one that switches.
         NotaThemeService.Start(Appearance.Resolve(startSettings, NotaThemeService.KnownThemes), Looks.Resolve(startSettings));
-        NotaThemeService.SetAccent(Accent.Resolve(startSettings));
+        NotaThemeService.SetAccent(AccentSettings.Resolve(startSettings));
         // Interface scale (spec 027), likewise before the first window: windows and every
         // popup they open take it from here.
         NotaUiScale.InitPopups();
         NotaUiScale.Set(Services.GetRequiredService<ISettingsService>().Current.InterfaceScale);
         // Text size (spec 038), likewise: every text the app draws takes its step.
         NotaTextSize.Set(Services.GetRequiredService<ISettingsService>().Current.TextSize);
+        // Interface font (Settings → Appearance): worn over the Geist faces of every control, like
+        // a skin's font.family but above it — and live, through the settings' Changed event.
+        var fontSettings = Services.GetRequiredService<ISettingsService>();
+        NotaSkin.SetUserFont(fontSettings.Current.UiFont);
+        fontSettings.Changed += () => {
+            if (!NotaSkin.SetUserFont(fontSettings.Current.UiFont)) return;
+            // Save() can run on a background thread (the Assistant learns a model's tool support
+            // from Task.Run), so the windows re-coercion goes through the UI thread.
+            if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+                Avalonia.Threading.Dispatcher.UIThread.Post(NotaSkin.Reapply);
+            else
+                NotaSkin.Reapply();
+        };
         TranslateAppMenu();
         TextBoxMenu.Install();   // the text boxes' Cut / Copy / Paste menu is Avalonia's, in English
 
@@ -322,14 +372,8 @@ public partial class App : Avalonia.Application
                 catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
                 // Every audio restart may open another device (the system default changed):
                 // its own input names and switched-off inputs (specs/086).
-                vm.AudioApplied += () =>
-                {
-                    try { InputSetupAccess.Push(vm.Engine.Audio); }
-                    catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
-                    try { OutputSetupAccess.Push(vm.Engine.Audio, vm.Engine.Transport); }
-                    catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
-                };
-                var main = new MainWindow { DataContext = vm, PendingRecovery = pending };
+                vm.AudioApplied += () => PushIoSetup(vm.Engine, log);
+                var main = new MainWindow { DataContext = vm, PendingRecovery = pending, Generation = Services.GetRequiredService<GenerateServices>() };
                 desktop.MainWindow = main;
 
                 // Keep the splash up for a short minimum so it doesn't just flash on a fast
@@ -350,6 +394,14 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void PushIoSetup(Nota.Engine.Engine engine, ILogSink log)
+    {
+        try { InputSetupAccess.Push(engine.Audio); }
+        catch (Exception e) { log.Error("Couldn't apply the Audio I/O setup", e); }
+        try { OutputSetupAccess.Push(engine.Audio, engine.Transport); }
+        catch (Exception e) { log.Error("Couldn't apply the output setup", e); }
     }
 
     /// <summary>App exit, the one place that decides what the app releases as it quits, in order:

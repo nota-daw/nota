@@ -33,10 +33,8 @@ public static class ControlClassifier
         int ch = ccs[0].Channel;
         ccs = ccs.Where(e => e.Channel == ch).ToList();
 
-        // NRPN: parameter number in 99 (MSB) / 98 (LSB), data in 6 / 38.
-        int msb = ccs.FirstOrDefault(e => e.D1 == 99).D2, lsb = ccs.FirstOrDefault(e => e.D1 == 98).D2;
-        if (ccs.Any(e => e.D1 == 99) && ccs.Any(e => e.D1 == 98) && ccs.Any(e => e.D1 is 6 or 38 or 96 or 97))
-            return new ClassifiedControl(ControlMessage.Nrpn, ch, (msb << 7) | lsb, EncoderMode.Absolute);
+        // NRPN: parameter number in 99 (MSB) / 98 (LSB), data in 6 / 38 / 96 / 97.
+        if (NrpnNumber(ccs) is { } nrpn) return new ClassifiedControl(ControlMessage.Nrpn, ch, nrpn, EncoderMode.Absolute);
 
         // The control: the CC number moved most (an LSB partner aside).
         int number = ccs.GroupBy(e => e.D1).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;
@@ -49,6 +47,26 @@ public static class ControlClassifier
             return new ClassifiedControl(ControlMessage.Cc, ch, number, EncoderMode.RelativeOffsetDirection);
         return new ClassifiedControl(ControlMessage.Cc, ch, number, Encoder(values) is { } enc ? enc : EncoderMode.Absolute,
             Encoder(values) is null && LooksRelative(values));
+    }
+
+    // The parameter selected when the data arrives (#1017), not the first selector pair in the
+    // capture. A capture can start mid-message: data before a whole pair says nothing about the
+    // number, so it is skipped, and a capture with no data after a pair takes the last pair.
+    private static int? NrpnNumber(List<(int Status, int Channel, int D1, int D2)> ccs)
+    {
+        int msb = -1, lsb = -1;
+        bool data = false;
+        foreach (var e in ccs)
+        {
+            if (e.D1 == 99) msb = e.D2;
+            else if (e.D1 == 98) lsb = e.D2;
+            else if (e.D1 is 6 or 38 or 96 or 97)
+            {
+                data = true;
+                if (msb >= 0 && lsb >= 0) break;
+            }
+        }
+        return data && msb >= 0 && lsb >= 0 ? (msb << 7) | lsb : null;
     }
 
     private static bool In(int v, int lo, int hi) => v >= lo && v <= hi;

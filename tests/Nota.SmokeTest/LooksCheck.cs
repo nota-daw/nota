@@ -6,7 +6,6 @@
 // typeface for values. No UI — the wearing is the app's; these are the rules it follows.
 
 using Nota.Application;
-using Nota.Application.Themes;
 
 namespace Nota.SmokeTest;
 

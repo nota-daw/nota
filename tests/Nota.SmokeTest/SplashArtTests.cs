@@ -127,7 +127,7 @@ internal static class SplashArtTests
     private static IEnumerable<(bool, string)> Readability(SplashScene[] scenes)
     {
         if (RepoRoot() is not { } root) { yield return (false, "repo root not found"); yield break; }
-        foreach (var file in Directory.GetFiles(Path.Combine(root, "src/managed/Nota.App/Theme/Themes"), "*.json").Order())
+        foreach (var file in Directory.GetFiles(Path.Combine(root, "src/managed/Nota.UI/Theme/Themes"), "*.json").Order())
         {
             var theme = new ThemeColours(file);
             double worst = double.MaxValue;
@@ -194,7 +194,7 @@ internal static class SplashArtTests
     public static string? WriteSheet(string outPath, string themeId, string? from, int count, bool holiday)
     {
         if (RepoRoot() is not { } root) return "repo root not found";
-        var themeFile = Path.Combine(root, "src/managed/Nota.App/Theme/Themes", themeId + ".json");
+        var themeFile = Path.Combine(root, "src/managed/Nota.UI/Theme/Themes", themeId + ".json");
         if (!File.Exists(themeFile)) return $"no theme '{themeId}' in Theme/Themes";
         from ??= File.ReadAllText(Path.Combine(root, "VERSION")).Trim();
 

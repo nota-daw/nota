@@ -10,6 +10,7 @@ using Nota.App;
 using Nota.Application;
 using Nota.Engine;
 using Nota.Infrastructure;
+using Nota.Presentation.Devices;
 
 internal static class EffectsChecks
 {
@@ -25,15 +26,13 @@ internal static class EffectsChecks
         var window = new Window { Width = 1600, Height = 460, Content = chain };
         window.Show();
         engine.History.Clear();
-        var field = typeof(DeviceChainView).GetField("_deviceLiveRefreshers",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        Action[] Hooks() => ((List<Action>)field.GetValue(chain)!).ToArray();
+        CardRefresh[] Hooks() => CardContextChecks.Cards(chain);
         chain.Show(track.Id);
         pump();
         var initial = Hooks();
         chain.Show(empty.Id);
         pump();
-        check(initial.Length >= 2 && !Hooks().Intersect(initial).Any(), "Effects detach refreshers on track change");
+        check(initial.Length >= 2 && !Hooks().Intersect(initial).Any() && initial.All(c => c.IsRetired), "Effects detach refreshers on track change");
         chain.Show(track.Id);
         pump();
         check(Hooks().Length == initial.Length && !Hooks().Intersect(initial).Any() && !engine.History.CanUndo,

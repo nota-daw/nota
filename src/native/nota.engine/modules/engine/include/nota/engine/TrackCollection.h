@@ -31,10 +31,12 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     Track byId(int32_t trackId) const;
     Track master() const;
     bool infoAt(int32_t index, engine::TrackInfo& out) const;
+    int32_t readMix(engine::TrackMixInfo* out, int32_t cap) const; // returns the track count
 
     Track addAudio();
     Track addGroup();
     Track addReturn();
+    Track addEmptyInstrument();
     Track addInstrument(std::string_view slug);
     Track addBuiltinInstrument(int32_t kind);
     Track addSampler(const std::string& path = {}, int32_t rootNote = 60, bool loop = false);
@@ -48,6 +50,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     bool remove(int32_t trackId);
     bool removeMany(const int32_t* ids, int32_t count);
     bool move(int32_t trackId, int32_t toIndex);
+    bool setActive(const int32_t* ids, int32_t count, bool on); // specs/153: one undo step
 
     int32_t createGroup(const int32_t* ids, int32_t count);
     bool ungroup(int32_t groupId);

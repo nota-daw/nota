@@ -13,7 +13,14 @@ public static class AiModels
     /// <summary>multilingual-e5-small: the Assistant's Manual search — finds the manual's
     /// sections by meaning, English and Russian (specs/098).</summary>
     public const string ManualSearch = "multilingual-e5-small";
-    /// <summary>ONNX Runtime, the library every model runs on; installed with the first one.</summary>
+    /// <summary>ACE Music V1 Flash: Generate audio's default model (specs/152).</summary>
+    public const string Flash = "ace-music-v1-flash";
+    /// <summary>ACE-Step 1.5 (sft): Generate audio's other model.</summary>
+    public const string AceStep = "ace-step-1-5-sft";
+
+    /// <summary>The makers of ACE Music V1 Flash, linked wherever it is in use (its license asks for it).</summary>
+    public const string AceMusicUrl = "https://acemusic.ai";
+    /// <summary>ONNX Runtime, the library every ONNX model runs on; installed with the first one.</summary>
     public const string Runtime = "onnxruntime";
 }
 
@@ -29,13 +36,16 @@ public sealed record StoreModel(
     long Size,                            // download bytes
     long UnpackedSize);                   // bytes on disk once installed
 
-/// <summary>Installs the AI models behind Separate Stems and Convert to MIDI, with the ONNX
-/// Runtime library they run on. Every download is pinned to a size + sha256; nothing is
-/// executed. Models live in Nota's data folder, not the Samples folder.</summary>
+/// <summary>Installs the AI models behind Separate Stems, Convert to MIDI and Generate audio, with
+/// what they run on: the ONNX Runtime library, or for a generator model its own program. Every
+/// download is pinned to a size + sha256. Models live in Nota's data folder, not the Samples folder.</summary>
 public interface IModelStore
 {
     /// <summary>The models the user can install (the runtime isn't listed).</summary>
     IReadOnlyList<StoreModel> Models { get; }
+
+    /// <summary>Whether what the model runs on has a build for this computer.</summary>
+    bool IsAvailable(string id) => Runtime is not null;
 
     /// <summary>The runtime for this computer, or null when there is no build for it.</summary>
     StoreModel? Runtime { get; }
@@ -58,6 +68,10 @@ public interface IModelStore
 
     /// <summary>The installed model's file, or null.</summary>
     string? ModelPath(string id);
+
+    /// <summary>The program a generator model runs in, or null when it isn't installed or the
+    /// model needs none.</summary>
+    string? ProgramPath(string id) => null;
 
     /// <summary>An extra file installed with a model (a tokenizer beside it), or null.</summary>
     string? ModelFile(string id, string name) => null;

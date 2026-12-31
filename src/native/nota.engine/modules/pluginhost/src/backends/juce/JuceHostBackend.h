@@ -16,6 +16,5 @@ namespace nota::pluginhost::detail {
 
 void registerJuceHostBackends(PluginHostBackendRegistry& registry);
 bool juceDescriptionFromDescriptor(const dsp::PluginDescriptor& pd, void* outJucePluginDescription);
-void setJuceAudioWorkgroup(void* osWorkgroup);
 
 } // namespace nota::pluginhost::detail

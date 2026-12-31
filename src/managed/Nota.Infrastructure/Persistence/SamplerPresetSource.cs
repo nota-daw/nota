@@ -18,7 +18,7 @@ internal static class SamplerPresetSource
     {
         if (sampler.SampleId == 0 || !audio.TryGetSampleInfo(sampler.SampleId, out var info)) return null;
         float[] pcm = audio.ReadSample(sampler.SampleId);
-        return pcm.Length == 0 ? null : new(samples.GetName(sampler.SampleId), sampler.RootNote,
+        return !BundleContent.IsWhole(pcm, info) ? null : new(samples.GetName(sampler.SampleId), sampler.RootNote,
             BundleContent.WavSampleRate(info.SampleRate), info.Channels, Convert.ToBase64String(MemoryMarshal.AsBytes(pcm.AsSpan())));
     }
 

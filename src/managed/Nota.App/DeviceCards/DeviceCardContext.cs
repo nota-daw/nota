@@ -51,7 +51,8 @@ internal sealed class DeviceCardContext(
     Nota.Engine.Mixer? mixer = null,
     Nota.Engine.EditHistory? history = null,
     Action? servicePluginLoads = null,
-    Action<Nota.Engine.ChainInstrument>? onChainInstrumentReplaced = null)
+    Action<Nota.Engine.ChainInstrument>? onChainInstrumentReplaced = null,
+    Nota.Application.Presets.UserPresets? userPresets = null)
 {
     // The card body and header share the editor so both follow replacements made by the card.
     private InstrumentCardEditing? _instrumentEdit;
@@ -73,6 +74,7 @@ internal sealed class DeviceCardContext(
     public Nota.Engine.AudioIo? Audio => audio;
     public Nota.Engine.Mixer? Mixer => mixer;
     public Nota.Engine.EditHistory? History => history;
+    public Nota.Application.Presets.UserPresets? UserPresets => userPresets;
     public Nota.Application.Samples.SampleProvenance? Samples => samples;
     public Nota.Engine.EffectRack? NestedDrumRack => nestedDrumRack;
     public bool IsChainEffect => chainEffect;
@@ -81,6 +83,9 @@ internal sealed class DeviceCardContext(
     public void NotifyChainInstrumentReplaced(Nota.Engine.ChainInstrument instrument) => onChainInstrumentReplaced?.Invoke(instrument);
     public MidiTarget? RackInstrumentLearnTarget(int parameter) => rackInstrumentLearnTarget?.Invoke(parameter);
     public EffectCardEditing EditEffect(int index) => new(this, index, rackEffect, rackEffectLearnTarget);
+    /// <summary>Whose card this is, for what it remembers across rebuilds: a device of the track, by its place.</summary>
+    public Nota.Engine.InstrumentPlace PlaceOf(int device) => new(tracks?.ProjectGeneration ?? 0, trackId, Device: device);
+
     public double EditBeat => editBeat?.Invoke() ?? transport?.PositionBeats ?? 0.0;
 
     public CardSize EffectSize(int index)

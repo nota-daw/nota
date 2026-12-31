@@ -24,6 +24,11 @@ bool takesTyping(NSResponder* responder) {
     return false;
 }
 
+bool hasFocus(NSView* view) {
+    NSResponder* responder = view.window.firstResponder;
+    return [responder isKindOfClass:[NSView class]] && [static_cast<NSView*>(responder) isDescendantOf:view];
+}
+
 struct MonitorHolder {
     id monitor = nil;
     EditorKeyCallback callback;
@@ -95,7 +100,7 @@ void releasePluginContainerNsView(void* nsViewHandle) {
     [view release];
 }
 
-ScopedEditorKeyMonitor installEditorKeyMonitor(void* nsViewHandle, EditorKeyCallback callback) {
+ScopedEditorKeyMonitor installEditorKeyMonitor(void* nsViewHandle, EditorKeyCallback callback, bool focusedOnly) {
     auto holder = std::make_shared<MonitorHolder>(std::move(callback));
     MonitorHolder* raw = holder.get();
     raw->monitor = [[NSEvent
@@ -110,6 +115,8 @@ ScopedEditorKeyMonitor installEditorKeyMonitor(void* nsViewHandle, EditorKeyCall
                                            chars.length > 0 ? static_cast<int32_t>([chars characterAtIndex:0]) : 0;
                                        const int code = static_cast<int>(ev.keyCode);
                                        const bool isKeyDown = (ev.type == NSEventTypeKeyDown);
+                                       // A key that was taken is let go wherever the focus went.
+                                       if (focusedOnly && isKeyDown && !hasFocus(view)) return ev;
                                        const bool hasMods =
                                            (ev.modifierFlags &
                                                (NSEventModifierFlagCommand | NSEventModifierFlagControl |

@@ -115,7 +115,8 @@ internal sealed class RandomOutputViz : Control
 
     public void Set(RandomModel.Note[] notes, double nowBeats, bool bypassed)
     {
-        _notes = notes; _now = nowBeats; _off = bypassed;
+        if ((nowBeats, bypassed) == (_now, _off) && notes.AsSpan().SequenceEqual(_notes)) return;
+        (_notes, _now, _off) = ([.. notes], nowBeats, bypassed);   // a copy: the card reads the next bar into its array
         InvalidateVisual();
     }
 

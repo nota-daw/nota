@@ -85,6 +85,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_track_controller")]
     internal static partial EngineResult TrackController(EngineHandle engine, int trackId, int ctl, float value);
 
+    [LibraryImport(Library, EntryPoint = "nota_track_cc")]
+    internal static partial EngineResult TrackCc(EngineHandle engine, int trackId, int cc, int value, int channel);
+
     [LibraryImport(Library, EntryPoint = "nota_track_delivered_controller")]
     internal static partial float TrackDeliveredController(EngineHandle engine, int trackId, int ctl);
 

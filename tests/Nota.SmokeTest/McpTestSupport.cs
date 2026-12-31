@@ -7,41 +7,42 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Nota.Application.Tools;
 
 namespace Nota.SmokeTest;
 
-internal sealed class SyncDispatch : Nota.Mcp.IEngineDispatch
+internal sealed class SyncDispatch : IEngineDispatch
 {
     public Task<T> InvokeAsync<T>(Func<T> func) => Task.FromResult(func());
     public Task InvokeAsync(Action action) { action(); return Task.CompletedTask; }
 }
 
-internal sealed class NoRefresh : Nota.Mcp.IArrangementRefresh
+internal sealed class NoRefresh : IArrangementRefresh
 {
     public void Refresh() { }
 }
 
 /// <summary>In-memory MIDI-learn facade so the MCP MIDI tools can be exercised without the app.</summary>
-internal sealed class FakeMidiLearn : Nota.Mcp.IMidiLearnAccess
+internal sealed class FakeMidiLearn : IMidiLearnAccess
 {
-    private readonly List<Nota.Mcp.MidiMappingInfo> _m = new();
-    private readonly List<Nota.Mcp.MidiControlSeen> _seen = new();
+    private readonly List<MidiMappingInfo> _m = new();
+    private readonly List<MidiControlSeen> _seen = new();
     public bool Armed { get; set; }
-    public void Seed(Nota.Mcp.MidiMappingInfo m) => _m.Add(m);
-    public void SeedSeen(Nota.Mcp.MidiControlSeen s) => _seen.Add(s);
-    public IReadOnlyList<Nota.Mcp.MidiMappingInfo> Mappings() => _m;
+    public void Seed(MidiMappingInfo m) => _m.Add(m);
+    public void SeedSeen(MidiControlSeen s) => _seen.Add(s);
+    public IReadOnlyList<MidiMappingInfo> Mappings() => _m;
     public bool RemoveMapping(int i) { if (i < 0 || i >= _m.Count) return false; _m.RemoveAt(i); return true; }
     public void ClearMappings() => _m.Clear();
     public bool SetMappingRange(int i, double min, double max, bool inv)
     { if (i < 0 || i >= _m.Count) return false; _m[i] = _m[i] with { RangeMin = min, RangeMax = max, Invert = inv }; return true; }
-    public IReadOnlyList<Nota.Mcp.MidiControlSeen> RecentControls() => _seen;
+    public IReadOnlyList<MidiControlSeen> RecentControls() => _seen;
     public void ClearRecentControls() => _seen.Clear();
 }
 
 /// <summary>The version tools' window facade over a real engine + history: save = capture,
 /// save and commit; switch = checkout and re-apply. Unsaved changes are whatever the test says.</summary>
 internal sealed class FakeProjectVersions(Nota.Infrastructure.ProjectTarget project, Nota.Application.IProjectHistory history)
-    : Nota.Mcp.IProjectVersionsAccess
+    : IProjectVersionsAccess
 {
     public string? ProjectPath { get; set; }
     public bool HasUnsavedChanges { get; set; }
@@ -83,5 +84,5 @@ internal static class PersistenceTestExtensions
 
     public static Nota.Infrastructure.ClipAi ClipAi(this Nota.Engine.Engine engine, Nota.Application.IModelStore models,
         Nota.Application.Samples.SampleProvenance? samples = null) =>
-        new(engine.Tracks, engine.Audio, engine.History, samples ?? new(engine.Tracks), models);
+        new(engine.Tracks, engine.Audio, engine.Samples, engine.History, samples ?? new(engine.Tracks), models);
 }

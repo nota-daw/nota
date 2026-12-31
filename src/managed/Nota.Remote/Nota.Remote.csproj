@@ -16,6 +16,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <!-- The contracts the app implements and uses. -->
+  <ItemGroup>
+    <Using Include="Nota.Application.Remote" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Nota.Application\Nota.Application.csproj" />
     <ProjectReference Include="..\Nota.Engine\Nota.Engine.csproj" />

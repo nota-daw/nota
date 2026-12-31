@@ -21,6 +21,12 @@ Licensed under the **MIT License**. Bundled with JUCE for VST3 hosting. "VST" is
 trademark of Steinberg Media Technologies GmbH — its name and logo are governed by
 Steinberg's VST trademark guidelines, separate from the code license.
 
+## Celemony ARA SDK
+Copyright © 2012–2025 Celemony Software GmbH.
+Licensed under the **Apache License 2.0** (see [`Apache-2.0.txt`](Apache-2.0.txt)). Interface
+headers and dispatch library for plug-ins that work on audio clips.
+<https://github.com/Celemony/ARA_SDK>
+
 ## Steinberg ASIO SDK
 Copyright © 2025 Steinberg Media Technologies GmbH.
 Used under the **GPL-3.0** option of its dual license (see [`GPL-3.0-only.txt`](GPL-3.0-only.txt)).

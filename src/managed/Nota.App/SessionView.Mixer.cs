@@ -106,13 +106,16 @@ public sealed partial class SessionView
     // pan and M / S / Arm changed anywhere else — the docked Mixer sits right next to them
     // (specs/054), and track headers, automation, undo and controllers move them too.
     private readonly Dictionary<int, TrackSnapshot> _mixInfo = new();
+    private readonly TrackMixReading _mix = new();   // what M and S show (specs/156)
 
     private void SnapshotMixInfo()
     {
         _mixInfo.Clear();
+        _mix.Refresh(_engine.Tracks);
         int n = _engine.Tracks.Count;
         for (int i = 0; i < n; i++)
             if (_engine.Tracks.TryGetSnapshot(i, out var t)) _mixInfo[t.Id] = t;
+        _mixInfo[0] = default(TrackSnapshot) with { Volume = GetMasterVolume?.Invoke() ?? 1f };   // the Master column's id
         // Arming elsewhere (the docked Mixer, a track header) must also make an empty slot
         // record: the cells read _armed, and they tick after this.
         foreach (var c in _cols)
@@ -187,21 +190,18 @@ public sealed partial class SessionView
 
             double vol0 = hasTrack ? ti.Volume : GetMasterVolume?.Invoke() ?? 1f;
             static string DbText(double v) => v <= 1e-4 ? "−∞" : NotaNum.Db(AudioMath.LinToDb(v), signed: true);
-            var vol = new MiniFader(vol0, 1.5) { Default = 1.0, Text = DbText };
+            var vol = new MiniFader(vol0) { Volume = true, Default = 1.0, Text = DbText };
             var volUndo = new MixGesture(_engine.Mixer, hasTrack ? MixGestureTarget.Volume(c.TrackId) : MixGestureTarget.Master);
             vol.GestureBegin += volUndo.Begin;
             vol.GestureEnd += volUndo.End;
             Action<double> setVol = v =>
             {
-                if (hasTrack)
-                {
-                    if (track is { IsAvailable: true }) track.SetVolume((float)v);
-                }
-                else SetMasterVolume?.Invoke((float)v);
+                if (!hasTrack) SetMasterVolume?.Invoke((float)v);
+                else if (track is { IsAvailable: true }) track.SetVolume((float)v);
             };
             vol.ValueChanged += v => volUndo.Change(v, setVol);
             ValueEntry.Attach(vol, vol.EntryField(Loc.T("common.volume"), DbText));
-            if (hasTrack) follow.Add(t => { if (!vol.Dragging && Math.Abs(vol.Value - t.Volume) > 1e-3) vol.Value = t.Volume; });
+            follow.Add(t => { if (!vol.Dragging && FaderScale.Moved(vol.Value, t.Volume)) vol.Value = t.Volume; });
 
             var mL = new MeterLine(); var mR = new MeterLine();
             var meters = new StackPanel { Height = MeterRowH, Spacing = 1, Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center, Children = { mL, mR } };
@@ -217,9 +217,16 @@ public sealed partial class SessionView
             if (track is not null)
             {
                 int id = c.TrackId;
-                btns.Children.Add(MixToggle("M", ti.IsMuted, false, (v, _) => { if (track.IsAvailable) track.SetMute(v); }, out var syncMute));
-                btns.Children.Add(MixToggle("S", ti.IsSoloed, false, (v, _) => { if (track.IsAvailable) track.SetSolo(v); }, out var syncSolo));
-                follow.Add(t => { syncMute(t.IsMuted); syncSolo(t.IsSoloed); });
+                foreach (bool solo in new[] { false, true })   // M and S (specs/156)
+                {
+                    var key = TrackMixKeys.Create(solo, TrackMixLook.Session, _mix[id], c.Off, keys =>
+                    {
+                        if (solo) TrackMix.PressSolo(_tracks, id, keys); else TrackMix.PressMute(_tracks, id);
+                    });
+                    key.Margin = new Thickness(1.5, 0);
+                    btns.Children.Add(key);
+                    follow.Add(_ => key.Show(_mix[id]));
+                }
                 if (cueShown)   // Cue (specs/089)
                 {
                     var cue = CueKey.Create(track, c.Name, 0, 20, NotaRadius.Cell, out var syncCue);
@@ -229,13 +236,15 @@ public sealed partial class SessionView
                 }
                 if (c.Kind == ColKind.Track)
                 {
-                    btns.Children.Add(MixToggle(null, ti.IsArmed, true, (v, additive) =>
+                    var arm = TrackMixKeys.Arm(TrackMixLook.Session, ti.IsArmed, (v, keys) =>
                     {
-                        TrackArming.Set(_tracks, _engine.Recorder, id, v, additive);
+                        TrackArming.Set(_tracks, _engine.Recorder, id, v, keys);
                         if (v) _armed.Add(id); else _armed.Remove(id);
                         UpdateStates();
-                    }, out var syncArm));
-                    follow.Add(t => syncArm(t.IsArmed));
+                    });
+                    arm.Margin = new Thickness(1.5, 0);
+                    btns.Children.Add(arm);
+                    follow.Add(t => arm.IsChecked = t.IsArmed);
                 }
                 else if (c.Kind == ColKind.Group)   // a group's Link key (specs/076)
                 {
@@ -297,46 +306,6 @@ public sealed partial class SessionView
         g.Children.Add(fader);
         if (readout is not null) { Grid.SetColumn(readout, 1); g.Children.Add(readout); }
         return g;
-    }
-
-    // M / S / record-arm: a 20px key. Engaged mute fills amber, solo blue, arm the record red
-    // with its white disc (DESIGN.md § Controls), each with derived ink.
-    // set(on, additive): additive = ⌘/Ctrl held (the arm button arms without disarming the others, #332).
-    private static Control MixToggle(string? label, bool initial, bool arm, Action<bool, KeyModifiers> set, out Action<bool> sync)
-    {
-        bool on = initial;
-        var text = new TextBlock { Text = label ?? "", FontSize = 9, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var disc = new Glyph(GlyphKind.Record, 7);
-        var b = new Border
-        {
-            Height = 20, Margin = new Thickness(1.5, 0), CornerRadius = NotaRadius.Cell, BorderThickness = new Thickness(1),
-            BorderBrush = NotaPalette.Seam, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-            Child = arm ? disc : text,
-        };
-        void Paint()
-        {
-            if (arm)
-            {
-                b.Background = on ? NotaPalette.Record : NotaPalette.SurfaceRaised;
-                b.BorderBrush = on ? NotaPalette.Record : NotaPalette.Seam;
-                disc.Foreground = on ? NotaPalette.RecordInk : NotaPalette.Record;
-                return;
-            }
-            var fill = label == "S" ? NotaPalette.Solo : NotaPalette.Mute;
-            b.Background = on ? fill : NotaPalette.SurfaceRaised;
-            b.BorderBrush = on ? fill : NotaPalette.Seam;
-            text.Foreground = on ? NotaPalette.InkOn(fill) : NotaPalette.TextSecondary;
-        }
-        ToolTip.SetTip(b, arm ? TrackArming.Tip : label == "M" ? Loc.T("common.mute") : Loc.T("common.solo"));
-        b.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return;
-            e.Handled = true;
-            on = !on; set(on, e.KeyModifiers); Paint();
-        };
-        sync = v => { if (v == on) return; on = v; Paint(); };
-        Paint();
-        return b;
     }
 
     // ---- I/O rows --------------------------------------------------------------------

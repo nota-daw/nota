@@ -258,6 +258,7 @@ internal static class HostedRenderPoolTests
             yield return (catalog >= 0, "real VST3 fixture scanned into isolated temporary catalog");
 
             foreach (var result in RackEditTargetChecks(catalog)) yield return result;
+            foreach (var result in StoppedStateChecks(catalog)) yield return result;
 
             // Keep the key down across graph publications. Each edit allocates a fresh
             // expression ID. The VST3 probe exposes the bend on member 2 as a DC offset.
@@ -1342,6 +1343,85 @@ internal static class HostedRenderPoolTests
         yield return (target is { IsAvailable: false }, "reset expires the VST3 target");
     }
 
+    // A VST3 processor takes a parameter edit with its next block, and a stopped track renders none:
+    // the saved state has to hold the edit all the same (#1579).
+    private static IEnumerable<(bool Ok, string Label)> StoppedStateChecks(int catalog)
+    {
+        foreach (bool instrument in new[] { true, false })
+        {
+            using var engine = new Nota.Engine.Engine();
+            engine.Diagnostics.RenderThreads = 0;
+            var block = new float[Block * 2];
+            void Blocks(int count) { for (int i = 0; i < count; i++) engine.Diagnostics.RenderDeviceBlock(block, Block); }
+            var track = instrument ? engine.Tracks.AddPluginInstrument(catalog) : engine.Tracks.AddAudio();
+            int at = instrument ? -1 : track.Devices.AddAudioPluginIndex(catalog);
+            engine.WaitForPluginLoads(60_000);
+            int gain = Param(track, at, "Gain");
+            string what = instrument ? "instrument" : "effect";
+            // The probe then saves only what a block brought, as plug-ins with a separate processor do.
+            track.Devices.SetPluginParameter(at, Param(track, at, "State from block"), 1);
+
+            // The state goes back into the plug-in: what it then reads is what was saved.
+            float Saved(float edit)
+            {
+                track.Devices.SetPluginParameter(at, gain, edit);
+                Blocks(20);
+                byte[] state = track.Devices.GetPluginState(at);
+                track.Devices.SetPluginState(at, state);
+                return track.Devices.GetPluginParameter(at, gain);
+            }
+
+            float never = Saved(0.2f);
+            yield return (Math.Abs(never - 0.2f) < 1e-3f, $"VST3 {what}: an edit before the first playback is in the saved state ({never:0.###})");
+            engine.Transport.Play();
+            Blocks(100);
+            float playing = Saved(0.7f);
+            yield return (Math.Abs(playing - 0.7f) < 1e-3f, $"VST3 {what}: so is one made while playing ({playing:0.###})");
+            engine.Transport.Stop();
+            Blocks(Rate * 12 / Block);   // past every tail the engine waits for
+            float stopped = Saved(0.4f);
+            yield return (Math.Abs(stopped - 0.4f) < 1e-3f, $"VST3 {what}: and one made long after Stop ({stopped:0.###})");
+            track.Devices.SetPluginParameter(at, gain, 0.9f);
+            var copy = engine.Tracks.Duplicate(track);
+            engine.WaitForPluginLoads(60_000);
+            float copied = copy?.Devices.GetPluginParameter(at, gain) ?? -1;
+            // Saved while another thread renders without a pause, and while the plug-in is held in a block.
+            engine.Transport.Play();
+            bool stop = false;
+            var render = new Thread(() =>
+            {
+                var live = new float[Block * 2];
+                while (!Volatile.Read(ref stop)) { engine.Diagnostics.RenderDeviceBlock(live, Block); Thread.Sleep(1); }
+            });
+            render.Start();
+            int wrong = 0;
+            double held;
+            try
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    float edit = 0.1f + i * 0.02f;
+                    track.Devices.SetPluginParameter(at, gain, edit);
+                    byte[] state = track.Devices.GetPluginState(at);
+                    track.Devices.SetPluginState(at, state);
+                    if (Math.Abs(track.Devices.GetPluginParameter(at, gain) - edit) > 1e-3f) wrong++;
+                }
+                int hold = Param(track, at, "Callback hold ms");
+                track.Devices.SetPluginParameter(at, hold, 1500 / 5000f);
+                Thread.Sleep(100);   // in the held block by now
+                track.Devices.SetPluginParameter(at, gain, 0.33f);
+                var clock = Stopwatch.StartNew();
+                track.Devices.GetPluginState(at);
+                held = clock.Elapsed.TotalMilliseconds;
+                track.Devices.SetPluginParameter(at, hold, 0);
+            }
+            finally { Volatile.Write(ref stop, true); render.Join(); }
+            yield return (wrong == 0, $"VST3 {what}: 40 edits saved at once during a render are all in ({wrong} missing)");
+            yield return (held < 700, $"VST3 {what}: saving does not wait for a block that does not return ({held:0} ms)");
+            yield return (Math.Abs(copied - 0.9f) < 1e-3f, $"VST3 {what}: and a copy of the track has it ({copied:0.###})");
+        }
+    }
+
     private static IEnumerable<(bool Ok, string Label)> BufferChecks(int catalog)
     {
         foreach (bool inserts in new[] { false, true })
@@ -1464,16 +1544,21 @@ internal static class HostedRenderPoolTests
                 e.Diagnostics.RenderThreads = threads;
                 e.RenderOffline(new float[512 * 2], 512, Rate);
                 e.Transport.SetBpm(120);
+                var inserts = new List<(Track Track, int Slot)>();
                 for (int t = 0; t < 4; t++)
                 {
                     var tr = e.Tracks.AddInstrument(InstrumentKind.VoltSynth);
                     tr.SetVolume(0.25f);
-                    tr.Devices.AddAudioPluginIndex(fxA);
-                    tr.Devices.AddAudioPluginIndex(fxB);
+                    inserts.Add((tr, tr.Devices.AddAudioPluginIndex(fxA)));
+                    inserts.Add((tr, tr.Devices.AddAudioPluginIndex(fxB)));
                     int clip = tr.Clips.AddMidi(0, 8);
                     tr.Clips.SetNotes(clip, [new MidiNote(48 + t * 3, 0, 2, 0.8f), new MidiNote(60 + t, 0.25, 2, 0.7f)]);
                 }
                 e.WaitForPluginLoads(60000);
+                // Dry synth audio alone can pass the render parity check if both inserts failed.
+                foreach (var (track, slot) in inserts)
+                    if (slot < 0 || track.Devices.GetPluginLoadStatus(slot).State != PluginLoadState.Loaded)
+                        throw new InvalidOperationException($"AU insert failed on track {track.Id}, slot {slot}");
                 e.Transport.Seek(0);
                 e.Transport.Play();
                 double cpu0 = e.Diagnostics.RenderThreadsCpuSeconds;

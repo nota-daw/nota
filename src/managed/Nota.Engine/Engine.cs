@@ -76,6 +76,9 @@ public sealed class Engine : IDisposable
 
     public int WaitForPluginLoads(int timeoutMilliseconds) => NativeMethods.PluginLoadsWait(Handle, timeoutMilliseconds);
 
+    /// <summary>Counts up when something the clips show of their ARA plug-in changes.</summary>
+    public int AraRevision => NativeMethods.AraRevision(Handle);
+
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     /// <summary>A version stamp that changes when the engine resets its project.</summary>
     public long ProjectGeneration => Volatile.Read(ref _projectGeneration);
@@ -94,6 +97,7 @@ public sealed class Engine : IDisposable
     {
         EngineHandle handle = Handle;
         NativeMethods.Reset(handle);
+        Samples.DeleteRetainedTempFiles();
         Interlocked.Increment(ref _projectGeneration);
     }
 
@@ -127,7 +131,10 @@ public sealed class Engine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
             _handle.CloseAndDestroy();
+            Samples.DeleteRetainedTempFiles();
+        }
     }
 
     private static int FramesIn(Span<float> stereo)

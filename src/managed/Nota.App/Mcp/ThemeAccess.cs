@@ -14,8 +14,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
-using Nota.Application.Themes;
-using Nota.Mcp;
+using Nota.Application.Tools;
 
 namespace Nota.App;
 
@@ -26,7 +25,7 @@ internal sealed class ThemeAccess : IThemeAccess
     public ThemeListing List()
     {
         // The folder as it is now: a client may have written a file there by hand.
-        NotaThemes.ReloadUser();
+        UserThemes.Reload();
         var worn = NotaThemeService.TryOnTheme ?? NotaThemes.Find(NotaThemeService.WornTheme?.Id) ?? NotaThemes.Default;
         var c = NotaThemeService.Choice;
         return new ThemeListing(
@@ -106,12 +105,12 @@ internal sealed class ThemeAccess : IThemeAccess
         if (NotaThemes.IsBuiltIn(id))
             return new ThemeSaveResult(v, false, null, $"'{id}' is a built-in theme — give the theme its own id");
         var existing = NotaThemes.User.FirstOrDefault(t => t.Id == id);
-        var path = Path.Combine(NotaThemes.ThemesFolder, id + ".json");
+        var path = Path.Combine(UserThemes.Folder, id + ".json");
         if (!overwrite && (existing is not null || File.Exists(path)))
             return new ThemeSaveResult(v, false, null, $"a user theme '{id}' exists — pass overwrite to replace it");
         try
         {
-            Directory.CreateDirectory(NotaThemes.ThemesFolder);
+            Directory.CreateDirectory(UserThemes.Folder);
             // Write the new file in full first (temp + move), so a failed write leaves the old theme.
             var temp = path + ".tmp";
             try
@@ -132,7 +131,7 @@ internal sealed class ThemeAccess : IThemeAccess
         {
             return new ThemeSaveResult(v, false, null, e.Message);
         }
-        NotaThemes.ReloadUser();
+        UserThemes.Reload();
         return new ThemeSaveResult(v, true, path, null);
     }
 
@@ -188,7 +187,7 @@ internal sealed class ThemeAccess : IThemeAccess
     {
         if (_roles is not null) return _roles;
         var map = new Dictionary<string, (string, string)>();
-        using var s = typeof(ThemeAccess).Assembly.GetManifestResourceStream("Nota.Themes.token-roles.json");
+        using var s = typeof(NotaThemes).Assembly.GetManifestResourceStream("Nota.Themes.token-roles.json");
         if (s is not null)
         {
             using var doc = JsonDocument.Parse(s);

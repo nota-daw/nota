@@ -11,6 +11,7 @@
   import BigTransport from './screens/BigTransport.svelte';
   import Pads from './screens/Pads.svelte';
   import Keys from './screens/Keys.svelte';
+  import CC from './screens/CC.svelte';
   import XY from './screens/XY.svelte';
   import Mixer from './screens/Mixer.svelte';
   import Macros from './screens/Macros.svelte';
@@ -48,6 +49,8 @@
         <Keys {form} />
       {:else if app.screen === 'XY'}
         <XY {form} />
+      {:else if app.screen === 'CC'}
+        <CC />
       {:else if app.screen === 'Mixer'}
         <Mixer {form} />
       {:else if app.screen === 'Macros'}
@@ -97,5 +100,6 @@
      with an orange line on the edge facing the screen. */
   .tabs { flex: none; display: flex; padding: 4px 6px max(8px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--seam); }
   .tabs button { flex: 1; min-width: 0; height: 48px; border-radius: min(var(--r-field), 14px); font-size: 12px; font-weight: 500; color: var(--text-muted); position: relative; transition: background-color var(--ease), color var(--ease); }
+  @media (max-width: 380px) { .tabs button { font-size: 11px; padding-inline: 0; } }
   .tabs button.on { background: var(--accent-soft); color: var(--picked-ink); }
 </style>

@@ -42,6 +42,8 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     int32_t pluginLoadReasonCode() const override;
     std::string pluginLoadReasonArg() const override;
     void pluginLoadAction(int32_t action) override;
+    dsp::PluginResidency setPluginResident(bool resident) override;
+    bool releasePlugin() override;
     bool takesTimedEvents() const override { return true; }
 
     void setSampleRate(double sr) override;
@@ -52,6 +54,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     void allNotesOff() override;
     void noteExpression(int32_t pitch, int32_t dim, float value) override;
     void controller(int32_t ctl, float value) override;
+    int32_t controllerChannel(int32_t channel) const override { return channel >= 1 && channel <= 16 ? channel : 1; }
     void programChange(int32_t program) override;
     bool takesArticulations() const override { return true; }
 
@@ -64,6 +67,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     void setEditorOpenForTest(bool open) override { editor_.setSimulatedOpenForTest(open); }
 
     std::vector<uint8_t> getState() const override;
+    bool tryGetState(std::vector<uint8_t>& out, bool includeEditorPreviews = true) const override;
     void setState(const uint8_t* data, int32_t size) override;
 
     std::string pluginIdentifier() const override;
@@ -98,7 +102,7 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
         return static_cast<uint8_t>(std::clamp(static_cast<int32_t>(std::lround(v * 127.0f)), 0, 127));
     }
     int32_t chan() {
-        const int32_t c = eventChannel >= 1 && eventChannel <= 16 ? eventChannel : 1;
+        const int32_t c = controllerChannel(eventChannel);
         usedChannels_ |= static_cast<uint16_t>(1u << (c - 1));
         return c;
     }
@@ -108,6 +112,15 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     void onParameterChanged(int32_t index, float normalizedValue) override;
     void onGestureBegin(int32_t index) override;
     void onGestureEnd(int32_t index) override;
+    void onProcessRequested() override { gate_.wake(); }
+    void onEditorRequested() override { openEditor(); }
+    void onTimingChanged() override {
+        const double tailSec = plugin_ ? plugin_->tailSeconds() : 0.0;
+        hasTail_.store(plugin_ != nullptr && tailSec > 0.0, std::memory_order_relaxed);
+        gate_.setPluginTailSeconds(tailSec);
+        gate_.wake();
+    }
+    void onParametersChanged(int32_t count) override { processBuffer_.updateParameterCount(count); }
 
     void pushMidiEvent(uint8_t status, uint8_t data1, uint8_t data2, uint8_t numBytes, int32_t offset) noexcept;
     void trackNoteOn(uint8_t ch, int32_t pitch, float velocity) noexcept;
@@ -121,6 +134,8 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     PluginHostBackendRegistry* registry_ = nullptr;
     std::vector<uint8_t> pendingState_;
     std::shared_ptr<LoadTicket> load_;
+    bool retryPending_ = false;
+    bool resident_ = true; // message thread: wanted in memory (specs/153)
     HostedProcessBuffer processBuffer_;
     std::unique_ptr<IHostedPluginInstance> plugin_;
     double sr_ = 44100.0;
@@ -153,8 +168,9 @@ class PluginInstrument final : public dsp::Instrument, private IHostedPluginList
     uint8_t noteCounts_[128]{};
     uint8_t chanNoteCounts_[16][128]{};
     int32_t heldNotesCount_ = 0;
-    bool sustainDown_ = false;
+    // Direct CC64 holds and copies of the master pedal sent to routed notes.
     uint16_t pedalChannels_ = 0;
+    uint16_t mirroredPedals_ = 0;
     std::atomic<bool> live_{false};
     std::atomic<bool> nonRealtime_{false};
     std::atomic<bool> hasTail_{false};

@@ -29,6 +29,27 @@ internal static partial class NativeMethods
     internal static partial int AddNestedAutomationLane(EngineHandle engine, int trackId, int target, int deviceIndex, int chain,
                                                         int slot, int paramIndex, string? paramId);
 
+    [LibraryImport(Library, EntryPoint = "nota_track_automation_lane_id")]
+    internal static partial int AutomationLaneId(EngineHandle engine, int trackId, int laneIndex);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_automation_lane_index_of")]
+    internal static partial int AutomationLaneIndexOf(EngineHandle engine, int trackId, int laneId);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_set_automation_lane_id")]
+    internal static partial EngineResult SetAutomationLaneId(EngineHandle engine, int trackId, int laneIndex, int laneId);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_next_automation_lane_id")]
+    internal static partial int NextAutomationLaneId(EngineHandle engine);
+
+    [LibraryImport(Library, EntryPoint = "nota_engine_set_next_automation_lane_id")]
+    internal static partial void SetNextAutomationLaneId(EngineHandle engine, int nextId);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_add_send_automation_lane")]
+    internal static partial int AddSendAutomationLane(EngineHandle engine, int trackId, int returnTrackId);
+
+    [LibraryImport(Library, EntryPoint = "nota_track_automation_lane_return")]
+    internal static partial int AutomationLaneReturn(EngineHandle engine, int trackId, int laneIndex);
+
     [LibraryImport(Library, EntryPoint = "nota_track_automation_lane_param_id")]
     internal static partial IntPtr AutomationLaneParamId(EngineHandle engine, int trackId, int laneIndex);
 

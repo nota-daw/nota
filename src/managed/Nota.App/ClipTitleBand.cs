@@ -17,19 +17,23 @@ internal readonly record struct ClipTitleBand(SolidColorBrush Fill, double Heigh
 {
     /// <summary>What stays of the band on a clip too low for a name.</summary>
     public const double Thin = 3;
+    private const double MarkSize = 9, MarkGap = 4;
 
     /// <param name="tall">There is room for the name.</param>
     /// <param name="name">Null on a clip that shows none.</param>
-    public void Draw(DrawingContext ctx, Rect clip, double radius, double viewWidth, bool tall, string? name)
+    /// <param name="mark">A small icon after the name.</param>
+    public void Draw(DrawingContext ctx, Rect clip, double radius, double viewWidth, bool tall, string? name, GlyphKind? mark = null)
     {
         if (clip.Width <= Thin) return;
         var shown = SnapChip.ClampHorizontal(clip, viewWidth, radius + 8).Deflate(Inset);
         using (ctx.PushClip(new RoundedRect(shown, Math.Max(0, radius - Inset))))
             ctx.FillRectangle(Fill, shown.WithHeight(tall ? Height - Inset : Thin));
-        if (!tall || name is null || clip.Width <= 24) return;
-        var ft = new NotaFormattedText(name, NotaNum.Culture, FlowDirection.LeftToRight, NotaFonts.SansSemiBold, FontSize, NotaPalette.InkOn(Fill))
-        { MaxTextWidth = Math.Max(8, clip.Width - 2 * PadX), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
+        if (!tall || clip.Width <= 24 || (name is null && mark is null)) return;
+        var ft = new NotaFormattedText(name ?? "", NotaNum.Culture, FlowDirection.LeftToRight, NotaFonts.SansSemiBold, FontSize, NotaPalette.InkOn(Fill))
+        { MaxTextWidth = Math.Max(8, clip.Width - 2 * PadX - (mark is null ? 0 : MarkSize + MarkGap)), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
         using var _ = ctx.PushClip(clip);
         ctx.DrawText(ft, new Point(clip.X + PadX, clip.Y + (Height - ft.Height) / 2));
+        if (mark is { } kind)
+            Glyph.Draw(ctx, kind, new Rect(clip.X + PadX + (name is null ? 0 : ft.Width + MarkGap), clip.Y + (Height - MarkSize) / 2, MarkSize, MarkSize), NotaPalette.InkOn(Fill));
     }
 }

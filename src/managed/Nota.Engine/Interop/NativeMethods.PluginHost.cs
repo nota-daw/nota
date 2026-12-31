@@ -16,8 +16,8 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_pluginhost_scan", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int PluginHostScan(string workerPath);
 
-    [LibraryImport(Library, EntryPoint = "nota_pluginhost_scan_ex", StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int PluginHostScanEx(string workerPath, string? onlyDir, int flags);
+    [LibraryImport(Library, EntryPoint = "nota_pluginhost_scan_format", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int PluginHostScanFormat(string workerPath, string? format, string? onlyDir, int flags);
 
     [LibraryImport(Library, EntryPoint = "nota_pluginhost_scan_progress")]
     internal static partial int PluginHostScanProgress(out int done, out int total);

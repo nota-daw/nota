@@ -73,7 +73,7 @@ public sealed class RoleRouter
         foreach (var d in profile.Controls)
         {
             if (!d.Role.IsClaimed) continue;
-            foreach (var (status, number) in ControlDecoder.Messages(d))
+            foreach (var (status, number) in ControlDecoder.ClaimedMessages(d))
             {
                 if (status == 0xB0 && !retainLearnedCc && learned.Contains((false, d.Channel, number))) continue;
                 if (status == 0x80 && learned.Contains((true, d.Channel, number))) continue;

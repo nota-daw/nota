@@ -23,6 +23,7 @@
 #include "session/SessionOps.h"
 #include "render/RenderHelpers.h"
 #include "render/RenderRoutingPlan.h"
+#include "render/SoloSpread.h"
 #include "render/HybridBufferController.h"
 #include "render/RenderAutomationClock.h"
 #include "render/RenderMixerAutomation.h"
@@ -104,7 +105,7 @@ void EngineRuntime::mixMainAudio(
         int numFeeds = 0;
         if (recSrc > 0) feedIds[numFeeds++] = recSrc;
         for (auto& t : g->tracks)
-            if (t->type() == TrackType::Audio && t->monitor() && t->recordInputSource() > 0 && numFeeds < kMaxFeeds)
+            if (t->type() == TrackType::Audio && t->monitorActs() && t->recordInputSource() > 0 && numFeeds < kMaxFeeds)
                 feedIds[numFeeds++] = t->recordInputSource();
         auto feedsMonitor = [&](int32_t id) {
             for (int i = 0; i < numFeeds; ++i)
@@ -114,7 +115,7 @@ void EngineRuntime::mixMainAudio(
         bool anySolo = false;
         int32_t numReturns = 0;
         for (auto& t : g->tracks) {
-            if (t->solo()) anySolo = true;
+            if (t->soloActs()) anySolo = true;
             if (t->type() == TrackType::Return) ++numReturns;
         }
         if (numReturns > kMaxReturns) numReturns = kMaxReturns;
@@ -161,9 +162,9 @@ void EngineRuntime::mixMainAudio(
             for (int32_t a = grpId[i]; a >= 0;) { // walk self + ancestor groups
                 int si = slotOf(a);
                 if (si < 0) break;
-                m |= grpT[si]->mute();
-                fm |= grpT[si]->mute() && !(cueOn && grpT[si]->cue());
-                s |= grpT[si]->solo();
+                m |= grpT[si]->off || grpT[si]->mute();
+                fm |= grpT[si]->off || (grpT[si]->mute() && !(cueOn && grpT[si]->cue()));
+                s |= grpT[si]->heardInSolo();
                 ++depth;
                 a = grpParent[si];
             }
@@ -181,7 +182,7 @@ void EngineRuntime::mixMainAudio(
             return s >= 0 && grpFeedMute[s];
         };
         auto leafSolo = [&](Track& t) {
-            if (t.solo()) return true;
+            if (t.heardInSolo()) return true;
             int s = slotOf(t.groupId());
             return s >= 0 && grpSoloE[s];
         };
@@ -239,15 +240,7 @@ void EngineRuntime::mixMainAudio(
                 for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
                     for (const auto& edge : plan.nodes[*it].edges)
                         if (edge.to < ntracks && rs_->mainCapture[edge.to]) rs_->mainCapture[*it] = 1;
-            // A soloed receiving bus hears its sources; a soloed source can reach its
-            // receiving buses without making those buses' own clips audible.
-            for (auto it = plan.order.rbegin(); it != plan.order.rend(); ++it)
-                for (const auto& edge : plan.nodes[*it].edges)
-                    if (edge.to < ntracks && rs_->mainOwnSolo[edge.to]) rs_->mainOwnSolo[*it] = 1;
-            std::copy_n(rs_->mainOwnSolo.data(), ntracks, rs_->mainSolo.data());
-            for (size_t i : plan.order)
-                for (const auto& edge : plan.nodes[i].edges)
-                    if (edge.to < ntracks && rs_->mainSolo[i]) rs_->mainSolo[edge.to] = 1;
+            spreadSolo(plan, ntracks, rs_->mainOwnSolo.data(), rs_->mainSolo.data());
         }
         for (size_t li = 0; li < ntracks; ++li) {
             Track& t = *g->tracks[li];
@@ -256,6 +249,12 @@ void EngineRuntime::mixMainAudio(
             if (t.type() == TrackType::Return) continue; // return buses run in pass 2
             if (t.type() == TrackType::Group) continue;  // group submixes run in pass 1.5
             w.t = &t;
+            if (t.off) { // specs/153: before every reason a silent track still renders
+                restOffTrack(t);
+                t.stereoFold(0, 0, 0, frames, stereoA);
+                continue;
+            }
+            t.liveHeld->offReleased = false;
             // Freeze (M7): a frozen track plays its captured buffer instead of the live
             // instrument + device chain (sounds only while rolling, like an audio clip).
             const bool frozenActive = t.frozen() && t.frozenBuf;
@@ -661,7 +660,7 @@ void EngineRuntime::mixMainAudio(
             }
             RenderGraphExecutor::endParallelSegment(*this, parallel, poolPhaseNs, completedJobs);
         }
-        RenderGraphExecutor::finalizeRoutingSegment(*this, out, frames, recSrc, panLawStep);
+        RenderGraphExecutor::finalizeRoutingSegment(*this, *g, out, frames, recSrc, panLawStep);
     }
 }
 

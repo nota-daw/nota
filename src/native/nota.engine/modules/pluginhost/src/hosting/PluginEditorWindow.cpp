@@ -4,7 +4,9 @@
 #include "hosting/PluginEditorWindow.h"
 
 #include "hosting/EditorSnapshot.h"
+#include "hosting/EmbeddedEditor.h"
 #include "hosting/MacBridges.h"
+#include "hosting/SharedEditorGui.h"
 #include "nota/core/EditorKeys.h"
 #include "nota/pluginhost/IHostedPluginInstance.h"
 
@@ -135,8 +137,11 @@ class NativeEditorContainer final : public juce::Component, private juce::Timer 
     void applyEditorSize(int32_t rawW, int32_t rawH) {
         if (recursiveResize_) return;
         const juce::ScopedValueSetter<bool> guard(recursiveResize_, true);
-        const int w = std::clamp(static_cast<int>(rawW), 64, 4096);
-        const int h = std::clamp(static_cast<int>(rawH), 64, 4096);
+        // The plug-in reports its native window in pixels (points on macOS); JUCE sizes are scaled by the display.
+        const auto* peer = getPeer();
+        const double scale = peer != nullptr ? peer->getPlatformScaleFactor() : 1.0;
+        const int w = std::clamp(juce::roundToInt(rawW / scale), 64, 4096);
+        const int h = std::clamp(juce::roundToInt(rawH / scale), 64, 4096);
         if (getWidth() != w || getHeight() != h) setSize(w, h);
         embedded_.setBounds(0, 0, w, h);
         if (auto* top = findParentComponentOfClass<juce::DocumentWindow>()) {
@@ -235,7 +240,8 @@ class NativeEditorContainer final : public juce::Component, private juce::Timer 
     WinEmbeddedView embedded_;
 #elif defined(__linux__) || defined(__FreeBSD__)
     LinuxDesktopView desktop_;
-    juce::XEmbedComponent embedded_{juce::XEmbedComponentOptions{}
+    juce::XEmbedComponent embedded_{
+        juce::XEmbedComponentOptions{}
             .withClientWindow(reinterpret_cast<unsigned long>(
                 desktop_.getPeer() != nullptr ? desktop_.getPeer()->getNativeHandle() : nullptr))
             .withWantsKeyboardFocus(true)
@@ -500,7 +506,18 @@ void EditorHost::applyOpenState(bool nowOpen) {
 }
 
 void EditorHost::open(IHostedPluginInstance& p) {
-    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr) return;
+    if (p.ownsEditorWindow()) {
+        if (p.openEditorWindow([this] {
+                independent = nullptr;
+                applyOpenState(false);
+            })) {
+            independent = &p;
+            applyOpenState(true);
+        }
+        return;
+    }
+    prepareSharedEditor();
+    embedded_.reset();
     if (window == nullptr) {
         window = std::make_unique<PluginEditorWindow>(p);
         window->onNoteOn = onNoteOn;
@@ -516,7 +533,42 @@ void EditorHost::open(IHostedPluginInstance& p) {
     applyOpenState(window != nullptr && window->isVisible());
 }
 
+bool EditorHost::attach(IHostedPluginInstance& p, void* parentWindow, int32_t& width, int32_t& height) {
+    close();
+    window.reset(); // a plug-in has one editor, a hidden window still holds it
+    embedded_ = EmbeddedEditor::create(p, parentWindow, width, height);
+    if (!embedded_) return false;
+    applyOpenState(true);
+    return resize(width, height);
+}
+
+bool EditorHost::resize(int32_t& width, int32_t& height) {
+    if (!embedded_) return false;
+    embedded_->requestSize(width, height);
+    width = embedded_->editorWidth();
+    height = embedded_->editorHeight();
+    return true;
+}
+
+bool EditorHost::clip(int32_t x, int32_t y, int32_t width, int32_t height) {
+    return embedded_ && embedded_->showOnly(x, y, width, height);
+}
+
+void EditorHost::detach() {
+    if (!embedded_) return;
+    embedded_.reset();
+    applyOpenState(false);
+}
+
 void EditorHost::close() {
+    embedded_.reset();
+    if (independent) {
+        auto* current = independent;
+        independent = nullptr;
+        current->detachNativeEditor();
+        applyOpenState(false);
+        return;
+    }
     if (window != nullptr && window->isVisible()) {
         snapshot();
         applyOpenState(false);

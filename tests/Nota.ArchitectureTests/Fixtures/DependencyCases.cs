@@ -38,6 +38,10 @@ static partial class Cases
             !DependencyRules.Allowed("Nota.Engine", "Nota.Application") &&
             !DependencyRules.Allowed("Nota.Engine", "Avalonia.Base"),
             "DEP keeps the standalone engine independent");
+        Expect(DependencyRules.Allowed("Nota.App", "Nota.UI") && DependencyRules.Allowed("Nota.UI", "Avalonia.Base") &&
+            !DependencyRules.Allowed("Nota.UI", "Nota.Application") && !DependencyRules.Allowed("Nota.UI", "Nota.Engine") &&
+            !DependencyRules.Allowed("Nota.UI.Core", "Avalonia.Base") && !DependencyRules.Allowed("Nota.Presentation", "Nota.UI"),
+            "The shared library knows nothing of Nota");
         Expect(!DependencyRules.Allowed("Nota.Application", "Nota.Infrastructure"),
             "DEP rejects even an unused project reference");
     }

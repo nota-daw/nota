@@ -17,11 +17,12 @@ public static class PluginHost
 
     public static void OpenTestWindow() => EngineException.Check(NativeMethods.PluginHostOpenTestWindow(), nameof(OpenTestWindow));
 
-    /// <summary>Scan through the matching native scanner worker. This call blocks.</summary>
-    public static int Scan(string workerPath, string? directory = null, bool retryFailed = false)
+    /// <summary>Scan through the matching native scanner worker. This call blocks.
+    /// <paramref name="format"/> (a <see cref="PluginFormat.Id"/>) limits it to that format, whatever the scan paths are.</summary>
+    public static int Scan(string workerPath, string? directory = null, bool retryFailed = false, string? format = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(workerPath);
-        int result = ScanNative(workerPath, directory, retryFailed);
+        int result = ScanNative(workerPath, directory, retryFailed, format);
         return result >= 0 ? result : throw new InvalidOperationException($"Plugin scan failed (code {result}).");
     }
 
@@ -39,7 +40,7 @@ public static class PluginHost
             Utf8(value.Identifier) is not { Length: > 0 } id)
             return null;
         return new PluginEntry(index, id, Utf8(value.Name) ?? "", Utf8(value.Format) ?? "", Utf8(value.Vendor) ?? "",
-            Utf8(value.Category) ?? "", value.IsInstrument != 0);
+            Utf8(value.Category) ?? "", value.IsInstrument != 0, NativeMethods.PluginHasAra(index) != 0);
     }
 
     public static IReadOnlyList<PluginFormat> GetFormats()
@@ -100,12 +101,14 @@ public static class PluginHost
     public static bool RunPdcSelfTest() => NativeMethods.PdcSelfTest() != 0;
     public static int RunPluginEditorSleepSelfTest(int catalogIndex) => NativeMethods.PluginEditorSleepSelfTest(catalogIndex);
 
-    private static int ScanNative(string workerPath, string? directory, bool retryFailed) => directory is null && !retryFailed
-        ? NativeMethods.PluginHostScan(workerPath) : NativeMethods.PluginHostScanEx(workerPath, directory, retryFailed ? 1 : 0);
+    private static int ScanNative(string workerPath, string? directory, bool retryFailed, string? format) =>
+        directory is null && !retryFailed && format is null
+        ? NativeMethods.PluginHostScan(workerPath) : NativeMethods.PluginHostScanFormat(workerPath, format, directory, retryFailed ? 1 : 0);
 
     private static string? Utf8(IntPtr value) => Marshal.PtrToStringUTF8(value);
 }
 
 public readonly record struct PluginScanProgress(int Done, int Total, string Current);
 public readonly record struct PluginFormat(string Id, string DisplayName, bool IsFileBased);
-public sealed record PluginEntry(int Index, string Id, string Name, string Format, string Vendor, string Category, bool IsInstrument);
+public sealed record PluginEntry(int Index, string Id, string Name, string Format, string Vendor, string Category, bool IsInstrument,
+    bool HasAra = false);

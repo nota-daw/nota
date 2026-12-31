@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
@@ -19,7 +20,9 @@ internal sealed class FusionPadControl : Control, IMidiLearnRegions
     private Point _value, _lastPointer;
     private bool _hover, _initialized;
     private (MidiTarget Target, string Name)? _directionLearn, _morphLearn;
-    public bool Dragging { get; private set; }
+    public bool Dragging => Grab.Held;
+    private ValueGrab? _grab;
+    private ValueGrab Grab => _grab ??= new ValueGrab(this, () => { InvalidateVisual(); End?.Invoke(); });
     public event Action? Begin, End, Reset;
     public event Action<double, double>? Changed;
 
@@ -188,10 +191,10 @@ internal sealed class FusionPadControl : Control, IMidiLearnRegions
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.KeyModifiers.HasFlag(KeyModifiers.Alt)) return;
         e.Handled = true;
         if (e.ClickCount == 2) { Reset?.Invoke(); return; }
+        if (!Grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
         _lastPointer = e.GetPosition(this);
-        Dragging = true;
+        InvalidateVisual();
         Begin?.Invoke();
-        e.Pointer.Capture(this);
         if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
         if (CornerHit(_lastPointer) is { } corner)
         {
@@ -241,19 +244,12 @@ internal sealed class FusionPadControl : Control, IMidiLearnRegions
 
     protected override void OnPointerEntered(PointerEventArgs e) { _hover = true; InvalidateVisual(); }
     protected override void OnPointerExited(PointerEventArgs e) { _hover = false; InvalidateVisual(); }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) => e.Pointer.Capture(null);
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (!Dragging) return;
-        Dragging = false;
-        End?.Invoke();
-        InvalidateVisual();
-    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) => Grab.LetGo();
 }
 
 internal sealed class FusionContourControl : Control
 {
+    private readonly LastInputs _last = new();
     private readonly float[] _contour = new float[64];
     private int _length;
     private float _activity;
@@ -262,7 +258,7 @@ internal sealed class FusionContourControl : Control
     {
         _length = edit.ReadLayerWave(1, _contour, _contour.Length);
         _activity = activity;
-        InvalidateVisual();
+        if (_last.Start().Add(_contour.AsSpan(0, Math.Clamp(_length, 0, _contour.Length))).Add(activity).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext dc)

@@ -23,6 +23,11 @@ template <class T> class SnapshotHistory {
         return epoch_.load(std::memory_order_acquire) < drainTarget_.load(std::memory_order_acquire);
     }
 
+    // For something a render reaches through a snapshot but that is let go in place: note the
+    // epoch once nothing live leads to it, and let go when passed() says no render still can.
+    uint64_t epoch() const noexcept { return epoch_.load(std::memory_order_seq_cst); }
+    bool passed(uint64_t since) const noexcept { return epoch() >= since + 2u; }
+
     void publish(std::shared_ptr<T> next) {
         live_.store(next.get(), std::memory_order_seq_cst);
         const uint64_t now = epoch_.load(std::memory_order_seq_cst);

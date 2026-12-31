@@ -25,7 +25,9 @@ using Avalonia.Media;
 using Microsoft.Extensions.DependencyInjection;
 using Nota.Application;
 using static Nota.App.DeviceCardKit;
+using Nota.App.Presets;
 using Nota.Application.Localization;
+using Nota.Application.Presets;
 using Nota.Application.Samples;
 
 using Nota.Presentation;
@@ -34,8 +36,8 @@ namespace Nota.App;
 
 internal sealed partial class RackCardView(DeviceCardContext ctx)
 {
-    private static readonly string[] RackDeviceNames = { "Nota EQ-3", "Nota EQ-8", "Nota Dynamic EQ-8", "Nota Compressor", "Nota Prism", "Nota Reverb", "Nota Chamber", "Nota Delay", "Nota Utility", "Nota Level", "Nota Lens", "Nota Ceiling", "Nota Shutter", "Nota Valve", "Nota Auto Filter", "Nota Vintage", "Nota Forge", "Nota Crush", "Nota Chorus", "Nota Flanger", "Nota Phaser", "Nota Orbit", "Nota Auto Shift", "Nota Beat Repeat", "Nota Strata", "Nota Vocoder", "Nota Color", "Nota Fusion", "Nota Shifter" };
-    private static readonly int[] RackDeviceKinds = { 16, 0, 13, 1, 21, 2, 20, 3, 4, 18, 22, 14, 19, 6, 7, 8, 17, 12, 25, 23, 24, 9, 10, 11, 15, 26, 27, 29, 30 };
+    private static readonly string[] RackDeviceNames = { "Nota EQ-3", "Nota EQ-8", "Nota Dynamic EQ-8", "Nota Compressor", "Nota Prism", "Nota Reverb", "Nota Chamber", "Nota Delay", "Nota Utility", "Nota Level", "Nota Lens", "Nota Ceiling", "Nota Shutter", "Nota Valve", "Nota Auto Filter", "Nota Vintage", "Nota Forge", "Nota Crush", "Nota Chorus", "Nota Flanger", "Nota Phaser", "Nota Orbit", "Nota Auto Shift", "Nota Beat Repeat", "Nota Strata", "Nota Vocoder", "Nota Color", "Nota Fusion", "Nota Shifter", "Nota Transient" };
+    private static readonly int[] RackDeviceKinds = { 16, 0, 13, 1, 21, 2, 20, 3, 4, 18, 22, 14, 19, 6, 7, 8, 17, 12, 25, 23, 24, 9, 10, 11, 15, 26, 27, 29, 30, 31 };
     private static readonly IBrush RowSel = NotaPalette.Wash(NotaPalette.Accent, 0x22); // selected chain wash
 
     private readonly DeviceCardContext _ctx = ctx;
@@ -249,15 +251,16 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
             instrument = replacement;
             editor.Rebind(replacement);
         }
-        var presets = InstrumentPresets(a, sc, ik, () => instrument, Rebind);
         DeviceWindow win = null!;
+        var presets = InstrumentPresets(a, sc, ik, () => instrument, Rebind);
+        presets?.Refill = () => win.Refill();
         win = new DeviceWindow(nm, _ctx.TargetTrack?.Name ?? "", strategy.Subtitle, tickReg =>
         {
             bool two = editor.ViewIndex >= 0;
             bool mini = editor.IsMini;
             double w = strategy.BodyOnly ? strategy.WidthFor(mini) : 700;
             if (!editor.IsAvailable) return new DeviceWindowPage(new Border(), w, CardBodyH);
-            return new DeviceWindowPage(BuildChainInstrumentBespoke(a, ik, sc, () => instrument, Rebind, tickReg, w, () => win.Refill()), w, CardBodyH, WindowPresets(presets, () => win.Refill()),
+            return new DeviceWindowPage(BuildChainInstrumentBespoke(a, ik, sc, () => instrument, Rebind, tickReg, w, () => win.Refill()), w, CardBodyH, presets,
                 two ? new DeviceWindowSize(mini, editor.SetMini) : null);
         }, status: () => InstrumentStatus(a, sc, editor, strategy)) { ContextTrackId = T };
         win.ShowFrom(anchor);
@@ -293,29 +296,19 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
                 refreshers.Add, () => { foreach (var r in refreshers) r(); }, () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { win.Refill(); _ctx.RequestRebuild(); }),
                 _ => { }, () => { }, _ctx.Factory, _ctx.Status, targetTrack: track, nestedDrumRack: rack, tracks: _ctx.Tracks,
                 midi: _ctx.Midi, transport: _ctx.Transport, audio: _ctx.Audio, samples: _ctx.Samples,
-                mixer: _ctx.Mixer, history: _ctx.History, servicePluginLoads: _ctx.ServicePluginLoads);
+                mixer: _ctx.Mixer, history: _ctx.History, servicePluginLoads: _ctx.ServicePluginLoads, userPresets: _ctx.UserPresets);
             tickReg(() => { if (rack.IsAvailable) foreach (var r in refreshers) r(); });
             var body = new RackCardView(ctx).BuildDrumRackBody(out _);
-            DeviceWindowPresets? presets = null;
-            if (kits is not null && samples is not null)
-            {
-                var all = kits.All().ToList();
-                string cur = kits.IdentifyRack(rack);
-                presets = new DeviceWindowPresets(all.Select(k => k.Name).ToList(), all.FindIndex(k => k.Id == cur), i =>
+            IPresetSource? presets = kits is null || samples is null ? null : new ChainPresets(
+                $"{T}:nested:{initial.Identity}", DeviceChainView.KitEntries(kits), () => rack.IsAvailable,
+                id =>
                 {
-                    if (!rack.IsAvailable) return;
                     BeginUndoGroup();
-                    try
-                    {
-                        kits.LoadRack(rack, samples, all[i].Id, out string warn);
-                        if (warn.Length > 0) _ctx.Status(warn);
-                    }
+                    try { kits.LoadRack(rack, samples, id, out string warn); return warn; }
                     finally { EndUndoGroup(); }
-                    sel = 0;
-                    win.Refill();
-                    _ctx.RequestRebuild();
-                });
-            }
+                },
+                _ctx.Status, applied: () => { sel = 0; win.Refill(); _ctx.RequestRebuild(); }, _ctx.UserPresets)
+                { Held = () => rack.IsAvailable ? kits.IdentifyRack(rack) : "" };
             return new DeviceWindowPage(new Border { Width = 700, Height = CardBodyH, ClipToBounds = true, Child = body }, 700, CardBodyH, presets);
         }, status: () => Resolve() is var at && at >= 0 && track.Rack.GetNestedDrumRack(at) is { } rack
             ? Loc.F("device.rack.pads", ChainLocation(a, at), rack.ChainCount) : "Removed") { ContextTrackId = T };
@@ -380,84 +373,74 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         DeferRebuild();
     }
 
-    // The chain presets as the window's picker; applying one re-fills the window (so every
-    // control shows the new values) and nudges the rack's inline faders.
-    private DeviceWindowPresets? WindowPresets(ChainPresets presets, Action refill)
-    {
-        var items = presets.Items;
-        if (items.Count == 0) return null;
-        int cur = -1;
-        string? curId = presets.Current?.Invoke();
-        if (string.IsNullOrEmpty(curId)) _chainPresetIds.TryGetValue(presets.Key, out curId);
-        if (!string.IsNullOrEmpty(curId))
-            for (int i = 0; i < items.Count; i++) if (items[i].Id == curId) { cur = i; break; }
-        return new DeviceWindowPresets(items.Select(p => p.Name).ToList(), cur, i =>
+    // ---- full-UI popup header: the device's name + its preset picker ----
+
+    // A chain slot's presets, shown by the window's picker. The key names the slot (rack addressing +
+    // chain + device + kind) so the header remembers the last preset applied. Applying one re-fills the
+    // window (so every control shows the new values) and nudges the rack's inline faders.
+    private ChainPresets SlotPresets(string key, IReadOnlyList<PresetEntry> items, Func<DeviceEditTarget?> target, PresetTarget made,
+        Func<string, string> apply, Func<string, string> applyFile, Func<string>? held = null, Func<int, bool>? isSound = null, Action<(int Index, float Value)[]>? write = null)
+        => new(key, items, () => target() is { IsAvailable: true }, apply, _ctx.Status,
+            applied: _ctx.InvokeRackParamRefreshers, _ctx.UserPresets, made, applyFile)
         {
-            presets.Apply(items[i].Id);
-            _chainPresetIds[presets.Key] = items[i].Id;
-            _ctx.InvokeRackParamRefreshers();
-            refill();
-        });
-    }
+            Held = held,
+            Sound = isSound is null || write is null ? null : () => target() is { IsAvailable: true } now
+                ? new ParameterSnapshot(now, ChainPresets.LoadedIn(key), isSound, write) : null,
+        };
 
-    // ---- full-UI popup header: the device's name + its factory-preset picker ----
+    // Instruments whose presets carry more than parameters: a sample, a program, a pattern.
+    private static bool IsParameterOnly(int instrumentKind) =>
+        instrumentKind is not (SamplerModel.Kind or 4 or 10 or MosaicModel.Kind or Nota.Application.Twin.TwinMatrix.Kind or (int)Nota.Engine.InstrumentKind.Custom);
 
-    // A chain slot's preset list and how to apply one in place. Key names the slot (rack
-    // addressing + chain + device + kind) so the header remembers the last preset applied.
-    // Current, when given, names the preset the device holds now (Mosaic: by its program).
-    private sealed record ChainPresets(string Key, IReadOnlyList<(string Id, string Name)> Items, Action<string> Apply,
-        Func<string>? Current = null);
-    private static readonly Dictionary<string, string> _chainPresetIds = new();
-
-    private List<(string Id, string Name)> FactoryItems(int kind, bool instrument)
-        => _ctx.Factory is { } f
-            ? f.All().Where(p => p.BuiltinKind == kind && p.IsInstrument == instrument && !p.IsMidiEffect).Select(p => (p.Id, p.DisplayName)).ToList()
-            : new();
-
-    private ChainPresets InstrumentPresets(IRackAccess a, int sc, int ik,
+    private ChainPresets? InstrumentPresets(IRackAccess a, int sc, int ik,
         Func<Nota.Engine.ChainInstrument?>? current = null, Action<Nota.Engine.ChainInstrument>? onReplaced = null)
     {
         string key = $"{a.GetType().Name}:{T}:{a.AutomationDeviceIndex}:{sc}:i{ik}";
-        Nota.Engine.ChainInstrument? initial = current?.Invoke() ?? a.BindInstrument?.Invoke(sc)?.Instrument;
-        Nota.Engine.ChainInstrument? Current() => current is not null ? current() : initial;
-        if (initial is null || _ctx.Factory is not { } factory
+        if (current?.Invoke() is null || _ctx.Factory is not { } factory
             || (_ctx.History ?? App.Services?.GetService<Nota.Engine.EditHistory>()) is not { } history
             || (_ctx.Samples ?? App.Services?.GetService<SampleProvenance>()) is not { } samples)
-            return new(key, [], _ => { });
+            return null;
 
-        string ApplyFactory(string id) => Current() is { Target.IsAvailable: true } inst
-            ? factory.ApplyRackInstrumentInPlace(inst, history, samples, id, onReplaced)
-            : Loc.T("persistence.preset.preset_cant_be_applied_in");
-        void Report(string warning) { if (warning.Length > 0) _ctx.Status(warning); }
-        if (ik != MosaicModel.Kind) return new(key, FactoryItems(ik, instrument: true), id => Report(ApplyFactory(id)));
+        Nota.Engine.ChainInstrument Now() => current()!;
+        string ApplyFactory(string id) => factory.ApplyRackInstrumentInPlace(Now(), history, samples, id, onReplaced);
+        string ApplyFile(string path) => (_ctx.UserPresets?.Store ?? App.Services?.GetService<IPresetStore>())
+            ?.ApplyRackInstrumentFileInPlace(Now(), path, onReplaced) ?? Loc.T("device_chain.instruments.presets_are_unavailable");
+        var made = new PresetTarget(PresetSurfaceKind.Instrument, ik);
+        if (ik != MosaicModel.Kind)
+        {
+            var items = PresetEntry.Factory(factory, PresetSurfaceKind.Instrument, ik).ToList();
+            return items.Count == 0 ? null : SlotPresets(key, items, () => Now().Target, made, ApplyFactory, ApplyFile,
+                isSound: IsParameterOnly(ik) ? i => !InstrumentView.IsViewParam(Now().GetParameterId(i)) : null,
+                write: values => Now().Edit().WriteParameters(values));
+        }
 
         string Init()
         {
-            if (Current() is not { Target.IsAvailable: true }) return "";
             string warning = ApplyFactory(factory.All().First(p => p.IsInstrument && p.BuiltinKind == ik && p.DisplayName == "Init").Id);
-            if (warning.Length == 0 && Current() is { Target.IsAvailable: true } inst
+            if (warning.Length == 0 && Now() is { Target.IsAvailable: true } inst
                 && inst.ReplaceMosaicProgram("") is { } replacement)
                 onReplaced?.Invoke(replacement);
             return warning;
         }
-        var packs = App.Services?.GetService<IMosaicPacks>();
-        var store = App.Services?.GetService<IPresetStore>();
-        var presets = DeviceChainView.MosaicPresetsFor(factory, packs, () => Current()?.GetMosaicProgram() ?? "", ApplyFactory,
-            path => Current() is { Target.IsAvailable: true } inst
-                ? store?.ApplyRackInstrumentFileInPlace(inst, path, onReplaced) ?? Loc.T("device_chain.instruments.presets_are_unavailable")
-                : Loc.T("persistence.preset.preset_cant_be_applied_in"),
-            Init);
-        var items = new List<(string Id, string Name)> { ("init:", "Init") };
-        items.AddRange(presets.Items);
-        return new(key, items, id => Report(id == "init:" ? Init() : presets.Apply(id)), presets.Current);
+        var presets = DeviceChainView.MosaicPresetsFor(factory, App.Services?.GetService<IMosaicPacks>(), () => Now().GetMosaicProgram(),
+            ApplyFactory, ApplyFile, Init);
+        return SlotPresets(key, [new PresetEntry("init:", "Init", "", PresetOrigin.Init), .. presets.Items], () => Now().Target, made,
+            id => id == "init:" ? Init() : presets.Apply(id), ApplyFile, held: presets.Current);
     }
-    private ChainPresets DevicePresets(IRackAccess a, int sc, int d, int kind, DeviceEditTarget target)
-        => new($"{a.GetType().Name}:{T}:{a.AutomationDeviceIndex}:{sc}:{d}:d{kind}", FactoryItems(kind, instrument: false), id =>
-        {
-            if (!target.IsAvailable || _ctx.Factory is not { } factory) return;
-            string warn = factory.ApplyRackEffectInPlace(target, id);
-            if (warn.Length > 0) _ctx.Status(warn);
-        });
+    private const int FusionKind = 29;   // its patch is more than parameters
+
+    private ChainPresets? DevicePresets(IRackAccess a, int sc, int d, int kind, DeviceEditTarget target)
+    {
+        if (_ctx.Factory is not { } factory || target.AudioEffect is not { } effect) return null;
+        var items = PresetEntry.Factory(factory, PresetSurfaceKind.Effect, kind).ToList();
+        const DeviceParamFlags notSound = DeviceParamFlags.EditorView | DeviceParamFlags.NoPreset;
+        return items.Count == 0 ? null : SlotPresets($"{a.GetType().Name}:{T}:{a.AutomationDeviceIndex}:{sc}:{d}:d{kind}", items, () => target,
+            new PresetTarget(PresetSurfaceKind.Effect, kind), id => factory.ApplyRackEffectInPlace(target, id),
+            path => _ctx.UserPresets?.Store.ApplyRackEffectFileInPlace(target, path) ?? "",
+            isSound: kind == FusionKind ? null : i => ((DeviceParamFlags)effect.GetParameterFlags(i) & notSound) == 0,
+            // No undo step: the engine keeps no history of an effect inside a chain, its knobs included.
+            write: values => { foreach (var (index, value) in values) target.TrySetParameter(index, value); });
+    }
 
     // The local tick drives the editor's graphs and parameter controls. RequestRebuild
     // refills the window after changes such as switching Twin's layout.
@@ -504,11 +487,12 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         {
             if (!acc.Instrument.Target.IsAvailable) return new DeviceWindowPage(new Border(), 700, CardBodyH);
             var presets = InstrumentPresets(a, sc, 1, () => acc.Instrument, acc.Rebind);
+            presets?.Refill = () => win.Refill();
             var wrap = new Border { Width = 700, Height = CardBodyH, Background = NotaPalette.BgApp, ClipToBounds = true, Child = SamplerInstrumentCard.BuildEditor(audio, _ctx.Samples, acc, tickReg) };
             DragDrop.SetAllowDrop(wrap, true);
             DragDrop.AddDragOverHandler(wrap, (_, e) => { if (!BrowserView.IsAcceptableDrag(e)) { e.DragEffects = DragDropEffects.None; return; } e.DragEffects = DragDropEffects.Copy; e.Handled = true; });
             DragDrop.AddDropHandler(wrap, (_, e) => { foreach (var it in BrowserView.DroppedItems(e)) if (it.Kind == Nota.Presentation.BrowserItemKind.Sample) { acc.LoadSample(it.Path); win.Refill(); break; } e.Handled = true; });
-            return new DeviceWindowPage(wrap, 700, CardBodyH, WindowPresets(presets, () => win.Refill()));
+            return new DeviceWindowPage(wrap, 700, CardBodyH, presets);
         }, status: () => InstrumentStatus(a, sc, new InstrumentCardEditing(_ctx, acc.Instrument), strategy)) { ContextTrackId = T };
         win.ShowFrom(anchor);
     }
@@ -518,7 +502,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         string nm = string.IsNullOrEmpty(a.ChainInstrumentName(sc)) ? "Instrument" : a.ChainInstrumentName(sc);
         var editor = new InstrumentCardEditing(_ctx, instrument);
         var strategy = _irFactory.Resolve(target.BuiltinKind ?? -1, true);
-        OpenParamWindow(anchor, nm, target.ParameterCount, p => RackInstParamRow(a, sc, p, target),
+        OpenParamWindow(anchor, nm, target.ParameterCount, (p, live) => RackInstParamRow(a, sc, p, target, live),
             () => InstrumentStatus(a, sc, editor, strategy));
     }
 
@@ -538,12 +522,13 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         }
         string nm = a.ChainDeviceName(sc, d);
         var strategy = _irDeviceFactory.Resolve(kind);
-        var presets = DevicePresets(a, sc, d, kind, target);
         DeviceWindow win = null!;
+        var presets = DevicePresets(a, sc, d, kind, target);
+        presets?.Refill = () => win.Refill();
         win = new DeviceWindow(nm, _ctx.TargetTrack?.Name ?? "", strategy.Subtitle ?? "", tickReg =>   // built-in → its real device card
         {
             double w = strategy.AutoWidth ? double.NaN : strategy.Width;
-            return new DeviceWindowPage(BuildChainDeviceBespoke(a, sc, d, strategy, target, tickReg), w, CardBodyH, WindowPresets(presets, () => win.Refill()));
+            return new DeviceWindowPage(BuildChainDeviceBespoke(a, sc, d, strategy, target, tickReg), w, CardBodyH, presets);
         }, ChainDeviceBypass(a, sc, d, target), () => CurrentEffect(a, target) ? DeviceStatus(a, sc, d) : "") { ContextTrackId = T };
         win.ShowFrom(anchor);
     }
@@ -575,7 +560,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         int kind = a.ChainDeviceBuiltinKind(sc, d);
         int[] parameters = Enumerable.Range(0, target?.ParameterCount ?? a.ChainDeviceParamCount(sc, d))
             .Where(p => kind < 0 || IsBuiltinSoundParam(kind, p)).ToArray();
-        OpenParamWindow(anchor, dnm, parameters.Length, p => RackDeviceParamRow(a, sc, d, parameters[p], target),
+        OpenParamWindow(anchor, dnm, parameters.Length, (p, live) => RackDeviceParamRow(a, sc, d, parameters[p], target, live),
             () => CurrentEffect(a, target) ? DeviceStatus(a, sc, d) : "", ChainDeviceBypass(a, sc, d, target));
     }
 
@@ -622,11 +607,12 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         return new Border { Padding = new Thickness(10), Child = scroll };
     }
 
-    // Every param as knobs, in the device window (no presets or sizes: it is not the card).
-    private void OpenParamWindow(Control anchor, string name, int count, Func<int, Control> row, Func<string> status, DeviceWindowBypass? bypass = null)
+    // Every param as knobs, in the device window (no presets or sizes: it is not the card). The
+    // rows refresh with the window, which outlives the card it was opened from.
+    private void OpenParamWindow(Control anchor, string name, int count, Func<int, Action<Action>, Control> row, Func<string> status, DeviceWindowBypass? bypass = null)
     {
         var win = new DeviceWindow(name, _ctx.TargetTrack?.Name ?? "", "Params",
-            _ => new DeviceWindowPage(ParamGridContent(count, row), 476, double.NaN), bypass,
+            live => new DeviceWindowPage(ParamGridContent(count, p => row(p, live)), 476, double.NaN), bypass,
             () => Loc.F("common.pattern_n", status(), Loc.Plural("device.rack.parameters", count))) { ContextTrackId = T };
         win.ShowFrom(anchor);
     }
@@ -814,7 +800,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         _ctx.RequestRebuild();
     }
 
-    private Control RackDeviceParamRow(IRackAccess a, int c, int d, int p, DeviceEditTarget? target)
+    private Control RackDeviceParamRow(IRackAccess a, int c, int d, int p, DeviceEditTarget? target, Action<Action> live)
     {
         string name = target?.GetParameterName(p) ?? a.ChainDeviceParamName(c, d, p);
         var (min, max) = target?.GetParameterRange(p) ?? (a.ChainDeviceParamMin(c, d, p), a.ChainDeviceParamMax(c, d, p));
@@ -845,7 +831,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         };
         bar.Format = frac => DeviceParamControls.Fmt((float)(min + frac * span));
         ValueEntry.Attach(bar, name, value);
-        _ctx.AddRackParamRefresher(() =>
+        live(() =>
         {
             if (bar.Dragging || !CurrentEffect(a, target)) return;
             float nv = Read();
@@ -859,7 +845,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         return new StackPanel { Spacing = 3, Children = { top, bar } };
     }
 
-    private Control RackInstParamRow(IRackAccess a, int c, int p, DeviceEditTarget? target)
+    private Control RackInstParamRow(IRackAccess a, int c, int p, DeviceEditTarget? target, Action<Action> live)
     {
         string name = target?.GetParameterName(p) ?? a.ChainInstrumentParamName(c, p);
         float Read() => target is null ? a.ChainInstrumentParamGet(c, p) : target.TryGetParameter(p, out float value) ? value : 0f;
@@ -879,7 +865,7 @@ internal sealed partial class RackCardView(DeviceCardContext ctx)
         };
         bar.Format = v => Pct((float)v);
         ValueEntry.Attach(bar, name, value);
-        _ctx.AddRackParamRefresher(() =>
+        live(() =>
         {
             if (bar.Dragging || !CurrentInstrument(a, target)) return;
             float nv = Read();

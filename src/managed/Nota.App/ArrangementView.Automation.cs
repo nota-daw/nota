@@ -348,11 +348,11 @@ public sealed partial class ArrangementView
         }
     }
 
-    /// <summary>Keyboard paste: onto the selected track's lane (fallback: first visible automation lane) at the playhead.</summary>
+    /// <summary>Keyboard paste: onto the selected track's lane (fallback: first visible automation lane) at the edit cursor or playhead.</summary>
     public bool PasteAuto()
     {
         var t = HasAutoSelection ? _autoSelTrack : _tracks.FirstOrDefault(row => AutoShown.Shows(row.Id));
-        return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, Snap(Math.Max(0.0, _playheadBeats)));
+        return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, EditCursor.Beat ?? Snap(EditCursor.At));
     }
 
     /// <summary>Cmd/Ctrl+D: duplicate the selected automation range immediately after itself
@@ -446,7 +446,7 @@ public sealed partial class ArrangementView
     private void FreezeTempoAxis()
     {
         if (_frozenAxisSeconds is not null || _engine?.Transport is not { } transport) return;
-        double end = Math.Max(TotalBeatsForAxis(), _scrollBeats + 4096);
+        double end = Math.Max(TotalBeatsForAxis(), _viewport.ScrollBeats + 4096);
         int n = (int)Math.Ceiling(end / FrozenAxisStep) + 2;
         var table = new double[n];
         for (int i = 0; i < n; i++) table[i] = transport.BeatToSeconds(i * FrozenAxisStep);

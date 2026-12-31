@@ -9,6 +9,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
+using Nota.Application.Tools;
 using Nota.Application;
 using Nota.Application.Assistant;
 using Nota.Application.Assistant.Model;
@@ -153,8 +154,8 @@ internal static class AssistantSkillTests
         using var e = new Nota.Engine.Engine();
         var services = new ServiceCollection();
         AssistantToolTests.AddCapabilities(services, e);
-        services.AddSingleton<Nota.Mcp.IEngineDispatch>(new SyncDispatch());
-        services.AddSingleton<Nota.Mcp.IArrangementRefresh>(new NoRefresh());
+        services.AddSingleton<IEngineDispatch>(new SyncDispatch());
+        services.AddSingleton<IArrangementRefresh>(new NoRefresh());
         services.AddSingleton(Services().GetRequiredService<ISkillStore>());
         services.AddSingleton(SkillLibrary.BuiltIn);
         using var sp = services.BuildServiceProvider();

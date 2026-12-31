@@ -41,3 +41,29 @@ if(NOTA_BUILD_RENDER_PROBE)
 )
     add_dependencies(catch2_test_pluginscanner_vst2 nota-scanworker)
 endif()
+
+if(NOTA_BUILD_RENDER_PROBE)
+    add_dependencies(catch2_test_pluginscanner_clap nota-clap-probe nota-scanworker)
+    target_compile_definitions(catch2_test_pluginscanner_clap PRIVATE
+        NOTA_TEST_SCANWORKER="$<TARGET_FILE:nota-scanworker>"
+        NOTA_TEST_CLAP_DIR="${CMAKE_BINARY_DIR}/nota-clap-probe_artefacts/$<CONFIG>/CLAP"
+    )
+
+    nota_add_catch2_test(catch2_test_pluginscanner_clap_nojuce
+        PREFIX
+            pluginscanner_clap_nojuce
+        SOURCE
+            test_pluginscanner_clap_nojuce.cpp
+            "${CMAKE_SOURCE_DIR}/modules/pluginscanner/src/PluginFormatRegistry.cpp"
+        LIBRARIES
+            nota_pluginscanner_clap nota::dsp nota::core nota_clap_headers)
+    add_dependencies(catch2_test_pluginscanner_clap_nojuce nota-clap-probe)
+    target_include_directories(catch2_test_pluginscanner_clap_nojuce PRIVATE
+        "${CMAKE_SOURCE_DIR}/modules/pluginscanner/include"
+        "${CMAKE_SOURCE_DIR}/modules/pluginscanner/src"
+    )
+    target_compile_definitions(catch2_test_pluginscanner_clap_nojuce PRIVATE
+        NOTA_PLUGINSCANNER_EXPORTS
+        NOTA_TEST_CLAP_DIR="${CMAKE_BINARY_DIR}/nota-clap-probe_artefacts/$<CONFIG>/CLAP"
+    )
+endif()

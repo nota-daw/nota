@@ -701,8 +701,7 @@ public sealed partial class PianoRollView : UserControl
         if (_rowsArePads) h = 0;
         else if (_notes.Count > 0 && vh > 0)
         {
-            int minP = int.MaxValue, maxP = int.MinValue;
-            foreach (var n in _notes) { if (n.Pitch < minP) minP = n.Pitch; if (n.Pitch > maxP) maxP = n.Pitch; }
+            int minP = _notes.Min(n => n.Pitch), maxP = _notes.Max(n => n.Pitch);
             h = vh / (_rows.NearestRow(minP) - _rows.NearestRow(maxP) + 1 + 2);
         }
         _rowH = h <= MinimumRowH ? 0 : Math.Min(h, MaximumRowH);
@@ -899,6 +898,7 @@ public sealed partial class PianoRollView : UserControl
 
     private double? _pendingScrollTo;   // editor beat to bring into view once the zoom is fitted
     private double _loadedOrigin;      // last origin before the host updates the clip set in place
+    private OpenClip[] _loadedClips = Array.Empty<OpenClip>();   // ... and the clips the owners index
     private bool _keepViewOnLoad;       // Load keeps the current zoom, scroll and rows (SetClips)
 
     // The selected notes as (clip, arrangement start, pitch, length): they survive a reload that
@@ -910,10 +910,7 @@ public sealed partial class PianoRollView : UserControl
         {
             if (i < 0 || i >= _notes.Count || _owner[i] >= _set.Count) continue;
             var c = _set.Clips[_owner[i]];
-            var note = _notes[i];
-            double start = _set.Origin + note.StartBeat;
-            note = note with { StartBeat = 0 };
-            list.Add(((c.TrackId, c.ClipIndex), start, note));
+            list.Add(((c.TrackId, c.ClipIndex), _set.Origin + _notes[i].StartBeat, _notes[i] with { StartBeat = 0 }));
         }
         return list;
     }
@@ -925,9 +922,8 @@ public sealed partial class PianoRollView : UserControl
         {
             if (IsLocked(i) || IsHiddenGhost(i)) continue;
             var c = _set.Clips[_owner[i]];
-            var note = _notes[i];
-            double start = _set.Origin + note.StartBeat;
-            note = note with { StartBeat = 0 };
+            var note = _notes[i] with { StartBeat = 0 };
+            double start = _set.Origin + _notes[i].StartBeat;
             int match = kept.FindIndex(k => k.Clip == (c.TrackId, c.ClipIndex)
                 && Math.Abs(k.Start - start) < 1e-9
                 && (keepPlacement ? (k.Note == note)
@@ -1018,7 +1014,8 @@ public sealed partial class PianoRollView : UserControl
         _ctlLane.OnClipReloaded(sameController);
         foreach (var item in _controllerLanes) item.Lane.OnClipReloaded(sameController);
         _ctlClip = (_set.ActiveClip.TrackId, _set.ActiveClip.ClipIndex);
-        var dragPreview = _gridControl.NotePreviewBeforeReload(recordingRefresh);
+        var gridEdit = _gridControl.BeforeReload(recordingRefresh);
+        var laneEdit = _expr.BeforeReload();
         ReplaceAll(notes, owners);
         if (burstVel is not null)
         {
@@ -1045,8 +1042,10 @@ public sealed partial class PianoRollView : UserControl
         _selection.Clear();
         _strip.Relayout();
         if (burstVel is null) RememberCommitted();
-        _gridControl.NotesReloaded(dragPreview);
         _loadedOrigin = _set.Origin;
+        _loadedClips = _set.Clips.ToArray();
+        _gridControl.NotesReloaded(gridEdit);
+        _expr.NotesReloaded(laneEdit);
 
         // Restore this clip's saved scroll/zoom if we've edited it before; otherwise fit the
         // length horizontally and centre vertically on the clip's own notes at the default
@@ -1095,8 +1094,7 @@ public sealed partial class PianoRollView : UserControl
         if (vh <= 0) vh = 12 * RowH;
         if (_notes.Count > 0)
         {
-            int minP = int.MaxValue, maxP = int.MinValue;
-            foreach (var n in _notes) { if (n.Pitch < minP) minP = n.Pitch; if (n.Pitch > maxP) maxP = n.Pitch; }
+            int minP = _notes.Min(n => n.Pitch), maxP = _notes.Max(n => n.Pitch);
             double mid = (_rows.NearestRow(minP) + _rows.NearestRow(maxP) + 1) * 0.5;
             return Math.Max(0, mid * RowH - vh * 0.5);
         }
@@ -1364,6 +1362,7 @@ public sealed partial class PianoRollView : UserControl
     internal Func<bool>? HasOpenLinkedCopies { get; set; }
     internal Action<List<ClipNotes>, IReadOnlyList<ClipNotes>>? PreviewLinkedClips { get; set; }
     internal Action? RestoreLinkedPreview { get; set; }
+    internal Action<Func<int, int, (int Track, int Clip)?>>? PreviewClipsMoved { get; set; }
     internal Action? ForgetLinkedPreview { get; set; }
 
     // Commit linked copies together at the end of the gesture, from a common baseline.
@@ -1442,8 +1441,7 @@ public sealed partial class PianoRollView : UserControl
         if (HasOpenLinkedCopies?.Invoke() == true) return;
         if (CommitClipsLive is not null)
         {
-            var dirty = DirtyClips(notes, owners, false);
-            if (dirty.Count > 0) CommitClipsLive(dirty);
+            if (DirtyClips(notes, owners, false) is { Count: > 0 } dirty) CommitClipsLive(dirty);
         }
         else CommitLive?.Invoke(notes);
     }
@@ -2445,7 +2443,6 @@ public sealed partial class PianoRollView : UserControl
         // taller, up shorter, the pressed key held at the press height — and lets the note
         // go; with Shift held the drag glides through the keys instead. ⌘/Ctrl-click
         // selects every note of that pitch (⇧ adds to the selection) and plays nothing.
-        private static readonly Cursor ZoomCursor = new(StandardCursorType.SizeNorthSouth);
         private const double ZoomSlop = 4;
         private enum Press { None, Key, Glide, Zoom }
         private Press _press;
@@ -2518,11 +2515,11 @@ public sealed partial class PianoRollView : UserControl
             {
                 _press = Press.Zoom;   // a drag, not a key press: zoom, and let the note go
                 _o.StopAudition();
-                Cursor = ZoomCursor;
             }
             if (_press == Press.Zoom)
             {
                 double dy = e.GetPosition(_o._bodyScroll).Y - _pressY;
+                Cursor = this.EditCursor(dy > 0 ? EditIcon.ZoomIn : EditIcon.ZoomOut);
                 _o.SetRowHeightAt(_pressRowH * Math.Exp(dy * 0.01), _pressY);
                 return;
             }
@@ -2667,7 +2664,6 @@ public sealed partial class PianoRollView : UserControl
         // move/four-arrows cursor over a note body, plain arrow on empty space.
         private int _hoverNote = -1;
         private bool _hoverLeft;   // the hovered trim edge is the note's start
-        private int _cursorKind;   // 0 arrow, 1 resize, 2 move
         private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
         private static readonly Cursor ResizeCursor = new(StandardCursorType.SizeWestEast);
         private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
@@ -2676,8 +2672,7 @@ public sealed partial class PianoRollView : UserControl
 
         // Live drag (feature): the pre-drag note list (to seed one undo entry) + whether the
         // live stream has started this gesture.
-        private readonly List<MidiNote> _preDrag = new();
-        private readonly List<int> _preDragOwners = new();
+        private readonly NotePress _press = new();
         private bool _liveStarted;
 
         private readonly PianoRollEdgeScroll _edgeScroll;
@@ -2687,6 +2682,8 @@ public sealed partial class PianoRollView : UserControl
 
         public NoteGrid(PianoRollView o)
         {
+            _hover = new GridHover(this);
+            this.WatchCursor(_hover.Update);
             _o = o;
             _edgeScroll = new(() => _o._bodyScroll, EdgeScrolled);
             Focusable = true;
@@ -2839,6 +2836,7 @@ public sealed partial class PianoRollView : UserControl
                 }
             _o.DrawOutsideClip(ctx, w, h);
             _o.DrawReferenceNotes(ctx, w, h, outside: true);
+            _hover.DrawGuide(ctx, h);
             if (_drag == Mode.Marquee && _lasso) DrawLasso(ctx);
             else if (_drag == Mode.Marquee)
             {
@@ -3033,8 +3031,7 @@ public sealed partial class PianoRollView : UserControl
                         (hit < 0 || _o._selection.Contains(hit)))
                     {
                         _primary = _o._selection.First();
-                        _preDrag.Clear(); _preDrag.AddRange(_o._notes);
-                        _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
+                        _press.Take(_o._notes, _o._owner);
                         _dragMoved = false;
                         _liveStarted = !_o.AutoExpand;
                         _pendingDraw?.Stop();
@@ -3091,8 +3088,7 @@ public sealed partial class PianoRollView : UserControl
                 _orig.Clear();
                 foreach (int i in _o._selection)
                     if (i >= 0 && i < _o._notes.Count) { var nn = _o._notes[i]; _orig[i] = (nn.StartBeat, nn.Pitch, nn.LengthBeats, _o._owner[i]); }
-                _preDrag.Clear(); _preDrag.AddRange(_o._notes);
-                _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
+                _press.Take(_o._notes, _o._owner);
                 _liveStarted = false;
                 if (edge != 0)
                 {
@@ -3100,20 +3096,15 @@ public sealed partial class PianoRollView : UserControl
                     var g = _orig[hit];
                     _edgeGrab = XToBeat(p.X) - (edge > 0 ? g.start + g.len : g.start);
                     if (_free) BeginStretch(edge, XToBeat(p.X));
-                    Cursor = ResizeCursor; _cursorKind = 1;
+                    Cursor = EdgeDragCursor();
                 }
                 else if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0 && IsVelocityZone(hit, p))
                 {
                     _drag = Mode.Velocity;
                     _velY = p.Y;
-                    Cursor = VelocityCursor; _cursorKind = 3;
+                    Cursor = VelocityCursor;
                 }
-                else { _drag = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 ? Mode.Duplicate : Mode.Move; _duplicateStarted = false; _grabBeat = XToBeat(p.X) - _o._notes[hit].StartBeat; _rowGrab = 0; Cursor = MoveCursor; _cursorKind = 2; }
-                if (HasValueDrag)
-                {
-                    _dragClips = _o._set.Clips.ToArray();
-                    _dragOrigin = _o._set.Origin;
-                }
+                else { _drag = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 ? Mode.Duplicate : Mode.Move; _duplicateStarted = false; _grabBeat = XToBeat(p.X) - _o._notes[hit].StartBeat; _rowGrab = 0; Cursor = BodyDragCursor(); }
                 _lastGrid = p;
                 _o.Invalidate(); _o.Changed?.Invoke();
             }
@@ -3154,7 +3145,7 @@ public sealed partial class PianoRollView : UserControl
             if (_drag == Mode.InlineBend) { UpdateInlineBend(p); return; }
             _free = (e.KeyModifiers & KeyModifiers.Alt) != 0;   // live, so Alt can toggle mid-drag
             if (_drag == Mode.Pan) { PanMove(e); return; }
-            if (_drag == Mode.None) { UpdateHover(p); return; }
+            if (_drag == Mode.None) { _hover.Update(p, e.KeyModifiers); return; }
             if (_drag == Mode.Erase) { EraseMove(p); return; }
             if (_drag == Mode.Stroke) { StrokeMove(p); return; }
             if (_drag == Mode.MuteSweep) { MuteMove(p); return; }
@@ -3182,7 +3173,6 @@ public sealed partial class PianoRollView : UserControl
             _lastGrid = p;
             _stretchFree = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             DragUpdate(p);
-            if (_drag == Mode.Place) SyncChordTones();
             if (_drag == Mode.Velocity || (_drag == Mode.Place && _placeKind == PlaceDragKind.Velocity)) _edgeScroll.Stop();
             else _edgeScroll.Evaluate(p.Y);
         }
@@ -3202,11 +3192,11 @@ public sealed partial class PianoRollView : UserControl
             _rowGrab = (int)Math.Floor(p.Y / RowH) - _o._rows.NearestRow(n.Pitch);
             _edgeGrab = XToBeat(p.X) - (n.StartBeat + n.LengthBeats);
             _velY = p.Y; _velAnchor = n.Velocity;
-            (Cursor, _cursorKind) = kind switch
+            Cursor = kind switch
             {
-                PlaceDragKind.Length => (ResizeCursor, 1),
-                PlaceDragKind.Velocity => (VelocityCursor, 3),
-                _ => (MoveCursor, 2),
+                PlaceDragKind.Length => ResizeCursor,
+                PlaceDragKind.Velocity => VelocityCursor,
+                _ => MoveCursor,
             };
         }
 
@@ -3236,8 +3226,8 @@ public sealed partial class PianoRollView : UserControl
                 _orig.Clear();
                 foreach (int source in originals)
                 {
-                    var note = _preDrag[source];
-                    int owner = _preDragOwners[source];
+                    var note = _press.Notes[source];
+                    int owner = _press.Owners[source];
                     int destination = _o._notes.Count;
                     _o.AddNote(note, owner);
                     _o._selection.Add(destination);
@@ -3361,12 +3351,12 @@ public sealed partial class PianoRollView : UserControl
         private void UpdateVelocity(Point p)
         {
             int steps = (int)Math.Round((_velY - p.Y) / NotePlacementDrag.PxPerVelocityStep);
-            float lo = 1f / 127 - _orig.Keys.Min(i => _preDrag[i].Velocity);
-            float hi = 1 - _orig.Keys.Max(i => _preDrag[i].Velocity);
+            float lo = 1f / 127 - _orig.Keys.Min(i => _press.Notes[i].Velocity);
+            float hi = 1 - _orig.Keys.Max(i => _press.Notes[i].Velocity);
             float delta = Math.Clamp(steps / 127f, Math.Min(0, lo), hi);
             foreach (int index in _orig.Keys)
             {
-                var note = _preDrag[index];
+                var note = _press.Notes[index];
                 if (delta != 0) note = note with { Velocity = Math.Clamp(note.Velocity + delta, 1f / 127, 1) };
                 _o._notes[index] = note;
             }
@@ -3414,7 +3404,7 @@ public sealed partial class PianoRollView : UserControl
             double scale = stretch.Scale(XToBeat(p.X), !_stretchFree && _o.SnapGridState.SnapOn ? _stretchGrid : null);
             foreach (var (index, original) in _orig)
             {
-                _o._notes[index] = _preDrag[index] with
+                _o._notes[index] = _press.Notes[index] with
                 {
                     StartBeat = stretch.StartOf(original.start, scale),
                     LengthBeats = StretchPolicy.LengthOf(original.len, scale),
@@ -3433,77 +3423,21 @@ public sealed partial class PianoRollView : UserControl
         private readonly NoteDragTargets _dragTargets = new();
 
         // A note drag whose indices no longer fit the notes (a reload or a delete replaced them
-        // mid-drag) ends as Esc would: the notes before the press come back, nothing is committed,
-        // rather than indexing past the list (#617). True when it did.
+        // mid-drag) ends with nothing committed: the held notes go back to their place at the press,
+        // the reloaded ones stay (#617, #1247). True when it did.
         private bool DropStaleNoteDrag()
         {
             bool indexDrag = _drag is Mode.Move or Mode.Resize or Mode.ResizeLeft or Mode.Place
                 or Mode.Velocity or Mode.Stretch or Mode.Duplicate;
-            if (!_dragTargets.Drops(indexDrag, _o._notes.Count, _o._owner.Count, _primary, _orig.Keys, _preDrag.Count))
+            if (!_dragTargets.Drops(indexDrag, _o._notes.Count, _o._owner.Count, _primary, _orig.Keys,
+                _drawPlaced ? _o._notes.Count : _press.Notes.Count))   // a Draw drag holds notes it added itself
                 return false;
             if (_drag == Mode.Duplicate) CancelDuplicate();
             else CancelNotePreview();
             return true;
         }
 
-        private OpenClip[] _dragClips = Array.Empty<OpenClip>();
-        private double _dragOrigin;
         internal bool HasValueDrag => _drag is Mode.Velocity or Mode.Stretch;
-
-        internal Dictionary<int, MidiNote>? NotePreviewBeforeReload(bool recordingRefresh)
-        {
-            if (!HasValueDrag) return null;
-            if (recordingRefresh && _dragOrigin == _o._set.Origin)
-                return _orig.Keys.ToDictionary(index => index, index => _o._notes[index]);
-            DiscardNotePreview();
-            return null;
-        }
-
-        // After a reload: a value drag's preview carries over (recording takes), or else a Move,
-        // Resize or Place drag is stale when the number of notes changed (#617); the next
-        // pointer event drops it.
-        internal void NotesReloaded(Dictionary<int, MidiNote>? preview)
-        {
-            if (preview is not null) RestoreNotePreview(preview);
-            else _dragTargets.Reloaded(_drag is Mode.Move or Mode.Resize or Mode.ResizeLeft or Mode.Place,
-                _o._notes.Count, _preDrag.Count);
-        }
-
-        private void RestoreNotePreview(Dictionary<int, MidiNote> preview)
-        {
-            var owners = new Dictionary<int, int>();
-            foreach (int oldIndex in preview.Keys)
-            {
-                var clip = _dragClips[_preDragOwners[oldIndex]];
-                int owner = owners[oldIndex] = _o._set.IndexOf(clip.TrackId, clip.ClipIndex);
-                if (!_o._set.IsEditable(owner) || _o._set.Clips[owner].StartBeat != clip.StartBeat ||
-                    (_drag == Mode.Stretch && _o._set.Clips[owner].LengthBeats < clip.LengthBeats))
-                {
-                    DiscardNotePreview();
-                    return;
-                }
-            }
-            var remapped = NoteDragTargets.Remap(preview.Keys, old => (owners[old], _preDrag[old]),
-                _o._notes.Count, i => (_o._owner[i], _o._notes[i]));
-            if (remapped is null)
-            {
-                DiscardNotePreview();
-                return;
-            }
-
-            _preDrag.Clear(); _preDrag.AddRange(_o._notes);
-            _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
-            _dragClips = _o._set.Clips.ToArray();
-            _orig.Clear();
-            _primary = remapped[_primary];
-            foreach (var (oldIndex, index) in remapped)
-            {
-                var note = _preDrag[index];
-                _orig[index] = (note.StartBeat, note.Pitch, note.LengthBeats, _preDragOwners[index]);
-                _o._selection.Add(index);
-                _o._notes[index] = preview[oldIndex];
-            }
-        }
 
         private void DiscardNotePreview()
         {
@@ -3516,7 +3450,7 @@ public sealed partial class PianoRollView : UserControl
         {
             if (_duplicateStarted)
             {
-                _o.ReplaceAll(_preDrag, _preDragOwners);
+                _o.ReplaceAll(_press.Notes, _press.Owners);
                 _o._selection.Clear();
                 _o._selection.UnionWith(_selBase);
             }
@@ -3527,8 +3461,8 @@ public sealed partial class PianoRollView : UserControl
 
         private void CancelNotePreview()
         {
-            _o.ReplaceAll(_preDrag, _preDragOwners);
-            if (_liveStarted && _o.HasLivePath) _o.PushLive(_preDrag, _preDragOwners);
+            _o.ReplaceAll(_press.Notes, _press.Owners);
+            if (_liveStarted && _o.HasLivePath) _o.PushLive(_press.Notes, _press.Owners);
             _dragMoved = false;
             _o.StopAudition();
             EndDrag();
@@ -3537,6 +3471,7 @@ public sealed partial class PianoRollView : UserControl
         // Playback follows the preview. On release, restore the original engine state before committing.
         private void PushLive()
         {
+            if (_drag == Mode.Place) SyncChordTones();   // before the engine hears the root: a reload looks for the whole chord
             if (_drag == Mode.Duplicate || _o.AutoExpand || !_o.HasLivePath) return;   // commit on release
             _liveStarted = true;
             _o.PushLive(_o._notes, _o._owner);
@@ -3558,24 +3493,13 @@ public sealed partial class PianoRollView : UserControl
 
         internal bool IsEditingNotes => _drag != Mode.None;
 
+        private Cursor EdgeDragCursor() => _drag == Mode.Stretch ? this.EditCursor(EditIcon.Stretch) : ResizeCursor;
+        private Cursor BodyDragCursor() => _drag == Mode.Duplicate ? GridHover.CopyCursor : MoveCursor;
+
         private bool IsVelocityZone(int hit, Point p)
             => hit >= 0 && RowH >= 10 && _o._notes[hit].LengthBeats * Ppb >= 12
                 && p.Y - PitchToY(_o._notes[hit].Pitch) < RowH / 3;
 
-        private void UpdateHover(Point p)
-        {
-            if (ToolHover(p)) return;
-            int hit = HitTest(p, out int edge);
-            // 0 arrow, 1 resize edge (also the draggable playhead line), 2 move body
-            int kind = hit < 0 ? (_o.OnPlayheadLine(p.X, PlayheadGrabPx) ? 1 : 0) : edge != 0 ? 1 : IsVelocityZone(hit, p) ? 3 : 2;
-            if (kind != _cursorKind) { _cursorKind = kind; Cursor = kind == 1 ? ResizeCursor : kind == 2 ? MoveCursor : kind == 3 ? VelocityCursor : ArrowCursor; }
-            int hn = kind == 1 ? hit : -1;   // the bright trim-edge affordance shows only on the edge
-            bool left = edge < 0;
-            if (hn != _hoverNote || left != _hoverLeft) { _hoverNote = hn; _hoverLeft = left; _o.Invalidate(); }
-            // FR-014: say why a note carries the warning notch.
-            object? tip = hit >= 0 && _o.HasMissingArticulation(hit) ? MissingArticulationTip : null;
-            if (!Equals(ToolTip.GetTip(this), tip)) ToolTip.SetTip(this, tip);
-        }
         private static readonly string MissingArticulationTip = Loc.T("articulations.menu.missing_tip");
 
         // Whatever ends the press (release, a window losing the pointer) ends its note.
@@ -3612,7 +3536,8 @@ public sealed partial class PianoRollView : UserControl
 
         protected override void OnPointerExited(PointerEventArgs e)
         {
-            if (_cursorKind != 0) { _cursorKind = 0; Cursor = ArrowCursor; }
+            _hover.CutGuide(null);
+            if (_drag == Mode.None) Cursor = ArrowCursor;
             if (_hoverNote != -1) { _hoverNote = -1; _o.Invalidate(); }
             base.OnPointerExited(e);
         }
@@ -3659,7 +3584,6 @@ public sealed partial class PianoRollView : UserControl
         private void EndPan()
         {
             _drag = Mode.None;
-            _cursorKind = 0;
             Cursor = ArrowCursor;
         }
 
@@ -3738,7 +3662,7 @@ public sealed partial class PianoRollView : UserControl
                     if (was == Mode.Place && !_drawPlaced) _o.PushLive(_o._notes, _o._owner);   // a Draw drag: one step below
                     else
                     {
-                        _o.PushLive(_preDrag, _preDragOwners);
+                        _o.PushLive(_press.Notes, _press.Owners);
                         _o.CommitNotes();
                     }
                 }
@@ -3747,7 +3671,7 @@ public sealed partial class PianoRollView : UserControl
             if (was == Mode.Place && _drawPlaced && !_dragMoved) _o.CommitNotes();   // a Draw click: one step
             if (was == Mode.Place) { FlushPendingDraw(); _drawPlaced = false; _chordTones.Clear(); }
             _liveStarted = false;
-            _cursorKind = 0; Cursor = ArrowCursor;   // re-evaluated on the next hover
+            Cursor = ArrowCursor;
             _o.Invalidate();
             _o.Changed?.Invoke();
         }

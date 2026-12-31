@@ -25,6 +25,8 @@ using Nota.Application;
 using static Nota.App.DeviceCardKit;
 using Nota.Application.Localization;
 
+using Nota.App.Presets;
+
 namespace Nota.App;
 
 public sealed partial class DeviceChainView
@@ -40,7 +42,7 @@ public sealed partial class DeviceChainView
     // back restores them, and keyed so a MIDI effect and an audio effect at the same index
     // don't collide. Sig ties an entry to the device it was made for: when that slot now
     // holds a different device (swapped, removed behind our back, undo), the card starts fresh.
-    private sealed class CardExtra { public string Sig = ""; public float[]? A, B; public int Active; public string Preset = "", PresetId = ""; public PluginCard.ViewState Plugin = new();
+    private sealed class CardExtra : IPresetLabel { public string Sig = ""; public float[]? A, B; public int Active; public string Preset { get; set; } = ""; public string PresetId { get; set; } = ""; public PluginCard.ViewState Plugin = new();
         public bool XlOwner;          // this device held the track's XL panel last (specs/085)
         public CardExtra? Wrapped;   // a rack's: the extra of the device ⌘G put in it, back when it comes out
         public List<CardExtra>? WrappedMany; } // a rack's: those of several devices grouped into it (specs/044)
@@ -159,21 +161,6 @@ public sealed partial class DeviceChainView
     private static PresetSurfaceKind SurfaceOf(ChainKind k)
         => k == ChainKind.Instrument ? PresetSurfaceKind.Instrument : k == ChainKind.Midi ? PresetSurfaceKind.MidiEffect : PresetSurfaceKind.Effect;
 
-    /// <summary>Applies a preset (or Init, <paramref name="id"/> "") as one undo step that also
-    /// tags the device with it (specs/048), so undo brings back the old sound and its name.
-    /// A preset that didn't apply (a warning back) leaves the tag as it was.</summary>
-    private string PresetStep(ChainKind k, int di, Func<string> apply, string id, string name)
-        => _tracks.FindById(_trackId) is { } track && _mixer is not null && _history is not null
-            ? Nota.Application.Editing.PresetEdit.Apply(track, _mixer, _history, SurfaceOf(k), di, id, name, apply)
-            : apply();
-
-    // The modified check walks every parameter: a few times a second is plenty for a label.
-    private static Func<bool> Throttled(Func<bool> check)
-    {
-        int tick = 0; bool last = false;
-        return () => { if (tick++ % 6 == 0) last = check(); return last; };
-    }
-
     internal readonly record struct ShellSpec(
         string Name, string Subtitle, int DeviceIndex, int Count, bool Bypassed, bool Bypassable,
         bool CanMove, bool CanDelete, int PresetKind, bool IsInstrument, double Width, ChainKind Kind,
@@ -184,15 +171,6 @@ public sealed partial class DeviceChainView
         bool Xl = false,         // Xl: the XL panel above the chain (specs/085) — stretches, no drag or fold
         bool Placeholder = false);   // the card of a device in XL: its presets are on the panel, so no picker here
 
-    /// <summary>A card's own preset list, in place of the factory presets for its kind — the
-    /// Drum Rack's kits, which load pads rather than set parameters. <paramref name="Current"/>
-    /// names the one the device holds now ("" when none fits); <paramref name="Apply"/> loads
-    /// one by id and returns a warning, or "". <paramref name="Init"/>, when given, puts the
-    /// device back as freshly added and returns a warning, or "": the list gets an Init entry.</summary>
-    internal sealed record CardPresets(
-        IReadOnlyList<(string Id, string Name)> Items, Func<string> Current, Func<string, string> Apply,
-        Func<string>? Init = null);
-
     // Small tertiary caption / mono readout helpers.
     private static TextBlock Caps(string t, double fs = 9) => new() { Text = NotaText.Label(t), FontSize = fs, FontWeight = FontWeight.Medium, Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center };
     private static TextBlock Mono(string t, double w) { var tb = new TextBlock { Text = t, FontSize = 9, Foreground = TextSecondary, Width = w, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center }; tb.BindResource(TextBlock.FontFamilyProperty, "Font.Measure"); return tb; }
@@ -200,6 +178,7 @@ public sealed partial class DeviceChainView
     private Border BuildCardShell(ShellSpec s, Control body)
     {
         int di = s.DeviceIndex;
+        var live = _refresh.Open();   // the header's own readouts
         var extra = s.Utility ? new CardExtra() : Extra(s.Kind, di);
 
         // ---- header (24), in fixed slots: name · preset · badges · power. The preset picker
@@ -226,7 +205,7 @@ public sealed partial class DeviceChainView
         };
         if (s.IsInstrument && (CurrentTrack?.ActiveVoiceCount ?? -1) >= 0)
         {
-            _deviceLiveRefreshers.Add(() =>
+            live.Add(() =>
             {
                 int v = CurrentTrack?.ActiveVoiceCount ?? 0;
                 string voices = s.VoiceLabel?.Invoke(v)
@@ -267,7 +246,7 @@ public sealed partial class DeviceChainView
         if (!s.Utility && s.CanDelete)
         {
             right.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-            var remove = RemoveButton(s.IsInstrument ? Loc.T("device_chain.remove_track") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(s.Kind, di));
+            var remove = RemoveButton(s.IsInstrument ? Loc.T("device_chain.remove_instrument") : Loc.T("device_chain.remove_device"), () => RemoveDeviceAt(s.Kind, di));
             remove.Margin = new Thickness(-4, 0, -6, 0);   // tucked against the card's right inset
             Grid.SetColumn(remove, 2); right.Children.Add(remove);
         }
@@ -290,135 +269,21 @@ public sealed partial class DeviceChainView
         if (!s.Utility) ToolTip.SetTip(headerBar, s.CanMove ? Loc.T("device_chain.shell.drag_to_reorder_double_click")
             : s.IsInstrument ? Loc.T("device_chain.shell.click_to_select_double_click") : Loc.T("device_chain.shell.double_click_to_fold_right"));
 
-        // Factory presets for this device (or the card's own list), and applying one in place.
-        List<(string Id, string Name)> presets;
-        Func<string, string> applyById;   // each returns a warning, "" when it applied
-        Func<string>? resetToInit = null;   // Init isn't a preset, it's every default (#57); an own list opts in (#165)
-        if (s.Presets is { } own)
-        {
-            presets = own.Items.ToList();
-            // What the device holds now wins over what this card last applied: a kit loaded
-            // from the browser, or a project reopened, still names its kit.
-            string now = own.Current();
-            if (now.Length > 0 && presets.FindIndex(p => p.Id == now) is var ni and >= 0) { extra.PresetId = now; extra.Preset = presets[ni].Name; }
-            // An own list (a kit, a program) isn't a parameter change the mix undo can hold, so
-            // its pick retags the device directly: the name and the mark follow the pick.
-            var ownSurface = SurfaceOf(s.Kind);
-            applyById = id =>
-            {
-                string warn = own.Apply(id);
-                if (warn.Length > 0) StatusMessage?.Invoke(warn);
-                else CurrentDevices?.SetPresetTag((Nota.Engine.PresetSurfaceKind)ownSurface, di, "own:" + id, presets.FirstOrDefault(p => p.Id == id).Name ?? "");
-                Changed?.Invoke();
-                return warn;
-            };
-            if (own.Init is { } init)
-                resetToInit = () =>
-                {
-                    string warn = init();
-                    if (warn.Length > 0) StatusMessage?.Invoke(warn);
-                    else CurrentDevices?.SetPresetTag((Nota.Engine.PresetSurfaceKind)ownSurface, di, "", "");
-                    Changed?.Invoke();
-                    return warn;
-                };
-        }
-        else
-        {
-            presets = !s.Utility && (s.PresetKind >= 0 || s.IsInstrument || s.Kind == ChainKind.Midi)
-                ? _factory.All().Where(p => p.BuiltinKind == s.PresetKind
-                    && (s.Kind == ChainKind.Midi ? p.IsMidiEffect : (p.IsInstrument == s.IsInstrument && !p.IsMidiEffect)))
-                    .Select(p => (p.Id, p.DisplayName)).ToList()
-                : new List<(string Id, string Name)>();
-            applyById = id =>
-            {
-                if (_tracks.FindById(_trackId) is not { } track || _history is null || _samples is null) return "";
-                string warn = _factory.ApplyInPlace(track, _history, _samples, id, di);
-                if (warn.Length > 0) StatusMessage?.Invoke(warn);
-                return warn;
-            };
-            // A device whose factory list already starts from its own "Init" preset needs no second one.
-            if (presets.Count > 0 && !presets.Any(p => p.Name == "Init"))
-                resetToInit = () =>
-                {
-                    if (_tracks.FindById(_trackId) is not { } track || _history is null || _samples is null) return "";
-                    string warn = _factory.ResetInPlace(track, _history, _samples, di, s.Kind == ChainKind.Midi);
-                    if (warn.Length > 0) StatusMessage?.Invoke(warn);
-                    return warn;
-                };
-        }
-        // A factory list reads the device's own preset tag (specs/048): it follows undo, copies
-        // and saved projects, so the card only caches it.
-        bool tagged = s.Presets is null && presets.Count > 0;
-        var surface = SurfaceOf(s.Kind);
-        var taggedTrack = s.Utility ? null : _tracks.FindById(_trackId);
-        int tagIx = taggedTrack is not null ? taggedTrack.Devices.GetPresetTag((Nota.Engine.PresetSurfaceKind)surface, di) : -1;
-        if (tagged && taggedTrack is not null && tagIx >= 0)
-        {
-            var tag = taggedTrack.Devices.GetPresetTagInfo(tagIx);
-            extra.PresetId = tag?.Id ?? ""; extra.Preset = tag?.Name ?? "";
-        }
-        // A card with its own list, or a plug-in with none, still names a preset the browser
-        // or Save preset… tagged it with (a user preset, a plug-in's preset file).
-        bool ownTagged = !tagged && taggedTrack is not null && tagIx > 0;
-        if (ownTagged && taggedTrack!.Devices.GetPresetTagInfo(tagIx) is { } ot)
-        {
-            int oi = ot.Id.StartsWith("own:", StringComparison.Ordinal) ? presets.FindIndex(p => "own:" + p.Id == ot.Id) : -1;
-            bool known = presets.FindIndex(p => p.Id == extra.PresetId) >= 0;   // the device's own word wins
-            if (oi >= 0) { if (!known) { extra.PresetId = presets[oi].Id; extra.Preset = presets[oi].Name; } }
-            // A preset from outside the list (the browser, Save preset…) is newer than the list's
-            // pick: any later pick from the list retags the device as "own:".
-            else if (!ot.Id.StartsWith("own:", StringComparison.Ordinal)) { extra.PresetId = ot.Id; extra.Preset = ot.Name; }
-        }
-        int curPreset = presets.FindIndex(p => p.Id == extra.PresetId);
-        // A factory list's own "Init" entry stands for no tag.
-        if (tagged && curPreset < 0 && extra.PresetId.Length == 0) curPreset = presets.FindIndex(p => p.Name == "Init");
-        bool atInit = curPreset < 0 && string.IsNullOrEmpty(extra.Preset);
-        void ApplyPreset(int i)
-        {
-            var p = presets[i];
-            // The list's own "Init" entry is Init: no tag, no mark.
-            bool isInit = p.Name == "Init";
-            string warn = tagged ? PresetStep(s.Kind, di, () => applyById(p.Id), isInit ? "" : p.Id, isInit ? "" : p.Name) : applyById(p.Id);
-            if (warn.Length == 0) { extra.PresetId = p.Id; extra.Preset = p.Name; }
-            Rebuild();
-        }
-        void ApplyInit()
-        {
-            string warn = tagged ? PresetStep(s.Kind, di, resetToInit!, "", "") : resetToInit!();
-            if (warn.Length == 0) { extra.PresetId = ""; extra.Preset = ""; }
-            Rebuild();
-        }
-        void StepPreset(int dir)
-        {
-            int n = presets.Count; if (n == 0) return;
-            if (curPreset < 0) { ApplyPreset(dir > 0 ? 0 : n - 1); return; }   // from Init (or a preset not in the list)
-            int next = curPreset + dir;
-            // ‹ › walk Init → the presets → back to Init when there is an Init entry, else wrap.
-            if (resetToInit != null && (next < 0 || next >= n)) ApplyInit();
-            else ApplyPreset((next % n + n) % n);
-        }
-        // A compact (mini) card keeps the same list and current preset behind a small key (#540):
-        // the preset belongs to the device, not to the card size.
+        // Its presets: the factory ones for its kind, or the card's own list. A compact (mini) card
+        // keeps them behind a small key (#540): the preset belongs to the device, not to the card size.
         // The picker has its own slot after the name: the badges' live voice count changes width
         // (Consort's "Duo 1/2" → "Poly 12/16") without moving it.
+        var presets = s.Utility ? null : PresetsOf(_trackId, s);
         Control? picker = null;
-        if ((presets.Count > 0 || ownTagged) && !s.Placeholder && s.Compact)
+        if (presets is { HasField: true } && !s.Placeholder)
         {
-            // A mini card has no room for the field beside its name: a small key opens the list (#540).
-            picker = PresetKey(presets.Select(p => p.Name).ToList(), curPreset, extra.Preset, ApplyPreset, StepPreset,
-                init: resetToInit != null ? ApplyInit : null,
-                modified: tagged || ownTagged ? Throttled(() => CurrentDevices?.IsPresetModified((Nota.Engine.PresetSurfaceKind)surface, di) == 1) : null,
-                addLive: _deviceLiveRefreshers.Add);
-            badges.Children.Insert(0, picker);
-        }
-        else if ((presets.Count > 0 || ownTagged) && !s.Placeholder)
-        {
-            picker = PresetPicker(presets.Select(p => p.Name).ToList(), curPreset, extra.Preset, ApplyPreset, StepPreset,
+            if (s.Compact) badges.Children.Insert(0, picker = PresetKey(presets, _presetPanel, live.Add));
+            else
+            {
                 // A step smaller than the window's picker, so it sits inside the header with an inset (#531).
-                nameWidth: s.Compact ? 70 : 120, height: 18, fontSize: NotaType.Caption, init: resetToInit != null ? ApplyInit : null,
-                modified: tagged || ownTagged ? Throttled(() => CurrentDevices?.IsPresetModified((Nota.Engine.PresetSurfaceKind)surface, di) == 1) : null,
-                addLive: _deviceLiveRefreshers.Add);
-            Grid.SetColumn(picker, 1); headerGrid.Children.Add(picker);
+                picker = PresetPicker(presets, _presetPanel, nameWidth: 120, height: 18, fontSize: NotaType.Caption, addLive: live.Add);
+                Grid.SetColumn(picker, 1); headerGrid.Children.Add(picker);
+            }
         }
 
         void Move(int to) { if (CurrentDevices is not { } d) return; if (s.Kind == ChainKind.Midi) d.MoveMidiEffect(di, to); else d.MoveAudioEffect(di, to); ExtrasMoved(s.Kind, di, to); Rebuild(); Changed?.Invoke(); }
@@ -426,27 +291,7 @@ public sealed partial class DeviceChainView
         // What the header used to carry, now in its context menu.
         void HeaderMenu(MenuFlyout flyout)
         {
-            if (presets.Count > 0)
-            {
-                var menu = new MenuItem { Header = Loc.F("device_chain.shell.preset", string.IsNullOrEmpty(extra.Preset) ? Loc.T("device_chain.shell.init") : extra.Preset), Icon = MenuKit.Icon(GlyphKind.List) };
-                var prev = new MenuItem { Header = Loc.T("device_chain.shell.previous_preset"), Icon = MenuKit.Icon(GlyphKind.ChevronLeft) }; prev.Click += (_, _) => StepPreset(-1);
-                var next = new MenuItem { Header = Loc.T("device_chain.shell.next_preset"), Icon = MenuKit.Icon(GlyphKind.ChevronRight) }; next.Click += (_, _) => StepPreset(+1);
-                menu.Items.Add(prev); menu.Items.Add(next); menu.Items.Add(new Separator());
-                if (resetToInit != null)
-                {
-                    var init = new MenuItem { Header = Loc.T("device_chain.shell.init"), ToggleType = MenuItemToggleType.Radio, IsChecked = atInit };
-                    init.Click += (_, _) => ApplyInit();
-                    menu.Items.Add(init); menu.Items.Add(new Separator());
-                }
-                for (int i = 0; i < presets.Count; i++)
-                {
-                    int iv = i;
-                    var mi = new MenuItem { Header = presets[i].Name, ToggleType = MenuItemToggleType.Radio, IsChecked = i == curPreset };
-                    mi.Click += (_, _) => ApplyPreset(iv);
-                    menu.Items.Add(mi);
-                }
-                flyout.Items.Add(menu);
-            }
+            if (presets is { Listed.Count: > 0 }) flyout.Items.Add(PresetMenu(presets));
             // A / B compare of two full-parameter snapshots.
             float[] Capture() => CaptureParams(s.Kind, di);
             if (extra.A == null) { extra.A = Capture(); extra.B = (float[])extra.A.Clone(); extra.Active = 0; }

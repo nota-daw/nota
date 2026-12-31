@@ -42,7 +42,7 @@ int64_t warpCacheFrames(const AudioClip& c, double spb, double devSR) {
 WarpInputs warpInputsOf(const AudioClip& c, double spb, double devSR) {
     WarpInputs in;
     in.sample = c.sample.get();
-    in.markers = c.warpMarkers;
+    in.markers = c.warpMarkers.read();
     in.warpBeats = c.warpMarkers.size() >= 2 ? c.warpMarkers.back().beat : c.warpBeats;
     in.playStart = c.warpPlayStart;
     in.playEnd = c.warpPlayEndEff();
@@ -131,7 +131,7 @@ bool reuseWarpCache(AudioClip& c, double spb, double devSR) {
     const auto& in = old.inputs;
     const double warpBeats = c.warpMarkers.size() >= 2 ? c.warpMarkers.back().beat : c.warpBeats;
     const double from = c.warpPlayStart, to = c.warpPlayEndEff();
-    if (!(in.sample == c.sample.get() && old.inputMarkers() == c.warpMarkers && in.warpBeats == warpBeats &&
+    if (!(in.sample == c.sample.get() && old.inputMarkers() == c.warpMarkers.read() && in.warpBeats == warpBeats &&
             in.mode == c.warpMode && in.pitch == c.pitchSemitones && in.spb == spb && in.devSR == devSR))
         return false;
     if (in.playStart == from && in.playEnd == to) return true;
@@ -173,7 +173,7 @@ double seedAutoWarp(AudioClip& c, [[maybe_unused]] double spb, [[maybe_unused]] 
     double beats = static_cast<double>(std::llround(beatsRaw));
     if (beats < 1.0) beats = 1.0;
     c.warpBeats = beats;
-    c.warpMarkers = {{c.sourceOffsetFrames, 0.0}, {c.sourceOffsetFrames + static_cast<double>(srcLen), beats}};
+    c.warpMarkers.replace({{c.sourceOffsetFrames, 0.0}, {c.sourceOffsetFrames + static_cast<double>(srcLen), beats}});
     c.warpPlayStart = 0.0;
     c.warpPlayEnd = 0.0; // fresh warp → play the whole material
     return bpm;
@@ -280,8 +280,8 @@ AudioClip clip_helpers::carveRetainedAudio(
 
 void seedNeutralWarp(AudioClip& c, double spb, double devSR) {
     c.warpBeats = static_cast<double>(c.effectiveLength()) * devSR / c.sample->sourceSampleRate / spb;
-    c.warpMarkers = {
-        {c.sourceOffsetFrames, 0.0}, {c.sourceOffsetFrames + static_cast<double>(c.effectiveLength()), c.warpBeats}};
+    c.warpMarkers.replace(
+        {{c.sourceOffsetFrames, 0.0}, {c.sourceOffsetFrames + static_cast<double>(c.effectiveLength()), c.warpBeats}});
     c.warpPlayStart = 0.0;
     c.warpPlayEnd = 0.0; // fresh warp → play the whole material
 }
@@ -855,7 +855,7 @@ double ClipOps::beatWarpClip(int32_t trackId, int32_t clipIndex) {
     c.warpEnabled = true;
     c.warpMode = WarpMode::Beats;
     c.warpBeats = beats;
-    c.warpMarkers = std::move(markers);
+    c.warpMarkers.replace(std::move(markers));
     c.warpPlayStart = 0.0;
     c.warpPlayEnd = 0.0; // fresh warp → play the whole material
     configureClipWarp(c, spb, devSR);
@@ -874,8 +874,9 @@ bool ClipOps::setClipWarpLength(int32_t trackId, int32_t clipIndex, double beats
     c.warpBeats = beats;
     // The end marker owns the total length; keep interior markers within it.
     if (!c.warpMarkers.empty()) {
-        c.warpMarkers.back().beat = beats;
-        for (auto& m : c.warpMarkers)
+        auto& markers = c.warpMarkers.write();
+        markers.back().beat = beats;
+        for (auto& m : markers)
             if (m.beat > beats) m.beat = beats;
     }
     clampWarpPlay(c); // keep the trim window valid for the new length
@@ -893,12 +894,13 @@ bool ClipOps::setClipWarpMarkers(
     if (count < 2 || !srcFrames || !beats) return false;
     auto nt = rt_.cloneTrack(*old);
     AudioClip& c = (*audioClipWrite(*nt, clipIndex));
-    c.warpMarkers.clear();
-    c.warpMarkers.reserve(static_cast<size_t>(count));
-    for (int32_t i = 0; i < count; ++i) c.warpMarkers.push_back({srcFrames[i], beats[i]});
-    std::sort(c.warpMarkers.begin(), c.warpMarkers.end(),
+    std::vector<WarpMarker> markers;
+    markers.reserve(static_cast<size_t>(count));
+    for (int32_t i = 0; i < count; ++i) markers.push_back({srcFrames[i], beats[i]});
+    std::sort(markers.begin(), markers.end(),
         [](const WarpMarker& a, const WarpMarker& b) { return a.srcFrame < b.srcFrame; });
-    c.warpBeats = c.warpMarkers.back().beat;
+    c.warpBeats = markers.back().beat;
+    c.warpMarkers.replace(std::move(markers));
     clampWarpPlay(c);                          // preserve the trim window across marker edits (clamped to new length)
     if (!c.warpEnabled) stampWarpOffRegion(c); // markers kept for a later re-enable (a project load)
     configureClipWarp(c, rt_.transport_.samplesPerBeat(), rt_.transport_.sampleRate());

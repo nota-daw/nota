@@ -25,6 +25,7 @@ public sealed class InstrumentEdit
     }
 
     public Track Track { get; }
+    public InstrumentPlace Place => _chain is { } chain ? new(_generation, Track.Id, chain.RackAddress, chain.ChainId) : new(_generation, Track.Id);
     public EditHistory History => _engine.History;
     public bool InChain => _chain is not null;
     public bool IsAvailable => _chain?.Target.IsAvailable

@@ -12,7 +12,7 @@ import type { Plugin } from 'vite';
 import { cssVars, type Colors, type Ink } from './src/lib/palette.ts';
 
 const ID = 'virtual:nota-theme.css';
-const themeFile = (id: string) => fileURLToPath(new URL(`../../managed/Nota.App/Theme/Themes/${id}.json`, import.meta.url));
+const themeFile = (id: string) => fileURLToPath(new URL(`../../managed/Nota.UI/Theme/Themes/${id}.json`, import.meta.url));
 
 // Avalonia writes a translucent colour #AARRGGBB; CSS reads #RRGGBBAA.
 function colorsOf(id: string): Colors {

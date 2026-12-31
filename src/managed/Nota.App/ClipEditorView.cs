@@ -219,12 +219,17 @@ public sealed partial class ClipEditorView : UserControl
         if (a.TrackId <= 0 || _tracks?.FindById(a.TrackId) is not { } track) return;
         _props.SetStart(a.StartBeat);
         if (_history is null) return;
-        _envOverlay?.Envelope.Cancel();
-        _envOverlay = new EnvOverlay(Roll, track, a.ClipIndex, a.LengthBeats, _history, PaintToolHint)
+        double offset = Roll.Clips.EditorStart(Roll.Clips.Active);
+        if (_envOverlay?.Follow(track, a, offset) != true)
         {
-            Offset = Roll.Clips.EditorStart(Roll.Clips.Active),
-        };
-        if (_envMode) Roll.SetOverlay(_envOverlay);
+            // Another clip: its envelope, of the kind that was picked.
+            _envOverlay?.Envelope.Cancel();
+            _envOverlay = new EnvOverlay(Roll, track, a.ClipIndex, a.LengthBeats, _history, PaintToolHint, _envOverlay?.Envelope.Source!.Current ?? 0)
+            {
+                Offset = offset,
+            };
+            if (_envMode) Roll.SetOverlay(_envOverlay);
+        }
         PaintToolHint();
         PaintFold();   // another track's clip may be folded differently
     }
@@ -485,11 +490,14 @@ public sealed partial class ClipEditorView : UserControl
     private sealed class EnvOverlay : UserControl
     {
         private readonly EnvCanvas _canvas;
+        private readonly (int Track, int Clip) _clip;
 
-        public EnvOverlay(PianoRollView roll, Nota.Engine.Track track, int clipIndex, double lengthBeats, EditHistory history, Action selectionChanged)
+        public EnvOverlay(PianoRollView roll, Nota.Engine.Track track, int clipIndex, double lengthBeats, EditHistory history, Action selectionChanged,
+            int kind = 0)
         {
             _canvas = new EnvCanvas(roll, lengthBeats);
-            Envelope.Source = new ClipEnvelopes(history, track, () => clipIndex, EnvelopeKind.Midi());
+            _clip = (track.Id, clipIndex);
+            Envelope.Source = new ClipEnvelopes(history, track, () => clipIndex, EnvelopeKind.Midi()) { Current = kind };
             var target = new TextBlock { Text = Envelope.Kind.Name, FontSize = NotaType.Body, Foreground = NotaPalette.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
 
             var chip = new Border
@@ -545,6 +553,16 @@ public sealed partial class ClipEditorView : UserControl
 
         /// <summary>Editor beat where this clip starts (several clips open; 0 for one).</summary>
         public double Offset { get => _canvas.Offset; init => _canvas.Offset = value; }
+
+        /// <summary>The same clip was loaded again: shows it where and as it is now. False for another clip.</summary>
+        public bool Follow(Nota.Engine.Track track, OpenClip clip, double offset)
+        {
+            if (_clip != (track.Id, clip.ClipIndex)) return false;
+            _canvas.Offset = offset;
+            _canvas.SetLength(clip.LengthBeats);
+            Envelope.Reload();
+            return true;
+        }
     }
 
     // The envelope (0..1 over clip-local beats) on the roll's beat axis; ClipEnvelopeEditor holds
@@ -560,7 +578,7 @@ public sealed partial class ClipEditorView : UserControl
             _roll = roll;
             _clipBeats = Math.Max(1e-6, clipBeats);
             Focusable = true;
-            Envelope = new ClipEnvelopeEditor(this, Frame)
+            Envelope = new ClipEnvelopeEditor(this, Frame, () => PianoRollView.ActiveTool == EditTool.Draw ? EditTool.Draw : EditTool.Select)
             {
                 Snap = beat => _roll.SnapBeat(beat + Offset) - Offset, GridStep = () => _roll.SnapStep,
                 Playhead = () => _roll.DisplayPlayheadBeat - Offset is { } beat && beat >= 0 && beat <= _clipBeats ? beat : null,
@@ -600,7 +618,7 @@ public sealed partial class ClipEditorView : UserControl
 
         protected override void OnPointerMoved(PointerEventArgs e)
         {
-            if (!Envelope.Moved(e)) Envelope.Hover(e.GetPosition(this));
+            if (!Envelope.Moved(e)) Envelope.Hover(e.GetPosition(this), e.KeyModifiers);
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e) => Envelope.Released(e);

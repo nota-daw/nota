@@ -107,7 +107,7 @@ internal sealed partial class RackCardView
 
     private Control RcAddChainKey()
     {
-        var label = Glyph.Labeled("Chain", GlyphKind.Plus, 8, NotaType.KnobLabel);
+        var label = Nota.UI.Glyph.Labeled("Chain", GlyphKind.Plus, 8, NotaType.KnobLabel);
         var key = new Panel { Height = 16, Cursor = new Cursor(StandardCursorType.Hand), Background = Brushes.Transparent };
         var dash = new Rectangle
         {
@@ -935,7 +935,7 @@ internal sealed partial class RackCardView
     {
         var a = _ra;
         var P = RcParamsOf(c, RcSlot.Midi, j, device);
-        Control Row(int p)
+        Control Row(int p, Action<Action> live)
         {
             float min = P.Min(p), max = P.Max(p), span = Math.Max(1e-6f, max - min);
             var row = SliderRow(P.Name(p), () => (P.Get(p) - min) / span, v =>
@@ -945,7 +945,7 @@ internal sealed partial class RackCardView
                     _ctx.InvokeRackParamRefreshers();
                 },
                 () => P.Text(P.Get(p)), out var sync, labelWidth: 70);
-            _ctx.AddRackParamRefresher(sync);
+            live(sync);
             return row;
         }
         OpenParamWindow(anchor, a.ChainMidiName(c, j), P.Count, Row, () => device is { IsAvailable: false } ? "" : Loc.F("device.rack.chains.midi_effect", RcChainName(c), j + 1));

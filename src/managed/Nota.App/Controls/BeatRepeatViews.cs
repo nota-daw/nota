@@ -21,11 +21,13 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Nota.Application.Localization;
+using Nota.Presentation.Devices;
 
 namespace Nota.App;
 
 internal sealed class BrTimelineView : Control
 {
+    private readonly LastInputs _last = new();
     private float[] _lvl = Array.Empty<float>(), _kind = Array.Empty<float>(), _gain = Array.Empty<float>();
     private int _n;
     private double _winBeats = 8, _intervalBeats = 4, _gridBeats = 0.25, _barBeats = 4, _offset, _phase;
@@ -50,7 +52,8 @@ internal sealed class BrTimelineView : Control
         _n = n; _winBeats = Math.Max(0.25, winBeats); _intervalBeats = Math.Max(0.125, intervalBeats);
         _gridBeats = Math.Max(1.0 / 64, gridBeats); _barBeats = Math.Max(1, barBeats); _offset = offset; _phase = phase;
         _playing = playing; _title = title;
-        InvalidateVisual();
+        if (_last.Start().Add(_lvl).Add(_kind).Add(_gain).Add(_winBeats).Add(_intervalBeats).Add(_gridBeats).Add(_barBeats)
+            .Add(offset).Add(phase).Add(playing).Add(title).Changed) InvalidateVisual();
     }
 
     public override void Render(DrawingContext ctx)
@@ -128,6 +131,7 @@ internal sealed class BrTimelineView : Control
 
 internal sealed class BrSlicesView : ShDragView
 {
+    private readonly LastInputs _last = new();
     public const int HOffset = 0, HGate = 1;
     private float[] _wave = Array.Empty<float>();
     private int _n;
@@ -141,7 +145,7 @@ internal sealed class BrSlicesView : ShDragView
         if (_wave.Length != n) _wave = new float[n];
         if (n > 0 && at + n <= src.Length) Array.Copy(src, at, _wave, 0, n);
         _n = n; _offset = offset; _gate = gate; _slice = slice; _gridFrac = Math.Max(1.0 / 256, gridFrac); _repeating = repeating;
-        InvalidateVisual();
+        if (_last.Start().Add(_wave).Add(offset).Add(gate).Add(slice).Add(_gridFrac).Add(repeating).Changed) InvalidateVisual();
     }
 
     private double X0 => 4;
@@ -228,12 +232,14 @@ internal sealed class BrSlicesView : ShDragView
 /// (50..18000 Hz), so the handle's x is linear in it.</summary>
 internal sealed class BrFilterView : FilterGraphBase
 {
+    private readonly LastInputs _last = new();
+    private readonly ValueGrab _grab;
     private static readonly IPen LaterPen = new Pen(NotaPalette.TextSecondary, 1.2) { DashStyle = new DashStyle(new double[] { 4, 3 }, 0) };
     private const double FMin = 50, FMax = 18000, OctMin = 0.5, OctSpan = 3;
     private double _hz = 949, _oct = 2, _laterHz = 949, _laterOct = 2;
     private int _type = 1, _laterRepeat;
     private bool _on;
-    private Point _grab;
+    private Point _from;
     private double _f0, _w0;   // freq / width (normalized) when the drag began
 
     public event Action<double>? FreqChanged;
@@ -244,6 +250,7 @@ internal sealed class BrFilterView : FilterGraphBase
 
     public BrFilterView()
     {
+        _grab = new ValueGrab(this, Ended);
         MinHeight = 60; MinWidth = 120; ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Cross);
     }
@@ -260,7 +267,7 @@ internal sealed class BrFilterView : FilterGraphBase
     {
         _on = on; _type = type; _hz = hz; _oct = oct; _laterRepeat = laterRepeat; _laterHz = laterHz; _laterOct = laterOct;
         Cursor = new Cursor(on ? StandardCursorType.Cross : StandardCursorType.Arrow);
-        InvalidateVisual();
+        if (_last.Start().Add(on).Add(type).Add(hz).Add(oct).Add(laterRepeat).Add(laterHz).Add(laterOct).Changed) InvalidateVisual();
     }
 
     private static double Norm(double hz) => Math.Log(hz / FMin) / Math.Log(FMax / FMin);
@@ -284,10 +291,11 @@ internal sealed class BrFilterView : FilterGraphBase
         if (!_on || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         e.Handled = true;
         if (e.ClickCount == 2) { ResetRequested?.Invoke(); InvalidateVisual(); return; }
+        if (!_grab.Take(e, () => { })) return;   // EffectCardEditing puts the values back
+        InvalidateVisual();
         base.Dragging = true;
-        _grab = e.GetPosition(this); _f0 = Norm(_hz); _w0 = (_oct - OctMin) / OctSpan;
+        _from = e.GetPosition(this); _f0 = Norm(_hz); _w0 = (_oct - OctMin) / OctSpan;
         GestureBegin?.Invoke();
-        e.Pointer.Capture(this);
         InvalidateVisual();
     }
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -297,23 +305,16 @@ internal sealed class BrFilterView : FilterGraphBase
         var r = PlotRect; var p = e.GetPosition(this);
         if (r.Width <= 0 || r.Height <= 0) return;
         // From where it was grabbed, so a click changes nothing: sideways the frequency, down wider.
-        double f = Math.Clamp(_f0 + (p.X - _grab.X) / r.Width, 0, 1);
-        double wv = Math.Clamp(_w0 + (p.Y - _grab.Y) / (r.Height * 0.8), 0, 1);
+        double f = Math.Clamp(_f0 + (p.X - _from.X) / r.Width, 0, 1);
+        double wv = Math.Clamp(_w0 + (p.Y - _from.Y) / (r.Height * 0.8), 0, 1);
         _hz = HzOf(f); _oct = OctMin + wv * OctSpan;
         FreqChanged?.Invoke(f); WidthChanged?.Invoke(wv);
         InvalidateVisual();
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { _grab.LetGo(); }
+    private void Ended()
     {
-        if (!base.Dragging) return;
-        base.Dragging = false; InvalidateVisual();
-        GestureEnd?.Invoke();
-        e.Pointer.Capture(null);
-    }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        if (base.Dragging) { base.Dragging = false; InvalidateVisual(); GestureEnd?.Invoke(); }
-        base.OnPointerCaptureLost(e);
+        base.Dragging = false; _last.Forget(); InvalidateVisual(); GestureEnd?.Invoke();
     }
 
     public override void Render(DrawingContext ctx)

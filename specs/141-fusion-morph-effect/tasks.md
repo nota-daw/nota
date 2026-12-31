@@ -218,7 +218,7 @@ captures the original failure or records an already passing control before tunin
 
 - [X] T060 [US2] Add the SC-016 midpoint perturbation, stereo phase and rapid reversal cases to `native-tests/test_devices_fusion.cpp`. Extend the SC-003 sweeps in `tests/Nota.SmokeTest/FusionTests.cs` with the later start and post-sweep tail.
 - [X] T061 [US2] Interpolate Clear's tonal and peak-lock references together in `fusion/FusionSpectralMorph.cpp` and `fusion/FusionPartials.cpp`. Handle opposed and silent bins deterministically, then repeat T060 at both block sizes.
-- [X] T062 [US2] Measure CPU peaks and memory during steady playback and eight simultaneous switches under the AUX version of SC-005. Record callback budget, overruns and SC-004 live/freeze/export results in `specs/141-fusion-morph-effect/quickstart.md` before proceeding.
+- [X] T062 [US2] Measure CPU peaks and memory during steady playback and eight simultaneous switches under the AUX version of SC-005. Record callback budget, overruns and SC-004 live/freeze/export results in `specs/141-fusion-morph-effect/quickstart.md` before proceeding. The native SC-005 test runs in measurement mode by default; set `NOTA_FUSION_SC005_REFERENCE=1` for the enforced run on the reference runner.
 
 ### Phase 18 · US3 algorithm behaviour
 

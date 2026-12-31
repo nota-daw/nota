@@ -17,6 +17,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Nota.Application;
+using Nota.Application.Controllers;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
 using Nota.App.Controllers;
@@ -31,6 +32,7 @@ public sealed class MidiLearnService
     // Values land through the applier shared with controller profiles (specs/051): latching
     // automation and one undo step per movement (specs/009, specs/016).
     private readonly ControlApplier _applier;
+    private readonly HeldButtons<MidiMapping, MidiTarget> _held;
     private readonly ILogSink? _log;
     private readonly List<MidiMapping> _mappings = new();
     private readonly int[] _buf = new int[256 * 4];   // reused each tick — up to 256 events
@@ -54,6 +56,7 @@ public sealed class MidiLearnService
         _midi = midi;
         _session = session;
         _applier = applier;
+        _held = new(applier.Trigger, applier.Release);
         _log = log;
     }
 
@@ -119,10 +122,11 @@ public sealed class MidiLearnService
             return true;
         }
 
-        if (!pressed && _padBoundOnPress == buttonId)
+        // Another press first: the release never came (the pad was gone or switched off).
+        if (_padBoundOnPress == buttonId)
         {
             _padBoundOnPress = null;
-            return true;
+            if (!pressed) return true;
         }
 
         // A button edge is momentary: held reads full-scale, released reads zero. On a
@@ -163,7 +167,7 @@ public sealed class MidiLearnService
     }
 
     private static int PhoneScope(int controlId, int trackId)
-        => Nota.Remote.PhoneControls.PerTrack(controlId) ? Math.Max(0, trackId) : 0;
+        => Nota.Application.Remote.PhoneControls.PerTrack(controlId) ? Math.Max(0, trackId) : 0;
 
     /// <summary>The mapping a phone control drives on that track, if any.</summary>
     public MidiMapping? PhoneMappingFor(int controlId, int trackId) => PhoneMappings(controlId, trackId).FirstOrDefault();
@@ -171,27 +175,18 @@ public sealed class MidiLearnService
     /// <summary>Feed a Nota Remote control (normalized 0..1) from a phone on <paramref name="trackId"/>.
     /// Binds the pending control, or drives every mapping on it — at full resolution, not
     /// quantized to 0..127.</summary>
-    public Nota.Remote.PhoneControlResult HandlePhoneControl(int controlId, int trackId, double norm)
+    public Nota.Application.Remote.PhoneControlResult HandlePhoneControl(int controlId, int trackId, double norm)
     {
         if (_pending is { } p)
         {
             Bind(p, MidiSourceKind.Phone, 0, controlId, PhoneScope(controlId, trackId));
-            LogMidi(string.Format("MIDI learn: phone {0} → bound to '{1}'", Nota.Remote.PhoneControls.Name(controlId), p.Name));
-            return Nota.Remote.PhoneControlResult.Bound;
+            LogMidi(string.Format("MIDI learn: phone {0} → bound to '{1}'", Nota.Application.Remote.PhoneControls.Name(controlId), p.Name));
+            return Nota.Application.Remote.PhoneControlResult.Bound;
         }
         var list = PhoneMappings(controlId, trackId);
         foreach (var m in list) ApplyNormalized(m, Math.Clamp(norm, 0, 1));
         if (list.Count > 0) EventCount++;
-        return list.Count > 0 ? Nota.Remote.PhoneControlResult.Mapped : Nota.Remote.PhoneControlResult.None;
-    }
-
-    /// <summary>The source as the MIDI map lists it; a per-track phone control names its track.</summary>
-    public string SourceLabel(MidiMapping m)
-    {
-        if (m.SourceKind != MidiSourceKind.Phone || m.ScopeTrackId <= 0) return m.SourceLabel;
-        int i = IndexOfTrackId(m.ScopeTrackId);
-        string name = _tracks.FindById(m.ScopeTrackId)?.Name ?? "";
-        return $"{m.SourceLabel} · {(name.Length > 0 ? name : $"Track {i + 1}")}";
+        return list.Count > 0 ? Nota.Application.Remote.PhoneControlResult.Mapped : Nota.Application.Remote.PhoneControlResult.None;
     }
 
     /// <summary>A Session launch mapping named from the grid when the MIDI map draws it (#601): its
@@ -213,22 +208,38 @@ public sealed class MidiLearnService
 
     public void RemoveMapping(MidiMapping m)
     {
-        if (_mappings.Remove(m)) MappingsChanged?.Invoke();
+        if (!_mappings.Remove(m)) return;
+        _held.LetGo(m);
+        MappingsChanged?.Invoke();
     }
 
     public void Clear()
     {
         if (_mappings.Count == 0) return;
+        _held.LetGo(_ => true);
         _mappings.Clear();
         MappingsChanged?.Invoke();
     }
+
+    /// <summary>A gamepad or a MIDI input left: its buttons will not say that they went up. A mapping does
+    /// not know which input it hears, so every button of these kinds lets go.</summary>
+    internal void LetGo(params MidiSourceKind[] kinds) => _held.LetGo(m => kinds.Contains(m.SourceKind));
+
+    /// <summary>A MIDI input left. What it sent before that is read first: read later, it would press again.</summary>
+    internal void InputLeft()
+    {
+        while (ReadEvents() == _buf.Length / 4) { }
+        LetGo(MidiSourceKind.Cc, MidiSourceKind.Note);
+    }
+
+    /// <summary>A held button's clip is in another row now. The mappings keep theirs.</summary>
+    internal void RowsMoved(Func<int, int> map) => _held.Move(t => t.AfterRowsMoved(map));
 
     /// <summary>Remove the mapping at <paramref name="index"/> (into <see cref="Mappings"/>).</summary>
     public bool RemoveMappingAt(int index)
     {
         if (index < 0 || index >= _mappings.Count) return false;
-        _mappings.RemoveAt(index);
-        MappingsChanged?.Invoke();
+        RemoveMapping(_mappings[index]);
         return true;
     }
 
@@ -237,6 +248,7 @@ public sealed class MidiLearnService
     {
         if (index < 0 || index >= _mappings.Count) return false;
         var m = _mappings[index];
+        if (m.Invert != invert) _held.LetGo(m);   // down and up change places
         m.RangeMin = min; m.RangeMax = max; m.Invert = invert;
         MappingsChanged?.Invoke();
         return true;
@@ -284,6 +296,11 @@ public sealed class MidiLearnService
     {
         long nowMs = Environment.TickCount64;
         _applier.Poll(nowMs);   // end controller movements after their pause
+        ReadEvents();
+    }
+
+    private int ReadEvents()
+    {
         int n = _midi.ReadControlEvents(_buf);
         EventCount += n;
         for (int i = 0; i < n; i++)
@@ -304,12 +321,14 @@ public sealed class MidiLearnService
             int matched = Dispatch(kind, channel, number, value);
             LogMidi(matched > 0 ? string.Format("MIDI in: {0} → {1} mapping(s)", src, matched) : string.Format("MIDI in: {0} (unmapped)", src));
         }
+        return n;
     }
 
     private void Bind(MidiBinding binding, MidiSourceKind kind, int channel, int number, int scopeTrackId = 0)
     {
         // Rebinding a control replaces its old mapping; a source may still drive
         // several targets (fan-out), so we only dedupe on the target.
+        _held.LetGo(m => m.Target.Equals(binding.Target));
         _mappings.RemoveAll(m => m.Target.Equals(binding.Target));
         _mappings.Add(new MidiMapping
         {
@@ -360,8 +379,7 @@ public sealed class MidiLearnService
                 || (m.SourceKind == MidiSourceKind.Gamepad && !GamepadControls.IsAxis(m.Number));
             if (button)
             {
-                bool on = value127 > 0;
-                if (on != m.TriggerLatch) { m.TriggerLatch = on; if (on) _applier.RunUserTool?.Invoke(m.Target, null); }
+                if (_held.Set(m, m.Target, value127 > 0)) _applier.RunUserTool?.Invoke(m.Target, null);
                 return;
             }
             double norm = Math.Clamp(value127 / 127.0, 0, 1);
@@ -391,16 +409,9 @@ public sealed class MidiLearnService
             DeviceView.IsConfigurationParam(d, t.DeviceIndex, t.ParamIndex)) return;
         if (t.IsButton)
         {
-            // Crossing the half-way point. Latch on the edge: a swept CC or a squeezed
-            // trigger sends a run of values past the threshold, and toggling on each one
-            // would make the target flutter. The way back down is the button's release (a
-            // Gate / Repeat clip stops); an inverted source has no velocity of its own.
-            bool on = norm >= 0.5;
-            if (m.Invert) on = !on;
-            if (on == m.TriggerLatch) return;
-            m.TriggerLatch = on;
-            if (on) _applier.Trigger(t, m.Invert ? 1f : velocity);
-            else _applier.Release(t);
+            // Crossing the half-way point presses, the way back down releases (a Gate / Repeat
+            // clip stops). An inverted source has no velocity of its own.
+            _held.Set(m, t, norm >= 0.5 != m.Invert, m.Invert ? 1f : velocity);
             return;
         }
 
@@ -473,6 +484,7 @@ public sealed class MidiLearnService
 
     public void LoadMappings(string bundleDir)
     {
+        _held.Forget();
         _mappings.Clear();
         var path = System.IO.Path.Combine(bundleDir, SidecarName);
         if (System.IO.File.Exists(path))

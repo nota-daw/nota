@@ -150,6 +150,15 @@ internal static class DetailSelectionChecks
         session.SelectSlot(first.Id, 1);
         check(body.Content is Border && Field<object?>("_clipEditor") == null &&
             window.FindControl<ToggleButton>("DetailPatternBtn")!.IsEnabled == false, "D2 Empty slot clears clip and pattern");
+        session.SelectSlot(first.Id, 0);
+        Tab("Pattern");
+        check(body.Content is Nota.App.Pattern.PatternView, "Pattern opens on the filled slot");
+        engine.Session.ClearSlot(first, 0);
+        Call("DropDeadEditors");
+        check(Field<object?>("_patternView") == null && !window.FindControl<Control>("DetailPanel")!.IsVisible, "A cleared slot closes its step grid");
+        engine.History.Undo();
+        engine.History.Clear();
+        session.SelectSlot(first.Id, 1);
         session.IsVisible = false;
         foreach (bool trackMode in new[] { false, true })
         {
@@ -195,6 +204,24 @@ internal static class DetailSelectionChecks
             chain.TrackId == next.Id, "D5 Floating panes follow the new track");
         floating.Close();
         check(body.Content is DeviceChainView, "Dock restores Devices");
+        // The step grid of a clip that is gone leaves the floating window, and does not come back.
+        int gone = first.Clips.AddMidi(20, 4);
+        timeline.Refresh();
+        timeline.Select(first.Id, gone);
+        Tab("Pattern");
+        Call("OnToggleDetailWindow", window, new RoutedEventArgs());
+        floating = Field<DetailWindow>("_detailWindow");
+        check(floating.ClipHost.Content is Nota.App.Pattern.PatternView, "Undock transfers the step grid");
+        first.Clips.Remove(gone);
+        Call("DropDeadEditors");
+        check(floating.ClipHost.Content is Border, "A removed clip takes its step grid out of the floating window");
+        floating.Close();
+        Call("OnToggleDetailWindow", window, new RoutedEventArgs());
+        floating = Field<DetailWindow>("_detailWindow");
+        check(floating.ClipHost.Content is not Nota.App.Pattern.PatternView, "The next floating window does not show it either");
+        floating.Close();
+        engine.History.Clear();
+        timeline.Refresh();
         vm.Settings.Current.ClipEditorTrackMode = true;
         timeline.Select(first.Id, a);
         Tab("Clip");

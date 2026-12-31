@@ -30,6 +30,14 @@ internal static class DevicePatchChecks
     private static T Get<T>(object o, string name) =>
         (T)(o.GetType().GetField(name, Any)?.GetValue(o) ?? o.GetType().GetProperty(name, Any)!.GetValue(o))!;
 
+    /// <summary>The scripts service, by name: the harness stays off Nota.Scripting like the app's views.</summary>
+    internal static ICustomDeviceEditing Scripts(Engine e, string dir)
+    {
+        var trust = Activator.CreateInstance(Type.GetType("Nota.Scripting.Trust.TrustStore, Nota.Scripting", true)!, Path.Combine(dir, "trust"))!;
+        return (ICustomDeviceEditing)Activator.CreateInstance(Type.GetType("Nota.Scripting.Devices.CustomDeviceService, Nota.Scripting", true)!,
+            e.CustomDevices, e.Tracks, trust, null)!;
+    }
+
     internal static void Run(Action<bool, string> check, Action pump, string? captures)
     {
         string dir = Path.Combine(Path.GetTempPath(), "nota-device-patch-ui-" + Guid.NewGuid().ToString("N"));
@@ -38,10 +46,7 @@ internal static class DevicePatchChecks
         var track = e.Tracks.AddAudio();
         int d = track.Devices.AddAudioEffectIndex(CustomDeviceKinds.Audio);
         e.RenderOffline(new float[256], 128, 48000);
-        // The scripts service, by name: the harness stays off Nota.Scripting like the app's views.
-        var trust = Activator.CreateInstance(Type.GetType("Nota.Scripting.Trust.TrustStore, Nota.Scripting", true)!, Path.Combine(dir, "trust"))!;
-        var svc = (ICustomDeviceEditing)Activator.CreateInstance(Type.GetType("Nota.Scripting.Devices.CustomDeviceService, Nota.Scripting", true)!,
-            e.CustomDevices, e.Tracks, trust, null)!;
+        var svc = Scripts(e, dir);
         string starter = svc.StarterScript(d, 0);
         svc.Apply(track.Id, d, starter, false, 0);
 
@@ -181,9 +186,8 @@ internal static class DevicePatchChecks
         // Rate, not placed, is not on it.
         CustomDeviceUi.Use(() => svc, () => e.CustomDevices);
         var ctx = new DeviceCardContext(track.Id, _ => { }, () => { }, (_, _, _, _) => { }, _ => { }, _ => { }, () => 0, _ => { },
-            _ => { }, () => { }, () => { }, _ => { }, () => { });
-        var access = new CustomParamAccess(_ => 0.5, _ => 0.5, (_, _) => { }, _ => { }, _ => { }, (_, _, _) => { });
-        var body = CustomDeviceCard.Build(ctx, d, 0, access, sections: true, edit: null);
+            _ => { }, () => { }, () => { }, _ => { }, () => { }, targetTrack: track);
+        var body = new CustomDeviceBody().Build(ctx, d);
         var host = new Window { Width = 700, Height = 260, Content = body };
         host.Show();
         pump();

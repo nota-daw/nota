@@ -31,7 +31,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         (6, "Nota Valve"), (7, "Auto Filter"), (8, "Nota Vintage"), (9, "Nota Orbit"), (10, "Auto Shift"),
         (11, "Beat Repeat"), (12, "Crush"), (13, "Dynamic EQ-8"), (14, "Ceiling"), (15, "Strata"),
         (16, "Nota EQ-3"), (17, "Forge"), (18, "Nota Level"), (19, "Nota Shutter"), (20, "Nota Chamber"), (21, "Nota Prism"),
-        (22, "Nota Lens"), (23, "Nota Flanger"), (24, "Nota Phaser"), (25, "Nota Chorus"), (26, "Nota Vocoder"), (27, "Nota Color"), (29, "Nota Fusion"), (30, "Nota Shifter"),
+        (22, "Nota Lens"), (23, "Nota Flanger"), (24, "Nota Phaser"), (25, "Nota Chorus"), (26, "Nota Vocoder"), (27, "Nota Color"), (29, "Nota Fusion"), (30, "Nota Shifter"), (31, "Nota Transient"),
     };
 
     public sealed record DeviceKind(int Kind, string Name);
@@ -206,7 +206,12 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
         if (r == -2) throw new InvalidOperationException("No free sidechain route: all of them are in use (see list_sidechain_sources). The key was left as it was.");
     }
 
-    [McpServerTool(Name = "get_device_sidechain"), ToolSafety(Safety.Read), Description("Read a device's sidechain routing: whether it can take a key at all (the Compressor, Ceiling, Nota Shutter, Nota Auto Shift and Nota Shifter — their MIDI source —, Nota Vocoder — its carrier track —, Nota Fusion — its AUX sidechain input — and plugins with a sidechain bus), the source track id (-1 = the device keys off its own track), whether the source is tapped pre-FX (true) or post-fader (false), the detector gain in dB and the effect's sidechain dry/wet mix (0..1). sourcePart is the pad / chain / voice of the source track's instrument the key listens to (-1 = the whole track, -2 = the keyed part was deleted and the key is silent); sourceName reads it as \"Drums · Kick\".")]
+    [McpServerTool(Name = "get_device_sidechain"), ToolSafety(Safety.Read), Description(
+        "Read the sidechain routing of a device: whether it can take a key (Compressor, Ceiling, Nota Shutter; Nota "
+        + "Auto Shift and Nota Shifter: a MIDI source; Nota Vocoder: its carrier track; Nota Fusion: its AUX input; "
+        + "plug-ins with a sidechain bus), the source track id (-1 = its own track), the tap (true = pre-FX, false = "
+        + "post-fader), the detector gain in dB and the sidechain dry/wet mix (0..1). sourcePart: the pad / chain / voice "
+        + "it listens to (-1 = the whole track, -2 = that part was deleted and the key is silent); sourceName is its name.")]
     public Task<Sidechain> GetDeviceSidechain(int trackId, int deviceIndex) => Read(() =>
     {
         if (Devices(trackId) is not { } devices) return new Sidechain(false, -1, SidechainKey.WholeTrack, "none", false, 0f, 0f);
@@ -217,10 +222,22 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
             devices.GetAudioEffectSidechainTapPre(deviceIndex), devices.GetAudioEffectSidechainGain(deviceIndex), devices.GetAudioEffectSidechainMix(deviceIndex));
     });
 
-    [McpServerTool(Name = "set_device_sidechain"), ToolSafety(Safety.Change), Description("Route a sidechain key into a device — e.g. duck a bass or pad under the kick with a Compressor (kind 1), or make a pad speak with a vocal through Nota Vocoder (kind 26, on the vocal track, which is the modulator: set its Carrier param to Track (1.0) and pass the pad track here as the carrier; tapPre true takes the pad before its effects, gainDb trims it; with Carrier Saw or Noise it needs no source): pass the kick track as sourceTrackId, then shape the key with the Compressor's params (SC HP / SC LP / SC Q / SC Gain / Hold; External Key must be on, which is its default). Nota Shutter (kind 19) gates or ducks against a key the same way (Flip = 1 for Duck; Det HP / Det LP shape the key; External Key on, its default). For Nota Shifter (kind 30), set MIDI to 1 and select an instrument track for notes and pitch wheel. For Nota Fusion (kind 29), route the AUX track or part here to morph Input A with AUX. Nota Auto Shift (kind 10) takes an instrument track here as its MIDI source: with Key Source = 1 (MIDI) the voice is pulled to that track's notes (its clips after its MIDI effects, even while muted). sourceTrackId -1 clears the source (the device keys off its own track). Optional: tapPre (true = the source before its effects and fader, false = after), gainDb (extra detector gain, ±24 dB). Leave an optional argument out to keep its current value. No effect on devices that take no sidechain. To key off just one part of the source — a Drum Rack pad (duck the bass from the kick pad only), an Instrument Rack chain or a Nota Rhythm voice — pass its index as sourcePart (from list_sidechain_sources); for a part, tapPre true takes it before its own pad / chain effects, false after them and its level and pan. A muted pad still drives its key. Fails when all sidechain routes are in use.")]
-    public Task SetDeviceSidechain(int trackId, int deviceIndex, [Description("Key source track id, or -1 for none")] int sourceTrackId,
-        bool? tapPre = null, float? gainDb = null,
-        [Description("Part of the source track's instrument (pad / chain / voice index), -1 or omitted = the whole track")] int? sourcePart = null) => Mutate(() =>
+    [McpServerTool(Name = "set_device_sidechain"), ToolSafety(Safety.Change), Description(
+        "Route a sidechain key into a device: sourceTrackId = the track to listen to, -1 = none (the device keys off "
+        + "its own track). Compressor (kind 1): duck a bass under the kick; shape the key with SC HP / SC LP / SC Q / SC "
+        + "Gain / Hold. Nota Shutter (kind 19): gate, or duck with Flip = 1; Det HP / Det LP shape the key. On both "
+        + "External Key must be on, the default. Nota Vocoder (kind 26, on the vocal track, the modulator): with Carrier "
+        + "= Track (1.0) the source is the carrier; Saw or Noise needs none. Nota Shifter (kind 30): MIDI = 1 "
+        + "and an instrument track give it notes and pitch wheel. Nota Fusion (kind 29): the AUX that morphs with Input "
+        + "A. Nota Auto Shift (kind 10): Key Source = 1 (MIDI) pulls the voice to the notes of an instrument track (its "
+        + "clips after its MIDI effects, even while muted). tapPre: true = the source before its effects and fader, false "
+        + "= after. gainDb: detector or carrier gain, ±24 dB. Omitted, these two keep their value. sourcePart: only one "
+        + "Drum Rack pad, Instrument Rack chain or Nota Rhythm voice of the source, by index from list_sidechain_sources "
+        + "(-1 or omitted = the whole track); tapPre then means before or after its own effects, level and pan. A muted "
+        + "pad still drives its key. No effect on devices that take no sidechain. Fails when all sidechain routes are in "
+        + "use.")]
+    public Task SetDeviceSidechain(int trackId, int deviceIndex, int sourceTrackId,
+        bool? tapPre = null, float? gainDb = null, int? sourcePart = null) => Mutate(() =>
     {
         if (Devices(trackId) is not { } devices) return;
         int part = sourcePart ?? SidechainKey.WholeTrack;
@@ -511,6 +528,60 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
             R1(V(15)), R1(V(16)), R1(V(17)), Math.Round(V(7), 2), win, (int)V(8), (int)V(9), (int)V(12), pts.ToArray(), V(10),
             new[] { "Off", "Volume", "Map" }[Math.Clamp((int)Math.Round(V(pat + 4)), 0, 2)], (int)V(pat + 1) + 1, (int)V(pat + 5),
             Math.Round(V(pat), 3), Math.Round(V(pat + 3), 3));
+    });
+
+    public sealed record TransientPoint(double Ms, double GainDb, double InputDb);
+    public sealed record TransientReading(string Summary, string Live, double AttackGainDb, double SustainGainDb, double GainDb,
+        double MostBoostDb, double MostCutDb, double InputDb, double OutputDb, double KeyDb, bool ExternalKey, int KeySourceTrackId,
+        bool Clipping, string Focus, double SampleRate, TransientPoint[] History);
+
+    [ProfileRead(ProfileFamily.Audio, 31, "nota-transient"), Description(
+        "Read what a Nota Transient (built-in effect kind 31 — transient shaper) is doing right now: the attack and sustain parts "
+        + "of the gain it applies now and their sum (dB, + = louder), the most it raised and lowered the signal over the last "
+        + "second, the input, output and key levels (dBFS, −120 = silence; the key after its high-pass), whether an external "
+        + "sidechain drives it and the source track, whether Clip is shaving peaks, the Focus (Full / Low / High), and the gain "
+        + "over the last second in 20 steps (ms before now, gain dB, input peak dB). Levels move only while audio plays through "
+        + "the track. Its raw parameters are in units: Attack / Sustain −100..100 %, Speed 1..50 ms, Release 20..1000 ms, Focus "
+        + "0 / 1 / 2 = Full / Low / High, Split 60..8000 Hz, Key HP 20 (off)..2000 Hz, Key Slope 0 / 1 = 12 / 24 dB/oct, Gain "
+        + "±18 dB, Clip 0 / 1, Dry/Wet 0..100 %, Rise 0..20 ms (how long the attack boost or cut takes to come in; 0 = instant), "
+        + "Lookahead 0 / 1 (delays the sound 20 ms, reported as latency, so the attack ramp is in on each hit's first sample). "
+        + "Route a key with set_device_sidechain.")]
+    public Task<TransientReading> ReadTransient(int trackId, int deviceIndex) => Read(() =>
+    {
+        const int tele = 10, envN = 2048, recent = 1000, steps = 20;
+        var sc = new float[tele + 4 * envN];
+        int n = Scope(trackId, deviceIndex, sc, sc.Length);
+        float V(int i) => n > i ? sc[i] : 0f;
+        static double R1(double v) => Math.Round(v, 1);
+        static double Db(double lin) => lin > 1e-6 ? Math.Round(20 * Math.Log10(lin), 1) : -120;
+        double boost = 0, cut = 0;
+        var pts = new List<TransientPoint>();
+        if (n >= sc.Length)
+        {
+            int max = tele, min = tele + envN, atk = tele + 2 * envN, sus = tele + 3 * envN;
+            for (int k = envN - recent; k < envN; k++)
+            {
+                double g = sc[atk + k] + sc[sus + k];
+                boost = Math.Max(boost, g);
+                cut = Math.Min(cut, g);
+            }
+            for (int s = 0; s < steps; s++)
+            {
+                int a = envN - recent + s * recent / steps, b = envN - recent + (s + 1) * recent / steps;
+                double g = 0, pk = 0;
+                for (int k = a; k < b; k++)
+                {
+                    double v = sc[atk + k] + sc[sus + k];
+                    if (Math.Abs(v) > Math.Abs(g)) g = v;
+                    pk = Math.Max(pk, Math.Max(Math.Abs(sc[max + k]), Math.Abs(sc[min + k])));
+                }
+                pts.Add(new TransientPoint(envN - b, R1(g), Db(pk)));
+            }
+        }
+        string focus = new[] { "Full", "Low", "High" }[Math.Clamp((int)Math.Round(GetParam(trackId, deviceIndex, 4)), 0, 2)];
+        return new TransientReading(Text(trackId, deviceIndex, 0), Text(trackId, deviceIndex, 1), R1(V(0)), R1(V(1)), R1(V(2)),
+            R1(boost), R1(cut), Db(V(3)), Db(V(4)), Db(V(5)), V(7) > 0.5f,
+            Devices(trackId)?.GetAudioEffectSidechainSource(deviceIndex) ?? -1, V(9) > 0.5f, focus, V(6), pts.ToArray());
     });
 
     public sealed record PitchPoint(double Ms, double DetectedMidi, double OutputMidi, double MidiTarget);

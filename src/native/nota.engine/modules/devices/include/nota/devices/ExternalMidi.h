@@ -82,6 +82,7 @@ class NOTA_DEVICES_API ExternalMidi final : public dsp::Instrument {
     void allNotesOff() override; // any thread: the flush goes out with the next audio-thread event
     void noteExpression(int32_t pitch, int32_t dim, float value) override;
     void controller(int32_t ctl, float value) override;
+    int32_t controllerChannel(int32_t eventChannel) const override;
     void programChange(int32_t program) override;
     void render(float* out, int32_t frames) override;
 

@@ -65,21 +65,26 @@ public sealed partial class MixerView : UserControl
     private readonly List<(int trackId, Control ctl, Action<Nota.Engine.StereoMeter> push)> _meters = new();
     private readonly TrackMeterBatch _meterBatch = new();
     private readonly List<(Track track, int bus, MiniFader fader)> _sendFaders = new();
-    // Sends / I/O sections are collapsible across every strip (mockup 1f header
-    // toggles); we keep the section borders so a toggle can hide them all at once.
-    private readonly List<Control> _sendSections = new();
-    private readonly List<Control> _ioSections = new();
-    private bool _sendsVisible = true, _ioVisible = true;
+    // The I/O, sends and Devices sections are collapsible across every strip (mockup 1f header toggles).
+    private readonly StripSection _io, _sends, _devices;
+    private readonly MixerDeviceList _deviceList;
+
+    /// <summary>Raised when a strip's device is double-clicked or its Add device slot is pressed.</summary>
+    public event Action<Nota.Application.Controllers.DeviceAddress>? DevicePicked
+    {
+        add => _deviceList.Picked += value;
+        remove => _deviceList.Picked -= value;
+    }
 
     // Height-adaptive strips (specs/054): the strips fit the height they get, docked or in the
-    // window. As it shrinks, I/O rows hide first, then sends, then the fader shortens to
+    // window. As it shrinks, Devices hides first, then I/O, then sends, then the fader shortens to
     // FaderMin; below that the host can't get smaller (MinContentHeight). A footer toggle can
     // pin an auto-hidden section back on — the strip row then scrolls vertically.
     // Section heights per layout (specs/070): the height fitting is the same for both.
-    private sealed record StripMetrics(double Width, double Header, double Io, double Sends, double Pan,
+    private sealed record StripMetrics(double Width, double Header, double Io, double Sends, double Devices, double Pan,
         double FaderMin, double FaderComfort, double FaderMax, double FaderPad, double Buttons);
-    private static readonly StripMetrics Regular = new(154, 24, 40, 42, 38, 72, 120, 190, 16, 28);
-    private static readonly StripMetrics CompactMetrics = new(72, 24, 22, 42, 22, 72, 120, 220, 8, 66);
+    private static readonly StripMetrics Regular = new(154, 24, 40, 42, 84, 38, 72, 120, 190, 16, 28);
+    private static readonly StripMetrics CompactMetrics = new(72, 24, 22, 42, 14, 22, 72, 120, 220, 8, 66);
     private StripMetrics M => _compact ? CompactMetrics : Regular;
     private double FaderMax => M.FaderMax;
     private double FaderMin => M.FaderMin;
@@ -87,6 +92,7 @@ public sealed partial class MixerView : UserControl
     private double HeaderH => M.Header;
     private double IoH => M.Io;
     private double SendsH => M.Sends;
+    private double DevicesH => M.Devices;
     private double PanH => M.Pan;
     private double ButtonsH => M.Buttons;
     private double FaderPad => M.FaderPad;
@@ -95,9 +101,6 @@ public sealed partial class MixerView : UserControl
     private readonly List<Control> _faderGrids = new();
     private double _faderH = Regular.FaderMax;
     private double _dbH = 18;   // the dB read-out's height, measured once built
-    private bool _ioAuto, _sendsAuto;        // hidden for lack of height
-    private bool _ioPinned, _sendsPinned;    // shown anyway by the user
-    private Action? _paintIoToggle, _paintSendsToggle;
 
     // Each strip's controls that follow the engine, so a change made elsewhere — track
     // headers, Session's mixer sections, automation, undo, a MIDI controller — shows here
@@ -109,10 +112,12 @@ public sealed partial class MixerView : UserControl
         public DragNumber? Db;
         public PanKnob? Pan;
         public PanBar? PanBar;           // compact strips
-        public Action<bool>? Mute, Solo, Arm, Link;   // Link: a group's Link key (specs/076)
+        public TrackMixKey? Mute, Solo;
+        public Action<bool>? Arm, Link;   // Link: a group's Link key (specs/076)
         public Action<bool>? Cue;                     // the Cue key (specs/089)
     }
     private readonly Dictionary<int, StripSync> _syncs = new();
+    private readonly TrackMixReading _mix = new();   // what M and S show (specs/156)
     private StripSync SyncOf(int id) => _syncs.TryGetValue(id, out var s) ? s : _syncs[id] = new StripSync();
     // The master volume lives in TransportViewModel.MasterVolume (saved with the project, shown
     // in the MST module and the arrangement's Master row); the master strip goes through these.
@@ -154,6 +159,7 @@ public sealed partial class MixerView : UserControl
     {
         public int Id, Depth, Parent, ColorIndex;
         public bool IsGroup;
+        public bool Off;                           // it, or a group above it, is deactivated (specs/153)
         public string Name = "";
         public Border Strip = null!;
         public Border Outline = null!;
@@ -253,8 +259,8 @@ public sealed partial class MixerView : UserControl
     /// pan, a FaderMin fader, dB, M/S/Arm — plus the footer. Hosts don't go below it.</summary>
     public double MinContentHeight => CoreH + FaderMin + RowPad + FooterH + MapPad;
 
-    /// <summary>The height at which every strip shows in full (I/O, sends, the full fader).</summary>
-    public double NaturalContentHeight => CoreH + FaderMax + IoH + SendsH + RowPad + FooterH + MapPad;
+    /// <summary>The height at which every strip shows in full (I/O, sends, devices, the full fader).</summary>
+    public double NaturalContentHeight => CoreH + FaderMax + IoH + SendsH + DevicesH + RowPad + FooterH + MapPad;
 
     // The Stereo Map layout's grid margin (8 above and below the strip column).
     private const double MapMargin = 8;
@@ -265,6 +271,8 @@ public sealed partial class MixerView : UserControl
         ValueEntry.SetScope(this, true);   // Tab in a value box walks the values shown here
         _engine = engine;
         _tracks = engine.Tracks;
+        (_io, _sends, _devices) = (new StripSection(() => IoH), new StripSection(() => SendsH), new StripSection(() => DevicesH));
+        _deviceList = new MixerDeviceList(_tracks, id => _stripById.TryGetValue(id, out var entry) && !entry.Strip.IsVisible);
         _mixer = engine.Mixer;
         _automation = engine.Automation;
         _stripsScroller = new ScrollViewer
@@ -328,11 +336,14 @@ public sealed partial class MixerView : UserControl
 
     public void Refresh()
     {
+        _mix.Refresh(_tracks);
         _row.Children.Clear();
         _meters.Clear();
         _sendFaders.Clear();
-        _sendSections.Clear();
-        _ioSections.Clear();
+        _sends.Clear();
+        _io.Clear();
+        _devices.Clear();
+        _deviceList.Clear();
         _faderGrids.Clear();
         _syncs.Clear();
         _balBadges.Clear();
@@ -380,7 +391,10 @@ public sealed partial class MixerView : UserControl
         int colorIdx = ArrangementView.EffectiveColorIndex(_tracks, ti.Id);
         var c = ArrangementView.TrackBrush(colorIdx);
         var e = new StripEntry { Id = ti.Id, Depth = depth, Parent = parent, IsGroup = ti.Kind == TrackKind.Group, ColorIndex = colorIdx, Name = TrackNames.Of(_tracks, ti) };
-        var body = _compact ? CompactStrip(ti, c, returns, e) : Strip(ti, c, returns, e);
+        e.Off = _tracks.FindById(ti.Id)?.IsOff == true;
+        var top = TrackPower.Stripe(c, e.Off);
+        var body = _compact ? CompactStrip(ti, top, returns, e) : Strip(ti, top, returns, e);
+        TrackPower.DimWhenShown(body, e.Off);
         // The selection outline sits over the strip's content, so selecting never resizes it.
         e.Outline = new Border { BorderBrush = NotaPalette.Accent, BorderThickness = new Thickness(1), CornerRadius = NotaRadius.Group, IsHitTestVisible = false, IsVisible = false };
         var inner = (Control)body.Child!;
@@ -500,6 +514,7 @@ public sealed partial class MixerView : UserControl
             if (!_tracks.TryGetSnapshot(i, out var ti)) continue;
             h.Add(ti.Id); h.Add(ti.GroupId); h.Add(ti.Kind == TrackKind.Group);
             h.Add(_tracks.At(i)?.ColorIndex ?? -1);
+            h.Add(_tracks.At(i)?.IsOff == true);   // specs/153
         }
         return h.ToHashCode();
     }
@@ -559,11 +574,10 @@ public sealed partial class MixerView : UserControl
         }
         UpdateCue();
         // Follow master volume changes made elsewhere (MST, Master row, Remote, project load).
-        if (GetMasterVolume is { } get && _masterDb is { } db)
+        if (GetMasterVolume?.Invoke() is { } volume && _masterDb is { } db)
         {
-            double v = get();
-            if (_masterFader is { Dragging: false } f && Math.Abs(f.Value - v) > 1e-3) { f.SetValueExternal(v); db.Value = LinToDb(v); }
-            if (_masterMeterFader is { Dragging: false } mf && Math.Abs(mf.Value - v) > 1e-3) { mf.SetValueExternal(v); db.Value = LinToDb(v); }
+            if (_masterFader is { Dragging: false } f && FaderScale.Moved(f.Value, volume)) { f.SetValueExternal(volume); db.Value = LinToDb(volume); }
+            if (_masterMeterFader is { Dragging: false } mf && FaderScale.Moved(mf.Value, volume)) { mf.SetValueExternal(volume); db.Value = LinToDb(volume); }
         }
         if (_masterPan is { Dragging: false } mp && Math.Abs(mp.Pan - _mixer.MasterPan) > 1e-3) mp.SetPanExternal(_mixer.MasterPan);
         if (_masterPanBar is { Dragging: false } mpb && Math.Abs(mpb.Pan - _mixer.MasterPan) > 1e-3) mpb.Pan = _mixer.MasterPan;
@@ -575,6 +589,8 @@ public sealed partial class MixerView : UserControl
             if (Math.Abs(send.Value - v) > 1e-3) send.Value = v;
         }
         FollowStrips();
+        Map?.RequestFrame();   // a map that was hidden draws again
+        _deviceList.Follow(_devices.Shown);
         UpdateHiddenState(refreshMeters: false);
         SyncPanLaw();   // undo/redo or a load elsewhere may have changed it
     }
@@ -583,26 +599,27 @@ public sealed partial class MixerView : UserControl
     // left to the hand on it.
     private void FollowStrips()
     {
+        _mix.Refresh(_tracks);
         int n = _tracks.Count;
         for (int i = 0; i < n; i++)
         {
             if (!_tracks.TryGetSnapshot(i, out var ti) || !_syncs.TryGetValue(ti.Id, out var s)) continue;
             // A strip hidden by folding catches up on the first tick after it is shown again.
             if (_stripById.TryGetValue(ti.Id, out var entry) && !entry.Strip.IsVisible) continue;
-            if (s.Fader is { Dragging: false } f && Math.Abs(f.Value - ti.Volume) > 1e-3)
+            if (s.Fader is { Dragging: false } f && FaderScale.Moved(f.Value, ti.Volume))
             {
                 f.SetValueExternal(ti.Volume);
                 if (s.Db is { } db) db.Value = LinToDb(ti.Volume);
             }
-            if (s.MeterFader is { Dragging: false } mf && Math.Abs(mf.Value - ti.Volume) > 1e-3)
+            if (s.MeterFader is { Dragging: false } mf && FaderScale.Moved(mf.Value, ti.Volume))
             {
                 mf.SetValueExternal(ti.Volume);
                 if (s.Db is { } db) db.Value = LinToDb(ti.Volume);
             }
             if (s.Pan is { Dragging: false } k && Math.Abs(k.Pan - ti.Pan) > 1e-3) k.SetPanExternal(ti.Pan);
             if (s.PanBar is { Dragging: false } pb && Math.Abs(pb.Pan - ti.Pan) > 1e-3) pb.Pan = ti.Pan;
-            s.Mute?.Invoke(ti.IsMuted);
-            s.Solo?.Invoke(ti.IsSoloed);
+            s.Mute?.Show(_mix[ti.Id]);
+            s.Solo?.Show(_mix[ti.Id]);
             s.Arm?.Invoke(ti.IsArmed);
             s.Cue?.Invoke(_tracks.At(i)?.IsCued == true);
             if (ti.Kind == TrackKind.Group) s.Link?.Invoke(_tracks.At(i)?.IsEditLinked == true);
@@ -617,7 +634,7 @@ public sealed partial class MixerView : UserControl
         bool isReturn = ti.Kind == TrackKind.Return;
         var col = new StackPanel();
 
-        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null));
+        col.Children.Add(Header(TrackNames.Of(_tracks, ti), color, Card, ti.Kind == TrackKind.Group ? entry : null, entry.Off ? id : -1));
 
         string io1 = isReturn ? Loc.T("mixer.return_in") : ti.Kind == TrackKind.Group ? Loc.T("mixer.group_in") : ti.Kind == TrackKind.Instrument ? Loc.T("mixer.midi_in") : Loc.T("mixer.in_1");
         string io2 = isReturn ? Loc.T("mixer.master")
@@ -625,17 +642,14 @@ public sealed partial class MixerView : UserControl
                    : ti.Kind == TrackKind.Instrument ? Loc.T("mixer.monitor_auto") : Loc.T("mixer.monitor_in");
         // Instrument tracks get a live "MIDI To" selector in place of the static I/O text.
         var ioRow = ti.Kind == TrackKind.Instrument ? MidiIoRow(id) : IoRow(io1, io2);
-        ioRow.IsVisible = IoShown;
-        _ioSections.Add(ioRow);
-        col.Children.Add(ioRow);
+        col.Children.Add(_io.Add(ioRow));
 
         // A return has no sends; a blank of the same height keeps its fader level with the rest.
         var sends = isReturn ? Blank(SendsH) : SendsRow(id, returns);
-        sends.IsVisible = SendsShown;
-        _sendSections.Add(sends);
-        col.Children.Add(sends);
+        col.Children.Add(_sends.Add(sends));
 
         col.Children.Add(PanRow(id, ti.Pan, ti.Kind == TrackKind.Group));
+        col.Children.Add(_devices.Add(_deviceList.Build(id, _compact, DevicesH)));
         col.Children.Add(FaderRow(id, ti.Volume, color, out var db, out var meter));
         _meters.Add((id, meter, meter.Push));
         col.Children.Add(db);
@@ -667,17 +681,16 @@ public sealed partial class MixerView : UserControl
         col.Children.Add(Header(Loc.T("common.master"), NotaPalette.Master, MasterBg));
         _mainOutputShown = MainOutputText();   // specs/089: the pair Main plays on
         var ioRow = IoRow(Loc.T("mixer.sum_bus"), _mainOutputShown);
-        ioRow.IsVisible = IoShown;
-        _ioSections.Add(ioRow);
-        col.Children.Add(ioRow);
+        col.Children.Add(_io.Add(ioRow));
 
         // Master has no sends: a blank of their height lines its fader up with the strips. Its pan
-        // (specs/099) sits after the master devices, before the fader, in the project pan law.
+        // (specs/099) works in the project pan law.
         var sends = Blank(SendsH);
-        sends.IsVisible = SendsShown;
-        _sendSections.Add(sends);
-        col.Children.Add(sends);
+        col.Children.Add(_sends.Add(sends));
         col.Children.Add(PanRow(_tracks.Master.Id, _mixer.MasterPan, master: true));
+        // No Devices section on the master (no device chain); a blank of its height keeps the
+        // fader level with the strips that have one.
+        col.Children.Add(_devices.Add(Blank(DevicesH)));
 
         Control db;
         var faderRow = FaderRow(-1, GetMasterVolume?.Invoke() ?? 1f, NotaPalette.Master, out db, out var meter);
@@ -702,14 +715,10 @@ public sealed partial class MixerView : UserControl
 
     private Control Footer()
     {
-        var sendsToggle = SectionToggle(Loc.T("common.sends"), () => _sendsVisible, () => _sendsAuto, () => _sendsPinned,
-            (on, pinned) => { _sendsVisible = on; _sendsPinned = pinned; FitHeight(); }, out _paintSendsToggle);
-        var ioToggle = SectionToggle("I/O", () => _ioVisible, () => _ioAuto, () => _ioPinned,
-            (on, pinned) => { _ioVisible = on; _ioPinned = pinned; FitHeight(); }, out _paintIoToggle);
         var left = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
-            Children = { new TextBlock { Text = Loc.T("common.show"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center }, sendsToggle, ioToggle, CompactToggle(), RoutesToggle() },
+            Children = { new TextBlock { Text = Loc.T("common.show"), FontSize = NotaType.Caption, Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center }, _sends.Toggle(Loc.T("common.sends"), FitHeight), _io.Toggle("I/O", FitHeight), _devices.Toggle(Loc.T("main.devices"), FitHeight), CompactToggle(), RoutesToggle() },
         };
 
         var divider = new Border { Width = 1, Height = 20, Background = BorderDef, VerticalAlignment = VerticalAlignment.Center };
@@ -725,38 +734,6 @@ public sealed partial class MixerView : UserControl
         Grid.SetColumn(xf, 2);
         grid.Children.Add(xf);
         return new Border { Height = 44, Background = MasterBg, BorderBrush = NotaPalette.Seam, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(12, 0), Child = grid };
-    }
-
-    // A footer section toggle. On = "show when it fits"; when the section is hidden for lack of
-    // height it shows muted, and a click pins it on anyway (the strips then scroll); a click on
-    // a shown or pinned section turns it off.
-    private Border SectionToggle(string label, Func<bool> on, Func<bool> auto, Func<bool> pinned,
-        Action<bool, bool> set, out Action paint)
-    {
-        var t = new TextBlock { Text = label, FontSize = NotaType.Body, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var b = new Border { Height = NotaSize.Chip, Padding = new Thickness(10, 0), CornerRadius = NotaRadius.Group, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand), Child = t };
-        // A chip (style guide): shown is picked, so the soft tint and orange text; hidden sits on
-        // the well; auto-hidden for lack of height sits on the well with an orange outline.
-        void Paint()
-        {
-            bool hiddenByHeight = on() && auto() && !pinned();
-            bool lit = on() && !hiddenByHeight;
-            b.Background = lit ? NotaPalette.AccentSoft : NotaPalette.Well;
-            b.BorderBrush = hiddenByHeight ? Brass : Brushes.Transparent;
-            t.Foreground = lit ? NotaPalette.AccentBright : hiddenByHeight ? TextTertiary : TextSecondary;
-            ToolTip.SetTip(b, hiddenByHeight ? Loc.T("mixer.hidden_not_enough_height_click") : null);
-        }
-        b.PointerPressed += (_, e) =>
-        {
-            e.Handled = true;
-            if (on() && auto() && !pinned()) set(true, true);
-            else if (on()) set(false, false);
-            else set(true, false);
-            Paint();
-        };
-        paint = Paint;
-        Paint();
-        return b;
     }
 
     // Compact strips (specs/070): a two-state key painted like the section toggles.
@@ -829,9 +806,6 @@ public sealed partial class MixerView : UserControl
         return b;
     }
 
-    private bool IoShown => _ioVisible && (!_ioAuto || _ioPinned);
-    private bool SendsShown => _sendsVisible && (!_sendsAuto || _sendsPinned);
-
     // The dB read-out's height comes from its font; measure it once there is one, so
     // MinContentHeight matches what is drawn.
     private void MeasureDb()
@@ -845,33 +819,23 @@ public sealed partial class MixerView : UserControl
     }
 
     // Fit the strips to the strip area's height: while the fader would drop below FaderComfort,
-    // I/O hides first, then sends; the fader takes the rest between FaderMin and FaderMax. Only toggles visibility / height — no rebuild.
+    // Devices hides first, then I/O, then sends; the fader takes the rest between FaderMin and FaderMax. Only toggles visibility / height — no rebuild.
     private void FitHeight()
     {
         // Not laid out yet: show everything the toggles allow; the first size pass refits.
         double h = _stripsScroller.Bounds.Height;
         double avail = h > 0 ? h - RowPad - CoreH : double.PositiveInfinity;
-        double sends = _sendsVisible ? SendsH : 0, io = _ioVisible ? IoH : 0;
-        double pinnedIo = _ioVisible && _ioPinned ? IoH : 0;
-        bool ioFits = avail >= FaderComfort + sends + io;
-        bool sendsFits = avail - pinnedIo >= FaderComfort + sends;
-        _ioAuto = _ioVisible && !ioFits;
-        _sendsAuto = _sendsVisible && !sendsFits;
-        double used = (IoShown ? IoH : 0) + (SendsShown ? SendsH : 0);
+        double used = StripSection.Fit(avail, FaderComfort, _devices, _io, _sends);
         double fader = Math.Clamp(Math.Floor(avail - used), FaderMin, FaderMax);
 
-        foreach (var s in _ioSections) s.IsVisible = IoShown;
-        foreach (var s in _sendSections) s.IsVisible = SendsShown;
         if (Math.Abs(fader - _faderH) >= 0.5)
         {
             _faderH = fader;
             foreach (var g in _faderGrids) g.Height = fader;
         }
         // A pinned section may not fit: let the strip row scroll then.
-        _stripsScroller.VerticalScrollBarVisibility = (_ioPinned && _ioAuto) || (_sendsPinned && _sendsAuto)
+        _stripsScroller.VerticalScrollBarVisibility = _io.Overflows || _sends.Overflows || _devices.Overflows
             ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-        _paintIoToggle?.Invoke();
-        _paintSendsToggle?.Invoke();
     }
 
     // Pan law: the project's pan law as shell segments, a one-line hint, and the Older project
@@ -954,7 +918,10 @@ public sealed partial class MixerView : UserControl
         };
     }
 
-    private Control Header(string name, IBrush topColor, IBrush bg, StripEntry? group = null)
+    /// <summary>Raised after a strip's power key switched its track on (specs/153).</summary>
+    public event Action? TrackActivityChanged;
+
+    private Control Header(string name, IBrush topColor, IBrush bg, StripEntry? group = null, int offTrack = -1)
     {
         // The strip header: a 3px bar in the track colour on top (muted grey for master). A group
         // strip leads with its fold triangle and, folded, ends with its hidden members' state.
@@ -966,54 +933,34 @@ public sealed partial class MixerView : UserControl
         var line = new DockPanel { Margin = new Thickness(pad, 0, pad, 0), LastChildFill = true };
         if (group is not null)
         {
-            var fold = FoldKey(group, name);
+            var fold = new MixerFoldKey(name, () => _fold?.Toggle(group.Id));
+            group.PaintFold = fold.Paint;
             DockPanel.SetDock(fold, Dock.Left);
             line.Children.Add(fold);
             var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0) };
-            group.SoloDot = Dot(NotaPalette.Solo, Loc.T("mixer.a_hidden_track_is_soloed"));
-            group.ArmDot = Dot(NotaPalette.Record, Loc.T("mixer.a_hidden_track_is_armed"));
-            group.ClipDot = Dot(NotaPalette.Danger, Loc.T("mixer.a_hidden_track_clipped_click"));
+            group.SoloDot = MixerStripParts.Dot(NotaPalette.Solo, Loc.T("mixer.a_hidden_track_is_soloed"));
+            group.ArmDot = MixerStripParts.Dot(NotaPalette.Record, Loc.T("mixer.a_hidden_track_is_armed"));
+            group.ClipDot = MixerStripParts.Dot(NotaPalette.Danger, Loc.T("mixer.a_hidden_track_clipped_click"));
             group.ClipDot.PointerPressed += (_, e) => { e.Handled = true; _clipLatched.Remove(group.Id); group.ClipDot.IsVisible = false; };
             dots.Children.Add(group.SoloDot); dots.Children.Add(group.ArmDot); dots.Children.Add(group.ClipDot);
             DockPanel.SetDock(dots, Dock.Right);
             line.Children.Add(dots);
         }
+        if (offTrack > 0)
+        {
+            var power = TrackPower.CreateKey(name, 14, () =>
+            {
+                if (TrackPower.Toggle(_tracks, [offTrack]) is null) return;
+                Refresh();
+                TrackActivityChanged?.Invoke();
+            });
+            DockPanel.SetDock(power, Dock.Left);
+            line.Children.Add(power);
+        }
         line.Children.Add(label);
         Grid.SetRow(line, 1);
         grid.Children.Add(line);
         return new Border { Height = 24, Background = bg, BorderBrush = BorderDef, BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };
-    }
-
-    // A group's fold triangle: the Arrangement's disclosure glyph; click, Space or Enter folds the
-    // group in both views (GroupFold). View state — no undo step.
-    private Control FoldKey(StripEntry group, string name)
-    {
-        var glyph = new Glyph(GlyphKind.ChevronDown, 8) { Foreground = TextSecondary };
-        var key = new Border
-        {
-            Width = 12, Height = 14, Margin = new Thickness(0, 0, 3, 0), Background = Brushes.Transparent, Focusable = true,
-            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = glyph,
-        };
-        void Toggle() { if (_fold is { } f) f.Toggle(group.Id); }
-        key.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(key).Properties.IsLeftButtonPressed) return; e.Handled = true; Toggle(); };
-        key.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { e.Handled = true; Toggle(); } };
-        group.PaintFold = folded =>
-        {
-            glyph.Kind = folded ? GlyphKind.ChevronRight : GlyphKind.ChevronDown;
-            string tip = folded ? Loc.F("mixer.unfold_group", name) : Loc.F("mixer.fold_group", name);
-            ToolTip.SetTip(key, tip);
-            Avalonia.Automation.AutomationProperties.SetName(key, tip);
-        };
-        group.PaintFold(false);
-        return key;
-    }
-
-    private static Border Dot(IBrush fill, string tip)
-    {
-        const double size = 6;
-        var d = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = fill, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-        ToolTip.SetTip(d, tip);
-        return d;
     }
 
     private Control IoRow(string io1, string io2) => new Border
@@ -1197,18 +1144,8 @@ public sealed partial class MixerView : UserControl
         db = dbNum;
 
         meter = new MeterBar();   // the almanac stereo meter: 11 + 5 + 11
-        var scaleGrid = new Grid { Width = 16, RowDefinitions = new RowDefinitions("*,*,*,*") };
-        string[] marks = { "+6", "0", "−12", "−48" };
-        for (int i = 0; i < 4; i++)
-        {
-            var t = new TextBlock { Text = marks[i], FontSize = 7, Foreground = TextDisabled, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = i == 0 ? VerticalAlignment.Top : i == 3 ? VerticalAlignment.Bottom : VerticalAlignment.Center };
-            t.BindResource(TextBlock.FontFamilyProperty, "Font.Measure");
-            Grid.SetRow(t, i);
-            scaleGrid.Children.Add(t);
-        }
-
         var grid = new Grid { Height = _faderH, ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(7, 8) };
-        grid.Children.Add(scaleGrid);
+        grid.Children.Add(new FaderMarks());
         Grid.SetColumn(fader, 1); grid.Children.Add(fader);
         // Channels lettered under the meter (almanac § level meters), one letter per 11px column.
         var letters = new Grid { ColumnDefinitions = new ColumnDefinitions($"{MeterScale.ChannelW},{MeterScale.Step},{MeterScale.ChannelW}"), Margin = new Thickness(0, 3, 0, 0) };
@@ -1230,56 +1167,32 @@ public sealed partial class MixerView : UserControl
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var sync = SyncOf(id);
-        var mute = Toggle("M", false, ti.IsMuted, v => { _tracks.FindById(id)?.SetMute(v); FollowStrips(); }, out sync.Mute);
-        var solo = Toggle("S", false, ti.IsSoloed, v => { _tracks.FindById(id)?.SetSolo(v); FollowStrips(); }, out sync.Solo);
+        var mute = sync.Mute = MixKey(solo: false, id);
+        var solo = sync.Solo = MixKey(solo: true, id);
         MidiLearn.Bind(mute, MidiTarget.TrackMute(id), "Mute");
         MidiLearn.Bind(solo, MidiTarget.TrackSolo(id), "Solo");
         row.Children.Add(mute);
         row.Children.Add(solo);
         if (_builtCueShown) row.Children.Add(CueToggle(id, out sync.Cue));
-        if (!isReturn) row.Children.Add(ArmToggle(ti.IsArmed, (v, additive) => TrackArming.Set(_tracks, _engine.Recorder, id, v, additive), out sync.Arm));
+        if (!isReturn) row.Children.Add(ArmKey(id, ti.IsArmed, out sync.Arm));
         if (ti.Kind == TrackKind.Group) { row.Children.Add(LinkKey(id, out var linkSync)); sync.Link = linkSync; }   // group Link (specs/076)
         else sync.Link = null;
         return new Border { Height = 28, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0), Child = row };
     }
 
-    // Record-arm: neutral with a red disc at rest, solid record red with a pale disc when armed.
-    private Border ArmToggle(bool initial, Action<bool, KeyModifiers> set, out Action<bool> sync)   // (armed, modifiers) — #332, specs/076
+    private TrackMixKey ArmKey(int id, bool armed, out Action<bool> sync)
     {
-        bool on = initial;
-        var disc = new Glyph(GlyphKind.Record, 7);
-        var b = new Border { Width = 20, Height = 17, CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1), Child = disc };
-        ToolTip.SetTip(b, TrackArming.Tip);
-        void Paint()
-        {
-            b.Background = on ? NotaPalette.Record : MasterBg;
-            b.BorderBrush = on ? NotaPalette.Record : NotaPalette.Seam;
-            disc.Foreground = on ? NotaPalette.RecordInk : NotaPalette.Record;
-        }
-        b.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(b).Properties.IsLeftButtonPressed) return; e.Handled = true; on = !on; set(on, e.KeyModifiers); Paint(); };
-        sync = v => { if (v == on) return; on = v; Paint(); };
-        Paint();
-        return b;
+        var key = TrackMixKeys.Arm(TrackMixLook.Strip, armed, (v, keys) => TrackArming.Set(_tracks, _engine.Recorder, id, v, keys));
+        sync = v => key.IsChecked = v;
+        return key;
     }
 
-    private Border Toggle(string label, bool danger, bool initial, Action<bool> set, out Action<bool> sync)
+    // M or S (specs/156), kept current by FollowStrips.
+    private TrackMixKey MixKey(bool solo, int id) => TrackMixKeys.Create(solo, TrackMixLook.Strip, _mix[id], _tracks.FindById(id)?.IsOff == true, keys =>
     {
-        bool on = initial;
-        var t = new TextBlock { Text = label, FontSize = 8.5, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var b = new Border { Width = 20, Height = 17, CornerRadius = NotaRadius.Field, BorderThickness = new Thickness(1), Child = t };
-        void Paint()
-        {
-            // On: mute amber, solo blue, with derived ink.
-            var fill = danger ? NotaPalette.Danger : label == "S" ? NotaPalette.Solo : NotaPalette.Mute;
-            b.Background = on ? fill : NotaPalette.SurfaceRaised;
-            b.BorderBrush = on ? fill : NotaPalette.Seam;
-            t.Foreground = on ? NotaPalette.InkOn(fill) : TextSecondary;
-        }
-        b.PointerPressed += (_, e) => { e.Handled = true; on = !on; set(on); Paint(); };
-        sync = v => { if (v == on) return; on = v; Paint(); };
-        Paint();
-        return b;
-    }
+        if (solo) TrackMix.PressSolo(_tracks, id, keys); else TrackMix.PressMute(_tracks, id);
+        FollowStrips();
+    });
 
     private TextBlock Mono(string text, IBrush fg)
     {

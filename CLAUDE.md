@@ -78,6 +78,9 @@ branch targeting `develop`.
   to refresh the copies other agents read (CI checks they match).
 - Before any pull request: `scripts/build.sh` (or the Linux/Windows siblings) must pass;
   it runs the smoke test that drives the engine end-to-end.
+- **Do not run the pixel comparisons** (`--pixels` of `tests/Nota.ModularUiTest`) before a
+  pull request, and do not add them to the build scripts or CI: they are slow and manual,
+  for when the user asks.
 - **Every pull request whose change can be shown on screen carries screenshots** — new or
   changed UI, a visual fix, behaviour with a visible result, however small: before/after
   (for new UI, after beside the agreed mockup), each state the change touches, attached

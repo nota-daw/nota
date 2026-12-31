@@ -23,7 +23,8 @@ sealed record ChangeScope(string Base, HashSet<string> Paths)
 
     internal static bool RequiresInventory(string path) =>
         (path.StartsWith("src/managed/Nota.App/", StringComparison.Ordinal) ||
-         path.StartsWith("src/managed/Nota.Presentation/", StringComparison.Ordinal)) &&
+         path.StartsWith("src/managed/Nota.Presentation/", StringComparison.Ordinal) ||
+         path.StartsWith("src/managed/Nota.UI/", StringComparison.Ordinal)) &&
         Path.GetExtension(path) is ".cs" or ".axaml";
 
     internal static Snapshot Restrict(Snapshot snapshot, HashSet<string> keys) => snapshot with

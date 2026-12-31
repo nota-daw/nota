@@ -21,7 +21,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Nota.Application.Localization;
-using Nota.Scripting.Model;
+using Nota.Application.Scripts;
 using Safety = Nota.Application.Assistant.Safety;
 
 namespace Nota.App.Scripting;
@@ -104,66 +104,78 @@ internal sealed class UserToolForm : Border
     private Control RowFor(ToolParam p, IReadOnlyList<(int Id, string Name)> tracks)
     {
         string label = LabelOf(p.Name);
-        switch (p.Type)
+        return p.Type switch
         {
-            case ParamType.Number or ParamType.Int when p.Min is { } lo && p.Max is { } hi && hi > lo:
-            {
-                bool isInt = p.Type == ParamType.Int;
-                double def = Math.Clamp(Num(p.Default) ?? lo, lo, hi);
-                double value = def;
-                double Snap(double v) => isInt ? Math.Round(v) : v;
-                string Text(double v) => Format(v, isInt) + (p.Unit is { Length: > 0 } u ? " " + u : "");
-                var row = ClipEditorKit.SliderRow(label, LabelW, () => (value - lo) / (hi - lo), n => value = Snap(lo + n * (hi - lo)),
-                    () => Text(value), out var sync, reset: () => value = def, textAt: n => Text(Snap(lo + n * (hi - lo))));
-                sync();
-                _values.Add(() => isInt ? JsonValue.Create((long)value) : JsonValue.Create(value));
-                return row;
-            }
-            case ParamType.Bool:
-            {
-                var sw = new ToggleSwitch(p.Default?.GetValueKind() == System.Text.Json.JsonValueKind.True, shell: true) { VerticalAlignment = VerticalAlignment.Center };
-                _values.Add(() => JsonValue.Create(sw.IsOn));
-                return Labelled(label, sw);
-            }
-            case ParamType.Choice when p.Options is { Count: > 0 } options:
-            {
-                var combo = new ComboBox { ItemsSource = options, MinWidth = 160 };
-                string? def = p.Default is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-                combo.SelectedIndex = Math.Max(0, def is null ? 0 : options.ToList().IndexOf(def));
-                _values.Add(() => JsonValue.Create(options[Math.Max(0, combo.SelectedIndex)]));
-                return Labelled(label, combo);
-            }
-            case ParamType.Track:
-            {
-                var names = new List<string> { Loc.T("scripts.form.selected_track") };
-                names.AddRange(tracks.Select(t => t.Name));
-                var combo = new ComboBox { ItemsSource = names, MinWidth = 160, SelectedIndex = 0 };
-                if (Num(p.Default) is { } id && tracks.ToList().FindIndex(t => t.Id == (int)id) is var at and >= 0) combo.SelectedIndex = at + 1;
-                _values.Add(() => combo.SelectedIndex > 0 ? JsonValue.Create(tracks[combo.SelectedIndex - 1].Id) : null);
-                return Labelled(label, combo);
-            }
-            case ParamType.Number or ParamType.Int or ParamType.Clip or ParamType.Device:
-            {
-                bool isInt = p.Type != ParamType.Number;
-                double? def = Num(p.Default);
-                var box = new TextBox { Classes = { "field" }, Width = 96, Text = def is { } d ? Format(d, isInt) : "", HorizontalContentAlignment = HorizontalAlignment.Right };
-                _values.Add(() =>
-                {
-                    string t = (box.Text ?? "").Trim().Replace('−', '-');
-                    if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) return null;
-                    if (p.Min is { } min) v = Math.Max(min, v);
-                    if (p.Max is { } max) v = Math.Min(max, v);
-                    return isInt ? JsonValue.Create((long)Math.Round(v)) : JsonValue.Create(v);
-                });
-                return Labelled(label, box, p.Unit);
-            }
-            default:
-            {
-                var box = new TextBox { Classes = { "field" }, MinWidth = 200, Text = p.Default is JsonValue v && v.TryGetValue<string>(out var s) ? s : "" };
-                _values.Add(() => JsonValue.Create(box.Text ?? ""));
-                return Labelled(label, box);
-            }
-        }
+            ParamType.Number or ParamType.Int when p.Min is { } lo && p.Max is { } hi && hi > lo => SliderFor(p, label, lo, hi),
+            ParamType.Bool => SwitchFor(p, label),
+            ParamType.Choice when p.Options is { Count: > 0 } options => ChoiceFor(p, label, options),
+            ParamType.Track => TrackFor(p, label, tracks),
+            ParamType.Number or ParamType.Int or ParamType.Clip or ParamType.Device => NumberFor(p, label),
+            _ => TextFor(p, label),
+        };
+    }
+
+    private Control SliderFor(ToolParam p, string label, double lo, double hi)
+    {
+        bool isInt = p.Type == ParamType.Int;
+        double def = Math.Clamp(Num(p.Default) ?? lo, lo, hi);
+        double value = def;
+        double Snap(double v) => isInt ? Math.Round(v) : v;
+        string Text(double v) => Format(v, isInt) + (p.Unit is { Length: > 0 } u ? " " + u : "");
+        var row = ClipEditorKit.SliderRow(label, LabelW, () => (value - lo) / (hi - lo), n => value = Snap(lo + n * (hi - lo)),
+            () => Text(value), out var sync, reset: () => value = def, textAt: n => Text(Snap(lo + n * (hi - lo))));
+        sync();
+        _values.Add(() => isInt ? JsonValue.Create((long)value) : JsonValue.Create(value));
+        return row;
+    }
+
+    private Control SwitchFor(ToolParam p, string label)
+    {
+        var sw = new ToggleSwitch(p.Default?.GetValueKind() == System.Text.Json.JsonValueKind.True, shell: true) { VerticalAlignment = VerticalAlignment.Center };
+        _values.Add(() => JsonValue.Create(sw.IsOn));
+        return Labelled(label, sw);
+    }
+
+    private Control ChoiceFor(ToolParam p, string label, IReadOnlyList<string> options)
+    {
+        var combo = new ComboBox { ItemsSource = options, MinWidth = 160 };
+        string? def = p.Default is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        combo.SelectedIndex = Math.Max(0, def is null ? 0 : options.ToList().IndexOf(def));
+        _values.Add(() => JsonValue.Create(options[Math.Max(0, combo.SelectedIndex)]));
+        return Labelled(label, combo);
+    }
+
+    private Control TrackFor(ToolParam p, string label, IReadOnlyList<(int Id, string Name)> tracks)
+    {
+        var names = new List<string> { Loc.T("scripts.form.selected_track") };
+        names.AddRange(tracks.Select(t => t.Name));
+        var combo = new ComboBox { ItemsSource = names, MinWidth = 160, SelectedIndex = 0 };
+        if (Num(p.Default) is { } id && tracks.ToList().FindIndex(t => t.Id == (int)id) is var at and >= 0) combo.SelectedIndex = at + 1;
+        _values.Add(() => combo.SelectedIndex > 0 ? JsonValue.Create(tracks[combo.SelectedIndex - 1].Id) : null);
+        return Labelled(label, combo);
+    }
+
+    private Control NumberFor(ToolParam p, string label)
+    {
+        bool isInt = p.Type != ParamType.Number;
+        double? def = Num(p.Default);
+        var box = new TextBox { Classes = { "field" }, Width = 96, Text = def is { } d ? Format(d, isInt) : "", HorizontalContentAlignment = HorizontalAlignment.Right };
+        _values.Add(() =>
+        {
+            string t = (box.Text ?? "").Trim().Replace('−', '-');
+            if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) return null;
+            if (p.Min is { } min) v = Math.Max(min, v);
+            if (p.Max is { } max) v = Math.Min(max, v);
+            return isInt ? JsonValue.Create((long)Math.Round(v)) : JsonValue.Create(v);
+        });
+        return Labelled(label, box, p.Unit);
+    }
+
+    private Control TextFor(ToolParam p, string label)
+    {
+        var box = new TextBox { Classes = { "field" }, MinWidth = 200, Text = p.Default is JsonValue v && v.TryGetValue<string>(out var s) ? s : "" };
+        _values.Add(() => JsonValue.Create(box.Text ?? ""));
+        return Labelled(label, box);
     }
 
     private static Control Labelled(string label, Control control, string? unit = null)

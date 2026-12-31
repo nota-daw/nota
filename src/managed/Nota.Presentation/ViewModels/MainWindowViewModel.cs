@@ -25,6 +25,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public TransportViewModel Transport { get; }
     public BrowserViewModel Browser { get; }
     public ISettingsService Settings { get; }
+    public Nota.Application.Tools.IScriptRuns Scripts => _scripts();
+    private readonly Func<Nota.Application.Tools.IScriptRuns> _scripts;   // resolved when asked: scripts load after the audio starts
 
     /// <summary>Fired ~30 Hz with the playhead position in beats.</summary>
     public event Action<double>? PlayheadUpdated;
@@ -87,6 +89,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// request returns null even while plug-ins are still settling.</summary>
     public Task<IDisposable?> TryBeginRenderAsync() => _renders.TryAcquireAsync(SettlePluginLoadsAsync);
 
+    /// <summary>As above, with every clip an ARA plug-in plays analysed, those of a plug-in that was still
+    /// loading too. <paramref name="analyse"/> waits for them and returns false when the user cancelled.</summary>
+    public Task<IDisposable?> TryBeginRenderAsync(Func<Task<bool>> analyse) =>
+        _renders.TryAcquireAsync(SettlePluginLoadsAsync, () => Engine.Tracks.PendingAraClips > 0, analyse);
+
     /// <summary>Prevent new renders and wait for an existing render to release the engine.</summary>
     public Task QuiesceAsync()
     {
@@ -129,8 +136,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public MainWindowViewModel(Nota.Engine.Engine engine, TransportViewModel transport,
                                BrowserViewModel browser, ISettingsService settings,
                                IPeriodicTimerFactory timers, EngineBuildInfo build,
-                               ILogSink log)
+                               ILogSink log, Func<Nota.Application.Tools.IScriptRuns> scripts)
     {
+        _scripts = scripts;
         Engine = engine;
         Transport = transport;
         Browser = browser;

@@ -68,9 +68,6 @@ public sealed partial class PianoRollView
 
     private sealed partial class NoteGrid
     {
-        private static readonly Cursor DrawCursor = new(StandardCursorType.Cross);
-        private static readonly Cursor EraseCursor = new(StandardCursorType.Hand);
-
         private readonly HashSet<int> _erasing = new();
         private (double Beat, double Row) _eraseLast;
         private bool _drawPlaced;                                     // the Place drag began with a Draw click
@@ -125,7 +122,7 @@ public sealed partial class PianoRollView
             _eraseLast = GridPoint(p);
             _lastGrid = p;
             if (ClipToolPrefs.Erase.Notes) HitSet.AddSegment(_erasing, _eraseLast, _eraseLast, Boxes(), Touchable);
-            Cursor = EraseCursor; _cursorKind = 5;
+            Cursor = ClipToolPrefs.Erase.Notes ? this.EditCursor(EditIcon.Eraser) : ArrowCursor;
             e.Pointer.Capture(this);
             e.Handled = true;
             _o.Invalidate();
@@ -152,7 +149,7 @@ public sealed partial class PianoRollView
                 _o._selection.Clear();
                 _o.CommitNotes();
             }
-            _cursorKind = 0; Cursor = EraseCursor;
+            Cursor = ArrowCursor;
             _o.Invalidate(); _o.Changed?.Invoke();
         }
 
@@ -182,8 +179,7 @@ public sealed partial class PianoRollView
             float vel = options.Velocity / 127f;
             int root = _o.KeepPitch(YToPitch(p.Y));
 
-            _preDrag.Clear(); _preDrag.AddRange(_o._notes);
-            _preDragOwners.Clear(); _preDragOwners.AddRange(_o._owner);
+            _press.Take(_o._notes, _o._owner);
             _o._selection.Clear();
             _chordTones.Clear();
             _primary = -1;
@@ -241,33 +237,14 @@ public sealed partial class PianoRollView
         {
             _o._selection.Clear();
             if (_marqueeAdd) _o._selection.UnionWith(_selBase);
-            if (_lassoPath.Count < 3) return;
+            var loop = _lassoPath.ConvertAll(q => (q.X, q.Y));
             for (int i = 0; i < _o._notes.Count; i++)
             {
                 if (_o.IsLocked(i) || _o.IsHiddenGhost(i)) continue;
                 var n = _o._notes[i];
                 var r = new Rect(BeatToX(n.StartBeat), PitchToY(n.Pitch), Math.Max(3, n.LengthBeats * Ppb), RowH);
-                if (LassoTakes(r)) _o._selection.Add(i);
+                if (LassoLoop.Takes(loop, r.X, r.Y, r.Width, r.Height)) _o._selection.Add(i);
             }
-        }
-
-        // A note is in the loop when its middle is, or the loop's line runs through it.
-        private bool LassoTakes(Rect r)
-        {
-            if (Inside(r.Center)) return true;
-            foreach (var q in _lassoPath) if (r.Contains(q)) return true;
-            return false;
-        }
-
-        private bool Inside(Point q)
-        {
-            bool inside = false;
-            for (int i = 0, j = _lassoPath.Count - 1; i < _lassoPath.Count; j = i++)
-            {
-                var a = _lassoPath[i]; var b = _lassoPath[j];
-                if ((a.Y > q.Y) != (b.Y > q.Y) && q.X < (b.X - a.X) * (q.Y - a.Y) / (b.Y - a.Y) + a.X) inside = !inside;
-            }
-            return inside;
         }
 
         private void DrawLasso(DrawingContext ctx)
@@ -285,33 +262,91 @@ public sealed partial class PianoRollView
 
         // ---- hover ---------------------------------------------------------------------------
 
-        /// <summary>Draw shows a cross over empty grid, Erase a hand everywhere; Select (and
-        /// Draw over a note) keep the usual hover. True when the tool set the cursor.</summary>
-        private bool ToolHover(Point p)
+        private readonly GridHover _hover;
+
+        private sealed class GridHover(NoteGrid grid)
         {
-            var tool = ActiveTool;
-            if (tool is EditTool.Erase or EditTool.Split or EditTool.Mute or EditTool.Paint or EditTool.Line)
+            private static readonly Cursor LassoCursor = new(StandardCursorType.Cross);
+            internal static readonly Cursor CopyCursor = new(StandardCursorType.DragCopy);
+            private double? _cut;
+            private PianoRollView Roll => grid._o;
+
+            internal void DrawGuide(DrawingContext ctx, double height)
             {
-                // Erase, Split and Mute act on what they touch (a hand); Paint and Line draw (a cross).
-                bool draws = tool is EditTool.Paint or EditTool.Line;
-                if (_cursorKind != (draws ? 4 : 5)) { _cursorKind = draws ? 4 : 5; Cursor = draws ? DrawCursor : EraseCursor; }
-                if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }
-                return true;
+                if (_cut is not double beat) return;
+                double x = grid.BeatToX(beat);
+                ctx.DrawLine(PlayheadPen, new Point(x, 0), new Point(x, height));
             }
-            if (tool == EditTool.Erase)
+
+            internal void CutGuide(double? beat)
             {
-                if (_cursorKind != 5) { _cursorKind = 5; Cursor = EraseCursor; }
-                if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }
-                return true;
+                if (_cut == beat) return;
+                _cut = beat;
+                grid.InvalidateVisual();
             }
-            if (tool == EditTool.Draw && (_o.Lane == LaneMode.Bend && _o.CreateExpression is not null
-                || HitTest(p, out _) < 0 && !_o.OnPlayheadLine(p.X, PlayheadGrabPx)))
+
+            private double? CutAt(Point p, KeyModifiers mods, int hit)
             {
-                if (_cursorKind != 4) { _cursorKind = 4; Cursor = DrawCursor; }
-                if (_hoverNote >= 0) { _hoverNote = -1; _o.Invalidate(); }
-                return true;
+                var (at, all) = grid.CutPosition(p, mods);
+                if (!all && hit < 0) return null;
+                int end = all ? Roll._notes.Count : hit + 1;
+                for (int i = all ? 0 : hit; i < end; i++)
+                {
+                    var n = Roll._notes[i];
+                    if (NoteSplit.Cuts(n.StartBeat, n.LengthBeats, at) && grid.Touchable(i)) return at;
+                }
+                return null;
             }
-            return false;
+
+            private Cursor? ToolCursor(Point p, KeyModifiers mods, int hit)
+            {
+                var tool = ActiveTool;
+                CutGuide(tool == EditTool.Split ? CutAt(p, mods, hit) : null);
+                return tool switch
+                {
+                    EditTool.Split => _cut.HasValue ? grid.EditCursor(EditIcon.Scissors) : ArrowCursor,
+                    EditTool.Erase => ClipToolPrefs.Erase.Notes && grid.Touchable(hit) ? grid.EditCursor(EditIcon.Eraser) : ArrowCursor,
+                    EditTool.Mute => grid.Touchable(hit) ? grid.EditCursor(EditIcon.Mute) : ArrowCursor,
+                    EditTool.Draw or EditTool.Paint or EditTool.Line => DrawingCursor(tool, p, mods, hit),
+                    _ when hit < 0 && !Roll.OnPlayheadLine(p.X, PlayheadGrabPx) && ClipToolPrefs.Select.Shape == SelectShape.Lasso => LassoCursor,
+                    _ => null
+                };
+            }
+
+            private Cursor? DrawingCursor(EditTool tool, Point p, KeyModifiers mods, int hit)
+            {
+                if (tool == EditTool.Draw)
+                {
+                    if (hit >= 0) return Roll.Lane == LaneMode.Bend && Roll.CreateExpression != null && grid.Touchable(hit)
+                        ? grid.EditCursor(EditIcon.Pencil) : null;
+                    if (!mods.HasFlag(KeyModifiers.Shift) && Roll.OnPlayheadLine(p.X, PlayheadGrabPx)) return null;
+                }
+                double raw = grid.XToBeat(p.X), first = Roll.TimelineStartBeat;
+                double at = tool == EditTool.Draw && !mods.HasFlag(KeyModifiers.Alt) ? Roll.SnapBeat(raw) : raw;
+                if (raw < first - 1e-9 || Roll.DrawTarget(Math.Max(first, at)) < 0) return ArrowCursor;
+                return grid.LaneCursor(tool, false);
+            }
+
+            internal void Update(Point p, KeyModifiers mods)
+            {
+                if (grid._drag != Mode.None) return;
+                int hit = grid.HitTest(p, out int edge);
+                var tool = ToolCursor(p, mods, hit);
+                bool copy = (mods & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+                grid.Cursor = tool ?? (hit < 0 ? (Roll.OnPlayheadLine(p.X, PlayheadGrabPx) ? ResizeCursor : ArrowCursor)
+                    : edge != 0 ? (mods.HasFlag(KeyModifiers.Alt) ? grid.EditCursor(EditIcon.Stretch) : ResizeCursor)
+                    : copy ? CopyCursor : grid.IsVelocityZone(hit, p) ? VelocityCursor : MoveCursor);
+                int hn = tool == null && edge != 0 ? hit : -1;
+                bool left = edge < 0;
+                if (hn != grid._hoverNote || left != grid._hoverLeft)
+                {
+                    grid._hoverNote = hn;
+                    grid._hoverLeft = left;
+                    Roll.Invalidate();
+                }
+                object? tip = hit >= 0 && Roll.HasMissingArticulation(hit) ? MissingArticulationTip : null;
+                if (!Equals(ToolTip.GetTip(grid), tip)) ToolTip.SetTip(grid, tip);
+            }
         }
     }
 }
