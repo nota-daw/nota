@@ -116,6 +116,7 @@ public sealed class ThinScrollBar : Control
         _grabDx = px - x;
         _dragging = true;
         e.Pointer.Capture(this);
+        e.PreventGestureRecognition();
         e.Handled = true;
         InvalidateVisual();
     }

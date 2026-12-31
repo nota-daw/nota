@@ -55,8 +55,8 @@ Each phase after the setup is one pull request (plan § Delivery). A phase start
 
 ## Phase 6: Pull request 5, phones (US5)
 
-- [ ] T030 [US5] Add `showcase/Nota.UI.Showcase.Android/` and open every page on an emulator
-- [ ] T031 [US5] Add `showcase/Nota.UI.Showcase.iOS/` and open every page on a simulator; build both with each release
+- [x] T030 [US5] Add `showcase/Nota.UI.Showcase.Android/` and open every page on an emulator
+- [x] T031 [US5] Add `showcase/Nota.UI.Showcase.iOS/` and open every page on a simulator; build both with each release
 
 ## Dependencies
 

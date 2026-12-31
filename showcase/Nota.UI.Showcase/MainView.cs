@@ -36,6 +36,8 @@ public sealed class MainView : UserControl
     private readonly TextBlock _toastText = new();
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(1.4) };
     private bool _filling;
+    private TopLevel? _top;
+    private (Control Part, double Down)? _place;   // what is at the top of the page, and how far down in it
 
     public MainView()
     {
@@ -103,6 +105,7 @@ public sealed class MainView : UserControl
         shell.Children.AddRange([top, _foot, _body]);
         Content = new Panel { Children = { shell, _toast } };
 
+        _page.ScrollChanged += (_, e) => { if (e.OffsetDelta.Y != 0 && e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0) KeepPlace(); };
         SizeChanged += (_, _) => Arrange();
         Arrange();
         Open(Page.All[0]);
@@ -151,8 +154,10 @@ public sealed class MainView : UserControl
         lead.TextWrapping = TextWrapping.Wrap;
         column.Children.Add(Kit.Column(4, Kit.Text(page.Name == "Overview" ? "Nota.UI" : page.Name, "TextHeading", 16, FontWeight.SemiBold), lead));
         column.Children.AddRange(page.Build());
+        column.SizeChanged += (_, e) => { if (e.PreviousSize.Width > 0 && e.WidthChanged) BackToPlace(); };
         _page.Content = column;
         _page.Offset = default;
+        _place = null;
         Mark();
         Opened?.Invoke(page);
     }
@@ -173,14 +178,40 @@ public sealed class MainView : UserControl
     {
         base.OnAttachedToVisualTree(e);
         App.Look.Worn += OnWorn;
+        _top = TopLevel.GetTopLevel(this);
+        if (_top is not null) _top.BackRequested += OnBack;
         OnWorn(null, EventArgs.Empty);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         App.Look.Worn -= OnWorn;
+        if (_top is not null) _top.BackRequested -= OnBack;
         _toastTimer.Stop();
         base.OnDetachedFromVisualTree(e);
+    }
+
+    // The back button of a phone closes the page list before it leaves the app.
+    private void OnBack(object? sender, RoutedEventArgs e)
+    {
+        if (!IsNarrow || !PagesOpen) return;
+        PagesOpen = false;
+        e.Handled = true;
+    }
+
+    // A turned phone or a resized window wraps the page anew; what was at the top stays there.
+    private void KeepPlace()
+    {
+        if (_page.Content is not StackPanel column) return;
+        double y = _page.Offset.Y - column.Margin.Top;
+        _place = column.Children.LastOrDefault(c => c.Bounds.Height > 0 && c.Bounds.Y <= y) is { } part
+            ? (part, (y - part.Bounds.Y) / part.Bounds.Height) : null;
+    }
+
+    private void BackToPlace()
+    {
+        if (_place is not { } place || _page.Content is not StackPanel column) return;
+        _page.Offset = new Vector(0, column.Margin.Top + place.Part.Bounds.Y + place.Down * place.Part.Bounds.Height);
     }
 
     // A theme card changes the theme too; the picker follows.

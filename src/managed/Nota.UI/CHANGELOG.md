@@ -11,3 +11,4 @@ The first version. Needs .NET 10 and Avalonia 12.
 - Switches, segments, search field, colour picker, thin scroll bar.
 - Meters for level and gain reduction.
 - Menu parts, the graph window, filter graphs, and Nota's icons.
+- On a touch screen, a finger on a knob or slider changes its value and does not scroll the page around it.

@@ -85,6 +85,7 @@ internal sealed class ValueGrab
         if (!e.GetCurrentPoint(_owner).Properties.IsLeftButtonPressed) return false;
         _current?.LetGo();
         e.Pointer.Capture(_owner);
+        e.PreventGestureRecognition();   // or a finger's drag would scroll the page around the control
         (_pointer, _restore, _current) = (e.Pointer, restore, this);
         Taken?.Invoke();
         e.Handled = true;

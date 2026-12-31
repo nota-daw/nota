@@ -22,6 +22,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Added
+
+- **Nota.UI Showcase on Android and iOS** (#1557). The gallery of Nota's shared controls now also builds for phones.
+  On a touch screen, a finger on a knob, slider or fader changes its value and no longer scrolls the page.
+
 ## [0.65.1] — 2026-12-31
 
 ### Added
