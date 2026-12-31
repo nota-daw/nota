@@ -3,6 +3,7 @@
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 
 namespace Nota.UI.Showcase;
@@ -74,12 +75,17 @@ public static class Tour
 
             var heading = view.Scroller.GetVisualDescendants().OfType<TextBlock>().First(t => t.FontSize > 14);
             double size = heading.FontSize;
+            var drawn = new Drawn();
+            ((Panel)view.Scroller.Content!).Children.Add(drawn);
             view.TextSize.SelectedIndex = 3;
             view.Theme.SelectedIndex = 1;
             view.Scroller.Offset = default;
             await Task.Delay(Still);   // an emulator without a graphics card draws a new theme slowly
             await Shot("light");
             Check(heading.FontSize == size + 2, $"a larger text size applies at once ({size} → {heading.FontSize})");
+            var light = NotaThemes.BuiltIn[1];
+            Check(ColourOf(heading.Foreground) == light["TextHeading"] && ColourOf(view.Background) == light["BgApp"] && drawn.Colour == light["Accent"],
+                $"another theme reaches the open page ({ColourOf(heading.Foreground)} on {ColourOf(view.Background)}, drawn in {drawn.Colour})");
         }
         catch (Exception e) { failed++; Say("FAIL " + e.ToString().ReplaceLineEndings(" | ")); }
         Say(failed == 0 ? "DONE" : $"DONE WITH {failed} FAILED");
@@ -101,7 +107,25 @@ public static class Tour
             Say(FormattableString.Invariant($"AFTER {name} value {before:0.###} {value():0.###} page {view.Scroller.Offset.Y:0}"));
         }
 
+        static Color? ColourOf(IBrush? brush) => (brush as ISolidColorBrush)?.Color;
+
         string AtTop() => view.Scroller.GetVisualDescendants().OfType<Example>()
             .First(x => x.TranslatePoint(new Point(0, x.Bounds.Height), view.Scroller)!.Value.Y > 0).Title;
+    }
+
+    /// <summary>Knows the colour it was last drawn in. The theme's brushes change in place, so only this
+    /// tells whether a control that draws itself was drawn again.</summary>
+    public sealed class Drawn : Control
+    {
+        public Color? Colour { get; private set; }
+
+        public Drawn() => Height = 2;
+
+        public override void Render(DrawingContext context)
+        {
+            var accent = (ISolidColorBrush)this.FindResource("Brush.Accent")!;
+            Colour = accent.Color;
+            context.FillRectangle(accent, new Rect(Bounds.Size));
+        }
     }
 }

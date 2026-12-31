@@ -165,7 +165,13 @@ Check(unsized.Count == 0, unsized.Count == 0 ? "a view without a size yet lays o
 loose.Copy("Brush.Accent").GetAwaiter().GetResult();
 Check(loose.Message == "Couldn’t copy Brush.Accent", $"without a clipboard it says that nothing was copied ({loose.Message})");
 
+var drawn = new Tour.Drawn();
+((Panel)view.Scroller.Content!).Children.Add(drawn);
+Settle();
+var old = drawn.Colour;
 view.Theme.SelectedIndex = 0;
+Settle();
+Check(old is not null && old != drawn.Colour && drawn.Colour == NotaThemes.BuiltIn[0]["Accent"], $"a control that draws itself is drawn again in a new theme ({old} to {drawn.Colour})");
 view.Open(Page.All.First(p => p.Name == "Buttons"));
 window.Width = 340;
 Settle();
