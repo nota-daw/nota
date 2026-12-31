@@ -22,6 +22,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Editing cursors on macOS are no longer twice their intended size on Retina displays.
+
 ## [0.65.1] — 2026-12-31
 
 ### Added
