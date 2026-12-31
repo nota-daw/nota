@@ -25,11 +25,6 @@
 
 namespace nota::devices {
 
-RackCore::PluginFactory& RackCore::pluginFactory() {
-    static PluginFactory f;
-    return f;
-}
-
 uint64_t RackCore::nextChainUid() noexcept {
     static std::atomic<uint64_t> next{1};
     return next.fetch_add(1, std::memory_order_relaxed);
@@ -123,6 +118,7 @@ void RackCore::ensureChainBlockCapacity(int32_t frames) {
 }
 
 void RackCore::forkFrom(const RackCore& o) {
+    restoreHost_ = o.restoreHost_;
     auto ns = o.copyState();
     for (auto& c : ns->chains) {
         auto ctl = std::make_shared<ChainControls>();

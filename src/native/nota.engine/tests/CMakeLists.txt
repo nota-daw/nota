@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 include(CTest)
 list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
@@ -36,3 +37,5 @@ add_custom_target(run_tests ALL
 
 include("headers_check.cmake")
 add_dependencies(run_tests test_headers_compile)
+
+include(plugin_boundaries.cmake)

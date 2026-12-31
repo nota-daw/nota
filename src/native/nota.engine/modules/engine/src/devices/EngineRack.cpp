@@ -4,13 +4,18 @@
 // RackOps — core rack resolution, track creation, plugin/sampler chains,
 // sidechain/key routing, nested edit propagation, and rack self-tests.
 
+#include "render/RenderTypes.h"
+#include "nota/dsp/DeviceRegistry.h"
+#include "nota/devices/DeviceIds.h"
+#include "model/SidechainRouting.h"
+#include "devices/DeviceTypes.h"
+#include "automation/AutomationTypes.h"
 #include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "devices/RackInternal.h"
 #include "devices/RackOps.h"
 #include "model/Graph.h"
-#include "model/ParamPath.h"
 #include "model/Track.h"
 #include "nota/devices/racks/DrumRack.h" // IWYU pragma: keep
 #include "nota/devices/racks/MidiRack.h"
@@ -19,7 +24,7 @@
 #include "nota/devices/racks/RackInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
 #include "nota/dsp/rt/SnapshotHistory.h"
-#include "nota/pluginhost/PluginHostModule.h"
+#include "nota/dsp/PluginContracts.h"
 #include "render/HybridBufferController.h"
 
 #include <algorithm>
@@ -34,19 +39,20 @@
 
 namespace nota::detail {
 
-void RackOps::installPluginFactory() {
-    RackCore::pluginFactory().instrumentById = [](const std::string& id) -> std::shared_ptr<Instrument> {
-        return pluginhost::sharedPluginHost().createInstrumentById(id, 44100.0, kMaxBlock);
-    };
-    RackCore::pluginFactory().effectById = [](const std::string& id) -> std::shared_ptr<Device> {
-        return pluginhost::sharedPluginHost().createEffectById(id, 44100.0, kMaxBlock);
-    };
+void RackOps::restoreState(dsp::Instrument& instrument, const uint8_t* data, int32_t size) const {
+    if (auto* rack = instrument.asRack()) rack->setRestoreHost(rt_.host_);
+    instrument.setState(data, size);
+}
+
+void RackOps::restoreState(dsp::Device& device, const uint8_t* data, int32_t size) const {
+    if (auto* rack = dynamic_cast<RackCore*>(&device)) rack->setRestoreHost(rt_.host_);
+    device.setState(data, size);
 }
 
 int32_t RackOps::addPluginInstrumentChain(int32_t t, int32_t di, int32_t catalogIndex) {
-    if (!coreAt(t, di)) return -1;
+    if (!rt_.host_ || !coreAt(t, di)) return -1;
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    auto inst = pluginhost::sharedPluginHost().createInstrument(catalogIndex, sr, kMaxBlock);
+    auto inst = rt_.host_->createInstrument(catalogIndex, sr, kMaxBlock);
     if (!inst) return -1;
     auto* r = forEdit(t, di);
     const int32_t idx = r->addChainInstrument(inst);
@@ -55,9 +61,9 @@ int32_t RackOps::addPluginInstrumentChain(int32_t t, int32_t di, int32_t catalog
 }
 
 int32_t RackOps::addPluginChainDevice(int32_t t, int32_t di, int32_t chain, int32_t catalogIndex) {
-    if (!coreAt(t, di)) return -1;
+    if (!rt_.host_ || !coreAt(t, di)) return -1;
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    auto dev = pluginhost::sharedPluginHost().createEffect(catalogIndex, sr, kMaxBlock);
+    auto dev = rt_.host_->createEffect(catalogIndex, sr, kMaxBlock);
     if (!dev) return -1;
     auto* r = forEdit(t, di);
     const int32_t idx = r->addChainDeviceInstance(chain, dev);
@@ -70,6 +76,7 @@ int32_t RackOps::addInstrumentTrack() {
     const int32_t id = rt_.nextTrackId_++;
     auto track = std::make_shared<Track>(id, TrackType::Instrument);
     auto rack = std::make_shared<RackInstrument>();
+    rack->setRestoreHost(rt_.host_);
     rack->setSampleRate(rt_.transport_.sampleRate());
     // No chains: the card invites an instrument dropped on it (the Volt default of specs/026 is gone).
     track->instrument = rack;
@@ -83,6 +90,7 @@ int32_t RackOps::addDrumTrack() {
     const int32_t id = rt_.nextTrackId_++;
     auto track = std::make_shared<Track>(id, TrackType::Instrument);
     auto rack = std::make_shared<DrumRack>();
+    rack->setRestoreHost(rt_.host_);
     rack->setSampleRate(rt_.transport_.sampleRate()); // starts empty; the UI adds pads
     track->instrument = rack;
     g->tracks.push_back(track);
@@ -177,6 +185,7 @@ RackCore* RackOps::forEdit(int32_t trackId, int32_t deviceIndex) {
         if (!src) return nullptr;
         auto r = forkRackInstrument(*src);
         RackCore* fresh = r.get();
+        fresh->setRestoreHost(rt_.host_);
         // The fork shares the playing Drum Rack's pads and effects, already prepared: install it
         // without preparing them again (that would clear a reverb's tail mid-play).
         return outer->replaceChainInstrument(c, std::move(r), /*prepare=*/false) ? fresh : nullptr;
@@ -222,6 +231,7 @@ RackCore* RackOps::forEdit(int32_t trackId, int32_t deviceIndex) {
         fresh = r.get();
         nt->devices[static_cast<size_t>(deviceIndex)] = std::move(r);
     }
+    fresh->setRestoreHost(rt_.host_);
     rt_.republishWithTrack(trackId, nt);
     return fresh;
 }

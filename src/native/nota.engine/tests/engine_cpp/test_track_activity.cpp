@@ -5,7 +5,7 @@
 // that leave memory while their track is off.
 
 #include "nota/engine/NotaEngine.h"
-#include "nota/pluginhost/PluginHostBackendRegistry.h"
+#include "nota/plugins/PluginHostBackendRegistry.h"
 
 #include <array>
 #include <cmath>
@@ -53,7 +53,7 @@ float playedLevel(nota::Engine& eng) {
 
 struct PluginCatalogDir {
     std::filesystem::path dir = std::filesystem::temp_directory_path() / "nota_track_activity_test";
-    std::shared_ptr<nota::pluginhost::IPluginHostBackend> originalBackend;
+    std::shared_ptr<nota::plugins::IPluginHostBackend> originalBackend;
 
     PluginCatalogDir() {
         std::error_code ec;
@@ -68,13 +68,13 @@ struct PluginCatalogDir {
                "version=\"1.0\" file=\"MockFx.clap\" uniqueId=\"2222\" isInstrument=\"0\" "
                "numInputs=\"2\" numOutputs=\"2\" isShell=\"0\" uid=\"2222\"/>\n</KNOWNPLUGINS>\n";
         setDir(dir.string().c_str());
-        nota::pluginhost::registerBuiltinHostBackends();
-        auto& registry = nota::pluginhost::PluginHostBackendRegistry::instance();
+        nota::plugins::registerBuiltinHostBackends();
+        auto& registry = nota::plugins::PluginHostBackendRegistry::instance();
         originalBackend = registry.find("CLAP");
         registry.registerBackend(std::make_shared<nota::test::MockClapHostBackend>());
     }
     ~PluginCatalogDir() {
-        nota::pluginhost::PluginHostBackendRegistry::instance().registerBackend(originalBackend);
+        nota::plugins::PluginHostBackendRegistry::instance().registerBackend(originalBackend);
         setDir(nullptr);
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);

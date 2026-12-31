@@ -4,12 +4,13 @@
 // Proves the CLAP host backend compiles, links, loads, and processes audio
 // without JUCE or nota_pluginhost, with zero audio-thread heap allocations.
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "backends/clap/ClapHostBackend.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/rt/TransportInfo.h"
-#include "nota/pluginhost/IHostedPluginInstance.h"
-#include "nota/pluginhost/IPluginHostBackend.h"
-#include "nota/pluginhost/PluginHostBackendRegistry.h"
+#include "nota/plugins/IHostedPluginInstance.h"
+#include "nota/plugins/IPluginHostBackend.h"
+#include "nota/plugins/PluginHostBackendRegistry.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -59,7 +60,7 @@ void operator delete(void* ptr, std::size_t) noexcept {
 }
 #endif
 
-namespace nota::pluginhost {
+namespace nota::plugins {
 IHostedPluginListener::~IHostedPluginListener() = default;
 IHostedPluginInstance::~IHostedPluginInstance() = default;
 IPluginHostBackend::~IPluginHostBackend() = default;
@@ -74,22 +75,22 @@ std::shared_ptr<IPluginHostBackend> PluginHostBackendRegistry::find(std::string_
     }
     return {};
 }
-} // namespace nota::pluginhost
+} // namespace nota::plugins
 
 namespace {
 
 TEST_CASE("CLAP host backend runs without JUCE and allocates zero bytes on audio render") {
-    nota::pluginhost::PluginHostBackendRegistry registry;
-    nota::pluginhost::detail::registerClapHostBackend(registry);
+    nota::plugins::PluginHostBackendRegistry registry;
+    nota::plugins::detail::registerClapHostBackend(registry);
 
     const auto backend = registry.find("CLAP");
     REQUIRE(backend != nullptr);
     backend->prepareOnMainThread();
     CHECK_FALSE(backend->serviceMainThread());
 
-    nota::dsp::PluginDescriptor synthDesc;
+    nota::plugins::PluginDescriptor synthDesc;
     synthDesc.formatName = "CLAP";
-    synthDesc.format = nota::dsp::PluginFormatKind::Clap;
+    synthDesc.format = nota::plugins::PluginFormatKind::Clap;
     synthDesc.fileOrIdentifier = NOTA_TEST_CLAP_DIR "/nota-clap-probe.clap";
     synthDesc.identifier = "CLAP:org.nota.probe.synth";
     synthDesc.isInstrument = true;

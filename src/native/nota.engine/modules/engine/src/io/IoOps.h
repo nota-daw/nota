@@ -6,24 +6,23 @@
 
 #pragma once
 
+#include "nota/io/midi/MidiTypes.h"
 #include "core/EnginePrelude.h"
 #include "io/MidiSurface.h"
 #include "model/EngineTypes.h"
 #include "recording/RecordingTypes.h"
 #include "render/RenderTypes.h"
-#include "nota/dsp/rt/OutputRouting.h"
-#include "nota/io/audio/AudioIoTypes.h"
 #include "nota/io/audio/IAudioOutputStream.h"
 #include "nota/io/gamepad/GamepadInput.h"
 #include "nota/io/midi/IMidiInput.h"
 #include "nota/io/midi/MpeInput.h"
 
+#include <mutex>
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <list>
-#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -167,6 +166,7 @@ class IoOps {
     void reapPreview();
 
     EngineRuntime& rt_;
+    bool attachedWorkgroup_ = false;
 
     std::array<MpeSink, MidiInput::kMaxSources> mpeSinks_;
     std::vector<std::string> midiSourceUids_;

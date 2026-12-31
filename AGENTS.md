@@ -103,8 +103,8 @@ branch targeting `develop`.
 - **Native engine readability & architecture gates** ([`ARCHITECTURE.md`](ARCHITECTURE.md),
   [`.specify/memory/constitution.md`](.specify/memory/constitution.md), [`.clangd`](.clangd)):
   keep strict `PUBLIC include/` vs `PRIVATE src/` module boundaries (`test_headers_compile`
-  green, zero leaked third-party/OS headers in `include/`, JUCE confined to `pluginhost/` +
-  `pluginscanner/src/backends/juce/` with `0` dynamic exports, Objective-C++ in `*_mac.mm` only);
+  green, zero leaked third-party/OS headers in `include/`, JUCE confined to `plugins/src/` +
+  `pluginscanner/src/worker/probes/JuceProbe.cpp` with `0` dynamic exports, Objective-C++ in `*_mac.mm` only);
   keep public `Engine::*` domain headers `< 180` lines and split `> 400`-line built-in devices
   into focused `Params`/`Dsp`/`Device` files (no `> 1,000`-line monoliths); use OOP registries
   rather than `switch` factories and RAII without raw `new`/`delete` in `modules/*` domain/API

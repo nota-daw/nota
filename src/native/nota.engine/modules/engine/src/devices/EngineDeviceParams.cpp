@@ -157,7 +157,7 @@ int32_t DeviceOps::deviceLayerWave(
 }
 
 void DeviceOps::deviceSetState(int32_t trackId, int32_t deviceIndex, const uint8_t* data, int32_t size) {
-    if (auto* d = deviceAt(trackId, deviceIndex)) d->setState(data, size);
+    if (auto* d = deviceAt(trackId, deviceIndex)) rt_.racks().restoreState(*d, data, size);
 }
 
 bool DeviceOps::setEqBandText(

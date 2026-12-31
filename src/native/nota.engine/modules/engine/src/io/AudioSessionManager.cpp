@@ -3,6 +3,7 @@
 //
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
+#include "recording/RecordingTypes.h"
 #include "core/EnginePrelude.h"
 #include "clips/ClipOps.h"
 #include "io/IoOps.h"
@@ -16,7 +17,6 @@
 #include "nota/io/audio/AudioConfigStore.h"
 #include "nota/io/audio/AudioDriverRegistry.h"
 #include "nota/io/midi/MidiDriverRegistry.h"
-#include "nota/pluginhost/PluginHostModule.h"
 #include "nota/io/midi/MidiTypes.h"
 
 #include <algorithm>
@@ -132,7 +132,8 @@ bool IoOps::start() {
     // Plug-ins with real-time threads of their own, and the render pool, join the device's IO
     // workgroup (#436).
     void* const wg = ok ? backend_->ioWorkgroup() : nullptr;
-    pluginhost::sharedPluginHost().setAudioWorkgroup(wg);
+    if (rt_.host_ && (wg || attachedWorkgroup_)) rt_.host_->setAudioWorkgroup(wg);
+    attachedWorkgroup_ = wg != nullptr;
     const int32_t bf = ok ? backend_->bufferFrames() : 0;
     if (ok && bf > rt_.preparedBlockCap_) rt_.ensureBlockCapacity(std::min(bf, kMaxBlock));
     if (rt_.pool_)
@@ -388,7 +389,9 @@ void IoOps::stop() {
     if (rt_.hybrid_) rt_.hybrid_->setStopped();
     rt_.syncStreamingPlaybackState(false);
     if (midiInput_) midiInput_->close();
-    pluginhost::sharedPluginHost().setAudioWorkgroup(nullptr); // before the device (and its workgroup) goes
+    // An idle engine must not detach another engine's live workgroup.
+    if (rt_.host_ && attachedWorkgroup_) rt_.host_->setAudioWorkgroup(nullptr);
+    attachedWorkgroup_ = false;
     if (rt_.pool_) rt_.pool_->setWorkgroup(nullptr, 0.0);
     if (backend_) backend_->stop();
 }

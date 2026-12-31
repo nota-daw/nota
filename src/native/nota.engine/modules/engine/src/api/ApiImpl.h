@@ -3,6 +3,11 @@
 
 #pragma once
 
+#include "nota/engine/ModelTypes.h"
+#include "nota/dsp/PluginContracts.h"
+#include "model/Graph.h"
+#include "devices/DeviceTypes.h"
+#include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "core/TempoMap.h"
 #include "model/Track.h"
@@ -13,6 +18,8 @@
 #include "nota/engine/Engine.h"
 #include "nota/engine/Types.h"
 
+#include <cmath>
+#include <algorithm>
 #include <cstdint>
 #include <cstddef>
 #include <memory>
@@ -22,6 +29,7 @@
 namespace nota {
 
 struct Engine::Impl {
+    explicit Impl(std::shared_ptr<dsp::IPluginHost> host) : runtime(std::move(host)) {}
     detail::EngineRuntime runtime;
 };
 

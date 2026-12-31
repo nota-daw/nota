@@ -164,8 +164,8 @@ src/native/nota.engine/        # Modular C++20 engine + optional C ABI (libnota_
     media/                     # samples, warp, codecs, streaming, offline import (`nota_media`)
     dsp/                       # DSP building blocks, RT primitives, device contracts (`nota_dsp`)
     devices/                   # effects, instruments, MIDI FX, racks, DeviceIds (`nota_devices`)
-    pluginscanner/             # catalog, out-of-process scan + private JUCE backend (`nota_pluginscanner`)
-    pluginhost/                # JUCE VST3/AU hosting (`nota_pluginhost`)
+    plugins/                   # catalog, discovery, PluginSystem, and in-process host (`nota_plugins`)
+    pluginscanner/             # JUCE-free scan coordinator (`nota_pluginscanner`), separate nota-scanworker
     io/                        # audio, MIDI, MPE, ASIO session, gamepad drivers (`nota_io`)
     engine/                    # Engine core, render, transport, session, OOP C++ API (`nota_engine_core`)
     c_abi/                     # optional pure-C P/Invoke wrapper (`nota_engine`, NOTA_BUILD_C_ABI=ON)
@@ -188,8 +188,13 @@ govern the boundary between them. Native convention: every module publishes self
 headers under `modules/<name>/include/` and keeps private implementation details
 under `modules/<name>/src/` with hidden symbol visibility, explicit export macros (`AGPL`
 SPDX two-line header on every file), and CMake-generated symbol export filters
-(`NotaModuleHelpers.cmake`). `nota_pluginhost` and `pluginscanner/src/backends/juce/` own
-the private static JUCE linkages while exporting `0` JUCE symbols.
+(`NotaModuleHelpers.cmake`). JUCE is private to `plugins/src/` and `pluginscanner/src/worker/probes/JuceProbe.cpp` (`nota-scanworker`).
+The two libraries and worker export zero JUCE symbols.
+
+Rebuild C++ clients and deploy all siblings together when upgrading from a build with
+`nota_pluginhost`. Its replacement is `nota_plugins`. Use a clean staging directory to avoid
+packaging stale binaries. Link `nota::engine` for default construction or `nota::engine_runtime`
+when supplying an explicit host. The C ABI and existing project files require no changes.
 
 ## The Nota.UI Showcase
 

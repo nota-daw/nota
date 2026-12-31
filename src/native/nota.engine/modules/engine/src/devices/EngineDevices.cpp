@@ -21,7 +21,7 @@
 #include "nota/dsp/capabilities/IRhythmInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
-#include "nota/pluginhost/PluginHostModule.h"
+#include "nota/dsp/PluginContracts.h"
 #include "render/HybridBufferController.h"
 #include "render/RenderTypes.h"
 
@@ -320,7 +320,7 @@ bool DeviceOps::instrumentSetStateUndoable(
     Instrument* inst = editStateInstrument(trackId, deviceIndex, chain);
     if (!inst || !data || size <= 0) return false;
     auto before = inst->editState();
-    inst->setState(data, size);
+    rt_.racks().restoreState(*inst, data, size);
     pushInstrumentEdit(trackId, deviceIndex, chain, std::move(before), inst->editState());
     return true;
 }
@@ -575,8 +575,9 @@ float DeviceOps::samplerPlayPosition(int32_t trackId) const {
 // --- hosted plugins (M3-3) -------------------------------------------------
 
 int32_t DeviceOps::addPluginInstrumentTrack(int32_t catalogIndex) {
+    if (!rt_.host_) return 0;
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    auto inst = pluginhost::sharedPluginHost().createInstrument(catalogIndex, sr, kMaxBlock);
+    auto inst = rt_.host_->createInstrument(catalogIndex, sr, kMaxBlock);
     if (!inst) return 0;
     auto g = std::make_shared<Graph>(*rt_.authoring_);
     const int32_t id = rt_.nextTrackId_++;
@@ -589,25 +590,25 @@ int32_t DeviceOps::addPluginInstrumentTrack(int32_t catalogIndex) {
 }
 
 bool DeviceOps::setTrackInstrumentPlugin(int32_t trackId, int32_t catalogIndex) {
+    if (!rt_.host_) return false;
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || old->type() != TrackType::Instrument) return false;
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    auto inst = pluginhost::sharedPluginHost().createInstrument(catalogIndex, sr, kMaxBlock);
+    auto inst = rt_.host_->createInstrument(catalogIndex, sr, kMaxBlock);
     if (!inst) return false;
     return replaceTrackInstrument(trackId, std::move(inst));
 }
 
 int32_t DeviceOps::addTrackEffectPlugin(int32_t trackId, int32_t catalogIndex) {
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    if (!rt_.findTrackAuthoring(trackId)) return -1;
-    return appendTrackEffect(trackId, pluginhost::sharedPluginHost().createEffect(catalogIndex, sr, kMaxBlock));
+    if (!rt_.host_ || !rt_.findTrackAuthoring(trackId)) return -1;
+    return appendTrackEffect(trackId, rt_.host_->createEffect(catalogIndex, sr, kMaxBlock));
 }
 
 int32_t DeviceOps::addMissingTrackEffect(int32_t trackId, const std::string& identifier, const std::string& name) {
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    if (!rt_.findTrackAuthoring(trackId)) return -1;
-    return appendTrackEffect(
-        trackId, pluginhost::sharedPluginHost().createMissingEffect(identifier, name, sr, kMaxBlock));
+    if (!rt_.host_ || !rt_.findTrackAuthoring(trackId)) return -1;
+    return appendTrackEffect(trackId, rt_.host_->createMissingEffect(identifier, name, sr, kMaxBlock));
 }
 
 int32_t DeviceOps::appendTrackEffect(int32_t trackId, std::shared_ptr<dsp::Device> dev) {

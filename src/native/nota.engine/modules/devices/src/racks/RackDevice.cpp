@@ -392,6 +392,7 @@ std::shared_ptr<Device> RackDevice::clone() const {
     if (!tryGetState(blob)) return nullptr;
     auto r = std::make_shared<RackDevice>();
     r->setSampleRate(sampleRate_, maxBlock_);
+    r->setRestoreHost(restoreHost_);
     r->setState(blob.data(), static_cast<int32_t>(blob.size()));
     r->ensureBlockCapacity(arena_.capacityFrames());
     return r;

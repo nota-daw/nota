@@ -27,8 +27,8 @@ dropouts here. The full rules: [`ARCHITECTURE.md`](../../ARCHITECTURE.md#archite
 Only a pure C ABI crosses the managed/native boundary (AR-7) — no C++ types, no
 exceptions; extend `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` rather than working around
 it. Inside the native engine, modules enforce `PUBLIC include/` vs `PRIVATE src/` isolation
-across an acyclic DAG (`ARCHITECTURE.md`). JUCE stays confined to `modules/pluginhost/` and
-`modules/pluginscanner/src/backends/juce/` with hidden visibility and `0` exported `juce::*`
+across an acyclic DAG (`ARCHITECTURE.md`). JUCE stays confined to `modules/plugins/` (private `src/` only) and
+`modules/pluginscanner/src/worker/probes/JuceProbe.cpp` (`nota-scanworker` only) with hidden visibility and `0` exported `juce::*`
 symbols; Objective-C++ bridges live exclusively in `*_mac.mm`. The core engine's JUCE-freedom
 is an architectural and licensing constraint.
 
@@ -94,7 +94,7 @@ defined in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#native-module-readability-a
     C/C++/ObjC++ file.
   - Strict C++20 builds (`NOTA_STRICT_WARNINGS_AS_ERRORS=ON` across `dev`/`dev-cpp`/`dev-asan`/
     `release`), `test_headers_compile` standalone header verification, zero exported `juce::*`
-    symbols from `nota_pluginhost`/`nota_pluginscanner`, and zero `clangd` missing/unused-include
+    symbols from `nota_plugins`/`nota_pluginscanner`, and zero `clangd` missing/unused-include
     diagnostics must pass.
 - `/speckit-converge` must report **Converged** before a spec-driven change is submitted.
 - New public API surface at the C ABI boundary is reflected in `src/native/nota.engine/modules/c_abi/include/nota/nota_engine.h` and

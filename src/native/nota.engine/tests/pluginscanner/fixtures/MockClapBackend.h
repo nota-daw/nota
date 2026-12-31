@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "nota/dsp/PluginContracts.h"
-#include "nota/pluginscanner/IPluginFormatBackend.h"
+#include "nota/plugins/PluginDescriptor.h"
+#include "nota/plugins/IPluginFormatBackend.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -15,16 +15,16 @@
 namespace nota::test {
 
 /// In-memory CLAP backend mock shared by the pluginscanner tests.
-class MockClapBackend final : public nota::pluginscanner::IPluginFormatBackend {
+class MockClapBackend final : public nota::plugins::IPluginFormatBackend {
   public:
     explicit MockClapBackend(std::filesystem::path pluginDir, std::vector<std::string> existingBundles)
         : pluginDir_(std::move(pluginDir)), existing_(std::move(existingBundles)) {}
 
     void setExisting(std::vector<std::string> existingBundles) { existing_ = std::move(existingBundles); }
 
-    nota::dsp::PluginFormatDescriptor descriptor() const override {
-        return nota::dsp::PluginFormatDescriptor{
-            nota::dsp::PluginFormatKind::Clap,
+    nota::plugins::PluginFormatDescriptor descriptor() const override {
+        return nota::plugins::PluginFormatDescriptor{
+            nota::plugins::PluginFormatKind::Clap,
             "CLAP",
             "CLAP",
             true,
@@ -61,26 +61,6 @@ class MockClapBackend final : public nota::pluginscanner::IPluginFormatBackend {
 
     std::string candidateDisplayName(const std::string& candidateId) const override {
         return std::filesystem::path(candidateId).stem().string();
-    }
-
-    bool probeInWorker(
-        const std::string& candidateId, std::vector<nota::dsp::PluginDescriptor>& outDescriptors) const override {
-        nota::dsp::PluginDescriptor d;
-        d.identifier = "CLAP-" + candidateDisplayName(candidateId) + "-deadbeef-1234";
-        d.name = candidateDisplayName(candidateId);
-        d.descriptiveName = d.name + " CLAP";
-        d.formatName = "CLAP";
-        d.format = nota::dsp::PluginFormatKind::Clap;
-        d.category = "Synth|Analog";
-        d.manufacturerName = "MockAudio";
-        d.version = "1.0.0";
-        d.fileOrIdentifier = candidateId;
-        d.uniqueId = 0x1234;
-        d.isInstrument = true;
-        d.numInputChannels = 0;
-        d.numOutputChannels = 2;
-        outDescriptors.push_back(std::move(d));
-        return true;
     }
 
   private:

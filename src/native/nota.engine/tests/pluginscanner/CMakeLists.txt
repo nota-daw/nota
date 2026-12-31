@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 set(_scanner_libs nota::pluginscanner nota::dsp nota::core)
 
@@ -54,16 +55,17 @@ if(NOTA_BUILD_RENDER_PROBE)
             pluginscanner_clap_nojuce
         SOURCE
             test_pluginscanner_clap_nojuce.cpp
-            "${CMAKE_SOURCE_DIR}/modules/pluginscanner/src/PluginFormatRegistry.cpp"
+            "${CMAKE_SOURCE_DIR}/modules/plugins/src/PluginFormatRegistry.cpp"
         LIBRARIES
-            nota_pluginscanner_clap nota::dsp nota::core nota_clap_headers)
+            nota_plugins_discovery nota_probe_clap nota::plugin_contracts nota::dsp nota::core nota_clap_headers)
     add_dependencies(catch2_test_pluginscanner_clap_nojuce nota-clap-probe)
     target_include_directories(catch2_test_pluginscanner_clap_nojuce PRIVATE
+        "${CMAKE_SOURCE_DIR}/modules/plugins/src"
         "${CMAKE_SOURCE_DIR}/modules/pluginscanner/include"
         "${CMAKE_SOURCE_DIR}/modules/pluginscanner/src"
     )
     target_compile_definitions(catch2_test_pluginscanner_clap_nojuce PRIVATE
-        NOTA_PLUGINSCANNER_EXPORTS
+        NOTA_PLUGINS_EXPORTS NOTA_PLUGINSCANNER_EXPORTS
         NOTA_TEST_CLAP_DIR="${CMAKE_BINARY_DIR}/nota-clap-probe_artefacts/$<CONFIG>/CLAP"
     )
 endif()

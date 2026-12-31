@@ -3,6 +3,8 @@
 //
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
+#include "render/RenderTypes.h"
+#include "automation/AutomationTypes.h"
 #include "core/EnginePrelude.h"
 #include <nota/math/Constants.h>
 #include <nota/customdevice/CustomDeviceApi.h>
@@ -369,7 +371,7 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
         const auto at = static_cast<size_t>(v);
         if (!inst || at >= noteStates_.size()) return false; // gone: skip
         const auto& st = noteStates_[at];
-        inst->setState(st.data(), static_cast<int32_t>(st.size()));
+        racks().restoreState(*inst, st.data(), static_cast<int32_t>(st.size()));
         return true;
     }
     if (c.kind == MixKind::MasterVolume) {

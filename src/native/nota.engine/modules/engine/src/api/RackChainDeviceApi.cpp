@@ -305,7 +305,7 @@ bool Engine::RackChain::setDeviceState(int32_t slot, const uint8_t* data, int32_
     int32_t ci = -1;
     auto* device = resolve(p, di, ci) ? p->runtime.racks().chainDeviceAt(trackId_, di, ci, slot) : nullptr;
     if (!device) return false;
-    device->setState(data, size);
+    p->runtime.racks().restoreState(*device, data, size);
     return true;
 }
 void Engine::RackChain::deviceAction(int32_t slot, int32_t id, int32_t iarg, float farg) {
