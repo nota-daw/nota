@@ -174,7 +174,7 @@ public sealed class AboutWindow : NotaWindow
             Margin = new Thickness(28, 20),
             Children =
             {
-                new TextBlock { Text = Loc.T("about.2026_nota_daw_team_and_contributors"), TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = Loc.T("about.nota_daw_team_and_contributors"), TextWrapping = TextWrapping.Wrap },
                 new TextBlock
                 {
                     Text = Loc.T("about.free_software_under_the_gnu"), Foreground = NotaPalette.TextMuted,
