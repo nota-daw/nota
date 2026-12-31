@@ -221,6 +221,7 @@ def stand_in(port, broken):
             if broken == "flash":
                 assert self.path == "/synth" and req["output_format"] == "wav16" and "lm_model" not in req
                 assert req.get("use_cot_caption", True) != req["caption"].startswith("A cappella"), req
+                print(json.dumps(req), flush=True)
                 assert req["bpm"] and req["timesignature"] == "4" and req["lyrics"] != "[Instrumental]"
                 jobs[str(len(jobs) + 1)] = wav_bytes(sound(req["bpm"], req["duration"], req["keyscale"], req["seed"]))
                 return self.reply(json.dumps({"id": str(len(jobs))}).encode())
@@ -252,19 +253,20 @@ def stand_in(port, broken):
 
 
 class Run(unittest.TestCase):
-    def go(self, folder, *extra, broken=False, port=8797, command=("run", "--preset", "compact"), presets=("compact",)):
+    def go(self, folder, *extra, broken=False, port=8797, command=("run", "--preset", "compact"), presets=("compact",), server=True):
         import trial
 
         models = Path(folder) / "models"
         models.mkdir(exist_ok=True)
         for preset in presets:
-            for f in trial.preset_files(preset):
+            for f in [trial.KING_LM] if preset == "king" else trial.preset_files(preset):
                 (models / f).touch()
         real = subprocess.Popen
 
         def popen(cmd, **kw):
             if "--models" not in cmd and "--lm" not in cmd and "--family" not in cmd:
                 return real(cmd, **kw)
+            self.commands = [*getattr(self, "commands", []), cmd]
             # The interpreter itself, not a virtual environment's launcher: stopping the launcher
             # on Windows leaves the server running.
             env = os.environ | {"PYTHONPATH": str(Path(np.__file__).parents[1])}
@@ -274,7 +276,7 @@ class Run(unittest.TestCase):
             how = "flash" if "--lm" in cmd else str(int(broken))
             return real([exe, __file__, "--stand-in", cmd[cmd.index("--port") + 1], how], env=env, **kw)
 
-        argv = ["trial.py", *command, "--models", str(models), "--server", __file__,
+        argv = ["trial.py", *command, "--models", str(models), *(["--server", __file__] if server else []),
                 "--out", str(Path(folder) / "out"), "--port", str(port), *extra]
         with mock.patch.object(trial.subprocess, "Popen", popen), mock.patch.object(sys, "argv", argv):
             trial.main()
@@ -407,6 +409,97 @@ class Run(unittest.TestCase):
             before = (out / "vocal-01-flash-cut-1.wav").stat().st_mtime_ns
             go(d, "--quick", "--setups", "flash-cut")
             self.assertEqual(before, (out / "vocal-01-flash-cut-1.wav").stat().st_mtime_ns)
+
+    def test_king(self):
+        import trial
+
+        def unmeasured(out, name, item):
+            # The measurements have tests of their own, and take most of the time.
+            item |= {"fit": False, "silent": False}
+
+        def go(d, *extra, presets=(), folder="out"):
+            out = Path(d) / folder
+            with mock.patch.object(trial, "measure", unmeasured):
+                self.go(d, "--flash", __file__, "--out", str(out), *extra, command=("king",), port=8791, presets=presets, server=False)
+            return out, json.loads((out / "results.json").read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as d:
+            # Without King Balance the rest goes on.
+            out, data = go(d, "--quick", presets=("flash",))
+            self.assertEqual(sorted(data["items"]), ["loop-01-flash-1", "melody-04-flash-abc-1"])
+            out, data = go(d, "--server-arg=--low-vram", presets=("king",), folder="all")
+            items = data["items"]
+            self.assertEqual(data["stopped"], {})
+            made = [(i["setup"], i["kind"]) for i in items.values()]
+            self.assertEqual({k: made.count(k) for k in made}, {
+                ("flash", "loop"): 8, ("flash", "melody"): 8, ("flash", "vocal"): 12,
+                ("king", "loop"): 8, ("king", "melody"): 8, ("king", "vocal"): 12,
+                ("flash-abc", "melody"): 8, ("flash-abc", "vocal"): 12})
+            # Each setup gets its own language model, the others' DiT and seeds, and only one a score.
+            models = [Path(c[c.index("--lm") + 1]).name for c in self.commands[-3:]]
+            self.assertEqual(models, ["ACE-Music-V1-Flash-lm-Q8_0.gguf", "king-balance-lm-Q8_0.gguf", "ACE-Music-V1-Flash-lm-Q8_0.gguf"])
+            self.assertTrue(all("--low-vram" in c and "ACE-Music-V1-Flash-dit-Q8_0.gguf" in c[c.index("--dit") + 1] for c in self.commands[-3:]))
+            asked = {s: [json.loads(x) for x in (out / f"server-{s}.log").read_text().splitlines() if x.startswith("{")]
+                     for s in ("flash", "king", "flash-abc")}
+            self.assertEqual(asked["flash"], asked["king"])
+            self.assertEqual([r | {"abc": True} for r in asked["flash"][8:]], asked["flash-abc"])
+            (out / "ratings.json").write_text(json.dumps({
+                "vocal-01-flash-1": "3", "vocal-01-king-1": "5", "vocal-01-flash-abc-1": "3",
+                "vocal-01-flash-2": "4", "vocal-01-king-2": "2", "loop-01-king-1": "5"}))
+            go(d, "--server-arg=--low-vram", folder="all")
+            summary = (out / "summary.txt").read_text(encoding="utf-8")
+            self.assertIn("mean 4.0 of 5, 3 rated (loops 5.0, vocals 3.5); against flash better 1, same 0, worse 1", summary)
+            self.assertIn("mean 3.0 of 5, 1 rated (vocals 3.0); against flash better 0, same 1, worse 0", summary)
+            page = (out / "report.html").read_text(encoding="utf-8")
+            self.assertEqual((page.count('<button data-r="5">'), page.count('data-r="yes"')), (76, 0))
+            self.assertNotIn("@SCALE@", page)
+            if keep := os.environ.get("KEEP_KING"):
+                shutil.copytree(out, keep, dirs_exist_ok=True)
+
+    def test_convert(self):
+        import trial
+
+        def go(d):
+            with mock.patch.object(sys, "argv", ["trial.py", "convert", "--models", str(d / "models"), "--acemusic", str(d / "ace")]):
+                trial.main()
+
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            with self.assertRaises(SystemExit) as e:
+                go(d)
+            self.assertIn("download --preset king", str(e.exception))
+            for f in trial.NEWER_FILES["king"]:
+                (d / "models" / f).parent.mkdir(parents=True, exist_ok=True)
+                (d / "models" / f).write_text("x")
+            with self.assertRaises(SystemExit) as e:
+                go(d)
+            self.assertIn("quantize", str(e.exception))
+            (d / "ace/build").mkdir(parents=True)
+            (d / "ace/build/quantize").touch()
+            (d / "ace/convert.py").write_text(
+                "import os\nCHECKPOINT_DIR = OUTPUT_DIR = ''\nCOMPONENTS = {'lm': 'ACE-Music-V1-Flash/lm'}\n"
+                "def convert_lm():\n"
+                "    assert os.path.exists(os.path.join(CHECKPOINT_DIR, COMPONENTS['lm'], 'model.safetensors'))\n"
+                "    open(os.path.join(OUTPUT_DIR, 'ACE-Music-V1-Flash-lm-BF16.gguf'), 'w').close()\n")
+            size = 1000
+
+            def quantize(cmd, **_):
+                assert Path(cmd[1]).exists() and cmd[3] == "Q8_0"
+                Path(cmd[2]).write_bytes(b"0" * size)
+                return mock.Mock(returncode=0)
+
+            flash = trial.NEWER_FILES["flash"] | {trial.FLASH_LM: (1000, "", "")}
+            with mock.patch.dict(trial.NEWER_FILES, flash=flash), mock.patch.object(trial.subprocess, "run", quantize), \
+                    mock.patch.object(trial.shutil, "disk_usage", return_value=mock.Mock(free=1e12)):
+                size = 500
+                with self.assertRaises(SystemExit) as e:
+                    go(d)
+                self.assertIn("converted model is wrong", str(e.exception))
+                self.assertFalse((d / "models" / trial.KING_LM).exists())
+                size = 1001
+                go(d)
+            self.assertEqual((d / "models" / trial.KING_LM).stat().st_size, 1001)
+            self.assertEqual(list((d / "models/king-balance").glob("*.gguf")), [])
 
     def test_codes(self):
         import trial

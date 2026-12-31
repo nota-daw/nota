@@ -4,11 +4,14 @@
 # The model trial of specs/152: runs a fixed set of descriptions through ACE-Step 1.5 the way
 # Nota would (acestep.cpp in a process of its own), measures how well the results fit a grid
 # and a key, and makes a page for judging them by ear. `newer` puts the best ACE-Step set
-# against models that came out after it; `voice` tries two ways to a voice without backing. See README.md for the steps.
+# against models that came out after it; `voice` tries two ways to a voice without backing;
+# `king` puts a fine-tuned language model and a score written first against Flash as Nota runs it.
+# See README.md for the steps.
 
 import argparse
 import hashlib
 import html
+import importlib.util
 import json
 import platform
 import shutil
@@ -54,6 +57,7 @@ SETUPS = {
 # Models newer than ACE-Step 1.5, each with the program that runs it. Name: size, SHA-256, address.
 FLASH = "https://huggingface.co/Serveurperso/ACE-Music-V1-Flash-GGUF/resolve/ecafd84bdfeb3335ef97736c56b1cd21bada8000/"
 STABLE = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/b0cc520b36ebcf0434a97184224a670677379895/Stable-Audio-3-Medium-GGUF/"
+KING = "https://huggingface.co/longyu1315/king-balance-preview/resolve/877ee9be0a0e734f426af04c012942f57e3fcbbf/"
 NEWER_FILES = {
     "flash": {
         "ACE-Music-V1-Flash-lm-Q8_0.gguf": (2088167040, "1d8fedee9a141795eabfea791eddfc0d6dead336fa368bc1a4a62ccdbe9de437", FLASH),
@@ -68,7 +72,18 @@ NEWER_FILES = {
         "htdemucs.onnx": (174264717, "04c2b1a149788d048f710a6140446a72f7b4bab3171bc42189176a64ed609c78",
                           "https://github.com/nota-daw/nota-models/releases/download/htdemucs-v1/"),
     },
+    # Only the language model: King Balance's other files are Flash's own, byte for byte. `convert`
+    # makes KING_LM out of these.
+    "king": {
+        "king-balance/lm/config.json": (2731, "cf5d9a02af405fa21016619626f4fdc15ac7aa74f16b4b4e21dc2042fa686b05", KING),
+        "king-balance/lm/tokenizer.json": (26084173, "180dc437638af067d84fa6fc44cc14a0073785b6451684dd2a0c25115b4814e9", KING),
+        "king-balance/lm/loop/config.json": (105, "f29204824559f53becbb0ac54f29e12ffcc2ea61339c6b63314dbffe9e66a4cf", KING),
+        "king-balance/lm/loop/weights.safetensors": (8397032, "c89242cc2f040dc5c845f7c200cc2eb699a5158362968727b1d09ee0beb42c75", KING),
+        "king-balance/lm/model.safetensors": (3896914424, "0cd1714d0faee9cbfa2184f27de17abdead38557e89ad9b6884202d81749d3f0", KING),
+    },
 }
+FLASH_LM, FLASH_DIT, FLASH_DECODER = NEWER_FILES["flash"]
+KING_LM = "king-balance-lm-Q8_0.gguf"
 NEWER = {
     "sft": {"preset": "sft", "about": "ACE-Step 1.5, the best set of the first comparison"},
     "flash": {"program": "flash", "about": "ACE Music V1 Flash, December 2026"},
@@ -81,6 +96,14 @@ VOICES = {
     "flash-alone": {"program": "flash", "preset": "flash", "voice": "alone", "about": "ACE Music V1 Flash, asked for a cappella"},
     "sft-cut": {"preset": "sft", "voice": "cut", "about": "ACE-Step 1.5, the voice cut out of a song"},
     "sft-alone": {"preset": "sft", "voice": "alone", "about": "ACE-Step 1.5, asked for a cappella"},
+}
+# What could improve Flash without another program. The same seeds for all, so pieces pair up.
+KINGS = {
+    "flash": {"program": "flash", "preset": "flash", "about": "ACE Music V1 Flash as Nota runs it"},
+    "king": {"program": "king", "files": [KING_LM, FLASH_DIT, FLASH_DECODER], "about": "Flash with King Balance's language model"},
+    # Drums alone have no melody or chords to write down.
+    "flash-abc": {"program": "flash", "preset": "flash", "abc": True, "kinds": ("melody", "vocal"),
+                  "about": "Flash, a score written before the music"},
 }
 VARIATIONS = {"loop": 4, "melody": 2, "vocal": 2}
 AROUND = {
@@ -135,9 +158,10 @@ def download(args):
     for name in todo:
         size, sha, address = source(name)
         part = args.models / (name + ".part")
+        part.parent.mkdir(parents=True, exist_ok=True)
         have = part.stat().st_size if part.exists() else 0
         if have < size:
-            req = urllib.request.Request(address + name, headers={"Range": f"bytes={have}-"} if have else {})
+            req = urllib.request.Request(address + name.removeprefix("king-balance/"), headers={"Range": f"bytes={have}-"} if have else {})
             with urllib.request.urlopen(req, timeout=60) as r, open(part, "ab" if r.status == 206 else "wb") as f:
                 have = have if r.status == 206 else 0
                 while block := r.read(1 << 22):
@@ -149,7 +173,47 @@ def download(args):
             part.unlink()
             raise TrialError(f"{name} did not match its checksum and was removed. Run the command again.")
         part.rename(args.models / name)
-    print("Models are ready.")
+    print("Models are ready." if args.preset != "king" else "Downloaded. Next: python trial.py convert --acemusic PATH_TO/acemusic.cpp")
+
+
+def convert(args):
+    """King Balance's language model as am-server reads it, made by acemusic.cpp's own converter
+    and quantizer: the way Flash's Q8 file was made, so only the training differs."""
+    target, folder = args.models / KING_LM, args.models / "king-balance"
+    if target.exists():
+        print(f"{target} is already here.")
+        return
+    if any(not (args.models / f).exists() for f in NEWER_FILES["king"]):
+        raise TrialError("King Balance is not here. Get it: python trial.py download --preset king")
+    script = args.acemusic / "convert.py"
+    places = [args.acemusic / "build" / p for p in ("Release/quantize.exe", "quantize.exe", "quantize")]
+    tool = next((p for p in places if p.is_file()), None)
+    if not script.is_file() or tool is None:
+        raise TrialError(f"{args.acemusic} needs convert.py and a built quantize program. See README.md.")
+    if shutil.disk_usage(args.models).free < 6.5e9:
+        raise TrialError("Converting needs 6.5 GB of free disk space; 2.1 GB stay in use.")
+    spec = importlib.util.spec_from_file_location("acemusic_convert", script)
+    converter = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(converter)
+    except ImportError as e:
+        raise TrialError(f"Converting needs one more package: python -m pip install gguf ({e})") from e
+    converter.CHECKPOINT_DIR = converter.OUTPUT_DIR = str(folder)
+    converter.COMPONENTS["lm"] = "lm"
+    native, small = folder / "ACE-Music-V1-Flash-lm-BF16.gguf", folder / KING_LM
+    try:
+        converter.convert_lm()
+        code = subprocess.run([str(tool), str(native), str(small), "Q8_0"], cwd=tool.parent).returncode
+        want = NEWER_FILES["flash"][FLASH_LM][0]
+        have = small.stat().st_size if small.exists() else 0
+        # The same tensors as Flash's file, so nearly the same size.
+        if code or abs(have - want) > 0.01 * want:
+            raise TrialError(f"The converted model is wrong: exit code {code}, {have} bytes where about {want} were expected.")
+        small.replace(target)
+    finally:
+        native.unlink(missing_ok=True)
+        small.unlink(missing_ok=True)
+    print(f"{target} is ready. {folder} is no longer needed.")
 
 
 # ---- The generator ------------------------------------------------------------------------
@@ -234,8 +298,10 @@ class AceStep(Server):
 class Flash(Server):
     """acemusic.cpp's server: one step from description to audio."""
 
+    language_model = FLASH_LM
+
     def __init__(self, exe, models, log, port, extra):
-        lm, dit, decoder = (str(models / f) for f in NEWER_FILES["flash"])
+        lm, dit, decoder = (str(models / f) for f in (self.language_model, FLASH_DIT, FLASH_DECODER))
         self.start(exe, ["--lm", lm, "--dit", dit, "--decoder", decoder], log, port, extra)
 
     def make(self, out, name, setup, p, seed, limit):
@@ -246,12 +312,18 @@ class Flash(Server):
         if setup.get("voice") == "alone":
             # Its own rewording could bring the instruments back.
             body["use_cot_caption"] = False
+        if setup.get("abc"):
+            body["abc"] = True
         # The audio is the job's first track, not its result.
         audio, seconds = self.job("/synth", body, limit, "stream=0")
         if audio[:4] != b"RIFF":
             raise TrialError("The generator answered without audio.")
         (out / f"{name}.wav").write_bytes(audio)
         return made(out, name, p, body["caption"], 0.0, seconds)
+
+
+class King(Flash):
+    language_model = KING_LM
 
 
 class Stable:
@@ -505,6 +577,23 @@ def voice(args):
     contest(args, VOICES, chosen, programs, only_voice)
 
 
+def king(args):
+    """King Balance and a score written first against Flash as it is, rated from 1 to 5: Flash was
+    usable every time in the earlier comparison, so yes or no would show no difference."""
+    from voice import level
+
+    def loudness(out, name, item, how):
+        # The page plays the pieces of a description equally loud, or the louder would win.
+        item["level_db"] = round(float(level(fit.read_wav(out / f"{name}.wav")[0])), 1)
+
+    prompts = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
+    # As in `newer`, but every vocal: the voice is what King Balance promises to improve.
+    numbers = prompts["newer"] | {"vocal": range(1, len(prompts["vocal"]) + 1)}
+    chosen = [prompts[kind][n - 1] | {"id": f"{kind}-{n:02}", "kind": kind, "title": prompts[kind][n - 1]["text"]}
+              for kind, ns in numbers.items() for n in ns]
+    contest(args, KINGS, chosen, {"flash": (Flash, args.flash), "king": (King, args.flash)}, loudness)
+
+
 def contest(args, setups, prompts, programs, finish=None):
     out = args.out
     path = out / "results.json"
@@ -525,7 +614,10 @@ def contest(args, setups, prompts, programs, finish=None):
             continue
         if not exe.is_file():
             raise TrialError(f"No generator at {exe}. See README.md.")
-        if any(not (args.models / f).exists() for f in preset_files(preset)):
+        if any(not (args.models / f).exists() for f in about.get("files") or preset_files(preset)):
+            if setup == "king":
+                print("Leaving out king: its models are not here. See King Balance in README.md.")
+                continue
             print(f"Leaving out {setup}: its models are not here. To add it: python trial.py download --preset {preset}")
             continue
         names = [(f"{p['id']}-{setup}-{v + 1}", i, v, p) for i, p in enumerate(prompts)
@@ -545,7 +637,7 @@ def contest(args, setups, prompts, programs, finish=None):
         print(f"\n{setup}: {about['about']}", flush=True)
         program, exe = programs[about.get("program", "ace-step")]
         # A program of its own, so a setup too big for this computer does not stop the others.
-        server = program(exe, args.models, out / f"server-{setup}.log", args.port, args.server_arg if program is AceStep else [])
+        server = program(exe, args.models, out / f"server-{setup}.log", args.port, args.server_arg if program is AceStep or args.command == "king" else [])
         try:
             server.ready()
             for name, i, v, p in left:
@@ -553,7 +645,7 @@ def contest(args, setups, prompts, programs, finish=None):
                     p = p | {"caption": ALONE.format(p["text"])}
                 item = server.make(out, name, about, p, 1000 * (i + 1) + v, args.limit)
                 if finish and "failed" not in item:
-                    finish(out, name, item, about["voice"])
+                    finish(out, name, item, about.get("voice"))
                 data["items"][name] = {"kind": p["kind"], "prompt": i, "variation": v, "setup": setup} | item
                 path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
                 done += 1
@@ -593,6 +685,21 @@ def made(out, name, p, caption, lm_s, synth_s, extra={}):
     return item
 
 
+def scores(setup, tried, ratings):
+    """The mean rating, by kind too, and how the pieces did against Flash's from the same seed."""
+    rated = {n: int(ratings[n]) for n in tried if n in ratings}
+    if not rated:
+        return "not rated yet"
+    mean = lambda values: f"{sum(values) / len(values):.1f}"  # noqa: E731
+    kinds = [(kind, [r for n, r in rated.items() if tried[n]["kind"] == kind]) for kind in VARIATIONS]
+    text = f"mean {mean(rated.values())} of 5, {len(rated)} rated ({', '.join(f'{k}s {mean(r)}' for k, r in kinds if r)})"
+    twins = [(r, int(ratings[t])) for n, r in rated.items() if (t := n.replace(f"-{setup}-", "-flash-")) in ratings]
+    if setup != "flash" and twins:
+        text += (f"; against flash better {sum(a > b for a, b in twins)}, same {sum(a == b for a, b in twins)}, "
+                 f"worse {sum(a < b for a, b in twins)}")
+    return text
+
+
 def compare_report(out, data):
     items = {n: i for n, i in data["items"].items() if "failed" not in i}
     if not items:
@@ -600,7 +707,7 @@ def compare_report(out, data):
     ratings_path = out / "ratings.json"
     ratings = json.loads(ratings_path.read_text(encoding="utf-8")) if ratings_path.exists() else {}
     lines = []
-    for setup, about in {"newer": NEWER, "voice": VOICES}.get(data["compare"], SETUPS).items():
+    for setup, about in {"newer": NEWER, "voice": VOICES, "king": KINGS}.get(data["compare"], SETUPS).items():
         tried = {n: i for n, i in data["items"].items() if i["setup"] == setup}
         made = [i for i in tried.values() if "failed" not in i]
         if made:
@@ -608,7 +715,8 @@ def compare_report(out, data):
             # By kind: not every model makes vocals, so one count for all would not compare.
             rated = [(kind, [ratings[n] for n, i in tried.items() if n in ratings and i["kind"] == kind]) for kind in VARIATIONS]
             usable = ", ".join(f"{kind}s {r.count('yes')} of {len(r)}" for kind, r in rated if r)
-            lines.append(f"{setup} ({about['about']}): " + (f"usable {usable} rated" if usable else "not rated yet")
+            lines.append(f"{setup} ({about['about']}): " + (scores(setup, tried, ratings) if data["compare"] == "king"
+                            else f"usable {usable} rated" if usable else "not rated yet")
                          + (f"; loops on the grid {share(loops, 'aligned')}" if (loops := [i for i in made if i["kind"] == "loop"]) else "")
                          + (f"; melodies in key {share(tunes, 'key_ok')}" if (tunes := [i for i in made if i["kind"] == "melody"]) else "")
                          + (f"; backing against the voice {backing[len(backing) // 2]:.0f} dB, median"
@@ -619,7 +727,7 @@ def compare_report(out, data):
     (out / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     # The page hides which setup made a piece until it is rated, so their order must not tell.
     blind = dict(sorted(items.items(), key=lambda x: (x[1]["prompt"], hashlib.sha256(x[0].encode()).digest())))
-    page(out, blind, lines, data["compare"] == "voice")
+    page(out, blind, lines, data["compare"] == "voice", data["compare"] == "king")
     print("\n" + "\n".join(lines))
     print(f"\nListen and rate: {out / 'report.html'}")
 
@@ -684,13 +792,16 @@ def report(args):
     print(f"\nListen and rate: {args.out / 'report.html'}")
 
 
-def page(out, items, lines, voices=False):
+def page(out, items, lines, voices=False, scale=False):
+    choices = ([(str(n), str(n)) for n in range(1, 6)] if scale else [("yes", "Usable"), ("no", "Not usable")])
+    buttons = "".join(f'<button data-r="{value}">{label}</button>' for value, label in choices)
     groups = {}
     for name, i in items.items():
         groups.setdefault((i["kind"], i["prompt"]), []).append((name, i))
     body = []
     for (kind, _), members in groups.items():
         first = members[0][1]
+        quietest = min(i.get("level_db", 0) for _, i in members)
         wanted = f", {first['key_wanted']}" if first.get("key_wanted") else ""
         body.append(f"<section><h2>{html.escape(first['text'])}</h2><p>{kind.capitalize()}, {first['bars']} bars, {first['bpm']} BPM{wanted}</p>")
         if first.get("lyrics"):
@@ -703,16 +814,17 @@ def page(out, items, lines, voices=False):
                                    ([("Cut, played twice", ".loop.wav"), ("With a click", ".click.wav")] if i["fit"] else []) + [("As generated", ".wav")]))
             errors = ", ".join("no hit" if e is None else f"{e:g}" for e in i.get("bar_errors_ms", []))
             body.append(
-                f'<div class="v" data-n="{name}" data-s="{i.get("setup", "")}"><b>Variation {n + 1 if "setup" in i else i["variation"] + 1}</b> <span class="who"></span><div class="p">{players}</div>'
-                '<div class="r"><button data-r="yes">Usable</button><button data-r="no">Not usable</button></div>'
+                f'<div class="v" data-n="{name}" data-s="{i.get("setup", "")}" data-g="{10 ** ((quietest - i.get("level_db", 0)) / 20):.3f}"><b>Variation {n + 1 if "setup" in i else i["variation"] + 1}</b> <span class="who"></span><div class="p">{players}</div>'
+                f'<div class="r">{buttons}</div>'
                 f"<details><summary>Measurements</summary>Heard {i.get('heard_bpm', 'no')} BPM, fitted {i.get('fitted_bpm', 'no')} BPM; "
                 f"key {i.get('key', 'not found')}; bar lines off by, ms: {errors or 'not measured'}"
                 + (f"<br>Description used: {html.escape(i['caption'])}" if i.get("caption") else "") + "</details></div>")
         body.append("</section>")
     text = PAGE.replace("@SUMMARY@", "".join(f"<li>{html.escape(s)}</li>" for s in lines)).replace("@BODY@", "\n".join(body))
     text = text.replace("@ASK@", "Would you put this voice in a track, without its backing? Faint traces of the backing are fine."
-                        if voices else "Would you put this in a track, perhaps after an edit?")
-    (out / "report.html").write_text(text.replace("@ID@", json.dumps(out.name)), encoding="utf-8")
+                        if voices else "How well does it do what the description asks? 1: useless, 3: usable after an edit, 5: could go into a track as it is."
+                        if scale else "Would you put this in a track, perhaps after an edit?")
+    (out / "report.html").write_text(text.replace("@SCALE@", json.dumps(scale)).replace("@ID@", json.dumps(out.name)), encoding="utf-8")
 
 
 PAGE = """<!doctype html>
@@ -736,13 +848,17 @@ button.on{background:#4A3B28;color:#FFB547}
 <section id="tally" hidden></section>
 <section><details><summary>Measured results</summary><ul>@SUMMARY@</ul></details></section>
 <script>
-const K="nota-trial-"+@ID@,R=JSON.parse(localStorage.getItem(K)||"{}"),V=[...document.querySelectorAll(".v")];
+const SCALE=@SCALE@,K="nota-trial-"+@ID@,R=JSON.parse(localStorage.getItem(K)||"{}"),V=[...document.querySelectorAll(".v")];
+for(const v of V)for(const a of v.querySelectorAll("audio"))a.volume=v.dataset.g;
+// On the scale a name shows only when its whole description is rated: it would give away the rest.
+const open=v=>!SCALE||[...v.parentNode.querySelectorAll(".v")].every(o=>R[o.dataset.n]);
 function show(){for(const v of V)for(const b of v.querySelectorAll("[data-r]"))b.classList.toggle("on",R[v.dataset.n]===b.dataset.r);
  document.getElementById("n").textContent=V.filter(v=>R[v.dataset.n]).length+" of "+V.length+" rated";
  const S={},T=document.getElementById("tally");
- for(const v of V)if(v.dataset.s){const r=R[v.dataset.n],s=S[v.dataset.s]??={yes:0,no:0};if(r)s[r]++;v.querySelector(".who").textContent=r?v.dataset.s:""}
+ for(const v of V)if(v.dataset.s){const r=R[v.dataset.n],s=S[v.dataset.s]??={yes:0,no:0,sum:0,n:0};if(r){s[r]++;s.sum+=+r;s.n++}v.querySelector(".who").textContent=r&&open(v)?v.dataset.s:""}
  T.hidden=!Object.keys(S).length||V.some(v=>!R[v.dataset.n]);
- T.innerHTML="<h2>Usable, by setup</h2><table>"+Object.entries(S).sort((a,b)=>b[1].yes-a[1].yes).map(([k,s])=>"<tr><td>"+k+"<td>"+s.yes+" of "+(s.yes+s.no)).join("")+"</table>"}
+ if(SCALE)T.innerHTML="<h2>Mean rating, by setup</h2><table>"+Object.entries(S).sort((a,b)=>b[1].sum/b[1].n-a[1].sum/a[1].n).map(([k,s])=>"<tr><td>"+k+"<td>"+(s.sum/s.n).toFixed(1)+" of 5").join("")+"</table><p>Save the ratings and run the command again for the comparison piece by piece.</p>";
+ else T.innerHTML="<h2>Usable, by setup</h2><table>"+Object.entries(S).sort((a,b)=>b[1].yes-a[1].yes).map(([k,s])=>"<tr><td>"+k+"<td>"+s.yes+" of "+(s.yes+s.no)).join("")+"</table>"}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-r]");if(b){R[b.closest(".v").dataset.n]=b.dataset.r;localStorage.setItem(K,JSON.stringify(R));show()}});
 document.addEventListener("play",e=>{for(const a of document.querySelectorAll("audio"))if(a!==e.target)a.pause()},true);
 document.getElementById("save").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(R,null,1)],{type:"application/json"}));a.download="ratings.json";a.click()};
@@ -764,7 +880,7 @@ def main():
     making = argparse.ArgumentParser(add_help=False)
     making.add_argument("--port", type=int, default=8791)
     making.add_argument("--limit", type=int, default=600, help="seconds allowed for one step of one piece")
-    making.add_argument("--server-arg", action="append", default=[], help="passed to ace-server, e.g. --server-arg=--device --server-arg=CPU")
+    making.add_argument("--server-arg", action="append", default=[], help="passed to ace-server (king: to am-server), e.g. --server-arg=--device --server-arg=CPU")
     d = sub.add_parser("download", parents=[models], help="get and verify the model files")
     d.add_argument("--preset", choices=[*PRESETS, "all", *NEWER_FILES], default="standard",
                    help="all means every ACE-Step set; the newer models are named one by one")
@@ -786,14 +902,20 @@ def main():
     v.add_argument("--server", type=folder, help="the built ace-server program (ACE-Step 1.5)")
     v.add_argument("--flash", type=folder, help="the built am-server program (ACE Music V1 Flash)")
     v.add_argument("--setups", nargs="+", choices=VOICES, default=list(VOICES))
+    k = sub.add_parser("king", parents=[models, results, making, quick], help="King Balance and a score written first against Flash as it is")
+    k.add_argument("--flash", type=folder, required=True, help="the built am-server program (ACE Music V1 Flash)")
+    k.add_argument("--setups", nargs="+", choices=KINGS, default=list(KINGS))
+    q = sub.add_parser("convert", parents=[models], help="make the King Balance download readable for am-server")
+    q.add_argument("--acemusic", type=folder, required=True, help="the acemusic.cpp folder, with quantize built")
     sub.add_parser("report", parents=[preset, results], help="make the report again, with ratings.json from the page")
     args = ap.parse_args()
-    if args.command in ("compare", "newer", "voice"):
+    if args.command in ("compare", "newer", "voice", "king"):
         args.out = args.out or HERE / "runs" / args.command
-    elif args.command != "download":
+    elif args.command not in ("download", "convert"):
         args.out = args.out or HERE / "runs" / (args.preset + ("-quick" if getattr(args, "quick", False) else ""))
     try:
-        {"download": download, "run": run, "compare": compare, "newer": newer, "voice": voice, "report": report}[args.command](args)
+        {"download": download, "convert": convert, "run": run, "compare": compare, "newer": newer, "voice": voice, "king": king,
+         "report": report}[args.command](args)
     except TrialError as e:
         sys.exit(f"\n{e}")
     except KeyboardInterrupt:

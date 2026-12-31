@@ -182,6 +182,46 @@ That is 48 pieces, in `runs/voice`. The song a voice was cut from is beside it, 
 the pieces asked for alone, `summary.txt` says how loud the backing still is against the voice:
 0 dB is as loud as the voice, and the lower the better.
 
+## King Balance
+
+Asks whether Flash can sound better without another program in Nota. Three setups make the same
+14 descriptions (4 loops, 4 melodies, all 6 vocals) from the same seeds, two pieces of each:
+
+| Setup | What differs |
+|---|---|
+| `flash` | ACE Music V1 Flash as Nota runs it |
+| `king` | the language model of [King Balance](https://huggingface.co/longyu1315/king-balance-preview), a fine-tune of Flash; the rest is the same files |
+| `flash-abc` | Flash writes a score before the music; melodies and vocals only |
+
+King Balance is under Flash's licence. Its makers publish no file for `am-server`, so it is converted
+here, with the converter and the quantizer of acemusic.cpp. In the acemusic.cpp folder built for
+[Newer models](#newer-models):
+
+```
+cmake --build build --config Release -j 8 --target quantize
+```
+
+Then, here (3.9 GB to download, 6.5 GB more while converting; `models/king-balance` can be deleted
+afterwards):
+
+```
+python -m pip install gguf
+python trial.py download --preset flash
+python trial.py download --preset king
+python trial.py convert --acemusic PATH_TO/acemusic.cpp
+python trial.py king --flash PATH_TO/am-server --quick
+python trial.py king --flash PATH_TO/am-server
+```
+
+That is 76 pieces, about half an hour at the speed of the earlier trial. With 8 GB of graphics memory
+add `--server-arg=--low-vram`, to both `king` commands.
+
+- Flash was usable every time in the last comparison, so here each piece is rated from 1 to 5. Which
+  setup made it shows once its whole description is rated. The page plays the pieces of a description equally loud.
+- After rating, put `ratings.json` into `runs/king` and run the last command again. `summary.txt` then
+  counts how often a setup beat the `flash` piece from the same seed.
+- A small lead is chance. Of 20 pairs with a winner, 15 have to go one way before it means something.
+
 ## 4. Listen
 
 Open `runs/standard/report.html`, rate the variations, press **Save ratings**, put the
