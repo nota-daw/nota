@@ -58,25 +58,25 @@ VST3, VST2, CLAP and LV2 plug-ins.
 %build
 
 %install
-install -d %{buildroot}%{appdir} %{buildroot}%{_bindir} %{buildroot}%{_datadir}/applications
-cp -R %{nota_appdir}/usr/bin/. %{buildroot}%{appdir}/
+install -d "%{buildroot}%{appdir}" "%{buildroot}%{_bindir}" "%{buildroot}%{_datadir}/applications"
+cp -R "%{nota_appdir}/usr/bin/." "%{buildroot}%{appdir}/"
 # rpmbuild only reads the requirements of libraries that are executable.
-find %{buildroot}%{appdir} -name '*.so' -exec chmod 755 {} +
-ln -s %{appdir}/Nota.App %{buildroot}%{_bindir}/nota-daw
+find "%{buildroot}%{appdir}" -name '*.so' -exec chmod 755 {} +
+ln -s %{appdir}/Nota.App "%{buildroot}%{_bindir}/nota-daw"
 
-desktop=%{buildroot}%{_datadir}/applications/io.github.nota_daw.Nota.desktop
+desktop="%{buildroot}%{_datadir}/applications/io.github.nota_daw.Nota.desktop"
 sed 's/^Exec=Nota\.App$/Exec=nota-daw/' \
-  %{nota_appdir}/usr/share/applications/io.github.nota_daw.Nota.desktop > "$desktop"
+  "%{nota_appdir}/usr/share/applications/io.github.nota_daw.Nota.desktop" > "$desktop"
 grep -qx 'Exec=nota-daw' "$desktop"
 
 for size in 16 24 32 48 64 128 256 512; do
-  install -Dpm 644 %{nota_root}/assets/icons/linux/nota-$size.png \
-    %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/notadaw.png
+  install -Dpm 644 "%{nota_root}/assets/icons/linux/nota-$size.png" \
+    "%{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/notadaw.png"
 done
 
-install -d %{buildroot}%{_datadir}/licenses/nota-daw
-cp -R %{nota_root}/LICENSE %{nota_root}/LICENSES %{buildroot}%{_datadir}/licenses/nota-daw/
-chmod -R u=rwX,go=rX %{buildroot}
+install -d "%{buildroot}%{_datadir}/licenses/nota-daw"
+cp -R "%{nota_root}/LICENSE" "%{nota_root}/LICENSES" "%{buildroot}%{_datadir}/licenses/nota-daw/"
+chmod -R u=rwX,go=rX "%{buildroot}"
 
 %files
 %license %{_datadir}/licenses/nota-daw

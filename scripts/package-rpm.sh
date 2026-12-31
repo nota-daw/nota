@@ -26,7 +26,6 @@ fi
 
 VERSION="$(tr -d '[:space:]' < VERSION)"
 APPDIR="$(pwd)/dist/Nota.AppDir"
-TOP="$(pwd)/dist/rpm-${RPM_ARCH}"
 OUT="dist/Nota-${VERSION}-${RPM_ARCH}.rpm"
 
 if [ ! -x "${APPDIR}/usr/bin/Nota.App" ]; then
@@ -39,7 +38,9 @@ command -v rpmbuild >/dev/null || {
 }
 
 echo "==> Building RPM (${RPM_ARCH})…"
-rm -rf "${TOP}"
+# rpmbuild can't work in a folder with a space in its path, and the checkout may have one.
+TOP="$(mktemp -d)"
+trap 'rm -rf "${TOP:?}"' EXIT
 rpmbuild -bb --quiet --target "${RPM_ARCH}" \
   --define "_topdir ${TOP}" \
   --define "_libdir /usr/lib64" \
@@ -48,6 +49,5 @@ rpmbuild -bb --quiet --target "${RPM_ARCH}" \
   --define "nota_appdir ${APPDIR}" \
   scripts/nota.spec
 mv -f "${TOP}/RPMS/${RPM_ARCH}/nota-daw-${VERSION}-1.${RPM_ARCH}.rpm" "${OUT}"
-rm -rf "${TOP}"
 
 echo "==> Done: ${OUT}"
