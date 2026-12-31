@@ -154,10 +154,24 @@ Check(view.Listed.Count == Page.All.Count, "an empty search lists every page");
 view.Copy("Brush.Accent").GetAwaiter().GetResult();
 Check(view.Message == "Copied Brush.Accent", $"a copied key is confirmed ({view.Message})");
 var loose = new MainView();
+var unsized = new List<string>();
+foreach (double width in new double[] { 0, 1, 20, 40 })
+{
+    var tiny = new Window { Width = 400, Height = 400, Content = new Border { Width = width, Height = width, Child = new MainView() } };
+    try { tiny.Show(); Settle(); tiny.Close(); }
+    catch (Exception e) { unsized.Add($"{width}: {e.Message}"); }
+}
+Check(unsized.Count == 0, unsized.Count == 0 ? "a view without a size yet lays out, as when Android starts" : "without a size: " + string.Join("; ", unsized));
 loose.Copy("Brush.Accent").GetAwaiter().GetResult();
 Check(loose.Message == "Couldn’t copy Brush.Accent", $"without a clipboard it says that nothing was copied ({loose.Message})");
 
+var drawn = new Tour.Drawn();
+((Panel)view.Scroller.Content!).Children.Add(drawn);
+Settle();
+var old = drawn.Colour;
 view.Theme.SelectedIndex = 0;
+Settle();
+Check(old is not null && old != drawn.Colour && drawn.Colour == NotaThemes.BuiltIn[0]["Accent"], $"a control that draws itself is drawn again in a new theme ({old} to {drawn.Colour})");
 view.Open(Page.All.First(p => p.Name == "Buttons"));
 window.Width = 340;
 Settle();
@@ -177,10 +191,40 @@ foreach (var page in Page.All)
     foreach (var text in view.Scroller.GetVisualDescendants().OfType<TextBlock>())
         if (text.Parent is Grid && !string.IsNullOrEmpty(text.Text) && (text.Bounds.Width < 1 || text.TextLayout.Width > text.Bounds.Width + 1)) wide.Add($"{page.Name}: “{text.Text}” is cut off");
 }
+view.Open(Page.Find("overview")!);
+Settle();
+var cards = view.Scroller.GetVisualDescendants().OfType<Button>().Where(b => b.Parent is Panel { Parent: StackPanel } && b.Bounds.Height > 80).ToArray();
+double row = cards[0].Bounds.Width + cards[1].Bounds.Width + 10;
+Check(cards.All(c => c.Bounds.Width == cards[0].Bounds.Width) && cards[4].Bounds.Height == cards[5].Bounds.Height && cards[1].Bounds.X > 0 && Math.Abs(row - ((Control)cards[0].Parent!).Bounds.Width) < 1,
+    $"on a phone two cards fill a row ({string.Join(", ", cards.Select(c => FormattableString.Invariant($"{c.Bounds.Width:0.##}")).Distinct())} of {((Control)cards[0].Parent!).Bounds.Width:0.##})");
+var cut = cards.SelectMany(c => c.GetVisualDescendants().OfType<TextBlock>()).Where(t => t.TextLayout.Width > t.Bounds.Width + 1).Select(t => t.Text).ToArray();
+Check(cut.Length == 0, cut.Length == 0 ? "no card cuts its text off" : "cards cut off: " + string.Join(", ", cut));
+Shot("phone-overview");
 Check(wide.Count == 0, wide.Count == 0 ? "nothing is wider than a phone" : "wider than a phone: " + string.Join(", ", wide));
 window.Width = 1180;
 Settle();
 Check(!view.IsNarrow && view.PagesOpen, "a wide window has the page list again");
+
+// -- a phone is turned (US5): what was at the top of the page stays there --
+(window.Width, window.Height) = (390, 760);
+view.Open(Page.Find("sliders-and-faders")!);
+Settle();
+string AtTop() => view.Scroller.GetVisualDescendants().OfType<Example>()
+    .First(x => x.TranslatePoint(new Point(0, x.Bounds.Height), view.Scroller)!.Value.Y > 0).Title;
+view.Scroller.Offset = new Vector(0, view.Scroller.Extent.Height * .55);
+Settle();
+string upright = AtTop();
+(window.Width, window.Height) = (844, 390);
+Settle();
+string onItsSide = AtTop();
+(window.Width, window.Height) = (390, 760);
+Settle();
+Check(upright == onItsSide && AtTop() == upright, $"a turned phone keeps the page's place ({upright}, {onItsSide}, {AtTop()})");
+view.PagesOpen = true;
+window.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(TopLevel.BackRequestedEvent));
+Check(!view.PagesOpen, "the back button closes the page list");
+(window.Width, window.Height) = (1180, 780);
+Settle();
 
 // -- the keyboard (FR-020) --
 view.Open(Page.All.First(p => p.Name == "Switches and segments"));
@@ -265,6 +309,32 @@ Check(view.Current.Name == "Fields", $"an arrow key opens the next page ({view.C
         Must(Math.Abs((double)c.Value - reset) < 1e-9, $"does not go back to its default ({c.Value})");
     }
     Check(kinds.Count > 7 && wrong.Count == 0, wrong.Count == 0 ? $"{kinds.Count} value controls bind, follow a drag and go back to the default" : string.Join("; ", wrong));
+
+    // With a finger, in a page that scrolls (US5): the value follows and the page stays.
+    var scrolled = new List<string>();
+    foreach (var kind in kinds.Append(typeof(RangeSliderTrack)).Append(typeof(ColourPicker)))
+    {
+        dynamic c = Activator.CreateInstance(kind)!;
+        var control = (Control)c;
+        control.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        if (kind != typeof(ColourPicker)) { control.Width = 60; control.Height = 60; c.Label = "Depth"; }
+        control.Margin = new Thickness(0, 340, 0, 600);
+        var pageOf = Place(new ScrollViewer { Content = control });
+        pageOf.Offset = new Vector(0, 300);
+        Settle();
+        int changes = 0;
+        if (kind == typeof(RangeSliderTrack)) { c.High = 60; c.Maximum = 100; ((RangeSliderTrack)control).RangeChanged += (_, _) => changes++; }
+        else if (kind == typeof(ColourPicker)) ((ColourPicker)control).PropertyChanged += (_, e) => { if (e.Property == ColourPicker.ColourProperty) changes++; };
+        else { c.Value = 0.4; c.ValueChanged += (Action<double>)(_ => changes++); }
+        Settle();
+        var start = control.TranslatePoint(new Point(control.Bounds.Width / 2, 30), stage)!.Value;
+        var finger = stage.TouchBegin(start);
+        for (int i = 1; i <= 8; i++) { stage.TouchMove(finger, start + new Vector(i, -i * 6)); Settle(); }
+        stage.TouchEnd(finger, start + new Vector(8, -48));
+        Settle();
+        if (changes < 2 || pageOf.Offset.Y != 300) scrolled.Add($"{kind.Name} ({changes} changes, page at {pageOf.Offset.Y:0})");
+    }
+    Check(scrolled.Count == 0, scrolled.Count == 0 ? "a finger turns a value without scrolling the page" : "a finger scrolls the page instead: " + string.Join("; ", scrolled));
 
     // From XAML, with the value line beside it, typed.
     var panel = (StackPanel)AvaloniaRuntimeXamlLoader.Load("""
