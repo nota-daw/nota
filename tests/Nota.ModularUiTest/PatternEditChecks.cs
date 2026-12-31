@@ -315,7 +315,8 @@ internal static class PatternEditChecks
         {
             var header = Headers[row];
             var p = header.TranslatePoint(new Point(60, header.Bounds.Height / 2), _host)!.Value;
-            Try(() => { for (int i = 1; i <= 2; i++) { _host.MouseDown(p, MouseButton.Left); _host.MouseUp(p, MouseButton.Left); } });
+            using (ClickClock.Hold(_host))
+                Try(() => { for (int i = 1; i <= 2; i++) { _host.MouseDown(p, MouseButton.Left); _host.MouseUp(p, MouseButton.Left); } });
             var box = header.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
             if (box is null) { Thrown ??= new InvalidOperationException("no rename field"); return null; }
             if (text is not null) box.Text = text;

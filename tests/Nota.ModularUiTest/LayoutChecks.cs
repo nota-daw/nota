@@ -180,11 +180,12 @@ internal static class LayoutChecks
         void Reset()
         {
             var point = At(splitter).Center;
-            for (int i = 0; i < 2; i++)
-            {
-                window.MouseDown(point, MouseButton.Left);
-                window.MouseUp(point, MouseButton.Left);
-            }
+            using (ClickClock.Hold(window))
+                for (int i = 0; i < 2; i++)
+                {
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+                }
             pump();
             check(BrowserWidth() == 344, $"L4/L5 {settings.Current.BrowserSide}: double-click restores 344");
         }
