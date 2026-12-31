@@ -27,6 +27,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Nota.UI Showcase on Android and iOS** (#1557). The gallery of Nota's shared controls now also builds for phones.
   On a touch screen, a finger on a knob, slider or fader changes its value and no longer scrolls the page.
 
+### Fixed
+
+- Editing cursors on macOS are no longer twice their intended size on Retina displays.
+
 ## [0.65.1] — 2026-12-31
 
 ### Added
