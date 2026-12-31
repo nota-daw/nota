@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.64.1** (plus changes in development on `main`). This document describes what is
+**0.65.1** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -492,7 +492,10 @@ own window — see
   - The instrument card selects too: **Replace…** swaps it for any built-in instrument, an
     empty Instrument Rack or Drum Rack, or an installed plug-in, clips and effects kept; a
     copied instrument pasted on another instrument track replaces that track's; deleting the
-    instrument deletes its track (asking first when it has clips).
+    instrument leaves an empty instrument track.
+  - **Empty instrument track**: **Drop an instrument here** in the chain opens the browser on
+    Instruments, or takes a dropped or double-clicked instrument. Settings → Editing →
+    **Default instrument on new track** starts new tracks with Nota Volt or empty.
   - **Move to track ▸** in a device's menu, or dragging its header onto a track in the
     Arrangement or a Session column, moves it there with its automation; ⌥ copies instead.
     The instrument replaces the other track's instrument and its own track goes.

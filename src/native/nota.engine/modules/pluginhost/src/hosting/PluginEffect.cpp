@@ -111,10 +111,8 @@ bool PluginEffect::attach(std::unique_ptr<IHostedPluginInstance> p) {
         };
     }
     if (!pendingState_.empty()) {
-        const auto& state = pendingState_;
-        if (araWanted_) {
-            restoreState(state.data(), static_cast<int32_t>(state.size()));
-        } else if (!plugin_->restoreState(state.data(), static_cast<int32_t>(state.size()))) {
+        // One that lost the track's clips still brings the packed state of the document it had.
+        if (!restoreState(pendingState_.data(), static_cast<int32_t>(pendingState_.size())) && !araWanted_) {
             dropInstance();
             return false;
         }
@@ -406,16 +404,15 @@ bool PluginEffect::tryGetState(std::vector<uint8_t>& out, bool) const {
     return true;
 }
 
-void PluginEffect::restoreState(const uint8_t* data, int32_t size) {
+bool PluginEffect::restoreState(const uint8_t* data, int32_t size) {
     AraState state;
-    if (!unpackAraState(data, size, state)) {
-        plugin_->setState(data, size);
-        return;
-    }
-    if (!state.plugin.empty()) plugin_->setState(state.plugin.data(), static_cast<int32_t>(state.plugin.size()));
+    if (!unpackAraState(data, size, state)) return plugin_->restoreState(data, size);
+    const bool restored =
+        state.plugin.empty() || plugin_->restoreState(state.plugin.data(), static_cast<int32_t>(state.plugin.size()));
     if (ara_) ara_->document().load(std::move(state.archives));
     else
         araKept_ = std::move(state.archives);
+    return restored;
 }
 
 void PluginEffect::setState(const uint8_t* data, int32_t size) {

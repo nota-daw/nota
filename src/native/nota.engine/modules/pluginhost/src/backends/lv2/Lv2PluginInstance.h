@@ -145,6 +145,7 @@ class Lv2PluginInstance final : public IHostedPluginInstance {
     LV2_Worker_Status schedule(uint32_t size, const void* data);
     void writeInputs(int32_t frames, const dsp::HostedMidiEvent*, int32_t, const dsp::TransportInfo*);
     bool captureState(std::vector<uint8_t>& out) const;
+    void restorePorts(const LilvState* state, bool bundled);
 
     std::shared_ptr<Lv2Service> registration_ = std::make_shared<Lv2Service>();
     dsp::PluginDescriptor desc_;
@@ -175,6 +176,7 @@ class Lv2PluginInstance final : public IHostedPluginInstance {
     int32_t reportedLatency_ = 0;
     bool notesLost_ = false;
     bool sentTransport_ = false;
+    bool startedFromBundle_ = false; // the bundle's default port values are taken once, not at every rate change
     dsp::TransportInfo lastTransport_{};
     int64_t expectedFrame_ = 0;
 

@@ -291,8 +291,10 @@ class Processor final : public juce::AudioProcessor,
     void setCurrentProgram(int) override {}
     const juce::String getProgramName(int) override { return {}; }
     void changeProgramName(int, const juce::String&) override {}
-    void getStateInformation(juce::MemoryBlock& out) override { out.append("probe", 5); }
-    void setStateInformation(const void*, int) override {}
+    void getStateInformation(juce::MemoryBlock& out) override { out.append(field_->get() ? "probe1" : "probe0", 6); }
+    void setStateInformation(const void* data, int size) override {
+        if (size == 6) *field_ = static_cast<const char*>(data)[5] == '1';
+    }
     bool hasEditor() const override { return true; }
     juce::AudioProcessorEditor* createEditor() override { return new Editor(*this, field_->get()); }
 

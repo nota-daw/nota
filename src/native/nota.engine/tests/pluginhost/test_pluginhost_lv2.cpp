@@ -155,6 +155,20 @@ TEST_CASE("LV2 plug-in starts with the default state its bundle carries") {
     CHECK(text.find("555") != std::string::npos);
 }
 
+TEST_CASE("LV2 control ports start at the values of the bundle's default state") {
+    auto plugin = create("LV2:urn:nota:probe:synth");
+    const int32_t level = plugin->paramIndexOfId("level"), tone = plugin->paramIndexOfId("tone");
+    REQUIRE(level >= 0);
+    REQUIRE(tone >= 0);
+    CHECK(plugin->paramGet(level) == Catch::Approx(0.75f));
+    CHECK(plugin->paramText(tone) == "1.2e+04"); // no value of its own: the port's default, at this rate
+
+    // A new rate makes the instance anew; what was set since stays.
+    plugin->paramSet(level, 0.5f);
+    REQUIRE(plugin->prepare(96000.0, 64));
+    CHECK(plugin->paramGet(level) == Catch::Approx(0.5f));
+}
+
 TEST_CASE("LV2 sample-rate controls follow the rate the plug-in runs at") {
     auto plugin = create("LV2:urn:nota:probe:gain");
     const int32_t cutoff = plugin->paramIndexOfId("cutoff");
