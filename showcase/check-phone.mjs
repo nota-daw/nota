@@ -8,13 +8,15 @@
 // pictures and, on Android, drags with a finger. A simulator has no command for a finger.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const [platform, app, pictures] = process.argv.slice(2);
 const id = 'org.nota.ui.showcase';
-const limit = 150_000;
+const limit = platform === 'ios' ? 420_000 : 150_000;
+const taken = mkdtempSync(join(tmpdir(), 'tour-'));   // on iOS a file here tells the app that its picture is taken
 const run = (tool, ...args) => execFileSync(tool, args, { maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
 
 const phones = {
@@ -38,7 +40,7 @@ const phones = {
     start() {
       run('xcrun', 'simctl', 'install', 'booted', app);
       return spawn('xcrun', ['simctl', 'launch', '--console-pty', 'booted', id],
-        { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, SIMCTL_CHILD_NOTA_SHOWCASE_TOUR: '1' } });
+        { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, SIMCTL_CHILD_NOTA_SHOWCASE_TOUR: taken } });
     },
     picture: file => run('xcrun', 'simctl', 'io', 'booted', 'screenshot', '--type=png', file),
     trouble: () => run('xcrun', 'simctl', 'spawn', 'booted', 'log', 'show', '--last', '3m', '--style', 'compact',
@@ -52,7 +54,7 @@ if (!phone || !app || !pictures) { console.error('usage: check-phone.mjs android
 mkdirSync(pictures, { recursive: true });
 let failures = 0, pages = 0, done = false;
 const check = (ok, what) => { if (!ok) failures++; console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${what}`); };
-const pose = 6000;   // how long the app holds a page for its picture (Tour.Pose)
+const pose = platform === 'ios' ? 120_000 : 6000;   // how long the app holds a page for its picture (Tour.Pose, Posed on iOS)
 const picture = name => phone.picture(join(pictures, `${platform}-${name}.png`));
 
 picture('before');   // the first picture after a phone starts can take ten seconds and would show a later page
@@ -69,6 +71,7 @@ for await (const raw of createInterface({ input: log.stdout })) {
     const began = Date.now();
     picture(rest[0]);
     const took = Date.now() - began;
+    writeFileSync(join(taken, `${rest[0]}.taken`), '');
     if (took > pose) check(false, `the picture ${rest[0]} came too late to show its page (${took} ms)`);
   }
   else if (word === 'FINGER' && phone.drag) phone.drag(rest[1], Number(rest[2]));

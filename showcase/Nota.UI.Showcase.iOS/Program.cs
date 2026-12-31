@@ -13,7 +13,7 @@ using UIKit;
 UIApplication.Main(args, null, typeof(AppDelegate));
 
 /// <summary>Starts the gallery. With NOTA_SHOWCASE_TOUR set, it goes through every page by itself
-/// and writes what it finds to its output (showcase/check-ios.sh).</summary>
+/// and writes what it finds to its output (showcase/check-phone.mjs).</summary>
 [Register("AppDelegate")]
 public class AppDelegate : AvaloniaAppDelegate<App>
 {
@@ -26,7 +26,15 @@ public class AppDelegate : AvaloniaAppDelegate<App>
     private static void StartTour()
     {
         var view = (MainView)((ISingleViewApplicationLifetime)Application.Current!.ApplicationLifetime!).MainView!;
-        _ = Tour.Run(view, Console.WriteLine, Turn);
+        _ = Tour.Run(view, Console.WriteLine, Turn, Posed);
+    }
+
+    /// <summary>A new simulator can take a minute for a picture, so the script leaves a file when it has one.
+    /// An app in a simulator sees the Mac's own files.</summary>
+    private static async Task Posed(string picture)
+    {
+        string taken = Path.Combine(Environment.GetEnvironmentVariable("NOTA_SHOWCASE_TOUR")!, picture + ".taken");
+        for (int i = 0; i < 600 && !File.Exists(taken); i++) await Task.Delay(200);
     }
 
     private static void Turn(bool onItsSide)

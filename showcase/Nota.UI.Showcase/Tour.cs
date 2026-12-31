@@ -15,11 +15,12 @@ public static class Tour
 {
     private static readonly TimeSpan Still = TimeSpan.FromSeconds(3);
 
-    /// <summary>How long a page waits for its picture. A simulator can take over three seconds.</summary>
+    /// <summary>How long a page waits for its picture when nobody says that it is taken.</summary>
     private static readonly TimeSpan Pose = TimeSpan.FromSeconds(6);
 
-    /// <summary>Go through the pages of <paramref name="view"/>. <paramref name="turn"/> puts the phone on its side or upright.</summary>
-    public static async Task Run(MainView view, Action<string> write, Action<bool> turn)
+    /// <summary>Go through the pages of <paramref name="view"/>. <paramref name="turn"/> puts the phone on its side or upright.
+    /// <paramref name="posed"/> ends when the picture with that name is taken; without it a page waits a set time.</summary>
+    public static async Task Run(MainView view, Action<string> write, Action<bool> turn, Func<string, Task>? posed = null)
     {
         int failed = 0;
         void Say(string line) => write("TOUR " + line);
@@ -94,7 +95,7 @@ public static class Tour
         {
             await Task.Delay(700);
             Say("SHOT " + name);
-            await Task.Delay(Pose);
+            await (posed?.Invoke(name) ?? Task.Delay(Pose));
         }
 
         async Task Finger(string name, Visual at, Func<double> value)
