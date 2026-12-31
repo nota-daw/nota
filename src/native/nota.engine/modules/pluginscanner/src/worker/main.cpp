@@ -45,8 +45,9 @@ std::string wideToUtf8(const wchar_t* wide) {
     if (wide == nullptr || *wide == L'\0') return {};
     const int n = ::WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
     if (n <= 1) return {};
-    std::string out(static_cast<size_t>(n - 1), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, wide, -1, out.data(), n - 1, nullptr, nullptr);
+    std::string out(static_cast<size_t>(n), '\0');
+    if (::WideCharToMultiByte(CP_UTF8, 0, wide, -1, out.data(), n, nullptr, nullptr) != n) return {};
+    out.pop_back();
     return out;
 }
 #endif
