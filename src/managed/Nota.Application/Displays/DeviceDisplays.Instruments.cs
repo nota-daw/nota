@@ -85,6 +85,9 @@ public static partial class DeviceDisplays
 
     // ---- the instruments -------------------------------------------------------------------------
 
+    /// <summary>The voices of Synth's Unison: 1, 2, 4 or 7.</summary>
+    internal static int UnisonVoices(double norm) => (int)Math.Round(Math.Clamp(norm, 0, 1) * 3, MidpointRounding.AwayFromZero) switch { 0 => 1, 1 => 2, 2 => 4, _ => 7 };
+
     private static void AddInstruments(Dictionary<string, PageDisplay[]> d)
     {
         d["builtin:inst:synth"] =
@@ -98,7 +101,7 @@ public static partial class DeviceDisplays
                 var shape = ShapeOf(c.P.Txt("Wave"));
                 double pw = c.P.Num("Pulse Width", 0.5), cycles = 2 * Math.Pow(2, Math.Clamp(c.P.Num("Octave"), -2, 2)), amp = c.P.N("Gain");
                 if (shape == Widgets.Wave.Square) shape = Widgets.Wave.Pulse;
-                int voices = 1 + (int)Math.Round(c.P.N("Unison") * 6);
+                int voices = UnisonVoices(c.P.N("Unison"));
                 for (int v = 1; v < voices; v++) Wave(f, ph => Widgets.WaveAt(shape, ph + v * 0.07, pw), cycles, amp, Widgets.Dim - 1, 0, 86);
                 Wave(f, ph => Widgets.WaveAt(shape, ph, pw), cycles, amp, Lit(c, "Wave", "Octave", "Unison", "Gain", "Pulse Width"), 0, 86);
                 Side(c, f, 94, ("PULSE W", "Pulse Width"), ("DETUNE", "Detune"), ("SPREAD", "Spread"), ("PAN", "Pan"));

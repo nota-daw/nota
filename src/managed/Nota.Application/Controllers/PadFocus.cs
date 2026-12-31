@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+using Nota.Application.Instruments;
 using Nota.Engine;
 
 namespace Nota.Application.Controllers;
 
+/// <summary>Which way a pad's sample runs; a looped one jumps by itself, so its place says nothing of hits.</summary>
+public enum PadRun { Forward, Backward, Looped }
+
 /// <summary>What one pad does at a moment: where its sample plays (0..1, −1 when silent) and its level.</summary>
-public readonly record struct PadReading(long Id, float Position, float Level);
+public readonly record struct PadReading(long Id, float Position, float Level, PadRun Run = PadRun.Forward);
 
 /// <summary>The Drum Rack pad a surface shows (specs/163): the one that sounded last, whoever played
 /// it. It stays while one of its knobs is held and for two seconds after the last turn. Each surface
@@ -40,8 +44,32 @@ public sealed class PadFocus(Func<long> clock)
         var rack = track.Devices.EffectRackAt(-1);   // the track's own rack; this reading of it knows the pads' ids
         var pads = new PadReading[Math.Max(0, rack.ChainCount)];
         for (int c = 0; c < pads.Length; c++)
-            pads[c] = new(rack.GetChainId(c), rack.GetChainSamplerPlayPosition(c), rack.GetChainMeter(c));
+        {
+            float at = rack.GetChainSamplerPlayPosition(c);
+            pads[c] = new(rack.GetChainId(c), at, rack.GetChainMeter(c), at >= 0 ? RunOf(rack, c) : PadRun.Forward);
+        }
         return Update(track.Id, pads);
+    }
+
+    // Only a Sampler has a place in its sample, and every Sampler has the same parameters.
+    private (int Loop, int Reverse)? _samplerParams;
+    private PadRun RunOf(EffectRack rack, int chain)
+    {
+        if (_samplerParams is not { } at)
+        {
+            at = (-1, -1);
+            for (int i = 0, n = rack.GetChainInstrumentParameterCount(chain); i < n; i++)
+            {
+                string id = rack.GetChainInstrumentParameterId(chain, i);
+                if (id == "loopmode") at.Loop = i;
+                else if (id == "reverse") at.Reverse = i;
+            }
+            if (at.Loop < 0 || at.Reverse < 0) return PadRun.Forward;
+            _samplerParams = at;
+        }
+        float reverse = rack.GetChainInstrumentParameter(chain, at.Reverse);
+        return SamplerModel.LoopIndex(rack.GetChainInstrumentParameter(chain, at.Loop), reverse) != 0 ? PadRun.Looped
+            : reverse > 0.5f ? PadRun.Backward : PadRun.Forward;
     }
 
     /// <summary>Take the pads as they are now; returns the index of the pad to show, −1 for none.</summary>
@@ -99,8 +127,10 @@ public sealed class PadFocus(Func<long> clock)
     // It began to sound, or began again: its sample jumped back to the start or its level rose sharply.
     private static bool Struck(PadReading before, PadReading now)
     {
-        if (now.Position >= 0) return before.Position < 0 || now.Position < before.Position - 0.01f;
-        if (before.Position >= 0) return false;   // a sample that has just ended
+        if (now.Position >= 0 && before.Position < 0) return true;
+        if (now.Position < 0 && before.Position >= 0) return false;   // a sample that has just ended
+        if (now.Position >= 0 && now.Run == PadRun.Forward) return now.Position < before.Position - 0.01f;
+        if (now.Position >= 0 && now.Run == PadRun.Backward) return now.Position > before.Position + 0.01f;
         return now.Level > Sounding && (before.Level <= Sounding || now.Level > before.Level * 2);
     }
 

@@ -115,6 +115,8 @@ public static partial class DeviceDisplays
     private static void FilterPane(DisplayContext c, LedFrame f, int x0, int x1, double fc, double reso, Widgets.FilterType type = Widgets.FilterType.LowPass,
         int slope = 12, double drive = 0, double reach = 0, int level = Widgets.Hot, int reachLevel = Widgets.Dim, bool spectrum = true)
     {
+        // Switched off, it passes everything, and its drive and envelope do nothing.
+        if (type == Widgets.FilterType.Off) { drive = reach = 0; level = Math.Min(level, Widgets.Mid); }
         // Drive makes everything louder and flattens the top.
         double top = FilterHi - 12 * drive;
         double Y(double db) => Widgets.YOfDb(Math.Min(db + 4 * drive, top), FilterHi, FilterLo);
@@ -159,7 +161,7 @@ public static partial class DeviceDisplays
     }, c =>
     {
         var type = t.Type is null ? Widgets.FilterType.LowPass : Widgets.FilterTypeFromName(c.P.Txt(t.Type));
-        return FilterName(type) + SlopeOf(c, t.Slope, t.DefaultSlope).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + HzShort(c.P.Hz(t.Freq));
+        return type == Widgets.FilterType.Off ? "FLT OFF" : FilterName(type) + SlopeOf(c, t.Slope, t.DefaultSlope).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + HzShort(c.P.Hz(t.Freq));
     });
 
     private static Func<DisplayContext, string> HzOf(string name) => c => HzShort(c.P.Hz(name));

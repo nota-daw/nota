@@ -49,6 +49,27 @@ public sealed class PadFocusTests
     }
 
     [Fact]
+    public void AReversedSampleIsStruckWhenItJumpsBackToItsEnd()
+    {
+        static PadReading Back(float at) => new(5, at, 0.5f, PadRun.Backward);
+        Take(Back(0.9f), Silent(6));
+        Assert.Equal(1, Take(Back(0.6f), Plays(6, 0, 0.1f)));
+        Assert.Equal(1, Take(Back(0.3f), Plays(6, 0.1f, 0.1f)));   // 5 only plays on
+        Assert.Equal(0, Take(Back(0.9f), Plays(6, 0.2f, 0.1f)));
+    }
+
+    [Fact]
+    public void ALoopedSampleIsStruckWhenItsLevelRises()
+    {
+        static PadReading Loops(float at, float level) => new(5, at, level, PadRun.Looped);
+        Take(Loops(0.8f, 0.5f), Silent(6));
+        Assert.Equal(1, Take(Loops(0.2f, 0.4f), Plays(6, 0, 0.1f)));
+        Assert.Equal(1, Take(Loops(0.7f, 0.4f), Plays(6, 0.1f, 0.1f)));   // its loop goes round
+        Assert.Equal(1, Take(Loops(0.2f, 0.4f), Plays(6, 0.2f, 0.1f)));
+        Assert.Equal(0, Take(Loops(0.1f, 0.9f), Plays(6, 0.3f, 0.1f)));
+    }
+
+    [Fact]
     public void AHeldKnobKeepsItsPadForTwoSecondsAfter()
     {
         var hand = new object();

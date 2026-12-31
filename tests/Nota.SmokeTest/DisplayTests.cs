@@ -22,6 +22,37 @@ internal static class DisplayTests
         foreach (var r in EveryDevice()) yield return r;
         foreach (var r in TracksAndPads()) yield return r;
         foreach (var r in SyncedKnobs()) yield return r;
+        foreach (var r in SynthChoices()) yield return r;
+    }
+
+    // specs/163: a filter that is off and the voices of Unison are drawn as the synth plays them.
+    private static IEnumerable<(bool, string)> SynthChoices()
+    {
+        using var engine = new Nota.Engine.Engine();
+        var session = new DisplaySession(engine, () => 0);
+        var track = engine.Tracks.AddInstrument();
+        var d = DeviceWalk.For(track, a => FocusedDevice.Build(engine.Tracks, a, null), new WalkSurface(engine.Tracks.ReturnCount, session.Pads))
+            .First(w => w.TypeKey == "builtin:inst:synth");
+        void Set(string name, double v)
+        {
+            int i = Enumerable.Range(0, track.Devices.GetPluginParameterCount(-1)).First(p => track.Devices.GetPluginParameterName(-1, p) == name);
+            track.Devices.SetPluginParameter(-1, i, (float)v);
+        }
+        LedFrame Draw(int page) { session.NextTick(); return LedFrame.FromRle4(session.Render(d, page).Bytes!)!; }
+        string Filter()   // the left pane, without the names and the knobs
+        {
+            var f = Draw(0);
+            return string.Concat(Enumerable.Range(0, 79 * 36).Select(i => (char)('a' + f[i % 79, 8 + i / 79])));
+        }
+
+        Set("Filter Type", 1 / 3.0); Set("Cutoff", 0.3); string on = Filter();
+        Set("Filter Type", 0); string offLow = Filter();
+        Set("Cutoff", 0.8); string offHigh = Filter();
+        yield return (on != offLow && offLow == offHigh, "displays: a synth's filter that is off is drawn flat, whatever its cutoff");
+
+        // The knob's four steps are 1, 2, 4 and 7 voices: more lines each time.
+        var lines = new[] { 0, 1 / 3.0, 2 / 3.0, 1 }.Select(v => { Set("Unison", v); return Lit(Draw(1)); }).ToArray();
+        yield return (lines[0] < lines[1] && lines[1] < lines[2] && lines[2] < lines[3], $"displays: Unison draws its 1, 2, 4 and 7 voices ({string.Join(", ", lines)} dots)");
     }
 
     // specs/163: the track itself, a Drum Rack's pad and a group, as the surfaces walk them.

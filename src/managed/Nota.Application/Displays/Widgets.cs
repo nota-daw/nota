@@ -30,7 +30,7 @@ public static class Widgets
 
     // ---- filters ------------------------------------------------------------------------------
 
-    public enum FilterType { LowPass, HighPass, BandPass, Notch, Peak, LowShelf, HighShelf, AllPass }
+    public enum FilterType { LowPass, HighPass, BandPass, Notch, Peak, LowShelf, HighShelf, AllPass, Off }
 
     /// <summary>The magnitude (linear) of a 2-pole filter at <paramref name="hz"/>; <paramref name="poles"/>
     /// 4 squares it (24 dB/oct). <paramref name="q"/> ≥ 0.3.</summary>
@@ -75,6 +75,7 @@ public static class Widgets
         var s when s.Contains("notch") || s.Contains("band reject") || s.Contains("br") && s.Length <= 3 => FilterType.Notch,
         var s when s.StartsWith("hp") || s.Contains("high") && s.Contains("pass") || s.Contains("highpass") => FilterType.HighPass,
         var s when s.StartsWith("bp") || s.Contains("band") => FilterType.BandPass,
+        "off" => FilterType.Off,
         _ => FilterType.LowPass,
     };
 
