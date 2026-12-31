@@ -54,7 +54,8 @@ internal static class DisplayTests
             audio.Clips.Remove(0);
             now += 5000;
             int empty = Lit(Draw(a[0], 0));
-            yield return (lit > empty + 200, $"track screens: an audio track draws its clip's wave ({lit} dots, {empty} without the clip)");
+            // The clip is one beat long, about a tenth of the width.
+            yield return (lit > empty + 80, $"track screens: an audio track draws its clip's wave ({lit} dots, {empty} without the clip)");
 
             var g = Walk(group);
             yield return (g[0].TypeKey == DeviceWalk.GroupTrack && Lit(Draw(g[0], 0)) > 20, "track screens: a group has its own entry and picture");
