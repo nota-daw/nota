@@ -300,8 +300,8 @@ already has `develop` as a parent.
    background, because a build takes about 20–30 min). Don't poll in a loop.
 2. If a job failed, show its log tail: `gh run view <id> --log-failed`.
 3. When it's green, run `scripts/release-verify.sh X.Y.Z`. It checks that the draft body
-   equals `release-notes.sh X.Y.Z github` word for word and that all six files are
-   attached (dmg arm64/x86_64, exe x64/arm64, AppImage x86_64/aarch64).
+   equals `release-notes.sh X.Y.Z github` word for word and that all eight files are
+   attached (dmg arm64/x86_64, exe x64/arm64, AppImage and rpm x86_64/aarch64).
 4. Report the result. If the body differs (someone edited the draft, or the notes changed
    after the tag), show the diff and fix it at the source. Don't edit the draft by hand to
    make it match. The user reviews the draft and publishes it themselves, then posts
