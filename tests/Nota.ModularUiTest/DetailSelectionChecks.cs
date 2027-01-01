@@ -134,10 +134,12 @@ internal static class DetailSelectionChecks
         window.UpdateLayout();
         var reset = Grip();
         window.MouseMove(reset);
-        window.MouseDown(reset, MouseButton.Left);
-        window.MouseUp(reset, MouseButton.Left);
-        window.MouseDown(reset, MouseButton.Left);
-        window.MouseUp(reset, MouseButton.Left);
+        using (ClickClock.Hold(window))
+            for (int press = 0; press < 2; press++)
+            {
+                window.MouseDown(reset, MouseButton.Left);
+                window.MouseUp(reset, MouseButton.Left);
+            }
         check(row.Height.Value == 380 && new SettingsService().Current.ClipDockHeight == 0,
             "Reset restores the Clip default and clears the saved size");
         var roll = Field<PianoRollView>("_editorRoll");
@@ -257,13 +259,18 @@ internal static class DetailSelectionChecks
         window.UpdateLayout();
         var cards = (Canvas)typeof(ArrangementView).GetField("_headers", flags)!.GetValue(timeline)!;
         Control FirstHeader() => cards.Children.First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == first.Name));
-        CheckHeader(FirstHeader(), "Arrangement");
-        CheckHeader(FirstHeader(), "Arrangement immediate repeat");
+        // One count for both: the repeat is the third and fourth press of a run, a pair of its own (#1358).
+        using (ClickClock.Hold(window))
+        {
+            CheckHeader(FirstHeader(), "Arrangement");
+            CheckHeader(FirstHeader(), "Arrangement immediate repeat");
+        }
         session.IsVisible = true;
         timeline.IsVisible = false;
         window.UpdateLayout();
-        CheckHeader(session.GetVisualDescendants().OfType<Border>().First(c => c.GetType().Name == "ColumnHeader" &&
-            c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == first.Name)), "Session");
+        using (ClickClock.Hold(window))
+            CheckHeader(session.GetVisualDescendants().OfType<Border>().First(c => c.GetType().Name == "ColumnHeader" &&
+                c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == first.Name)), "Session");
         session.IsVisible = false;
         timeline.IsVisible = true;
         WindowBindingChecks.Run(check, window, vm);   // closes the window, which disposes the view model
