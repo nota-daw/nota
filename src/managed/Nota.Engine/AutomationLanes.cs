@@ -186,6 +186,8 @@ public enum AutomationTarget
     Send = 5,
     Tempo = 6,
     MidiController = 7,
+    /// <summary>A field of a CV node (specs/164): the device index is the node's id, the parameter index one of <see cref="ModulatorFields"/>.</summary>
+    ModulatorParameter = 8,
 }
 
 public readonly record struct AutomationLaneInfo(AutomationTarget Target, int DeviceIndex, int ParameterIndex, int PointCount);

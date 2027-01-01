@@ -1,0 +1,264 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/164 · Automation timeline in Modular — mockup</title>
+<style>
+  @font-face { font-family:Geist; font-weight:400; src:url(../../assets/fonts/Geist-Regular.ttf); }
+  @font-face { font-family:Geist; font-weight:500; src:url(../../assets/fonts/Geist-Medium.ttf); }
+  @font-face { font-family:Geist; font-weight:600; src:url(../../assets/fonts/Geist-SemiBold.ttf); }
+  /* Nota.UI/Theme/Themes/studio-dark.json and studio-light.json */
+  :root { --Gutter:#141517; --BgSunken:#17181A; --CanvasBg:#1E1F22; --SurfaceCard:#2B2D31; --SurfaceInset:#232427; --SurfaceRaised:#303237;
+    --GridBeat:#2A2C30; --GridBar:#3A3C41; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextMuted:#A4A9B0; --TextTertiary:#92969D; --TextDisabled:#757981; --TextOnAccent:#17181A;
+    --VizInk:#D6D8DC; --Seam:#141517; --Rule:#45484E; --Accent:#FF9F1C; --AccentBright:#FFB547; --AccentInk:#FFB547; --AccentSoft:#4A3B28; --AccentSubtle:#4D3F2E;
+    --Record:#F06A6E; --Success:#6CC673; --Steel:#6A9FD8; --Sage:#7FB08A; --Danger:#F06A6E; --TrackHeaderSelected:#2E3034; --LaneSelected:#24262A;
+    --Well:rgba(255,255,255,.055); --WellTrack:rgba(255,255,255,.09); --Groove:#1A1B1E; --Bevel:rgba(255,255,255,.08);
+    --Track1:#7FB87A; --Track2:#5FB3A8; --Track4:#6A9FD8; --Track5:#E0A84A; --Track7:#D77A8F; --pop:rgba(0,0,0,.42); }
+  :root.light { --Gutter:#9DA0A6; --BgSunken:#D6D8DB; --CanvasBg:#C9CBCF; --SurfaceCard:#E4E5E7; --SurfaceInset:#DCDEE0; --SurfaceRaised:#EEEFF1;
+    --GridBeat:#BDC0C4; --GridBar:#ADB0B5; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextMuted:#4F535A; --TextTertiary:#65696F; --TextDisabled:#797C81;
+    --VizInk:#252629; --Seam:#9DA0A6; --Rule:#B3B6BB; --Accent:#EF8A0C; --AccentBright:#C46A00; --AccentInk:#8A4A00; --AccentSoft:#FBE3C4; --AccentSubtle:#E6D6C4;
+    --Record:#B3262C; --Success:#22692B; --Steel:#3F78B8; --Sage:#4A7F56; --Danger:#B3262C; --TrackHeaderSelected:#F2F3F4; --LaneSelected:#D2D4D7;
+    --Well:rgba(0,0,0,.06); --WellTrack:rgba(0,0,0,.11); --Groove:#C9CCD0; --Bevel:#FFF;
+    --Track1:#4A7F46; --Track2:#3A8A7F; --Track4:#3F78B8; --Track5:#B8862F; --Track7:#B4566B; --pop:rgba(30,32,36,.22); }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px 20px 32px; background:var(--Gutter); color:var(--TextPrimary); font:11px Geist,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  :root.light body { background:#C9CBCF; }
+  button { font:inherit; border:0; cursor:pointer; color:inherit; }
+  .bar { display:flex; gap:10px; margin-bottom:8px; flex-wrap:wrap; }
+  .cap { width:1320px; color:var(--TextSecondary); line-height:1.5; margin:0 0 10px; min-height:34px; }
+  :root:not(.light) .cap { color:#C0C4C9; }
+  .seg { display:inline-flex; gap:2px; padding:2px; border-radius:7px; background:var(--BgSunken); }
+  .bar .seg { background:var(--SurfaceCard); }
+  .seg button { height:22px; padding:0 10px; border-radius:5px; background:none; color:var(--TextSecondary); white-space:nowrap; transition:background .12s ease-out; }
+  .seg button:hover { background:var(--Well); } .seg button.on { background:var(--AccentSoft); color:var(--AccentInk); }
+  .seg button:disabled { color:var(--TextDisabled); background:none; cursor:default; } .seg button.on:disabled { background:var(--WellTrack); }
+  .win { position:relative; width:1320px; display:flex; border:1px solid var(--Seam); background:var(--SurfaceCard); overflow:hidden; }
+  .ic { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; flex:none; } .ic .f { fill:currentColor; stroke:none; }
+  /* the arrangement's header column, as Modular shows it today */
+  .col { width:252px; border-right:1px solid var(--Seam); display:flex; flex-direction:column; flex:none; }
+  .colh { height:34px; border-bottom:1px solid var(--Seam); display:flex; align-items:center; padding:0 12px; color:var(--TextTertiary); font-size:10px; }
+  .trk { height:54px; border-bottom:1px solid var(--Seam); border-left:3px solid var(--c); padding:8px 10px 0 11px; cursor:pointer; }
+  .trk.on { background:var(--TrackHeaderSelected); }
+  .trk b { font-size:12px; font-weight:600; display:flex; justify-content:space-between; align-items:center; } .trk .r { display:flex; gap:4px; margin-top:5px; align-items:center; }
+  .tb { width:20px; height:16px; border-radius:5px; background:var(--Well); display:grid; place-items:center; font-size:9.5px; font-weight:600; color:var(--TextSecondary); }
+  .fad { flex:1; height:4px; border-radius:2px; background:var(--WellTrack); margin-left:6px; } .fad i { display:block; height:4px; border-radius:2px; background:var(--TextTertiary); }
+  .main { flex:1; min-width:0; display:flex; flex-direction:column; position:relative; }
+  .tool { height:34px; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--Seam); flex:none; } .sp { flex:1; }
+  .chip { height:26px; padding:0 9px; border-radius:7px; background:var(--Well); color:var(--TextSecondary); display:inline-flex; align-items:center; gap:6px; transition:background .12s ease-out; }
+  .chip:hover { background:var(--WellTrack); } .chip.on { background:var(--AccentSoft); color:var(--AccentInk); } .chip:disabled { color:var(--TextDisabled); background:var(--Well); cursor:default; }
+  .ghost { width:26px; height:26px; border-radius:7px; background:none; color:var(--TextSecondary); display:grid; place-items:center; padding:0; } .ghost:hover { background:var(--Well); }
+  .cv { position:relative; overflow:hidden; background-color:var(--CanvasBg); background-image:radial-gradient(circle,var(--SurfaceRaised) 1px,transparent 1.2px); background-size:22px 22px; flex:none; }
+  .cv>svg { position:absolute; inset:0; pointer-events:none; }
+  .hint { position:absolute; left:14px; bottom:12px; font-size:9px; color:var(--TextDisabled); }
+  .node { position:absolute; width:214px; border-radius:7px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam),inset 0 1px 0 var(--Bevel),0 1px 2px rgba(0,0,0,.25); }
+  .node.sel { box-shadow:0 0 0 1px var(--Accent),inset 0 1px 0 var(--Bevel); }
+  .nh { height:34px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid var(--Seam); font-size:12px; font-weight:600; cursor:move; }
+  .nh .sp { min-width:0; } .nh em { font-style:normal; font-weight:400; font-size:9.5px; color:var(--TextTertiary); background:var(--Well); border-radius:3px; padding:2px 5px; } .nh .ic { color:var(--TextTertiary); }
+  .dot { width:6px; height:6px; border-radius:2px; background:var(--Success); flex:none; } .dot.m { background:var(--Accent); }
+  .sw { width:18px; height:10px; border-radius:3px; background:var(--Accent); position:relative; flex:none; } .sw::after { content:""; position:absolute; right:1px; top:1px; width:8px; height:8px; border-radius:2px; background:var(--TextOnAccent); }
+  .pt { height:22px; display:flex; justify-content:space-between; align-items:center; padding:0 12px; font-size:10px; color:var(--TextTertiary); position:relative; } .pts { padding:2px 0 6px; }
+  .pt i { position:absolute; top:6px; width:10px; height:10px; border:2px solid var(--SurfaceRaised); } .pt i.in { left:-5px; } .pt i.out { right:-5px; }
+  .pt i.a { background:var(--Sage); border-radius:5px; } .pt i.mi { background:var(--Steel); border-radius:2px; } .pt i.c { background:var(--Accent); transform:rotate(45deg); border-radius:1px; }
+  .selr { border-top:1px solid var(--Rule); padding:6px 10px 0; } .selr .seg { display:flex; background:var(--Groove); } .selr .seg button { flex:1; padding:0; height:18px; font-size:10px; }
+  .rows { padding:6px 10px; display:grid; gap:2px; } .rows.ru { border-top:1px solid var(--Rule); }
+  .pr { height:18px; display:grid; grid-template-columns:62px 1fr 42px; gap:8px; align-items:center; font-size:9px; color:var(--TextTertiary); border-radius:3px; }
+  .pr.hl { box-shadow:0 0 0 3px var(--AccentSoft); background:var(--AccentSoft); color:var(--AccentInk); }
+  .pr>span:last-child { text-align:right; color:var(--TextPrimary); font-size:9px; white-space:nowrap; }
+  .vb { height:9px; border-radius:4px; background:var(--Groove); position:relative; cursor:ew-resize; } .vb>i { position:absolute; left:0; top:0; bottom:0; border-radius:4px; background:var(--AccentSubtle); border-right:3px solid var(--Accent); }
+  .vb.mod>i { border-right-color:var(--AccentBright); }
+  .mk { position:absolute; right:-2px; top:-3px; width:5px; height:5px; border-radius:50%; background:var(--AccentBright); box-shadow:0 0 0 1px var(--SurfaceRaised); } .mk.ov { background:var(--SurfaceRaised); border:1.2px solid var(--TextMuted); }
+  /* new: the timeline */
+  .grip { height:5px; margin:-2px 0 -3px; cursor:ns-resize; z-index:3; position:relative; flex:none; } .grip:hover { background:var(--Accent); }
+  .tl { border-top:1px solid var(--Seam); flex:none; display:flex; flex-direction:column; background:var(--BgSunken); position:relative; }
+  .tr { display:flex; flex:none; border-bottom:1px solid var(--Seam); }
+  .lh { width:196px; flex:none; border-right:1px solid var(--Seam); background:var(--SurfaceCard); }
+  .tr.top .lh { display:flex; align-items:center; gap:4px; padding:0 8px; } .tr.top .lh .seg button { height:16px; font-size:10px; padding:0 8px; } .tr.top .ghost { width:22px; height:20px; }
+  .clh { border-left:3px solid var(--Track2); padding:0 9px; display:flex; align-items:center; justify-content:space-between; font-weight:600; } .clh span { font-weight:400; font-size:10px; color:var(--TextTertiary); }
+  .lanes { overflow-y:auto; scrollbar-width:none; flex:1; }
+  .lane .lh { padding:8px 8px 0 12px; position:relative; cursor:pointer; } .lane.on .lh { background:var(--TrackHeaderSelected); } .lane.on .plot { background:var(--LaneSelected); }
+  .lane .lh b { font-weight:500; display:flex; align-items:center; gap:4px; width:max-content; border-radius:5px; } .lane .lh b:hover { color:var(--AccentInk); } .lane .lh small { font-size:10px; color:var(--TextTertiary); display:block; margin-top:3px; }
+  .lane .lh .v { position:absolute; right:10px; top:9px; font-size:10.5px; } .lane .lh .x { position:absolute; right:6px; bottom:5px; display:none; width:20px; height:18px; } .lane .lh:hover .x { display:grid; }
+  .lane .lh .back { position:absolute; right:6px; bottom:5px; height:18px; padding:0 6px; border-radius:5px; background:var(--AccentSoft); color:var(--AccentInk); font-size:10px; }
+  .plot { display:block; user-select:none; touch-action:none; } text { font-family:Geist,system-ui; }
+  .none { flex:1; display:grid; place-items:center; color:var(--TextTertiary); background:var(--BgSunken); }
+  .ph { position:absolute; top:0; bottom:0; width:1px; background:var(--Accent); pointer-events:none; z-index:2; }
+  .st { height:22px; border-top:1px solid var(--Seam); background:var(--BgSunken); display:flex; align-items:center; justify-content:space-between; padding:0 12px; font-size:10px; color:var(--TextSecondary); flex:none; }
+  .menu { position:absolute; z-index:9; min-width:190px; padding:4px; border-radius:7px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam); }
+  .menu div { height:24px; display:flex; align-items:center; gap:8px; padding:0 9px 0 8px; border-radius:6px; cursor:pointer; white-space:nowrap; } .menu div:hover,.menu div.h { background:var(--Accent); color:var(--TextOnAccent); }
+  .menu div>.ic,.menu div>u { width:14px; } .menu div>u { height:1px; } .menu .e { margin-left:auto; padding-left:18px; } .menu hr { border:0; border-top:1px solid var(--Rule); margin:4px 6px; } .menu .d { color:var(--Danger); } .menu .d:hover { color:var(--TextOnAccent); }
+  .tip { position:absolute; z-index:8; padding:3px 7px; border-radius:5px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam); font-size:10px; pointer-events:none; white-space:nowrap; }
+  .isl { position:absolute; width:214px; height:96px; border-radius:7px; background:var(--SurfaceCard); border:1px solid var(--Seam); border-top:3px solid var(--c); padding:10px 12px; } .isl b { font-size:12px; display:block; margin-bottom:8px; } .isl span { color:var(--TextTertiary); font-size:10px; }
+</style>
+</head>
+<body>
+<div class="bar"><span class="seg" id="theme"></span><span class="seg" id="state"></span></div>
+<p class="cap" id="cap"></p>
+<div class="win" id="win"></div>
+<script>
+const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id), TH = '\u2009', M = '\u2212';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const shape = (t, c) => { const k = -(c || 0) * 8; return Math.abs(k) < 1e-6 ? t : Math.expm1(k * t) / Math.expm1(k); };   // AutomationCurve.Shape
+const P = (b, v, c = 0) => ({ b, v, c });
+const G = { auto:'<path d="M3 17.5 H9 L14.5 7.5 H21"/><circle class="f" cx="9" cy="17.5" r="1.9"/><circle class="f" cx="14.5" cy="7.5" r="1.9"/>', plus:'<path d="M12 5 V19 M5 12 H19"/>',
+  trash:'<path d="M4.5 7 H19.5 M9.5 7 V4.5 H14.5 V7 M6.5 7 L7.5 20 H16.5 L17.5 7 M10.5 10.5 V16.5 M13.5 10.5 V16.5"/>', pop:'<path d="M13 4 H20 V11 M20 4 L11 13 M9 5 H4 V20 H19 V15"/>', car:'<path class="f" d="M4.5 8.25 L19.5 8.25 L12 17.25 Z"/>',
+  right:'<path d="M9 5 L16 12 L9 19"/>', cyc:'<path d="M19 12 a7 7 0 1 1 -2.2 -5.1 M19 3.5 V8 H14.5"/>', lock:'<path d="M5 11 h14 v10 h-14 z M8 11 v-3 a4 4 0 0 1 8 0 v3"/>' };
+const ic = (k, s = 14) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24">${G[k]}</svg>`;
+const pct = v => Math.round(v * 100) + TH + '%', hz = v => { const f = 20 * 1000 ** v; return f < 1000 ? Math.round(f) + TH + 'Hz' : (f / 1000).toFixed(1) + TH + 'kHz'; };
+const WAVES = ['Sine', 'Tri', 'Saw', 'Sqr', 'Rnd'];
+const NAMES = { lfo:'LFO 1', macro:'Macro 1', volt:'Nota Volt', filt:'Auto Filter', trk:'Bass' };
+// Every field of a CV node is a target, beside what the arrangement already automates.
+const DEF = { 'lfo.rate':['Rate', .2, v => (.01 + v * 19.99).toFixed(2) + TH + 'Hz'], 'lfo.depth':['Depth', .7, pct], 'lfo.phase':['Phase', 0, v => Math.round(v * 360) + '°'], 'lfo.wave':['Waveform', .25, v => WAVES[Math.round(v * 4)], 5],
+  'macro.val':['Macro', .35, pct], 'filt.freq':['Freq', .55, hz], 'filt.reso':['Reso', .3, pct], 'filt.drive':['Drive', .15, pct], 'filt.wet':['Dry/wet', 1, pct],
+  'volt.cut':['Cutoff', .6, hz], 'volt.res':['Reso', .2, pct], 'volt.sub':['Sub', .4, pct], 'volt.env':['Env', .5, pct],
+  'trk.vol':['Volume', .75, v => { const d = v * 48 - 42; return (d < -.05 ? M : '') + Math.abs(d).toFixed(1) + TH + 'dB'; }], 'trk.pan':['Pan', .5, v => { const n = Math.round(v * 100 - 50); return n ? Math.abs(n) + (n < 0 ? ' L' : ' R') : 'C'; }] };
+const POINTS = { 'lfo.rate':[P(0, .08), P(16, .08, -.45), P(32, .7), P(32, .15), P(48, .15, .4), P(60, .9)], 'lfo.depth':[P(0, .25), P(16, .7), P(40, .7), P(48, .3), P(64, .9)], 'macro.val':[P(8, .1), P(24, .75, .35), P(32, .2), P(56, .6)],
+  'lfo.wave':[P(0, .25), P(16, .25), P(16, .75), P(32, .75), P(32, 0), P(48, 0), P(48, 1)], 'filt.freq':[P(0, .3, .35), P(32, .85), P(32, .35), P(64, .75)], 'volt.cut':[P(0, .5), P(24, .7), P(48, .45)], 'trk.vol':[P(0, .6), P(8, .8), P(56, .8), P(64, .2)] };
+const STATES = { typical:['Typical', 'The selected track’s timeline sits under its graph: ruler, clips (to read, not edit) and one lane per automated parameter. CV nodes — LFO, Macro, ADSR, Math and the rest — are targets like any device. An orange dot marks an automated row. Drag points, double-click to add or remove, Alt+drag bends a segment; click the ruler to move the playhead.'],
+  empty:['No automation', 'A track without automation: clips and one line that says how to start. The plus button picks a parameter; so does a right-click on a node’s control.'],
+  crowded:['Many lanes', 'Lanes scroll under the pinned ruler and clips. Waveform and other switches draw as steps with named levels. The top edge of the timeline drags to resize it.'],
+  node:['Selected node', 'Filter set to Node: only the lanes of the node picked on the canvas. Picking a lane also picks its node and lights the matching row.'],
+  menu:['Right-click a control', 'The same automation items as on any device knob, now on CV nodes too. Show automation opens the lane here, without leaving Modular.'],
+  add:['Add a lane', 'The target menu: parameters already automated on top, then the track’s mix and every node, CV nodes included.'],
+  drag:['Drag a point', 'A point being dragged shows its value and position. Snap follows the arrangement’s grid; Shift is fine.'],
+  range:['Range', 'Shift+drag selects a time range, with the same copy, paste, duplicate and delete as in the Arrangement.'],
+  over:['Overridden', 'A control moved by hand takes its lane over: the curve dims, the dot turns hollow, and the lane offers Re-enable.'],
+  hidden:['Timeline hidden', 'The Timeline button in the toolbar puts it away; the canvas gets the whole height, as today. The choice is remembered.'],
+  global:['Global', 'Global shows many tracks at once, so there is no single timeline: the button is unavailable there.'] };
+const S = { theme:Q.get('theme') || 'dark', state:STATES[Q.get('state')] ? Q.get('state') : 'typical' };
+const PW = 871, BEATS = 68, px = PW / BEATS, LH = 54, CANVAS = 416;
+const X = b => b * px, Y = v => 46 - v * 38;
+function reset() {
+  const s = S.state, keys = s === 'empty' ? [] : s === 'crowded' ? ['lfo.rate', 'lfo.depth', 'lfo.wave', 'macro.val', 'filt.freq', 'volt.cut', 'trk.vol'] : ['lfo.rate', 'macro.val', 'filt.freq'];
+  Object.assign(S, { lanes:keys.map(k => ({ k, p:POINTS[k].map(q => ({ ...q })) })), hand:Object.fromEntries(Object.entries(DEF).map(([k, d]) => [k, d[1]])), over:new Set(s === 'over' ? ['lfo.rate'] : []),
+    node:s === 'empty' ? '' : 'lfo', lane:s === 'empty' ? '' : 'lfo.rate', filter:s === 'node' ? 'node' : 'all', show:s !== 'hidden' && s !== 'global', global:s === 'global', h:s === 'crowded' ? 24 + 36 + LH * 4 + 26 : 24 + 36 + LH * 3 + 4,
+    head:s === 'empty' ? 0 : 25, menu:s === 'menu' ? { t:'param', k:'lfo.depth' } : s === 'add' ? { t:'add' } : null, drag:null, hot:s === 'drag' ? { k:'lfo.rate', i:2 } : null, range:s === 'range' ? { k:'lfo.rate', a:16, b:32 } : null, scroll:0 });
+  if (s === 'node') { S.lanes.splice(1, 0, { k:'lfo.depth', p:POINTS['lfo.depth'].map(q => ({ ...q })) }); }
+  if (s === 'over') S.hand['lfo.rate'] = .62;
+}
+function at(l, b) { const p = l.p; if (!p.length) return S.hand[l.k]; if (b < p[0].b) return p[0].v; let i = p.length - 1; while (p[i].b > b) i--; if (i === p.length - 1) return p[i].v; const a = p[i], z = p[i + 1]; return a.v + (z.v - a.v) * shape((b - a.b) / (z.b - a.b || 1), a.c); }
+const laneOf = k => S.lanes.find(l => l.k === k);
+const value = k => { const l = laneOf(k); let v = l && l.p.length && !S.over.has(k) ? at(l, S.head) : S.hand[k]; const n = DEF[k][3]; return n ? Math.round(v * (n - 1)) / (n - 1) : v; };
+const row = (k, mod) => `<div class="pr ${S.lane === k ? 'hl' : ''}" data-row="${k}"><span>${DEF[k][0]}</span><div class="vb ${mod ? 'mod' : ''}" data-vb="${k}"><i style="width:${Math.max(4, value(k) * 100)}%"></i>${laneOf(k)?.p.length ? `<b class="mk ${S.over.has(k) ? 'ov' : ''}"></b>` : ''}</div><span data-val="${k}">${DEF[k][2](value(k))}</span></div>`;
+const port = (l, lc, r, rc) => `<div class="pt"><span>${l || ''}</span><span>${r || ''}</span>${lc ? `<i class="in ${lc}"></i>` : ''}${rc ? `<i class="out ${rc}"></i>` : ''}</div>`;
+const node = (id, x, y, head, body) => `<div class="node ${S.node === id && id ? 'sel' : ''}" data-node="${id}" style="left:${x}px;top:${y}px"><div class="nh">${head}</div>${body}</div>`;
+function canvas() {
+  const H = S.show ? 34 + CANVAS + 222 - S.h - 34 + 4 : CANVAS + 226;
+  if (S.global) return `<div class="cv" style="height:${H}px">${[['Drums', 1, 40, 60], ['Bass', 2, 330, 60], ['Keys', 4, 620, 60], ['Pad', 5, 40, 220], ['Vocal', 7, 330, 220]].map(([n, c, x, y]) => `<div class="isl" style="left:${x}px;top:${y}px;--c:var(--Track${c})"><b>${n}</b><span>${n === 'Bass' ? '3 devices · 2 CV nodes' : '2 devices'}</span></div>`).join('')}</div>`;
+  const c = (x1, y1, x2, y2, col, d) => { const k = Math.max(30, Math.abs(x2 - x1) / 2); return `<path d="M${x1} ${y1} C${x1 + k} ${y1} ${x2 - k} ${y2} ${x2} ${y2}" fill="none" stroke="var(--${col})" stroke-width="2" ${d ? 'stroke-dasharray="5 4"' : ''}/>`; };
+  return `<div class="cv" id="cv" style="height:${H}px"><svg width="1068" height="${H}">${c(244, 71, 294, 71, 'Steel')}${c(508, 71, 558, 71, 'Sage')}${c(772, 71, 822, 71, 'Sage')}${c(244, 271, 294, 93, 'Accent', 1)}${c(508, 271, 558, 93, 'Accent', 1)}</svg>`
+    + node('', 30, 24, `<span class="dot"></span>Track in<span class="sp"></span>${ic('lock', 12)}`, `<div class="pts">${port('', '', 'MIDI', 'mi')}</div>`)
+    + node('volt', 294, 24, `<span class="sw"></span>Nota Volt<span class="sp"></span><em>XS</em>${ic('lock', 12)}`, `<div class="pts">${port('MIDI', 'mi', 'Audio', 'a')}${port('CV', 'c')}</div><div class="rows ru">${row('volt.cut', 1)}${row('volt.res')}${row('volt.sub')}${row('volt.env')}</div>`)
+    + node('filt', 558, 24, `<span class="sw"></span>Auto Filter<span class="sp"></span><em>XS</em>${ic('trash', 13)}`, `<div class="pts">${port('Audio', 'a', 'Audio', 'a')}${port('CV', 'c')}</div><div class="rows ru">${row('filt.freq')}${row('filt.reso', 1)}${row('filt.drive')}${row('filt.wet')}</div>`)
+    + node('', 822, 24, `<span class="dot"></span>Track out<span class="sp"></span>${ic('lock', 12)}`, `<div class="pts">${port('Audio', 'a')}</div>`)
+    + node('lfo', 30, 224, `<span class="dot m"></span>LFO 1<span class="sp"></span><em>LFO</em>${ic('trash', 13)}`, `<div class="pts">${port('', '', 'CV', 'c')}</div><div class="selr"><span class="seg">${WAVES.map((w, i) => `<button class="${Math.round(value('lfo.wave') * 4) === i ? 'on' : ''}" data-wave="${i}">${w}</button>`).join('')}</span></div><div class="rows">${row('lfo.rate')}${row('lfo.depth')}${row('lfo.phase')}</div>`)
+    + node('macro', 294, 224, `<span class="dot m"></span>Macro 1<span class="sp"></span><em>Macro</em>${ic('trash', 13)}`, `<div class="pts">${port('', '', 'CV', 'c')}</div><div class="rows ru">${row('macro.val')}</div>`)
+    + `<div class="hint">Drag from a CV out onto a node to modulate it · right-click a control to automate it</div></div>`;
+}
+const grid = (h, bar = 1) => { let s = ''; for (let b = 0; b <= BEATS; b++) if (b % 4 === 0 || bar) s += `<rect x="${Math.round(X(b))}" width="1" height="${h}" fill="var(--${b % 4 ? 'GridBeat' : 'GridBar'})"/>`; return s; };
+function curve(l) {
+  const n = DEF[l.k][3], p = l.p, q = v => n ? Math.round(v * (n - 1)) / (n - 1) : v;
+  if (!p.length) return `M0 ${Y(q(S.hand[l.k]))}H${PW}`;
+  let d = `M0 ${Y(q(p[0].v))}H${X(p[0].b)}`;
+  p.forEach((a, i) => { const z = p[i + 1]; if (!z) { d += `H${PW}`; return; } const N = a.c || n ? 40 : 1; let last = Y(q(a.v)); for (let s = 1; s <= N; s++) { const t = s / N, y = Y(q(a.v + (z.v - a.v) * shape(t, a.c))), x = X(a.b + (z.b - a.b) * t); if (n && y !== last) d += `H${x}V${y}`; else d += `L${x} ${y}`; last = y; } });
+  return d;
+}
+function lane(l) {
+  const [name, , f, n] = DEF[l.k], id = l.k.split('.')[0], ov = S.over.has(l.k), R = S.range?.k === l.k ? S.range : null; let lv = '';
+  if (n) for (let i = 0; i < n; i++) { const y = Y(i / (n - 1)); lv += `<path d="M0 ${y}H${PW}" stroke="var(--TextTertiary)" stroke-opacity=".2"/><text x="${PW - 6}" y="${y + 3}" font-size="8" text-anchor="end" fill="var(--TextTertiary)">${WAVES[i]}</text>`; }
+  return `<div class="tr lane ${S.lane === l.k ? 'on' : ''}" data-lane="${l.k}" style="height:${LH}px"><div class="lh"><b data-target="${l.k}">${name}${ic('car', 8)}</b><small>${NAMES[id]}</small><span class="v" data-val="${l.k}">${f(value(l.k))}</span>${ov ? `<button class="back" data-back="${l.k}">Re-enable</button>` : `<button class="ghost x" data-del="${l.k}" title="Delete automation">${ic('trash', 13)}</button>`}</div>`
+    + `<svg class="plot" data-plot="${l.k}" width="${PW}" height="${LH - 1}">${grid(LH)}${lv}${R ? `<rect x="${X(Math.min(R.a, R.b))}" width="${X(Math.abs(R.b - R.a))}" height="${LH}" fill="var(--TextPrimary)" fill-opacity=".1"/><path d="M${X(R.a)} 0V${LH}M${X(R.b)} 0V${LH}" stroke="var(--TextTertiary)"/>` : ''}<g ${ov ? 'opacity=".4"' : ''}><path d="${curve(l)}" fill="none" stroke="var(--VizInk)" stroke-width="1.6" stroke-linejoin="round"/>${l.p.map((p, i) => { const h = S.hot?.k === l.k && S.hot.i === i; return `<circle cx="${X(p.b)}" cy="${Y(p.v)}" r="${h ? 4.5 : 3.5}" fill="var(--${h ? 'Accent' : 'VizInk'})"/>${h ? `<circle cx="${X(p.b)}" cy="${Y(p.v)}" r="7" fill="none" stroke="var(--Accent)" stroke-opacity=".6"/>` : ''}`; }).join('')}</g></svg></div>`;
+}
+function timeline() {
+  if (!S.show) return '';
+  const vis = S.lanes.filter(l => S.filter === 'all' || l.k.startsWith(S.node + '.')); let ruler = '', clips = '';
+  for (let b = 0; b < BEATS; b += 4) ruler += `<path d="M${Math.round(X(b)) + .5} ${b % 16 ? 15 : 9}V24" stroke="var(--Rule)"/>${b % 8 ? '' : `<text x="${X(b) + 5}" y="15" font-size="10" fill="var(--TextTertiary)">${b / 4 + 1}</text>`}`;
+  for (const [a, z, n] of [[0, 32, 'Bass A'], [32, 48, 'Bass B'], [48, 64, 'Bass A']]) { clips += `<rect x="${X(a) + .5}" y="2" width="${X(z - a) - 1}" height="31" rx="6" fill="var(--Track2)" fill-opacity=".32"/><text x="${X(a) + 7}" y="12" font-size="9" fill="var(--TextPrimary)">${n}</text>`; for (let b = a; b < z; b += 1) if (b % 4 !== 3) clips += `<rect x="${X(b) + 2}" y="${17 + [9, 9, 4, 0, 7, 9, 2, 5][b * 3 % 8]}" width="${px * .7}" height="2.5" rx="1" fill="var(--Track2)"/>`; }
+  return `<div class="grip" id="grip" title="Resize the timeline"></div><div class="tl" id="tl" style="height:${S.h}px"><div class="tr top" style="height:24px"><div class="lh"><button class="ghost" id="add" title="Add an automation lane">${ic('plus', 14)}</button><span class="sp"></span><span class="seg"><button data-f="all" class="${S.filter === 'all' ? 'on' : ''}" title="Show every lane of the track">All</button><button data-f="node" class="${S.filter === 'node' ? 'on' : ''}" title="Show the selected node’s lanes">Node</button></span></div><svg class="plot" id="ruler" width="${PW}" height="23" style="background:var(--SurfaceCard)">${ruler}</svg></div>`
+    + `<div class="tr" style="height:36px"><div class="lh clh">Bass<span>Clips</span></div><svg class="plot" width="${PW}" height="35">${grid(36, 0)}${clips}</svg></div>`
+    + (vis.length ? `<div class="lanes" id="lanes">${vis.map(lane).join('')}</div>` : `<div class="none">${S.lanes.length ? 'No automation on this node yet.' : 'No automation yet. Add a lane, or right-click a control on a node.'}</div>`) + `<div class="ph" id="ph"></div></div>`;
+}
+const it = (l, g, a = '', e = '', c = '') => `<div class="${c}" ${a}>${g ? ic(g, 14) : '<u></u>'}${l}${e ? `<span class="e">${e}</span>` : ''}</div>`;
+function draw() {
+  const sc = $('lanes')?.scrollTop || 0;
+  document.documentElement.classList.toggle('light', S.theme === 'light');
+  $('theme').innerHTML = ['dark', 'light'].map(t => `<button class="${S.theme === t ? 'on' : ''}" data-theme="${t}">${t === 'dark' ? 'Dark' : 'Light'}</button>`).join('');
+  $('state').innerHTML = Object.entries(STATES).map(([k, v]) => `<button class="${S.state === k ? 'on' : ''}" data-state="${k}">${v[0]}</button>`).join('');
+  $('cap').textContent = STATES[S.state][1];
+  const trk = [['Drums', 1, 70], ['Bass', 2, 62], ['Keys', 4, 50], ['Pad', 5, 44], ['Vocal', 7, 66]].map(([n, c, v]) => `<div class="trk ${n === 'Bass' ? 'on' : ''}" style="--c:var(--Track${c})"><b>${n}${n === 'Bass' && S.lanes.length ? `<span style="color:var(--TextSecondary);display:flex">${ic('auto', 14)}</span>` : ''}</b><div class="r"><span class="tb">M</span><span class="tb">S</span><span class="tb" style="color:var(--Record)">R</span><span class="fad"><i style="width:${v}%"></i></span></div></div>`).join('');
+  $('win').innerHTML = (S.global ? '' : `<div class="col"><div class="colh">Tracks</div>${trk}<span class="sp"></span><div class="st"></div></div>`)
+    + `<div class="main"><div class="tool"><span class="seg"><button class="${S.global ? '' : 'on'}">Track</button><button class="${S.global ? 'on' : ''}">Global</button></span><span class="sp"></span><button class="chip ${S.show ? 'on' : ''}" id="tog" ${S.global ? 'disabled' : ''} title="Show the track’s timeline and automation">${ic('auto', 16)}Timeline</button><span class="seg"><button style="padding:0 8px">${M}</button><button style="padding:0 8px">+</button></span><button class="chip">Fit</button><span style="color:var(--TextTertiary);font-size:10px">100${TH}%</span><button class="ghost">${ic('pop', 16)}</button></div>${canvas()}${timeline()}<div class="st"><span>${S.global ? '5 tracks' : 'Bass · 6 nodes · 2 CV links'}</span><span id="pos"></span></div><div id="over"></div></div>`;
+  if ($('lanes')) $('lanes').scrollTop = sc;
+  over(); head();
+}
+function over() {
+  let h = ''; const main = document.querySelector('.main').getBoundingClientRect(), m = S.menu;
+  if (m?.t === 'param') { const r = document.querySelector(`[data-vb="${m.k}"]`).getBoundingClientRect(), has = laneOf(m.k)?.p.length;
+    h = `<div class="menu" style="left:${r.left - main.left + 40}px;top:${r.bottom - main.top + 2}px">${it('Show automation', 'auto', `data-show="${m.k}"`, '', S.state === 'menu' ? 'h' : '')}${S.over.has(m.k) ? it('Re-enable automation', 'cyc', `data-back="${m.k}"`) : ''}${it('Type value…')}${has ? it('Delete automation', 'trash', `data-del="${m.k}"`, '', 'd') : ''}<hr>${it('Controller', '', '', ic('right', 10))}</div>`; }
+  if (m?.t === 'add') { const r = $('tl').getBoundingClientRect(), y = r.top - main.top, top = S.lanes.filter(l => l.p.length);
+    h = `<div class="menu" style="left:8px;bottom:${main.height - y + 2}px">${top.map(l => it(`${NAMES[l.k.split('.')[0]]} · ${DEF[l.k][0]}`, 'auto', `data-show="${l.k}"`)).join('')}${top.length ? '<hr>' : ''}${it('Volume', '', 'data-show="trk.vol"')}${it('Pan', '', 'data-show="trk.pan"')}<hr>${[['volt', 'Nota Volt'], ['filt', 'Auto Filter']].map(([k, n]) => it(n, '', `data-sub="${k}"`, ic('right', 10), m.sub === k ? 'h' : '')).join('')}<hr>${[['lfo', 'LFO 1'], ['macro', 'Macro 1']].map(([k, n]) => it(n, '', `data-sub="${k}"`, ic('right', 10), (m.sub || 'lfo') === k ? 'h' : '')).join('')}</div>`
+      + `<div class="menu" style="left:202px;bottom:${main.height - y + 2 + (m.sub === 'volt' ? 90 : m.sub === 'filt' ? 66 : m.sub === 'macro' ? 0 : 0)}px;min-width:150px">${Object.keys(DEF).filter(k => k.startsWith((m.sub || 'lfo') + '.')).map(k => it(DEF[k][0], laneOf(k)?.p.length ? 'auto' : '', `data-show="${k}"`)).join('')}</div>`; }
+  const hot = S.hot && laneOf(S.hot.k)?.p[S.hot.i], pl = hot && document.querySelector(`[data-plot="${S.hot.k}"]`);
+  if (pl) { const r = pl.getBoundingClientRect(), b = hot.b; h += `<div class="tip" style="left:${r.left - main.left + X(b) + 12}px;top:${r.top - main.top + clamp(Y(hot.v) - 22, 2, 30)}px">${DEF[S.hot.k][2](hot.v)} <span style="color:var(--TextTertiary)">· ${Math.floor(b / 4) + 1}.${Math.floor(b % 4) + 1}</span></div>`; }
+  $('over').innerHTML = h;
+}
+function head() {
+  if ($('ph')) $('ph').style.left = 196 + X(S.head) + 'px';
+  if ($('pos')) $('pos').textContent = S.global ? '' : `${Math.floor(S.head / 4) + 1}.${Math.floor(S.head % 4) + 1}.1`;
+  document.querySelectorAll('[data-val]').forEach(e => e.textContent = DEF[e.dataset.val][2](value(e.dataset.val)));
+  document.querySelectorAll('[data-vb]').forEach(e => e.firstChild.style.width = Math.max(4, value(e.dataset.vb) * 100) + '%');
+}
+const pick = k => { S.lane = k; S.node = k.split('.')[0]; };
+function show(k) { if (!laneOf(k)) S.lanes.push({ k, p:[] }); pick(k); S.show = true; S.filter = S.filter === 'node' ? 'node' : 'all'; S.menu = null; draw(); document.querySelector(`[data-lane="${k}"]`)?.scrollIntoView({ block:'nearest' }); }
+function near(l, x, y) { let b = -1, d = 49; l.p.forEach((p, i) => { const e = (X(p.b) - x) ** 2 + (Y(p.v) - y) ** 2; if (e <= d) { d = e; b = i; } }); return b; }
+const snap = (b, e) => e.metaKey || e.ctrlKey ? b : Math.round(b * 2) / 2;
+document.addEventListener('pointerdown', e => {
+  const t = e.target, D = a => t.closest(`[data-${a}]`)?.dataset[a]; let v;
+  if (v = D('theme')) { S.theme = v; return draw(); } if (v = D('state')) { S.state = v; reset(); return draw(); }
+  if (v = D('show')) return show(v);
+  if (v = D('sub')) { S.menu.sub = v; return over(); }
+  if (v = D('back')) { S.over.delete(v); S.menu = null; return draw(); }
+  if (v = D('del')) { S.lanes = S.lanes.filter(l => l.k !== v); S.over.delete(v); S.menu = null; S.hot = null; return draw(); }
+  if (t.closest('.menu')) return;
+  if (t.closest('#add') || D('target')) { S.menu = S.menu ? null : { t:'add' }; return draw(); }
+  if (S.menu) { S.menu = null; over(); }
+  if (t.closest('#tog')) { S.show = !S.show; return draw(); }
+  if (v = D('f')) { S.filter = v; return draw(); }
+  if (t.closest('#grip')) { S.drag = { t:'grip', y:e.clientY, h:S.h }; return; }
+  if (t.closest('#ruler')) { S.drag = { t:'head' }; return move(e); }
+  if (e.button) return;
+  if (v = D('wave')) { S.hand['lfo.wave'] = v / 4; if (laneOf('lfo.wave')?.p.length) S.over.add('lfo.wave'); return draw(); }
+  if (v = D('vb')) { S.drag = { t:'vb', k:v, x:e.clientX, v:value(v) }; return; }
+  if (v = D('plot')) {
+    const l = laneOf(v), r = t.closest('svg').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = clamp(x / px, 0, BEATS); let i = near(l, x, y); pick(v); S.range = null;
+    if (e.shiftKey && i < 0) { S.range = { k:v, a:snap(b, e), b:snap(b, e) }; S.drag = { t:'range' }; return draw(); }
+    const dbl = e.timeStamp - S.at < 400 && Math.hypot(e.clientX - S.px, e.clientY - S.py) < 5; Object.assign(S, { at:dbl ? 0 : e.timeStamp, px:e.clientX, py:e.clientY });
+    if (dbl) { if (i >= 0) { l.p.splice(i, 1); S.hot = null; return draw(); } const p = P(snap(b, e), clamp((46 - y) / 38, 0, 1)); i = l.p.findIndex(q => q.b > p.b); if (i < 0) i = l.p.length; l.p.splice(i, 0, p); }
+    if (i >= 0) { S.hot = { k:v, i }; S.drag = { t:'pt', l, i, r }; return draw(); }
+    if (e.altKey) { i = l.p.findIndex((p, j) => p.b <= b && l.p[j + 1]?.b > b); if (i >= 0) S.drag = { t:'bend', p:l.p[i], up:l.p[i + 1].v > l.p[i].v, y:e.clientY, c:l.p[i].c }; return; }
+    S.head = snap(b, e); return draw();
+  }
+  if (v = D('lane')) { pick(v); return draw(); }
+  if (v = t.closest('[data-node]')) { S.node = v.dataset.node; S.lane = S.lanes.find(l => l.k.startsWith(S.node + '.'))?.k || ''; return draw(); }
+});
+function move(e) {
+  const d = S.drag; if (!d) return;
+  if (d.t === 'grip') { S.h = clamp(d.h + d.y - e.clientY, 24 + 36 + LH, 420); return draw(); }
+  if (d.t === 'head') { S.head = clamp((e.clientX - $('ruler').getBoundingClientRect().left) / px, 0, BEATS); return head(); }
+  if (d.t === 'vb') { S.hand[d.k] = clamp(d.v + (e.clientX - d.x) / 90, 0, 1); if (laneOf(d.k)?.p.length) S.over.add(d.k); return draw(); }
+  if (d.t === 'range') { S.range.b = clamp(snap((e.clientX - document.querySelector(`[data-plot="${S.range.k}"]`).getBoundingClientRect().left) / px, e), 0, BEATS); return draw(); }
+  if (d.t === 'bend') { d.p.c = clamp(d.c + (d.y - e.clientY) / 60 * (d.up ? -1 : 1), -1, 1); return draw(); }
+  const p = d.l.p[d.i]; p.b = clamp(snap((e.clientX - d.r.left) / px, e), d.l.p[d.i - 1]?.b ?? 0, d.l.p[d.i + 1]?.b ?? BEATS); p.v = clamp((46 - e.clientY + d.r.top) / 38, 0, 1); const n = DEF[d.l.k][3]; if (n) p.v = Math.round(p.v * (n - 1)) / (n - 1); draw();
+}
+document.addEventListener('pointermove', move);
+document.addEventListener('pointerup', () => { if (S.drag?.t === 'pt') { S.hot = null; S.drag = null; draw(); } S.drag = null; });
+document.addEventListener('contextmenu', e => { const r = e.target.closest('[data-row]'); if (r) { e.preventDefault(); S.menu = { t:'param', k:r.dataset.row }; over(); } });
+let play = Q.get('play') === '1', last = 0;
+document.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); play = !play; } });
+(function tick(t) { if (play) { S.head = (S.head + Math.min(.1, (t - last) / 1000) * 2) % BEATS; head(); } last = t || 0; requestAnimationFrame(tick); })(0);
+reset(); draw();
+</script>
+<p class="cap" style="margin-top:10px">Space plays and stops: node values follow their lanes. The browser, transport and detail panel around Modular are unchanged and not drawn.</p>
+</body>
+</html>

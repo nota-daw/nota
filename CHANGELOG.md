@@ -31,6 +31,19 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turning stays for two seconds after you let go. A pad with a synth or an effect chain shows its sound as it plays.
 - **Tracks and groups on the LED display** (#1597). Every track has an entry of its own before its devices, with volume, pan and
   sends on the knobs. An audio track shows the wave of the clip that plays, a group the sound of its tracks.
+- **Automation in Modular** (#1607). The **Timeline** under the graph shows the selected track's clips and a lane for every
+  automated parameter. Edit them there as in the Arrangement, or right-click a control on a node for **Show automation**.
+- **Automate CV nodes** (#1607). LFO, envelope follower, MIDI→CV, ADSR, Macro and Math take automation on every control that
+  shapes their signal, in Modular and in the Arrangement. These controls also take MIDI Learn.
+  - A duplicated track now keeps its CV nodes and the links inside the track, those into a rack included.
+    Lanes and arpeggiator targets inside a rack also work in the copy.
+- **Sidechain source on the small plug-in card** (#551). The Sidechain line on an S card is now a list: pick None, a track or one
+  of its pads, chains or voices without switching the card to L. Picking a source, on S or L, can now be undone.
+- **Turn plug-in formats on and off** (#306). Preferences → Plug-ins → **Formats** has a switch for each format. One that is off
+  isn't scanned, and its plug-ins are hidden when adding devices; saved projects still load them. Turning a format on
+  scans only that format.
+- **Nudge clips by samples** (#339). Ctrl+Alt+← / → (⌘⌥ on macOS) moves the selected clips by 10 samples, with Shift by
+  1 sample. The keys can be changed in Settings → Shortcuts.
 
 ### Changed
 
@@ -44,8 +57,23 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **Slice to New MIDI Track** and **Convert Drums** now assign the generated notes to the Drum Rack pads
   so the new track plays immediately and after reopening the project (#1078).
+- **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
+  Modular's CV items are back on device parameters there.
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
+- Saving a project no longer stores zeros or extra bytes when a plug-in's state
+  changes size while Nota reads it (#1608).
+- **A project with missing audio keeps its clips and its recordings** (#1573). When a file isn't there, for example
+  because iCloud or Dropbox hasn't downloaded it, what plays it is silent and a message names the file. Saving keeps
+  the clip, take, Session clip or sample, and no longer deletes the file when it arrives. Open the project again to
+  hear it. Before, such clips were removed and the next save could delete the recording.
+- **A missing plug-in instrument keeps its sound** (#1572). The track stays silent and its card says that the plug-in isn't
+  installed, in place of an empty Volt. Saving keeps its settings, so the sound is back once the plug-in is installed.
+  Plug-ins inside racks keep their place in the same way.
+- Convert and the AI tools no longer crash Nota on a long audio clip, one that plays from disk (#1566).
+- Notes copied with Ctrl-drag in the Piano Roll no longer disappear when you release the mouse (#1474).
+- Downloading a model or a sample pack no longer stops with "0 MB available" when there is free space (#1478).
+- The BPM filter panel in the browser stays open while you set the range (#1485).
 
 ## [0.65.1] — 2026-12-31
 

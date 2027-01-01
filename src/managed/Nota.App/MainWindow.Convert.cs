@@ -37,7 +37,7 @@ public partial class MainWindow
             int n = srcTrack.Clips.ReadAudioMono(clipIndex, null, out sr);
             if (n <= 0 || sr <= 0) { _vm.StatusText = Loc.T("main.convert.this_clip_has_no_audio"); return; }
             mono = new float[n];
-            srcTrack.Clips.ReadAudioMono(clipIndex, mono, out sr);
+            if (srcTrack.Clips.ReadAudioMono(clipIndex, mono, out sr) < n) { _vm.StatusText = Loc.T("main.convert.audio_file_cant_be_read"); return; }
 
             // Map onsets onto the clip's *displayed* beat length, which already accounts for warp/
             // tempo (a re-warped clip spans a different number of beats). Linear source→beats within

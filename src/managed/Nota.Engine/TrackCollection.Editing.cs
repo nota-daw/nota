@@ -183,6 +183,17 @@ public sealed partial class TrackCollection
         return GetOrCreate(id);
     }
 
+    /// <summary>A track with a plug-in instrument that isn't installed here: it is silent, keeps the state
+    /// it is given, and its Try again looks for it anew (#1572).</summary>
+    public Track AddMissingPluginInstrument(string pluginId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(pluginId);
+        int id = NativeMethods.AddMissingPluginInstrumentTrack(_engine.Handle, pluginId, "");
+        if (id <= 0)
+            throw new InvalidOperationException("Failed to keep the missing plugin instrument.");
+        return GetOrCreate(id);
+    }
+
     public Track AddPluginInstrument(int catalogIndex)
     {
         int id = NativeMethods.AddPluginInstrumentTrack(_engine.Handle, catalogIndex);

@@ -66,9 +66,7 @@ public sealed partial class DeviceChain
     /// it is given, and its Try again looks for it anew (specs/155).</summary>
     public int AddMissingAudioPluginIndex(string pluginId)
     {
-        // An id is format-name-file hash-unique id; the name may hold dashes itself.
-        var parts = pluginId.Split('-');
-        return NativeMethods.AddMissingTrackEffectPlugin(Handle, _track.Id, pluginId, parts.Length > 3 ? string.Join('-', parts[1..^2]) : pluginId);
+        return NativeMethods.AddMissingTrackEffectPlugin(Handle, _track.Id, pluginId, "");   // the engine reads the name from the id
     }
 
     public void MoveAudioEffect(int fromIndex, int toIndex) => EngineException.Check(
@@ -136,7 +134,13 @@ public sealed partial class DeviceChain
 
     /// <summary>Group a contiguous run into a rack in one undo step. Returns the rack address, or a negative refusal code.</summary>
     public int GroupDevices(int midiFirst, int midiCount, bool withInstrument, int fxFirst, int fxCount) =>
-        NativeMethods.GroupDevices(Handle, _track.Id, midiFirst, midiCount, withInstrument ? 1 : 0, fxFirst, fxCount);
+        withInstrument && PlaysMissingSample ? (int)GroupRefusal.MissingSample
+        : NativeMethods.GroupDevices(Handle, _track.Id, midiFirst, midiCount, withInstrument ? 1 : 0, fxFirst, fxCount);
+
+    // A rack saves a Sampler's audio, not the name of its file: the silence that stands in for a missing
+    // file would replace the recording for good (#1573).
+    private bool PlaysMissingSample =>
+        (_track.TryGetSamplerInfo(out var info) || _track.TryGetGrainInfo(out info)) && _engine.Samples.IsMissing(info.SampleId);
 
     /// <summary>Dissolve a one-chain rack in one undo step. Returns the unwrapped device count, or a negative refusal code.</summary>
     public int UngroupRack(int family, int index, out int dropped) =>
@@ -156,15 +160,22 @@ public sealed partial class DeviceChain
     internal static byte[] ReadBlob(Func<byte[]?, int, int> read, bool requireExactSize = false)
     {
         int size = read(null, 0);
-        if (size < 0) throw new InvalidOperationException("The plug-in could not save its state.");
         if (size == 0)
             return [];
-        var buffer = new byte[size];
-        int got = read(buffer, size);
-        if (got < 0) throw new InvalidOperationException("The plug-in could not save its state.");
-        if (requireExactSize && got != size)
-            return [];
-        return buffer;
+
+        // The getter reports the full size even when the buffer is too small.
+        // Discard any partial copy and retry once if the state grew.
+        for (int attempt = 0; attempt < 2 && size > 0; attempt++)
+        {
+            var buffer = new byte[size];
+            int got = read(buffer, size);
+            if (got < 0) break;
+            if (got == size) return buffer;
+            if (requireExactSize) return [];
+            if (got < size) return buffer[..got];
+            size = got;
+        }
+        throw new InvalidOperationException("The plug-in could not save its state.");
     }
 }
 
@@ -180,6 +191,8 @@ public enum TransferFlags { None = 0, SidechainCleared = 1, LinksDropped = 2, So
 public enum GroupRefusal
 {
     BadRun = -2, NotContiguous = -3, RackInRun = -4, CantHost = -5, InstrumentCantNest = -6, NotInstrumentTrack = -7,
+    /// <summary>The instrument's audio file is missing. Refused here, not by the engine.</summary>
+    MissingSample = -8,
 }
 
 /// <summary>Why nota_track_ungroup_rack refused (specs/044).</summary>

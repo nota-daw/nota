@@ -212,6 +212,13 @@ if (args.Contains("--device-interface"))
     return failures == 0 ? 0 : 1;
 }
 
+// The sample nudge (specs/165) alone: `--sample-nudge`. Also part of the full run.
+if (args.Contains("--sample-nudge"))
+{
+    foreach (var (ok, label) in SampleNudgeTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 // The factory catalog (specs/160) alone: `--factory-presets`. Also part of the full run.
 if (args.Contains("--factory-presets"))
 {
@@ -275,6 +282,11 @@ if (args.Contains("--utility-true-peak"))
 if (args.Contains("--issue-1325"))
 {
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--disk-streaming"))   // #1050, #1566
+{
+    foreach (var (ok, label) in DiskStreamingAndHybridBufferTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 if (args.Contains("--session-take-safety"))   // #1024, #1026, #1052
@@ -860,6 +872,14 @@ if (args.Length >= 1 && args[0] == "--bundle")
     return failures == 0 ? 0 : 1;
 }
 
+// Missing audio files and plug-in instruments alone: `--missing-files`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--missing-files")
+{
+    foreach (var (ok, label) in MissingFilesTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MISSING FILES PASSED" : $"MISSING FILES FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
 // Deterministic display math and the transport-snapshot ABI, without the full DSP suite.
 if (args.Length >= 1 && args[0] == "--transport-display")
 {
@@ -1168,6 +1188,14 @@ if (args.Length >= 1 && args[0] == "--loop")
     Console.WriteLine("-- loop persistence --");
     foreach (var (ok, label) in LoopPersistenceTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "LOOP PASSED" : $"LOOP FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Lanes on CV nodes alone: `--cv-automation`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--cv-automation")
+{
+    using (var cvEngine = new Nota.Engine.Engine()) Check(ModulatorCollection.RunSelfTest(cvEngine), "modulation self-test");
+    foreach (var (ok, label) in ModulatorAutomationTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "CV AUTOMATION PASSED" : $"CV AUTOMATION FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Device-parameter and section undo alone: `--paramundo`. Also part of the full run.
@@ -17443,6 +17471,7 @@ foreach (var (ok, label) in EditToolTests.Run()) Check(ok, label);
 // --- project: content-addressed bundle (samples / plugin states named by hash) ---
 Console.WriteLine("-- project: content-addressed bundle --");
 foreach (var (ok, label) in BundleContentTests.Run()) Check(ok, label);
+foreach (var (ok, label) in MissingFilesTests.Run()) Check(ok, label);
 
 // --- scripting: scripts and user tools (specs/127) ---
 Console.WriteLine("-- scripting: scripts and user tools --");
@@ -17717,6 +17746,7 @@ Console.WriteLine("-- mix undo --");
 foreach (var (ok, label) in MixUndoTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- param + section undo --");
+foreach (var (ok, label) in ModulatorAutomationTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ParamSectionUndoTests.Run()) Check(ok, label);
 Console.WriteLine("-- section names --");
 foreach (var (ok, label) in SectionNamingTests.Run()) Check(ok, label);
@@ -17782,6 +17812,7 @@ foreach (var (ok, label) in RecentInstrumentsTests.Run()) Check(ok, label);
 Console.WriteLine("-- get plug-ins: registry store --");
 foreach (var (ok, label) in PluginStoreTests.Run()) Check(ok, label);
 foreach (var (ok, label) in PluginAvailabilityTests.Run()) Check(ok, label);
+foreach (var (ok, label) in SampleNudgeTests.Run()) Check(ok, label);
 
 // --- get samples: sample registry index, pack install/uninstall from local archives ---
 Console.WriteLine("-- get samples: sample registry store --");
