@@ -69,6 +69,7 @@ class RecordingHost final : public nota::dsp::IPluginHost {
         return returnStubs ? std::make_shared<StubHostedEffect>(id) : Effect{};
     }
     Effect createMissingEffect(const std::string&, const std::string&, double, int32_t) override { return {}; }
+    Instrument createMissingInstrument(const std::string&, const std::string&, double, int32_t) override { return {}; }
     nota::dsp::PluginLoadsServiced servicePluginLoads() override {
         ++serviced;
         if (pending > 0) --pending;

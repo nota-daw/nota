@@ -333,6 +333,13 @@ if (args.Contains("--automation-discoverability"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--modular-timeline"))
+{
+    int at = Array.IndexOf(args, "--modular-timeline");
+    ModularTimelineChecks.Run(Check, Pump, args.ElementAtOrDefault(at + 1));
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--tempo-hand"))
 {
     int at = Array.IndexOf(args, "--tempo-hand");
@@ -1751,11 +1758,12 @@ if (args.Contains("--piano-roll-navigation"))
     {
         roll.SetScrollBeats(Math.Clamp(outside, 0, 4) - halfViewport);
         var outsidePoint = At(outside, 0.75f);
-        for (int click = 0; click < 2; click++)
-        {
-            host.MouseDown(outsidePoint, Avalonia.Input.MouseButton.Left);
-            host.MouseUp(outsidePoint, Avalonia.Input.MouseButton.Left);
-        }
+        using (ClickClock.Hold(host))
+            for (int click = 0; click < 2; click++)
+            {
+                host.MouseDown(outsidePoint, Avalonia.Input.MouseButton.Left);
+                host.MouseUp(outsidePoint, Avalonia.Input.MouseButton.Left);
+            }
         Check(controllerCommits == 0, $"double-clicking controller padding at beat {outside} leaves the curve alone");
     }
     roll.SetScrollBeats(-halfViewport);
@@ -1802,6 +1810,8 @@ if (args.Contains("--arrangement-track-rename"))
     host.Show();
     timeline.Refresh();
     Pump();
+    // Held to the end: the second double-click is the third and fourth press of one run (#1358).
+    using var clicks = ClickClock.Hold(host);
     TextBox? OpenRename(string labelText)
     {
         var label = timeline.GetVisualDescendants().OfType<TextBlock>().First(text => text.Text == labelText);
@@ -2107,6 +2117,13 @@ if (args.Contains("--preset-panel"))
 {
     int at = Array.IndexOf(args, "--shots");
     PresetPanelChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    return failures == 0 ? 0 : 1;
+}
+
+if (args.Contains("--plugin-controls"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    PluginControlChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
     return failures == 0 ? 0 : 1;
 }
 

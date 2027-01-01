@@ -277,10 +277,10 @@ internal static class SessionGridChecks
         internal void UpScene(int scene) { MoveScene(scene); Up(); }
         internal void Click(int scene, bool launch) { Down(scene, launch); Up(); Render(); }
 
-        // Nothing runs between the presses: on a slow machine that alone can outlast the double-click time.
         internal void DoubleClick(int scene)
         {
             _at = Center(Cell(scene), launch: false);
+            using var clicks = ClickClock.Hold(_host);
             _host.MouseDown(_at, MouseButton.Left);
             _host.MouseUp(_at, MouseButton.Left);
             _host.MouseDown(_at, MouseButton.Left);

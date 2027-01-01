@@ -77,7 +77,7 @@ public sealed class AiTools(
             int n = clips.ReadAudioMono(clipIndex, null, out var rate);
             if (n <= 0 || rate <= 0) throw new InvalidOperationException("That clip has no audio to convert.");
             var buf = new float[n];
-            clips.ReadAudioMono(clipIndex, buf, out rate);
+            if (clips.ReadAudioMono(clipIndex, buf, out rate) < n) throw new InvalidOperationException("That clip's audio file can't be read.");
             double start = 0, beats = 0;
             if (clips.TryGetSnapshot(clipIndex, out var ci)) { start = ci.StartBeat; beats = ci.LengthBeats; }
             if (beats <= 0) beats = n / rate * transport.Bpm / 60.0;

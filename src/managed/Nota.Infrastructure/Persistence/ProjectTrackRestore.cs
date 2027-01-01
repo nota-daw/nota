@@ -11,10 +11,15 @@ public sealed partial class ProjectService
 {
     internal static List<Track?> RestoreTracks(ProjectTarget target, ProjectDocument doc, string bundleDir,
         List<string> warnings, IReadOnlyList<Track?>? external = null, IReadOnlyDictionary<string, string>? references = null,
-        AutomationLaneState? laneState = null)
+        AutomationLaneState? laneState = null, BundleSamples? bundle = null)
     {
         string SamplePath(string key) => references is not null && references.TryGetValue(key, out var source)
             ? source : ResolveInBundle(bundleDir, key);
+
+        // Only project open can substitute silent stand-ins for missing media.
+        // Templates have already checked references and asked about missing files.
+        long LoadSample(string key, Func<string, long> load) =>
+            bundle is null ? load(SamplePath(key)) : bundle.Load(key, load);
 
         var tracks = target.Tracks;
         laneState ??= new AutomationLaneState(tracks, null, warnings);
@@ -55,7 +60,11 @@ public sealed partial class ProjectService
                     if (samplerPath.Length == 0)
                         track = tracks.AddInstrument(InstrumentKind.Sampler);   // empty Sampler
                     else
-                        try { track = tracks.AddSampler(samplerPath, sd.RootNote, sd.Loop); } catch (InvalidOperationException) { }
+                        LoadSample(sd.Sample, path =>
+                        {
+                            try { track = tracks.AddSampler(path, sd.RootNote, sd.Loop); } catch (InvalidOperationException) { return 0; }
+                            return track.TryGetSamplerInfo(out var loaded) ? loaded.SampleId : 0;
+                        });
                     if (track is null || track.Id <= 0)
                     {
                         warnings.Add($"Couldn't reload sampler \"{sd.Sample}\" — using an empty Volt track.");
@@ -85,7 +94,6 @@ public sealed partial class ProjectService
                         if (track.TryGetSamplerInfo(out var nsi))
                         {
                             if (samplerPath.Length > 0) samples.RememberSample(nsi.SampleId, samplerPath);
-                            BundleContent.SeedSample(audioIo, nsi.SampleId, sd.Sample);
                             if (sd.Name.Length > 0) samples.SetName(nsi.SampleId, sd.Name);
                         }
                     }
@@ -96,11 +104,12 @@ public sealed partial class ProjectService
                     if (track.Id > 0)
                     {
                         string grainPath = gd.Sample.Length > 0 ? SamplePath(gd.Sample) : "";
-                        if (grainPath.Length > 0 && track.SetGrainSample(grainPath, gd.RootNote)
-                            && track.TryGetGrainInfo(out var ggi))
+                        if (grainPath.Length > 0)
                         {
-                            samples.RememberSample(ggi.SampleId, grainPath, keepBundleCopy: true);
-                            BundleContent.SeedSample(audioIo, ggi.SampleId, gd.Sample);
+                            long grainId = LoadSample(gd.Sample, path =>
+                                track.SetGrainSample(path, gd.RootNote) && track.TryGetGrainInfo(out var ggi) ? ggi.SampleId : 0);
+                            if (grainId > 0) samples.RememberSample(grainId, grainPath, keepBundleCopy: true);
+                            else warnings.Add($"Couldn't reload Grain sample \"{gd.Sample}\".");
                         }
                         int pc = track.Devices.GetPluginParameterCount(-1);
                         for (int p = 0; p < gd.Params.Length && p < pc; p++) track.Devices.SetPluginParameter(-1, p, gd.Params[p]);
@@ -116,10 +125,10 @@ public sealed partial class ProjectService
                     if (idx >= 0) try { track = tracks.AddPluginInstrument(idx); } catch (InvalidOperationException) { }
                     if (track is null || track.Id <= 0)
                     {
-                        warnings.Add($"Plugin instrument \"{pid}\" isn't installed — using an empty Volt track.");
-                        track = tracks.AddInstrument(InstrumentKind.VoltSynth);
+                        track = tracks.AddMissingPluginInstrument(pid);   // keeps its place and state for the next save (#1572)
+                        warnings.Add(MissingContentText.Instrument(track.Devices.GetAudioEffectName(-1)));
                     }
-                    else if (t.Instrument.State is { } stateRel)
+                    if (t.Instrument.State is { } stateRel)
                     {
                         var blob = ReadState(bundleDir, stateRel, $"{label}: the instrument", warnings);
                         if (blob.Length > 0) track.Devices.SetPluginState(-1, blob);
@@ -160,14 +169,15 @@ public sealed partial class ProjectService
                         {
                             if (vs.Sample is not { Length: > 0 }) continue;
                             string voicePath = SamplePath(vs.Sample);
-                            if (!track.Rhythm.SetVoiceSample(vs.Voice, voicePath))
+                            long voiceId = LoadSample(vs.Sample, path =>
+                                track.Rhythm.SetVoiceSample(vs.Voice, path) && track.Rhythm.TryGetVoiceInfo(vs.Voice, out var lvi) ? lvi.SampleId : 0);
+                            if (voiceId <= 0)
                                 warnings.Add($"Couldn't reload Rhythm voice sample \"{vs.Sample}\".");
                             else
                             {
                                 if (track.Rhythm.TryGetVoiceInfo(vs.Voice, out var rvi))
                                 {
                                     samples.RememberSample(rvi.SampleId, voicePath);
-                                    BundleContent.SeedSample(audioIo, rvi.SampleId, vs.Sample);
                                     // RememberSample seeded the name from the bundle's hash file; the
                                     // saved name wins. A pre-fix document (no Name) gets the original
                                     // file's name from its Source (specs/092), and remembers that
@@ -204,7 +214,7 @@ public sealed partial class ProjectService
                 var devices = created.Devices;
                 if (t.Instrument is { Folded: true }) devices.SetDeviceFolded(-1, true);
                 ApplyPresetTag(devices, PresetSurfaceKind.Instrument, -1, t.Instrument?.Preset);
-                // Not onto the stand-in for a plug-in that isn't installed: it's another instrument.
+                // Not onto an instrument that took the saved one's place.
                 if (t.Instrument is { Preview: { } instPreview } && devices.InstrumentKind == t.Instrument.Kind)
                     devices.SetPluginPreview(-1, ReadPreview(bundleDir, instPreview));
                 if (t.Instrument is { Bypassed: true })
@@ -320,25 +330,30 @@ public sealed partial class ProjectService
             if (t.Takes != null)
                 foreach (var tk in t.Takes)
                 {
-                    int nid = track.RestoreTake(SamplePath(tk.Sample), tk.Number, tk.Group,
-                                                tk.OriginBeat, tk.SourceOffsetFrames, tk.LengthFrames);
-                    if (nid <= 0) { warnings.Add($"Couldn't reload take \"{tk.Sample}\"."); continue; }
+                    int nid = 0;
+                    long takeSample = LoadSample(tk.Sample, path =>
+                    {
+                        nid = track.RestoreTake(path, tk.Number, tk.Group, tk.OriginBeat, tk.SourceOffsetFrames, tk.LengthFrames);
+                        for (int k = track.TakeCount - 1; nid > 0 && k >= 0; k--)
+                            if (track.TryGetTakeInfo(k, out var lti) && lti.Id == nid) return lti.SampleId;
+                        return 0;
+                    });
+                    if (takeSample <= 0) { warnings.Add($"Couldn't reload take \"{tk.Sample}\"."); continue; }
                     takeIds[tk.Id] = nid;
                     if (tk.AraVersion is > 0 and var takeAra) track.RestoreTakeAraVersion(nid, takeAra);
-                    for (int k = track.TakeCount - 1; k >= 0; k--)
-                        if (track.TryGetTakeInfo(k, out var lti) && lti.Id == nid)
-                        {
-                            BundleContent.SeedSample(audioIo, lti.SampleId, tk.Sample);
-                            if (tk.Source is { Length: > 0 } tsrc) samples.SetSource(lti.SampleId, tsrc);
-                            break;
-                        }
+                    if (tk.Source is { Length: > 0 } tsrc) samples.SetSource(takeSample, tsrc);
                 }
 
             var joinedEdges = new List<(int Clip, int Edges)>();
             foreach (var ac in t.AudioClips)
             {
-                int ci = AudioClipState.Restore(track, ac, SamplePath(ac.Sample), warnings.Add);
-                if (ci < 0) { warnings.Add($"Couldn't reload audio clip \"{ac.Sample}\"."); continue; }
+                int ci = -1;
+                long clipSample = LoadSample(ac.Sample, path =>
+                {
+                    ci = AudioClipState.Restore(track, ac, path, warnings.Add);
+                    return ci >= 0 && clips.TryGetAudioClipInfo(ci, out var lci) ? lci.SampleId : 0;
+                });
+                if (clipSample <= 0) { warnings.Add($"Couldn't reload audio clip \"{ac.Sample}\"."); continue; }
                 if (ac.Loop is { Duration: double duration } loop)
                     clips.SetArrangementLoop(ci, loop.Begin, loop.End, loop.Offset, duration, checkpoint: false);
                 if (ac.LoopTiming is { } timing)
@@ -349,11 +364,7 @@ public sealed partial class ProjectService
                     track.SetClipTakeId(ci, newTake);
                 if (ac.AraVersion is > 0 and var ara) track.RestoreClipAraVersion(ci, ara);
                 if (ac.JoinedEdges is int je && je != 0) joinedEdges.Add((ci, je));
-                if (clips.TryGetAudioClipInfo(ci, out var lci))
-                {
-                    BundleContent.SeedSample(audioIo, lci.SampleId, ac.Sample);
-                    if (ac.Source is { Length: > 0 } src) samples.SetSource(lci.SampleId, src);
-                }
+                if (ac.Source is { Length: > 0 } src) samples.SetSource(clipSample, src);
             }
             // After every clip is in: a join is kept only where both of its clips are there.
             if (joinedEdges.Count > 0)
@@ -377,16 +388,14 @@ public sealed partial class ProjectService
             {
                 if (sl.Audio is { } sa)
                 {
-                    if (!session.AddAudioClip(track, sl.Scene, SamplePath(sa.Sample),
-                            sl.LengthBeats, sa.SourceOffsetFrames, sa.LengthFrames, sa.Gain))
+                    long slotSample = LoadSample(sa.Sample, path =>
+                        session.AddAudioClip(track, sl.Scene, path, sl.LengthBeats, sa.SourceOffsetFrames, sa.LengthFrames, sa.Gain)
+                        && session.TryGetAudioSlot(track, sl.Scene, out var lsa) ? lsa.SampleId : 0);
+                    if (slotSample <= 0)
                         warnings.Add($"Couldn't reload session take \"{sa.Sample}\".");
                     else
                     {
-                        if (session.TryGetAudioSlot(track, sl.Scene, out var lsa))
-                        {
-                            BundleContent.SeedSample(audioIo, lsa.SampleId, sa.Sample);
-                            if (sa.Source is { Length: > 0 } ssrc) samples.SetSource(lsa.SampleId, ssrc);
-                        }
+                        if (sa.Source is { Length: > 0 } ssrc) samples.SetSource(slotSample, ssrc);
                         AudioClipState.ApplyShape(track, Nota.Engine.Session.AudioClipIndex(sl.Scene), sa);
                         session.SetSlotLength(track, sl.Scene, sl.LengthBeats);   // clip edits resync it; the saved loop wins
                     }
@@ -412,13 +421,13 @@ public sealed partial class ProjectService
                             new SlotLandingRuleInfo((TakeLandingAction)lr.Action, lr.TargetScene, lr.QuantBeats)))
                         warnings.Add($"Scene {lr.Scene + 1}: a Session slot's landing rule couldn't be restored.");
 
-            RestoreCvSources(track, t.Modulators, t.CvLinks, cvLinkDeferred, warnings);
+            RestoreCvSources(track, t.Modulators, t.CvLinks, cvLinkDeferred, laneState, warnings);
         }
-
-        if (external is not null) newTracks.AddRange(external);
 
         // Automation lanes (M9-A4), now that every device is rebuilt and every return a send lane
         // can name exists.
+        if (external is not null) newTracks.AddRange(external);
+
         for (int i = 0; i < doc.Tracks.Count; i++)
             if (newTracks[i] is { } laneTrack) laneState.Apply(laneTrack, doc.Tracks[i].Automation, newTracks);
 
@@ -430,7 +439,7 @@ public sealed partial class ProjectService
             if (md.ColorIndex >= 0) master.ColorIndex = md.ColorIndex;
             mixer.SetMasterPan(md.Pan is { } mp && float.IsFinite(mp) ? mp : 0f);
             ApplyDevices(master, md.Devices, bundleDir, scDeferred, warnings, "Master");
-            RestoreCvSources(master, md.Modulators ?? new(), md.CvLinks ?? new(), cvLinkDeferred, warnings);
+            RestoreCvSources(master, md.Modulators ?? new(), md.CvLinks ?? new(), cvLinkDeferred, laneState, warnings);
             foreach (var n in md.NestedSidechains ?? new())
                 if (n.Source >= 0) nestedScDeferred.Add((master, n));
             // Master lanes other than Tempo (applied first, above), now that its devices exist.

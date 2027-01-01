@@ -41,6 +41,8 @@ public readonly record struct AutomationAddress(
                 return new(t.TrackId, AutomationTarget.DeviceParameter, t.DeviceIndex, t.ParamIndex, "");
             case MidiTargetKind.MidiDeviceParam:
                 return new(t.TrackId, AutomationTarget.MidiEffectParameter, t.DeviceIndex, t.ParamIndex, "");
+            case MidiTargetKind.ModulatorParam:
+                return new(t.TrackId, AutomationTarget.ModulatorParameter, t.DeviceIndex, t.ParamIndex, "");
             case MidiTargetKind.PluginParam:
             {
                 // Plug-in (and built-in instrument, device −1) lanes are keyed by the stable id.
@@ -83,7 +85,7 @@ public readonly record struct AutomationAddress(
         if (IsNested) return info.DeviceIndex == DeviceIndex && info.ParameterIndex == ParamIndex;
         return Target switch
         {
-            AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter =>
+            AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.ModulatorParameter =>
                 info.DeviceIndex == DeviceIndex && info.ParameterIndex == ParamIndex,
             AutomationTarget.PluginParameter => info.DeviceIndex == DeviceIndex && laneParamId == ParamId,
             AutomationTarget.Send => info.DeviceIndex == DeviceIndex,

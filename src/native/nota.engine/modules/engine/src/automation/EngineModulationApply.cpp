@@ -77,11 +77,13 @@ void AutomationOps::renderModulation(Graph* g, double beat, double sample, int32
     if (g->hasCvLinks) {
         const double time = rt_.cvControlSample_ / rate;
         const double controlBeat = rt_.transport_.beatAtSamples(rt_.cvControlSample_);
+        applyLfoRates(*g, controlBeat, time);
         if (g->hasModulators && rt_.cvFramesRemaining_ == EngineRuntime::kCvControlFrames)
             updateModulators(g, controlBeat, time, EngineRuntime::kCvControlFrames / rate);
         // Apply again after arrangement automation and capture the held value for deferred Master processing.
         applyModulation(g, controlBeat, time);
     } else if (g->hasModulators) {
+        applyLfoRates(*g, beat, sample / rate);
         updateModulators(g, beat, sample / rate, frames / rate);
     }
 }
@@ -378,7 +380,8 @@ bool AutomationOps::modulationSelfTest() {
 
     rt_.tracks().removeTrack(tid);
     rt_.tracks().removeTrack(tid2);
-    return moved && restored && cleaned && xTargetsOther && xMoved && followed && dropped && envOk && psOk;
+    return moved && restored && cleaned && xTargetsOther && xMoved && followed && dropped && envOk && psOk &&
+           modulatorAutomationSelfTest();
 }
 
 } // namespace nota::detail

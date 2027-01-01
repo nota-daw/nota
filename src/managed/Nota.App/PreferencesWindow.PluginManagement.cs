@@ -71,9 +71,10 @@ public sealed partial class PreferencesWindow
         var entries = PluginRows<PluginEntry>(entry =>
         {
             string format = FormatName(entry.Format);
+            bool formatOn = plugins.IsFormatEnabled(entry.Format);
             var enabled = new CheckBox
             {
-                Classes = { "table-check" }, IsChecked = plugins.IsEnabled(entry.Id),
+                Classes = { "table-check" }, IsChecked = plugins.IsEnabled(entry.Id), IsEnabled = formatOn,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -83,14 +84,22 @@ public sealed partial class PreferencesWindow
                 plugins.SetEnabled(entry.Id, enabled.IsChecked == true);
                 ClearReview();
             };
-            return ListRow(28, PluginColumns, enabled, PluginCell(entry.Name), PluginCell(entry.Vendor),
-                PluginCell(format), PluginCell(PluginKind(entry)));
+            TextBlock[] cells = [PluginCell(entry.Name), PluginCell(entry.Vendor), PluginCell(format), PluginCell(PluginKind(entry))];
+            if (!formatOn)
+            {
+                enabled.Foreground = TextDisabled;
+                ToolTip.SetShowOnDisabled(enabled, true);
+                ToolTip.SetTip(enabled, Loc.F("preferences.plugins.format_off_tip", format));
+                foreach (var cell in cells) cell.Foreground = TextDisabled;
+            }
+            return ListRow(28, PluginColumns, [enabled, .. cells]);
         });
         var table = PluginTable(PluginHeader(PluginColumns, Loc.T("preferences.plugins.enabled"),
             Loc.T("preferences.plugins.name"), Loc.T("preferences.plugins.vendor"), Loc.T("preferences.plugins.format"),
             Loc.T("preferences.plugins.type")), entries, 252);
         var empty = EmptyBox(Loc.T("preferences.plugins.no_plugins"));
-        var priorities = new ContentControl();
+        var formatTable = new ContentControl();
+        var scanning = new HashSet<string>(StringComparer.Ordinal);
 
         void RefreshEntries()
         {
@@ -104,9 +113,22 @@ public sealed partial class PreferencesWindow
             reviewButton.IsEnabled = rows.Length > 0 && plugins.FormatPriority().Count > 1;
         }
 
-        void RenderPriority()
+        void RenderFormats()
         {
-            priorities.Content = FormatPriorityTable(plugins, () => { ClearReview(); RenderPriority(); });
+            formatTable.Content = PluginFormatTable.Build(plugins, scanning, () => { ClearReview(); RenderFormats(); }, SwitchFormat);
+        }
+
+        // Off takes effect at once. On brings back what is known, then looks for what was added meanwhile (#306).
+        async void SwitchFormat(string format, bool on)
+        {
+            plugins.SetFormatEnabled(format, on);
+            bool scan = on && _main is not null && scanning.Add(format);
+            CatalogChanged();
+            if (!scan) return;
+            string problem = await PluginFormatTable.ScanAsync(_main!, format);
+            scanning.Remove(format);
+            CatalogChanged();
+            ShowStatus(problem);
         }
 
         void Review()
@@ -137,12 +159,12 @@ public sealed partial class PreferencesWindow
 
         var section = Section(Loc.T("preferences.plugins.detected_plugins"), 8,
             Caption(Loc.T("preferences.plugins.explain_enabled")), empty, table,
-            SectionLabel(Loc.T("preferences.plugins.format_priority")), priorities, reviewButton, status, preview);
+            SectionLabel(Loc.T("preferences.plugins.formats")), Caption(Loc.T("preferences.plugins.formats_explain")), formatTable, reviewButton, status, preview);
         void CatalogChanged()
         {
             ClearReview();
             RefreshEntries();
-            RenderPriority();
+            RenderFormats();
         }
 
         CatalogChanged();
@@ -156,29 +178,6 @@ public sealed partial class PreferencesWindow
             section.DetachedFromVisualTree += (_, _) => main.Browser.PluginCatalogChanged -= CatalogChanged;
         }
         return section;
-    }
-
-    private static Control FormatPriorityTable(PluginAvailability plugins, Action changed)
-    {
-        var formats = plugins.FormatPriority();
-        var rows = new List<Control>(formats.Count);
-        for (int i = 0; i < formats.Count; i++)
-        {
-            int index = i;
-            string format = formats[i].DisplayName;
-            Button Move(string label, string accessibleLabel, int offset)
-            {
-                var button = Btn(label);
-                button.IsEnabled = index + offset >= 0 && index + offset < formats.Count;
-                AutomationProperties.SetName(button, accessibleLabel);
-                button.Click += (_, _) => { plugins.MoveFormat(index, index + offset); changed(); };
-                return button;
-            }
-            rows.Add(ListRow(32, "*,Auto,Auto", PluginCell(format),
-                Move(Loc.T("preferences.plugins.move_up"), Loc.F("preferences.plugins.move_format_up", format), -1),
-                Move(Loc.T("preferences.plugins.move_down"), Loc.F("preferences.plugins.move_format_down", format), 1)));
-        }
-        return Table(rows);
     }
 
     private static ListBox PluginRows<T>(Func<T, Control> row) where T : class => new()
@@ -203,10 +202,12 @@ public sealed partial class PreferencesWindow
     private static Control PluginHeader(string columns, params string[] labels)
         => ListRow(24, columns, labels.Select(label => PluginCell(label, header: true)).ToArray());
 
+    internal static Control PluginRow(double height, string columns, params Control[] cells) => ListRow(height, columns, cells);
+
     private static string PluginKind(PluginEntry entry)
         => entry.IsInstrument ? Loc.T("common.instrument") : Loc.T("preferences.plugins.effect");
 
-    private static TextBlock PluginCell(string text, bool header = false)
+    internal static TextBlock PluginCell(string text, bool header = false)
     {
         var cell = new TextBlock
         {

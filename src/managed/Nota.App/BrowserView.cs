@@ -1128,7 +1128,7 @@ public sealed partial class BrowserView : UserControl
         return strip;
     }
 
-    private static IBrush BrushFromHex(string hex)
+    internal static IBrush BrushFromHex(string hex)
     {
         // A tag colour comes from the library, not the palette — Ink() re-tints it for the
         // active theme instead of painting a graphite-tuned hue onto paper.
@@ -1369,13 +1369,13 @@ public sealed partial class BrowserView : UserControl
     {
         _chipsPanel.ClearChips();   // the "+N" is a permanent child, not one of the chips
         if (_vm is null) return;
-        _chipsPanel.Children.Add(MakeChip(Loc.T("browser.favorites"), null,
+        _chipsPanel.Children.Add(new BrowserChip(Loc.T("browser.favorites"), null,
             _vm.FilterMode == BrowserFilter.Favorites, () => ToggleFilter(BrowserFilter.Favorites, "")));
         foreach (var t in _vm.Tags)
         {
             var tag = t;
             bool active = _vm.FilterMode == BrowserFilter.Tag && _vm.FilterTagId == tag.Id;
-            _chipsPanel.Children.Add(MakeChip(tag.Title, tag.Color, active, () => ToggleFilter(BrowserFilter.Tag, tag.Id)));
+            _chipsPanel.Children.Add(new BrowserChip(tag.Title, tag.Color, active, () => ToggleFilter(BrowserFilter.Tag, tag.Id)));
         }
         _chipsPanel.InvalidateMeasure();
     }
@@ -1397,7 +1397,7 @@ public sealed partial class BrowserView : UserControl
         {
             var category = name;
             bool active = picked == category;
-            _categoryChips.Children.Add(MakeChip(DeviceCategories.Display(category), null, active, () =>
+            _categoryChips.Children.Add(new BrowserChip(DeviceCategories.Display(category), null, active, () =>
             {
                 _vm.SetCategoryFilter(tab, active ? "" : category);
                 RebuildCategoryChips();
@@ -1427,8 +1427,19 @@ public sealed partial class BrowserView : UserControl
     private BrowserItem? _chipsAnchor;            // the state the chips were last drawn for
     private SampleFilter? _chipsFilter;
 
+    // The BPM chip while its tempo panel is open. The panel is anchored to it and closes when the
+    // chip leaves the window, so a rebuild waits for the panel (#1485).
+    private BrowserChip? _bpmPanelChip;
+    private Flyout? _bpmPanel;
+
     private void RebuildSampleChips()
     {
+        if (_bpmPanelChip is { } open && _vm is not null)
+        {
+            var now = _vm.SampleFilter;
+            open.Paint(BpmChipText(now), now.HasBpm);
+            return;
+        }
         _sampleChips.Children.Clear();
         if (_vm is null || !_vm.HasSampleIndex) return;
         var f = _vm.SampleFilter;
@@ -1438,21 +1449,28 @@ public sealed partial class BrowserView : UserControl
         {
             string stem = System.IO.Path.GetFileNameWithoutExtension(anchor.Name);
             if (stem.Length > 18) stem = stem[..17] + "…";
-            var like = MakeChip(Loc.F("browser.like", stem), null, true, _vm.ClearSimilar);
+            var like = new BrowserChip(Loc.F("browser.like", stem), null, true, _vm.ClearSimilar);
             ToolTip.SetTip(like, Loc.F("browser.sounds_like_closest_first_click", anchor.Name));
             _sampleChips.Children.Add(like);
         }
-        _sampleChips.Children.Add(MakeChip(Loc.T("browser.loops"), null, f.Kind == SampleKind.Loop,
-            () => SetSampleFilter(f with { Kind = f.Kind == SampleKind.Loop ? SampleKind.Unknown : SampleKind.Loop })));
-        _sampleChips.Children.Add(MakeChip(Loc.T("browser.one_shots"), null, f.Kind == SampleKind.OneShot,
-            () => SetSampleFilter(f with { Kind = f.Kind == SampleKind.OneShot ? SampleKind.Unknown : SampleKind.OneShot })));
-        ChipBorder? bpm = null, key = null;
-        bpm = MakeChip(f.HasBpm ? f.BpmCaption + "\u2009BPM" : "BPM", null, f.HasBpm, () => ShowBpmFilter(bpm!));
-        key = MakeChip(f.Key?.Long ?? Loc.T("browser.key"), null, f.Key is not null, () => ShowKeyFilter(key!));
+        _sampleChips.Children.Add(new BrowserChip(Loc.T("browser.loops"), null, f.Kind == SampleKind.Loop,
+            () => ToggleSampleKind(SampleKind.Loop)));
+        _sampleChips.Children.Add(new BrowserChip(Loc.T("browser.one_shots"), null, f.Kind == SampleKind.OneShot,
+            () => ToggleSampleKind(SampleKind.OneShot)));
+        BrowserChip? bpm = null, key = null;
+        bpm = new BrowserChip(BpmChipText(f), null, f.HasBpm, () => ShowBpmFilter(bpm!));
+        key = new BrowserChip(f.Key?.Long ?? Loc.T("browser.key"), null, f.Key is not null, () => ShowKeyFilter(key!));
         ToolTip.SetTip(bpm, Loc.T("browser.filter_by_tempo"));
         ToolTip.SetTip(key, Loc.T("browser.filter_by_key_a_key"));
         _sampleChips.Children.Add(bpm);
         _sampleChips.Children.Add(key);
+    }
+
+    private static string BpmChipText(SampleFilter f) => f.HasBpm ? f.BpmCaption + "\u2009BPM" : "BPM";
+
+    private void ToggleSampleKind(SampleKind kind)
+    {
+        if (_vm?.SampleFilter is { } f) SetSampleFilter(f with { Kind = f.Kind == kind ? SampleKind.Unknown : kind });
     }
 
     private void SetSampleFilter(SampleFilter f)
@@ -1465,7 +1483,7 @@ public sealed partial class BrowserView : UserControl
 
     // Min / max fields that filter as you type, plus "around the project tempo" (±5 %, what
     // warps without audible artefacts) and a reset.
-    private void ShowBpmFilter(Control anchor)
+    private void ShowBpmFilter(BrowserChip anchor)
     {
         if (_vm is null) return;
         var f = _vm.SampleFilter;
@@ -1505,6 +1523,9 @@ public sealed partial class BrowserView : UserControl
         actions.Children.Add(any);
 
         flyout.Content = new StackPanel { Spacing = 8, Margin = new Thickness(2), Children = { fields, actions } };
+        flyout.Closed += (_, _) => { _bpmPanelChip = null; _bpmPanel = null; RebuildSampleChips(); };
+        _bpmPanelChip = anchor;
+        _bpmPanel = flyout;
         flyout.ShowAt(anchor);
     }
 
@@ -1525,45 +1546,6 @@ public sealed partial class BrowserView : UserControl
         RefreshCounts();
     }
 
-    // A filter chip (almanac § Controls): 20 tall, pill, 9px sides, one line. A dot carries
-    // the category colour in place of an icon. Engaged is a brass edge and brass text on the
-    // brass wash — solid brass belongs to the one primary action in a context, not a filter.
-    private ChipBorder MakeChip(string text, string? colorHex, bool active, Action onClick)
-    {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-        if (colorHex is not null)
-            content.Children.Add(new Ellipse { Width = 6, Height = 6, VerticalAlignment = VerticalAlignment.Center, Fill = BrushFromHex(colorHex) });
-        // Style guide: 24 high, 10 padding, corner 7, the well, 12 in ink 2; on, the soft tint
-        // with orange text (a filter is picked, not live).
-        var tb = new TextBlock { Text = text, FontSize = NotaType.Body, VerticalAlignment = VerticalAlignment.Center };
-        tb.BindResource(TextBlock.ForegroundProperty, active ? "Brush.AccentBright" : "Brush.TextSecondary");
-        content.Children.Add(tb);
-
-        var chip = new ChipBorder
-        {
-            Label = text, ColorHex = colorHex, Active = active, OnClick = onClick,
-            Height = NotaSize.Chip, CornerRadius = NotaRadius.Group, Padding = new Thickness(10, 0),
-            Cursor = new Cursor(StandardCursorType.Hand), Child = content,
-        };
-        chip.BindResource(Border.BackgroundProperty, active ? "Brush.AccentSoft" : "Brush.Well");
-        chip.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
-            onClick(); e.Handled = true;
-        };
-        return chip;
-    }
-
-    /// <summary>A filter chip that remembers what it stands for, so the overflow menu can
-    /// offer the same choice the chip would have.</summary>
-    private sealed class ChipBorder : Border
-    {
-        public string Label { get; init; } = "";
-        public string? ColorHex { get; init; }
-        public bool Active { get; init; }
-        public Action OnClick { get; init; } = () => { };
-    }
-
     /// <summary>One line of chips: lays them out left to right and collapses whatever runs
     /// off the end into a trailing "+N" (which opens the rest as a menu). A WrapPanel would
     /// grow the header instead, pushing the list down as tags are added.</summary>
@@ -1572,7 +1554,7 @@ public sealed partial class BrowserView : UserControl
         private const double Gap = 5;
         private readonly Border _overflow;
         private readonly TextBlock _overflowText;
-        private readonly List<ChipBorder> _hidden = new();
+        private readonly List<BrowserChip> _hidden = new();
 
         public ChipStrip(Border overflow, TextBlock overflowText)
         {
@@ -1583,19 +1565,19 @@ public sealed partial class BrowserView : UserControl
         }
 
         /// <summary>The chips that didn't fit, in order.</summary>
-        public IReadOnlyList<ChipBorder> Hidden => _hidden;
+        public IReadOnlyList<BrowserChip> Hidden => _hidden;
 
         /// <summary>Drop every chip, keeping the overflow affordance.</summary>
         public void ClearChips()
         {
             for (int i = Children.Count - 1; i >= 0; i--)
-                if (Children[i] is ChipBorder) Children.RemoveAt(i);
+                if (Children[i] is BrowserChip) Children.RemoveAt(i);
             _hidden.Clear();
         }
 
-        private IEnumerable<ChipBorder> Chips
+        private IEnumerable<BrowserChip> Chips
         {
-            get { foreach (var c in Children) if (c is ChipBorder cb) yield return cb; }
+            get { foreach (var c in Children) if (c is BrowserChip cb) yield return cb; }
         }
 
         protected override Size MeasureOverride(Size availableSize)
@@ -1607,7 +1589,7 @@ public sealed partial class BrowserView : UserControl
         protected override Size ArrangeOverride(Size finalSize)
         {
             _hidden.Clear();
-            var chips = new List<ChipBorder>(Chips);
+            var chips = new List<BrowserChip>(Chips);
 
             // Park anything that doesn't fit outside the panel; ClipToBounds swallows it.
             // Toggling IsVisible from inside Arrange would re-enter layout and leave a chip

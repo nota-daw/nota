@@ -34,7 +34,9 @@ public sealed record ProjectTarget(
     AudioIo Audio,
     SampleProvenance Samples,
     // Where a SoundFont instrument whose file moved is looked for by name on load (specs/134).
-    ISoundFontLibrary? SoundFonts = null);
+    ISoundFontLibrary? SoundFonts = null,
+    // Keeps the silent files that stand for missing samples while the engine streams them (#1573).
+    SampleStreaming? Streaming = null);
 
 public sealed partial class ProjectService
 {
@@ -68,7 +70,8 @@ public sealed partial class ProjectService
     /// v41 (specs/153) adds Active on tracks: an older build would play the ones that are off.
     /// v42 (specs/155) adds AraVersion on audio clips and takes, and ARA edits in a plug-in's state,
     /// which an older build would hand to the plug-in as they are.
-    public const int CurrentFormatVersion = 42;
+    /// v43 (specs/164) adds automation lanes on CV nodes, which an older build cannot place.
+    public const int CurrentFormatVersion = 43;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -185,7 +188,7 @@ public sealed partial class ProjectService
 
     // CV sources are owned identically by ordinary tracks and the Master.
     private static void RestoreCvSources(Track owner, List<ModulatorDto> modulators,
-        List<CvLinkDto> links, List<(Track owner, CvLinkDto dto, int modId)> cvLinkDeferred, List<string> warnings)
+        List<CvLinkDto> links, List<(Track owner, CvLinkDto dto, int modId)> cvLinkDeferred, AutomationLaneState lanes, List<string> warnings)
     {
         var mod = owner.Modulation;
         var modIdMap = new Dictionary<int, int>();
@@ -198,6 +201,7 @@ public sealed partial class ProjectService
             if (newId < 0) { warnings.Add("Couldn't recreate a modulator."); continue; }
             modIdMap[m.Id] = newId;
         }
+        lanes.UseModulators(owner, modIdMap);
         // Math/Scope inputs reference other modulators by id → remap after all exist.
         foreach (var m in modulators)
         {
@@ -484,6 +488,7 @@ public sealed partial class ProjectService
         var warnings = new List<string>();
 
         target.Reset();
+        using var bundle = new BundleSamples(doc, bundleDir, audioIo, target.Streaming, warnings);
         var master = tracks.Master;
         if (doc.Transport.TimeSigNumerator > 0 && doc.Transport.TimeSigDenominator > 0)
             transport.SetTimeSignature(doc.Transport.TimeSigNumerator, doc.Transport.TimeSigDenominator);
@@ -528,7 +533,7 @@ public sealed partial class ProjectService
             midi.SetRoles(docRoles.Where(r => r.Id.Length > 0)
                 .Select(r => new Nota.Engine.MidiRoleInfo(r.Id, r.Name, r.OutputUid ?? "", r.OutputName ?? "")).ToList());
 
-        RestoreTracks(target, doc, bundleDir, warnings, laneState: laneState);
+        RestoreTracks(target, doc, bundleDir, warnings, laneState: laneState, bundle: bundle);
 
         // Master-volume automation (graph-level, format v7).
         if (doc.MasterVolumeAutomation.Count > 0)
@@ -554,7 +559,8 @@ public sealed partial class ProjectService
         {
             Directory.CreateDirectory(Path.Combine(bundleDir, BundleContent.SamplesDir));
             foreach (var kv in doc.SampleRefs)
-                if (!WriteSampleWav(audio, kv.Value, ResolveInBundle(bundleDir, kv.Key)))
+                if (BundleSamples.IsMissing(kv.Value, out var missing)) CopyMissing(missing, ResolveInBundle(bundleDir, kv.Key), warnings);
+                else if (!WriteSampleWav(audio, kv.Value, ResolveInBundle(bundleDir, kv.Key)))
                     warnings?.Add("The audio of a sample could not be read, because its file was changed or removed, and was not saved.");
         }
         SaveManifestAndState(doc, bundleDir);
@@ -691,13 +697,16 @@ public sealed partial class ProjectService
         }
         string rel;
         if (doc.SessionNames || doc.DeferSampleHash) rel = $"{BundleContent.SamplesDir}/sample-{sampleId}.wav";
+        else if (BundleSamples.IsMissing(sampleId, out var missing)) rel = missing.Relative;
         else if (BundleContent.SampleHash(audio, sampleId, info) is { } hash) rel = BundleContent.SampleRel(hash);
         else
         {
             warnings.Add("A referenced sample was empty or could not be read and was skipped.");
             return null;
         }
-        doc.SampleRefs.TryAdd(rel, sampleId);
+        // The same audio may be back in the project, beside what still stands for the missing file.
+        if (!doc.SampleRefs.TryAdd(rel, sampleId) && BundleSamples.IsMissing(doc.SampleRefs[rel], out _))
+            doc.SampleRefs[rel] = sampleId;
         return rel;
     }
 
@@ -775,6 +784,23 @@ public sealed partial class ProjectService
         return InputPick.From((InputChannels)(t.InputChannels ?? 0));
     }
 
+    // A file that was missing when the project was opened (#1573). The engine holds only silence for it, so
+    // nothing but the file itself may get its name: it is copied if it has arrived since, for a save to another folder.
+    private static void CopyMissing(BundleSamples.Missing missing, string path, List<string>? warnings)
+    {
+        if (File.Exists(path) || string.Equals(Path.GetFullPath(path), Path.GetFullPath(missing.Path), StringComparison.Ordinal)) return;
+        try
+        {
+            if (File.Exists(missing.Path))
+            {
+                BundleContent.WriteAtomic(path, tmp => File.Copy(missing.Path, tmp, overwrite: true));
+                return;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        warnings?.Add(MissingContentText.AudioNotSaved(missing));
+    }
+
     // Writes a sample unless its content-named file is already complete on disk. False when its audio
     // can't be read whole: a part of it must not stand under the name of the whole.
     private static bool WriteSampleWav(AudioIo audio, long sampleId, string path)
@@ -837,7 +863,7 @@ public sealed partial class ProjectService
         }
     }
 
-    private static string ResolveInBundle(string bundleDir, string relative)
+    internal static string ResolveInBundle(string bundleDir, string relative)
         => Path.Combine(bundleDir, relative.Replace('/', Path.DirectorySeparatorChar));
 
     // A note's recorded MPE goes inline with it (notes sharing one curve, like a duplicate,

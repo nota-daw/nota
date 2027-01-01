@@ -106,6 +106,8 @@ set(NOTA_ENGINE_SOURCES
     src/automation/EngineModulation.cpp
     src/automation/EngineCvTopology.cpp
     src/automation/EngineModulationApply.cpp
+    src/automation/EngineModulatorAutomation.cpp
+    src/automation/LfoRateCurve.cpp
     src/automation/EngineScopeTrace.cpp
     src/automation/Modulation.cpp
 

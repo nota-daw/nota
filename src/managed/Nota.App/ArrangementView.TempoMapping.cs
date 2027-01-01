@@ -27,7 +27,7 @@ public sealed partial class ArrangementView
     private TempoMappingPreviewInfo? _mappingPreview;
     private AutoPt[]? _mappingPoints;
 
-    private bool IsTempoMappingTarget(TrackVM track) => IsMaster(track) && track.AutoTarget == AutomationTarget.Tempo;
+    private bool IsTempoMappingTarget(TrackVM track) => !track.OwnLane && IsMaster(track) && track.AutoTarget == AutomationTarget.Tempo;
 
     private double MappingBoundary(double x)
     {

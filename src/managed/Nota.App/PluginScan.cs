@@ -41,6 +41,12 @@ internal static class PluginScan
             WorkerPath is { } worker ? () => ScanAsync(worker, progress, only, retryFailed) : null,
             () => main.Browser.RefreshPluginCatalog());
 
+    /// <summary>Rescans the given formats everywhere, or every format for null (#306).</summary>
+    public static async Task<int?> RescanFormatsAsync(MainWindowViewModel main, IReadOnlyList<string>? formats,
+        IProgress<PluginScanProgress>? progress = null, bool retryFailed = false)
+        => formats is { Count: 0 } ? PluginHost.Count
+            : await RescanAsync(main, progress, formats is null ? null : [.. formats.Select(f => new FormatFolder(f, null))], retryFailed);
+
     /// <summary>Rescans only Nota's store folders of these formats, after a store install or removal: it
     /// must not set off a scan of every plugin on the machine (nota-daw/nota#220).</summary>
     public static Task<int?> RescanStoreAsync(MainWindowViewModel main, IPluginStore store, IEnumerable<string> formats,
@@ -55,7 +61,11 @@ internal static class PluginScan
     {
         if (only is null) return await ScanFolderAsync(worker, progress, default, retryFailed);
         int known = 0;
-        foreach (var folder in only) known = await ScanFolderAsync(worker, progress, folder, retryFailed);
+        foreach (var folder in only)
+        {
+            known = await ScanFolderAsync(worker, progress, folder, retryFailed);
+            retryFailed = false;   // a retry forgets every failure, so a later pass would drop the ones just found
+        }
         return known;
     }
 
