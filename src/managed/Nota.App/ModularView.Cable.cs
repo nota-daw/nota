@@ -21,215 +21,236 @@ namespace Nota.App;
 
 public sealed partial class ModularView
 {
-    private readonly List<Action> _editorLive = new();   // what the open cable editor follows, each tick
-
-    private void RedrawCables()
+    /// <summary>The cables that end on a cable, and what a click on a cable opens.</summary>
+    internal sealed class CableEditor(ModularView view)
     {
-        _edges.InvalidateVisual();
-        _depthMarks.InvalidateVisual();
-    }
+        internal readonly List<Action> _editorLive = new();   // what the open cable editor follows, each tick
 
-    private int CableNumber(CvTopologyLink link) => TrackOf(link.Source.Track)?.Modulation.GetCvRoute(link.Index)?.Number ?? -1;
+        internal int CableNumber(CvTopologyLink link) => view.TrackOf(link.Source.Track)?.Modulation.GetCvRoute(link.Index)?.Number ?? -1;
 
-    // ---- cables into cables -----------------------------------------------------
+        // ---- cables into cables -----------------------------------------------------
 
-    /// <summary>Adds the cables that drive the depth of one that is shown, and of each other.</summary>
-    private void AddDepthCables(CvTopology cv, Func<CvPortAddress, GNode?> nodeOf)
-    {
-        var waiting = cv.Links.Where(l => l.Target.Kind == CvObjectKind.Cable).ToList();
-        for (bool found = true; found;)
+        /// <summary>Adds the cables that drive the depth of one that is shown, and of each other.</summary>
+        internal void AddDepthCables(CvTopology cv, Func<CvPortAddress, GNode?> nodeOf)
         {
-            found = false;
-            foreach (var link in waiting.ToArray())
+            var waiting = cv.Links.Where(l => l.Target.Kind == CvObjectKind.Cable).ToList();
+            for (bool found = true; found;)
             {
-                var on = _edgeList.FirstOrDefault(e => e.LinkOwner == link.Target.Track && e.LinkIdentity == link.Target.Identity.Object);
-                if (on is null || nodeOf(link.Source) is not { } from) continue;
-                waiting.Remove(link);
-                _edgeList.Add(new GEdge(from, PortKind.Cv, on.To, PortKind.Cv)
+                found = false;
+                foreach (var link in waiting.ToArray())
                 {
-                    LinkOwner = link.Source.Track, LinkIdentity = link.Identity, LinkNumber = CableNumber(link), ToCable = on,
-                    Tip = from.Title + " → " + Loc.F("modular.target_depth", on.Tip),
-                });
-                found = true;
-            }
-        }
-    }
-
-    /// <summary>The diamonds in the middle of cables: filled where another cable drives the depth, and hollow on
-    /// every cable while a source is dragged. Over the nodes, so that one is never hidden.</summary>
-    private sealed class DepthMarks : Control
-    {
-        private readonly ModularView _v;
-        public DepthMarks(ModularView v) { _v = v; IsHitTestVisible = false; }
-
-        public override void Render(DrawingContext ctx)
-        {
-            bool dragging = _v._connecting && (_v._globalConnectPort is not { } port || port.Signal == PortKind.Cv);
-            foreach (var e in _v._edgeList)
-            {
-                if (e.LinkNumber < 0 || !_v.GlobalEdgeVisible(e)) continue;
-                bool driven = _v._edgeList.Any(d => d.ToCable == e), hot = dragging && _v._hoverCable == e;
-                if (!driven && !dragging) continue;
-                var p = _v._edges.Middle(e);
-                double r = (hot ? 8 : 6) * Math.Clamp(_v._scale, 0.7, 1.3);
-                var shape = new StreamGeometry();
-                using (var g = shape.Open())
-                {
-                    g.BeginFigure(new Point(p.X, p.Y - r), true);
-                    g.LineTo(new Point(p.X + r, p.Y)); g.LineTo(new Point(p.X, p.Y + r)); g.LineTo(new Point(p.X - r, p.Y));
-                    g.EndFigure(true);
+                    var on = view._edgeList.FirstOrDefault(e => e.LinkOwner == link.Target.Track && e.LinkIdentity == link.Target.Identity.Object);
+                    if (on is null || nodeOf(link.Source) is not { } from) continue;
+                    waiting.Remove(link);
+                    view._edgeList.Add(new GEdge(from, PortKind.Cv, on.To, PortKind.Cv)
+                    {
+                        LinkOwner = link.Source.Track, LinkIdentity = link.Identity, LinkNumber = CableNumber(link), ToCable = on,
+                        Tip = from.Title + " → " + Loc.F("modular.target_depth", on.Tip),
+                    });
+                    found = true;
                 }
-                ctx.DrawGeometry(driven || hot ? hot ? BrassBright : Brass : NotaPalette.SurfaceRaised, new Pen(hot ? BrassBright : Brass, 1.5), shape);
             }
         }
-    }
 
-    // ---- the editor -------------------------------------------------------------
+        /// <summary>The diamonds in the middle of cables: filled where another cable drives the depth, and hollow on
+        /// every cable while a source is dragged. Over the nodes, so that one is never hidden.</summary>
+        internal sealed class DepthMarks : Control
+        {
+            private readonly ModularView _v;
+            public DepthMarks(ModularView v) { _v = v; IsHitTestVisible = false; }
 
-    private string TargetName(CvPortAddress target)
-    {
-        if (target.Kind != CvObjectKind.Cable)
-            return TrackOf(target.Track) is not { } owner ? ""
-                : ModularGlobalGraph.ParamName(owner, new(target.Track, target.Rack, target.Chain, (GlobalNodeKind)target.Kind, target.Slot), target.Parameter);
-        var on = _tracks.ReadCvTopology().Links.FirstOrDefault(l => l.Source.Track == target.Track && l.Identity == target.Identity.Object);
-        return on.Identity == 0 ? Loc.T("modular.depth") : Loc.F("modular.target_depth", CableName(on));
-    }
+            public override void Render(DrawingContext ctx)
+            {
+                bool dragging = _v._connecting && (_v._globalConnectPort is not { } port || port.Signal == PortKind.Cv);
+                foreach (var e in _v._edgeList)
+                {
+                    if (e.LinkNumber < 0 || !_v.GlobalEdgeVisible(e)) continue;
+                    bool driven = _v._edgeList.Any(d => d.ToCable == e), hot = dragging && _v._targets._hoverCable == e;
+                    if (!driven && !dragging) continue;
+                    var p = _v._edges.Middle(e);
+                    double r = (hot ? 8 : 6) * Math.Clamp(_v._scale, 0.7, 1.3);
+                    var shape = new StreamGeometry();
+                    using (var g = shape.Open())
+                    {
+                        g.BeginFigure(new Point(p.X, p.Y - r), true);
+                        g.LineTo(new Point(p.X + r, p.Y)); g.LineTo(new Point(p.X, p.Y + r)); g.LineTo(new Point(p.X - r, p.Y));
+                        g.EndFigure(true);
+                    }
+                    ctx.DrawGeometry(driven || hot ? hot ? BrassBright : Brass : NotaPalette.SurfaceRaised, new Pen(hot ? BrassBright : Brass, 1.5), shape);
+                }
+            }
+        }
 
-    private string CableName(CvTopologyLink link) => $"{SourceName(link.Source)} → {TargetName(link.Target)}";
+        // ---- the editor -------------------------------------------------------------
 
-    /// <summary>A cable's Depth, Mode and Curve. Every change is heard at once and is one undo step.</summary>
-    private void ShowLinkEditor(Control anchor, int ownerTrack, ulong identity, bool atPointer = false)
-    {
-        var cv = _tracks.ReadCvTopology();
-        var link = cv.Links.FirstOrDefault(l => l.Source.Track == ownerTrack && l.Identity == identity);
-        if (link.Identity == 0 || TrackOf(ownerTrack)?.Modulation is not { } mods || mods.ReadCvRoute(identity) is not { } route) return;
-        string source = SourceName(link.Source);
-        int shared = _liveKnobs.Count;
-        var panel = new StackPanel { Spacing = 9, Width = 240 };
-        var flyout = new Flyout { Placement = atPointer ? PlacementMode.Pointer : PlacementMode.Bottom };
-        panel.Children.Add(new TextBlock { Text = CableName(link), FontSize = NotaType.Name, FontWeight = FontWeight.SemiBold, Foreground = Text1, TextWrapping = TextWrapping.Wrap });
+        internal string TargetName(CvPortAddress target)
+        {
+            if (target.Kind != CvObjectKind.Cable)
+                return view.TrackOf(target.Track) is not { } owner ? ""
+                    : ModularGlobalGraph.ParamName(owner, new(target.Track, target.Rack, target.Chain, (GlobalNodeKind)target.Kind, target.Slot), target.Parameter);
+            var on = view._tracks.ReadCvTopology().Links.FirstOrDefault(l => l.Source.Track == target.Track && l.Identity == target.Identity.Object);
+            return on.Identity == 0 ? Loc.T("modular.depth") : Loc.F("modular.target_depth", CableName(on));
+        }
+
+        internal string CableName(CvTopologyLink link) => $"{view._targets.SourceName(link.Source)} → {TargetName(link.Target)}";
+
+        /// <summary>One open editor: the cable, where it was opened, and its panel.</summary>
+        private sealed record Editing(Control Anchor, bool AtPointer, CvTopology Topology, CvTopologyLink Link, ModulatorCollection Mods, StackPanel Panel, Flyout Flyout)
+        {
+            public int Track => Link.Source.Track;
+            public ulong Identity => Link.Identity;
+            public CvRoute? Route => Mods.ReadCvRoute(Identity);
+            public TargetRef Target => new(CvTargetKind(Link.Target.Kind), Link.Target.Slot, Link.Target.Parameter, default);
+        }
+
+        /// <summary>A cable's Depth, Mode and Curve. Every change is heard at once and is one undo step.</summary>
+        internal void ShowLinkEditor(Control anchor, int ownerTrack, ulong identity, bool atPointer = false)
+        {
+            var cv = view._tracks.ReadCvTopology();
+            var link = cv.Links.FirstOrDefault(l => l.Source.Track == ownerTrack && l.Identity == identity);
+            if (link.Identity == 0 || view.TrackOf(ownerTrack)?.Modulation is not { } mods || mods.ReadCvRoute(identity) is null) return;
+            int shared = view._liveKnobs.Count;
+            var panel = new StackPanel { Spacing = 9, Width = 240 };
+            var flyout = new Flyout { Placement = atPointer ? PlacementMode.Pointer : PlacementMode.Bottom };
+            var on = new Editing(anchor, atPointer, cv, link, mods, panel, flyout);
+            panel.Children.Add(new TextBlock { Text = CableName(link), FontSize = NotaType.Name, FontWeight = FontWeight.SemiBold, Foreground = Text1, TextWrapping = TextWrapping.Wrap });
+            var gesture = AddDepth(on);
+            panel.Children.Add(Choice(Loc.T("modular.mode"), [Loc.T("modular.add_2"), Loc.T("modular.multiply"), Loc.T("modular.override")],
+                () => on.Route?.Mode ?? 0, mode => SetMode(on, mode), out _));
+            AddCurve(on);
+            if (link.Target.Chain < 0) AddReach(on);
+            var remove = new Button { Content = Loc.T("modular.remove_modulation"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+            remove.Click += (_, _) => { flyout.Hide(); view.RemoveTrackCv(ownerTrack, identity); };
+            panel.Children.Add(remove);
+
+            // The editor outlives a rebuild of the graph, so it follows on its own list.
+            var mine = view._liveKnobs.Skip(shared).ToArray();
+            view._liveKnobs.RemoveRange(shared, view._liveKnobs.Count - shared);
+            _editorLive.Clear();
+            _editorLive.AddRange(mine);
+            foreach (var follow in mine) follow();
+            flyout.Content = panel;
+            flyout.Closed += (_, _) =>
+            {
+                gesture.End();
+                _editorLive.RemoveAll(mine.Contains);
+            };
+            _linkEditor = flyout;
+            flyout.ShowAt(anchor);
+        }
 
         // Depth, with the reach of the cables that drive it.
-        int number = CableNumber(link);
-        var depthTarget = new TargetRef(CableTarget, number, 0, default);
-        var gesture = new MixGesture(_mixer, _history, MixGestureTarget.CableDepth(ownerTrack, number));
-        double Depth() => mods.ReadCvRoute(identity)?.Depth ?? 0;
-        var drivers = cv.Links.Where(l => l.Target.Kind == CvObjectKind.Cable && l.Target.Track == ownerTrack && l.Target.Identity.Object == identity).ToList();
-        var depth = ParamRow(Loc.T("modular.depth"), (Depth() + 1) / 2, 1, n => SignedPercent(n * 2 - 1),
-            n => gesture.Change(n, v => mods.SetRoutingCvDepth(identity, (float)(v * 2 - 1))), gesture.Begin, gesture.End, () => (Depth() + 1) / 2, out var bar,
-            labelInk: drivers.Count > 0 ? Text2 : null, modulated: drivers.Count > 0, labelWidth: 48, valueWidth: CycleValueW);
-        bar.Bipolar = true;
-        if (drivers.Count > 0) FollowCables(bar, ownerTrack, depthTarget);
-        panel.Children.Add(depth);
-        foreach (var driver in drivers)
-            if (TrackOf(driver.Source.Track)?.Modulation.ReadCvRoute(driver.Identity) is { } by)
-                panel.Children.Add(Fact(Loc.T("modular.depth_modulated_by"), SourceName(driver.Source) + " · " + SignedPercent(by.Depth), out _,
-                    () => { flyout.Hide(); ShowLinkEditor(anchor, driver.Source.Track, driver.Identity, atPointer); }));
+        private MixGesture AddDepth(Editing on)
+        {
+            int number = CableNumber(on.Link);
+            var gesture = new MixGesture(view._mixer, view._history, MixGestureTarget.CableDepth(on.Track, number));
+            double Depth() => on.Route?.Depth ?? 0;
+            var drivers = on.Topology.Links.Where(l => l.Target.Kind == CvObjectKind.Cable && l.Target.Track == on.Track && l.Target.Identity.Object == on.Identity).ToList();
+            bool driven = drivers.Count > 0;
+            on.Panel.Children.Add(view.ParamRow(Loc.T("modular.depth"), (Depth() + 1) / 2, 1, n => CableTargets.SignedPercent(n * 2 - 1),
+                n => gesture.Change(n, v => on.Mods.SetRoutingCvDepth(on.Identity, (float)(v * 2 - 1))), gesture.Begin, gesture.End, () => (Depth() + 1) / 2, out var bar,
+                labelInk: driven ? Text2 : null, modulated: driven, labelWidth: 48, valueWidth: CycleNodes.CycleValueW));
+            bar.Bipolar = true;
+            if (driven) view._targets.FollowCables(bar, on.Track, new TargetRef(CableTarget, number, 0, default));
+            foreach (var driver in drivers)
+                if (view.TrackOf(driver.Source.Track)?.Modulation.ReadCvRoute(driver.Identity) is { } by)
+                    on.Panel.Children.Add(Fact(Loc.T("modular.depth_modulated_by"), view._targets.SourceName(driver.Source) + " · " + CableTargets.SignedPercent(by.Depth), out _,
+                        () => { on.Flyout.Hide(); ShowLinkEditor(on.Anchor, driver.Source.Track, driver.Identity, on.AtPointer); }));
+            return gesture;
+        }
 
-        panel.Children.Add(Choice(Loc.T("modular.mode"), [Loc.T("modular.add_2"), Loc.T("modular.multiply"), Loc.T("modular.override")],
-            () => mods.ReadCvRoute(identity)?.Mode ?? 0, mode =>
-            {
-                if (mods.ReadCvRoute(identity) is { } now && now.Mode != mode
-                    && mods.EditCvRoute(identity, now with { Mode = mode }, link.Source.Identity, link.Target.Identity, now) == CvRouteStatus.Changed) Changed?.Invoke();
-            }, out _));
+        private void SetMode(Editing on, int mode)
+        {
+            if (on.Route is { } now && now.Mode != mode
+                && on.Mods.EditCvRoute(on.Identity, now with { Mode = mode }, on.Link.Source.Identity, on.Link.Target.Identity, now) == CvRouteStatus.Changed) view.Changed?.Invoke();
+        }
 
         // Curve: how the target answers the source, from the least it gives to the most.
-        var graph = new CableCurveGraph { Height = 132, Focusable = false };
-        void ShowCurve()
+        private void AddCurve(Editing on)
         {
-            var curve = mods.ReadCvCurve(identity);
-            graph.Kind = curve.Kind;
-            graph.Editable = curve.Kind == CvCurveKind.Drawn;
-            graph.Points = curve.Points;
-            graph.InvalidateVisual();
-        }
-        void SetCurve(CvCurve curve) { if (mods.SetCvCurve(identity, curve)) Changed?.Invoke(); ShowCurve(); }
-        panel.Children.Add(Choice(Loc.T("modular.curve"), [Loc.T("modular.curve_linear"), Loc.T("modular.curve_exp"), Loc.T("modular.curve_log"), "S", Loc.T("modular.draw")],
-            () => (int)mods.ReadCvCurve(identity).Kind, i =>
+            var graph = new CableCurveGraph { Height = 132, Focusable = false };
+            void Show()
             {
-                var now = mods.ReadCvCurve(identity);
-                var kind = (CvCurveKind)i;
-                if (kind == now.Kind) return;
-                // Drawing starts from the curve that was there.
-                SetCurve(new(kind, kind != CvCurveKind.Drawn ? [] : [.. Enumerable.Range(0, now.Kind == CvCurveKind.Linear ? 3 : 5).Select(p =>
+                var curve = on.Mods.ReadCvCurve(on.Identity);
+                graph.Kind = curve.Kind;
+                graph.Editable = curve.Kind == CvCurveKind.Drawn;
+                graph.Points = curve.Points;
+                graph.InvalidateVisual();
+            }
+            void Set(CvCurve curve) { if (on.Mods.SetCvCurve(on.Identity, curve)) view.Changed?.Invoke(); Show(); }
+            on.Panel.Children.Add(Choice(Loc.T("modular.curve"), [Loc.T("modular.curve_linear"), Loc.T("modular.curve_exp"), Loc.T("modular.curve_log"), "S", Loc.T("modular.draw")],
+                () => (int)on.Mods.ReadCvCurve(on.Identity).Kind, i =>
                 {
-                    double x = p / (now.Kind == CvCurveKind.Linear ? 2.0 : 4.0);
-                    return new ShapePoint((float)x, (float)CableCurveGraph.At(now.Kind, now.Points, x));
-                })]));
-            }, out var syncCurve));
-        graph.Edited += points => SetCurve(new(CvCurveKind.Drawn, points));
-        ToolTip.SetTip(graph, Loc.T("modular.curve_tip"));
-        ShowCurve();
-        panel.Children.Add(graph);
-        var axis = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Margin = new Thickness(0, -5, 0, 0) };
-        var ends = new TextBlock[3];
-        for (int i = 0; i < 3; i++)
-        {
-            ends[i] = new TextBlock { FontSize = 9, Foreground = NotaPalette.TextAxis, HorizontalAlignment = (HorizontalAlignment)(i + 1) };
-            Grid.SetColumn(ends[i], i);
-            axis.Children.Add(ends[i]);
+                    var now = on.Mods.ReadCvCurve(on.Identity);
+                    if ((CvCurveKind)i != now.Kind) Set(new((CvCurveKind)i, (CvCurveKind)i == CvCurveKind.Drawn ? Sampled(now) : []));
+                }, out var sync));
+            graph.Edited += points => Set(new(CvCurveKind.Drawn, points));
+            ToolTip.SetTip(graph, Loc.T("modular.curve_tip"));
+            Show();
+            on.Panel.Children.Add(graph);
+            var axis = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Margin = new Thickness(0, -5, 0, 0) };
+            TextBlock End(int column, HorizontalAlignment side)
+            {
+                var text = new TextBlock { FontSize = 9, Foreground = NotaPalette.TextAxis, HorizontalAlignment = side };
+                Grid.SetColumn(text, column);
+                axis.Children.Add(text);
+                return text;
+            }
+            var (low, high) = (End(0, HorizontalAlignment.Left), End(2, HorizontalAlignment.Right));
+            End(1, HorizontalAlignment.Center).Text = Loc.F("modular.source_out", view._targets.SourceName(on.Link.Source));
+            on.Panel.Children.Add(axis);
+            view._liveKnobs.Add(() =>
+            {
+                if (!on.Mods.TryReadCvLive(on.Identity, out var live)) { on.Flyout.Hide(); return; }
+                graph.Now = live.Share;
+                (low.Text, high.Text) = (CycleNodes.Percent(live.Low), CycleNodes.Percent(live.High));
+                if (!graph.Holding) { Show(); sync(); }
+            });
         }
-        ends[1].Text = Loc.F("modular.source_out", source);
-        panel.Children.Add(axis);
+
+        /// <summary>Drawing starts from the curve that was there.</summary>
+        private static ShapePoint[] Sampled(CvCurve curve)
+        {
+            int parts = curve.Kind == CvCurveKind.Linear ? 2 : 4;
+            return [.. Enumerable.Range(0, parts + 1).Select(i => new ShapePoint((float)i / parts, (float)CableCurveGraph.At(curve.Kind, curve.Points, (double)i / parts)))];
+        }
 
         // How far all the cables of the target take it.
-        var text = ShareText(link.Target.Track, new(CvTargetKind(link.Target.Kind), link.Target.Slot, link.Target.Parameter, default));
-        var reach = Fact(Loc.F("modular.target_moves", TargetName(link.Target)), "", out var reachText);
-        if (link.Target.Chain < 0) panel.Children.Add(reach);
-        _liveKnobs.Add(() =>
+        private void AddReach(Editing on)
         {
-            if (!mods.TryReadCvLive(identity, out var live)) { flyout.Hide(); return; }
-            graph.Now = live.Share;
-            (ends[0].Text, ends[2].Text) = (Percent(live.Low), Percent(live.High));
-            if (link.Target.Chain < 0 && TargetState(link.Target.Track, new(CvTargetKind(link.Target.Kind), link.Target.Slot, link.Target.Parameter, default)) is { } s)
-                reachText.Text = $"{text(s.Low)} – {text(s.High)}";
-            if (!graph.Holding) { ShowCurve(); syncCurve(); }
-        });
+            var text = view._targets.ShareText(on.Link.Target.Track, on.Target);
+            on.Panel.Children.Add(Fact(Loc.F("modular.target_moves", TargetName(on.Link.Target)), "", out var reach));
+            view._liveKnobs.Add(() =>
+            {
+                if (view._targets.TargetState(on.Link.Target.Track, on.Target) is { } s) reach.Text = $"{text(s.Low)} – {text(s.High)}";
+            });
+        }
 
-        var remove = new Button { Content = Loc.T("modular.remove_modulation"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
-        remove.Click += (_, _) => { flyout.Hide(); RemoveTrackCv(ownerTrack, identity); };
-        panel.Children.Add(remove);
+        internal Flyout? _linkEditor;
+        internal Flyout? LinkEditor => _linkEditor;
 
-        // The editor outlives a rebuild of the graph, so it follows on its own list.
-        _editorLive.Clear();
-        _editorLive.AddRange(_liveKnobs.Skip(shared));
-        _liveKnobs.RemoveRange(shared, _liveKnobs.Count - shared);
-        foreach (var follow in _editorLive.ToArray()) follow();
-        flyout.Content = panel;
-        var mine = _editorLive.ToArray();
-        flyout.Closed += (_, _) =>
+        internal static Control Choice(string name, string[] names, Func<int> current, Action<int> pick, out Action sync)
         {
-            gesture.End();
-            _editorLive.RemoveAll(mine.Contains);
-        };
-        _linkEditor = flyout;
-        flyout.ShowAt(anchor);
-    }
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("48,*"), ColumnSpacing = 8 };
+            grid.Children.Add(new TextBlock { Text = name, FontSize = NotaType.RowLabel, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center });
+            var strip = DeviceCardKit.Segments(names, current, pick, out sync, fill: true, padX: 2);
+            Grid.SetColumn(strip, 1);
+            grid.Children.Add(strip);
+            return grid;
+        }
 
-    private Flyout? _linkEditor;
-    internal Flyout? LinkEditor => _linkEditor;
-
-    private static Control Choice(string name, string[] names, Func<int> current, Action<int> pick, out Action sync)
-    {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("48,*"), ColumnSpacing = 8 };
-        grid.Children.Add(new TextBlock { Text = name, FontSize = NotaType.RowLabel, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center });
-        var strip = DeviceCardKit.Segments(names, current, pick, out sync, fill: true, padX: 2);
-        Grid.SetColumn(strip, 1);
-        grid.Children.Add(strip);
-        return grid;
-    }
-
-    /// <summary>A quiet line: what on the left, its value on the right. With <paramref name="open"/>, a click opens it.</summary>
-    private static Control Fact(string name, string value, out TextBlock text, Action? open = null)
-    {
-        text = new TextBlock { Text = value, FontSize = NotaType.RowLabel, Foreground = Text1 };
-        var row = new DockPanel { Background = Brushes.Transparent };
-        DockPanel.SetDock(text, Dock.Right);
-        row.Children.Add(text);
-        row.Children.Add(new TextBlock { Text = name, FontSize = NotaType.RowLabel, Foreground = Text3, TextTrimming = TextTrimming.CharacterEllipsis });
-        if (open is null) return row;
-        row.Cursor = new Cursor(StandardCursorType.Hand);
-        row.PointerPressed += (_, e) => { e.Handled = true; open(); };
-        return row;
+        /// <summary>A quiet line: what on the left, its value on the right. With <paramref name="open"/>, a click opens it.</summary>
+        internal static Control Fact(string name, string value, out TextBlock text, Action? open = null)
+        {
+            text = new TextBlock { Text = value, FontSize = NotaType.RowLabel, Foreground = Text1 };
+            var row = new DockPanel { Background = Brushes.Transparent };
+            DockPanel.SetDock(text, Dock.Right);
+            row.Children.Add(text);
+            row.Children.Add(new TextBlock { Text = name, FontSize = NotaType.RowLabel, Foreground = Text3, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (open is null) return row;
+            row.Cursor = new Cursor(StandardCursorType.Hand);
+            row.PointerPressed += (_, e) => { e.Handled = true; open(); };
+            return row;
+        }
     }
 }

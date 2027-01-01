@@ -6,6 +6,7 @@
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -69,10 +70,32 @@ internal static class ModulationChecks
         check(after.Zip(before).Count(p => Math.Abs(p.First - p.Second) > 0.001) >= 5, "a drag across the graph draws the steps it passes");
         check(OneStep(r, StepText, was), "and is one undo step");
 
+        // The menus of a node.
+        MenuFlyoutPresenter? menu = null;
+        using (Control.LoadedEvent.AddClassHandler<MenuFlyoutPresenter>((presenter, _) => menu = presenter))
+        {
+            var node = Modulator(r, Lfo);
+            int menus = 0;
+            foreach (var (name, open) in new (string, Action)[]
+            {
+                ("menu-replace", () => r.View._cycles.ShowReplaceMenu(node.View, node.ModEndpoint)),
+                ("menu-units", () => r.View._cycles.ShowRateUnits(node.View, r.Track.Modulation, node.ModEndpoint.Id)),
+            })
+            {
+                menu = null;
+                open(); pump();
+                if (menu is null) continue;
+                menus++;
+                shot(TopLevel.GetTopLevel(menu)!, name);
+                menu.Close(); pump();
+            }
+            check(menus == 2, "Replace and the units of Rate open as menus");
+        }
+
         // Replace keeps the cables that still have a place.
         var lfo = Modulator(r, Lfo).ModEndpoint;
         r.Track.Modulation.SetFieldById(lfo.Id, ModulatorField.RateHz, 3.5f);
-        r.View.ReplaceModulator(lfo, ModulatorKind.Random); pump();
+        r.View._cycles.ReplaceModulator(lfo, ModulatorKind.Random); pump();
         check(r.Track.Modulation.GetKindById(lfo.Id) == ModulatorKind.Random, "Replace changes the kind");
         check(Math.Abs(r.Track.Modulation.ReadFieldById(lfo.Id, ModulatorField.RateHz) - 3.5f) < 0.001, "and keeps the rate");
     }
@@ -118,7 +141,7 @@ internal static class ModulationChecks
         var first = r.View.EdgeList.First(e => e.LinkIdentity != 0 && e.To.IsChainDevice);
         Drop(r, Random, () => MiddleOf(r, first), () =>
         {
-            check(r.View.HoverCable == first, "a dragged cable lights the diamond under it");
+            check(r.View._targets.HoverCable == first, "a dragged cable lights the diamond under it");
             shot(r.Host, "cable-over-cable");
         });
         check(r.View.EdgeList.Count(e => e.ToCable is not null) == 1, "a cable dropped there drives the depth, and ends at the other cable");
@@ -140,10 +163,9 @@ internal static class ModulationChecks
         Link(r, lfo, 0); pump();
         ulong identity = Cable(r).LinkIdentity;
         var mods = r.Track.Modulation;
-        typeof(ModularView).GetMethod("ShowLinkEditor", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(r.View, [r.View.Nodes.First(n => n.IsChainDevice).View, r.Track.Id, identity, false]);
+        r.View._cables.ShowLinkEditor(r.View.Nodes.First(n => n.IsChainDevice).View, r.Track.Id, identity, false);
         pump();
-        var panel = (Panel)r.View.LinkEditor!.Content!;
+        var panel = (Panel)r.View._cables.LinkEditor!.Content!;
         var graph = panel.Children.OfType<CableCurveGraph>().Single();
         var top = TopLevel.GetTopLevel(panel)!;
         check(!graph.Editable, "a fixed curve is only shown");
@@ -172,7 +194,7 @@ internal static class ModulationChecks
         shot(top, "cable-editor");
         r.Engine.History.Undo(); r.View.Tick(false);
         check(Math.Abs(graph.Points[2].Y - 0.125f) < 0.001, "and the editor follows undo");
-        r.View.LinkEditor!.Hide(); pump();
+        r.View._cables.LinkEditor!.Hide(); pump();
     }
 
     private static void Shape(Action<bool, string> check, Action pump, Action<TopLevel, string> shot)

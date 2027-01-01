@@ -1310,7 +1310,8 @@ NOTA_API int32_t nota_aurora_table_info(const NotaAuroraTable* table, NotaAurora
 /* The base frames (2048 × frames floats) into out; returns floats written, or the count when out is null. */
 NOTA_API int64_t nota_aurora_table_frames(const NotaAuroraTable* table, float* out, int64_t cap);
 /* An LFO's wavetable (specs/170): a table, or with a null table one of Aurora's banks (0 Analog,
- * 1 Pulse, 2 Formant, 3 Chroma), or with bank -1 the name of a table that could not be found. info
+ * 1 Pulse, 2 Formant, 3 Chroma), or with bank -1 the name of a table that could not be found; a table given
+ * with that name is its saved frame, which plays in its place. info
  * fills `out` as a track query does, and returns the bank, or -1. */
 NOTA_API int32_t nota_track_modulator_set_table(NotaEngine* engine, int32_t track_id, int32_t mod_id,
     const NotaAuroraTable* table, int32_t bank, const char* missing_name);

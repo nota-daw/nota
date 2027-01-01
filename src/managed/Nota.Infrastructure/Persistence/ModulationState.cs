@@ -74,22 +74,48 @@ internal sealed class ModulationState(List<string> warnings)
             };
         var (bank, info) = mod.ReadWavetable(id);
         if (bank >= 0) dto.WavetableBank = bank;
-        else if (info.Missing) dto.Wavetable = new WavetableDto { Name = info.Name, Missing = true };
+        else if (info.Missing)
+            dto.Wavetable = new WavetableDto { Name = info.Name, Missing = true, Frame = FrameAt(mod.ReadWavetableFrames(id), 0) };
         else if (info.Frames > 0)
         {
             string rel;
+            byte[]? frame = null;
             if (doc.SessionNames) rel = $"{BundleContent.SamplesDir}/table-{owner.Id}-m{id}-{info.Serial}.wav";
             else
             {
                 var frames = mod.ReadWavetableFrames(id);
                 if (frames.Length == 0) return;
+                frame = FrameAt(frames, dto.WavePosition);
                 var bytes = new byte[frames.Length * sizeof(float)];
                 Buffer.BlockCopy(frames, 0, bytes, 0, bytes.Length);
                 rel = BundleContent.SampleRel(BundleContent.BlobHash(bytes));
                 doc.TableRefs.TryAdd(rel, frames);
             }
-            dto.Wavetable = new WavetableDto { Sample = rel, Name = info.Name, Origin = info.Origin, Frames = info.Frames };
+            dto.Wavetable = new WavetableDto { Sample = rel, Name = info.Name, Origin = info.Origin, Frames = info.Frames, Frame = frame };
         }
+    }
+
+    private const int FrameSize = 2048;
+
+    // The frame at a position, between two frames as the LFO plays it.
+    private static byte[]? FrameAt(float[] frames, float position)
+    {
+        int count = frames.Length / FrameSize;
+        if (count == 0) return null;
+        float at = Math.Clamp(position, 0, 1) * (count - 1);
+        int low = (int)at, high = Math.Min(low + 1, count - 1);
+        var frame = new float[FrameSize];
+        for (int i = 0; i < FrameSize; i++)
+            frame[i] = float.Lerp(frames[low * FrameSize + i], frames[high * FrameSize + i], at - low);
+        return System.Runtime.InteropServices.MemoryMarshal.AsBytes(frame.AsSpan()).ToArray();
+    }
+
+    private static AuroraWavetable? SavedFrame(WavetableDto w, string name)
+    {
+        if (w.Frame is not { Length: FrameSize * sizeof(float) } bytes) return null;
+        var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(bytes).ToArray();
+        return Array.TrueForAll(samples, float.IsFinite)
+            && AuroraWavetable.FromFrames(samples, 1, name, w.Origin, out var table) == AuroraWavetableResult.Ok ? table : null;
     }
 
     public void Restore(Track owner, List<ModulatorDto> modulators, List<CvLinkDto> links, string bundleDir)
@@ -135,7 +161,8 @@ internal sealed class ModulationState(List<string> warnings)
                 if (mod.SetWavetable(id, table)) return;
         string name = w.Name.Length > 0 ? w.Name : "table";
         warnings.Add($"The wavetable \"{name}\" of a modulator is missing.");
-        mod.SetMissingWavetable(id, name);
+        using var frame = SavedFrame(w, name);
+        mod.SetMissingWavetable(id, name, frame);
     }
 
     /// <summary>Connect the cables, now that every track, device and modulator exists. One into another

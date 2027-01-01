@@ -144,6 +144,8 @@ if (args.Contains("--controller-holds"))
 if (args.Contains("--modulation"))
 {
     int at = Array.IndexOf(args, "--shots");
+    if (args.Contains("--light"))
+        Nota.App.NotaThemeService.Set(new(false, "studio-light", "studio-light", "studio-light"));
     int ran = ModulationChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
     Console.WriteLine($"modulation: {ran} cases, {failures} failed");
     if (ran == 0) Console.WriteLine("[FAIL] modulation ran no cases");

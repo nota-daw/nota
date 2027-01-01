@@ -83,7 +83,7 @@ struct ModulatorShape {
 struct ModulatorTable {
     std::shared_ptr<const dsp::WavetableAsset> table;
     int32_t bank = -1;
-    std::string missing; // the name of a table that could not be restored
+    std::string missing; // the name of a table that could not be restored; `table` may hold its saved frame
 };
 
 // How a cable answers its source. Linear passes it on unchanged.

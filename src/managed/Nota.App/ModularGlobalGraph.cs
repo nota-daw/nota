@@ -110,14 +110,15 @@ internal sealed class ModularGlobalGraph
         }
         for (int i = 0; i < Edges.Count; ++i)
         {
-            var a = Edges[i]; var b = other.Edges[i];
-            if (a.From.Key != b.From.Key || a.To.Key != b.To.Key || a.FromPort != b.FromPort || a.ToPort != b.ToPort
-                || a.Kind != b.Kind || a.RouteIndex != b.RouteIndex || a.SourcePart != b.SourcePart || a.TapPre != b.TapPre
-                || a.ModInput != b.ModInput || a.Identity != b.Identity || a.Parameter != b.Parameter
-                || a.OnCable != b.OnCable || a.OnCableTrack != b.OnCableTrack) return false;
+            if (!SameRoute(Edges[i], other.Edges[i])) return false;
         }
         return true;
     }
+
+    private static bool SameRoute(GlobalEdge a, GlobalEdge b) => !(a.From.Key != b.From.Key || a.To.Key != b.To.Key || a.FromPort != b.FromPort || a.ToPort != b.ToPort
+                || a.Kind != b.Kind || a.RouteIndex != b.RouteIndex || a.SourcePart != b.SourcePart || a.TapPre != b.TapPre
+                || a.ModInput != b.ModInput || a.Identity != b.Identity || a.Parameter != b.Parameter
+                || a.OnCable != b.OnCable || a.OnCableTrack != b.OnCableTrack);
 
     private GlobalNode Node(GlobalAddress a, string name, string owner, int column, int row, string suffix = "",
         string? runtimeKey = null, CvEndpointIdentity? endpoint = null)
@@ -533,7 +534,7 @@ internal sealed class ModularGlobalGraph
     {
         if (a.Chain < 0) return a.Kind switch
         {
-            GlobalNodeKind.Modulator => ModularView.ModulatorFieldName(track.Modulation, a.Slot, param),
+            GlobalNodeKind.Modulator => ModularView.CableTargets.ModulatorFieldName(track.Modulation, a.Slot, param),
             GlobalNodeKind.Instrument => track.Devices.GetPluginParameterName(-1, param),
             GlobalNodeKind.MidiEffect => track.Devices.GetMidiEffectParameterName(a.Slot, param),
             _ => track.Devices.GetAudioEffectParameterName(a.Slot, param),

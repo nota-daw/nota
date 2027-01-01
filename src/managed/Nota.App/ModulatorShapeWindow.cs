@@ -108,7 +108,7 @@ internal sealed class ModulatorShapeWindow : NotaWindow
         var list = new StackPanel { Children = { new Panel { Children = { rows, line } } } };
         if (shape.Warps.Count < ModulatorShape.MaxWarps)
         {
-            var add = ModularView.AddWarpButton(kind => ModularView.AddWarp(Mods, _lfo.Id, kind, Edited));
+            var add = ModularView.CycleNodes.AddWarpButton(kind => ModularView.CycleNodes.AddWarp(Mods, _lfo.Id, kind, Edited));
             add.Margin = new Thickness(shape.Warps.Count > 0 ? 22 : 0, 4, 0, 0);
             list.Children.Add(add);
         }
@@ -141,12 +141,12 @@ internal sealed class ModulatorShapeWindow : NotaWindow
         else if (wave == Drawn)
         {
             left.Children.Add(Quiet(Loc.T("modular.grid")));
-            left.Children.Add(ModularView.PickChip("1/" + _columns, 20, chip => ModularView.ShowPicks(chip, Grids.Select(g => ("1/" + g, "")),
+            left.Children.Add(ModularView.CycleNodes.PickChip("1/" + _columns, 20, chip => ModularView.CycleNodes.ShowPicks(chip, Grids.Select(g => ("1/" + g, "")),
                 Array.IndexOf(Grids, _columns), i => { _columns = Grids[i]; _shown = ""; Tick(); })));
             left.Children.Add(DeviceCardKit.Switch(Loc.T("modular.snap"), () => _snap, () => { _snap = !_snap; if (_graph is { } g) g.Snap = _snap; }, out _));
         }
         var from = Shapes();
-        var shapes = ModularView.PickChip(Loc.T("modular.shapes"), 20, chip => ModularView.ShowPicks(chip, from.Select(s => (s.Name, "")), -1, i => Group(() =>
+        var shapes = ModularView.CycleNodes.PickChip(Loc.T("modular.shapes"), 20, chip => ModularView.CycleNodes.ShowPicks(chip, from.Select(s => (s.Name, "")), -1, i => Group(() =>
         {
             Mods.SetShape(_lfo.Id, Mods.ReadShape(_lfo.Id)! with { Points = from[i].Points });
             if (Wave != Drawn) SetWave(Drawn);
@@ -171,7 +171,7 @@ internal sealed class ModulatorShapeWindow : NotaWindow
     {
         var (bank, info) = Mods.ReadWavetable(_lfo.Id);
         string name = bank >= 0 && bank < Banks.Length ? Banks[bank] : info.Missing ? Loc.F("device.aurora.missing", info.Name) : info.HasTable ? info.Name : Loc.T("modular.wavetable");
-        line.Children.Add(ModularView.PickChip(name, 20, chip =>
+        line.Children.Add(ModularView.CycleNodes.PickChip(name, 20, chip =>
         {
             var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
             IEnumerable<Control> banks = Banks.Select((b, i) => MenuKit.Item(b, i == bank ? GlyphKind.Check : null, () => { Mods.SetWavetableBank(_lfo.Id, i); Edited(); }));
@@ -204,7 +204,7 @@ internal sealed class ModulatorShapeWindow : NotaWindow
     {
         var gesture = Gesture(field);
         double Value() => Mods.ReadFieldById(_lfo.Id, field);
-        string At(double n) => bipolar ? ModularView.SignedPercent(n * 2 - 1) : NotaNum.Pct(Math.Round(n * 100) / 100);
+        string At(double n) => bipolar ? ModularView.CableTargets.SignedPercent(n * 2 - 1) : NotaNum.Pct(Math.Round(n * 100) / 100);
         SliderTrack? track = null;
         double Norm() => bipolar ? (Value() + 1) / 2 : Value();
         void Set(double n) => Mods.SetFieldById(_lfo.Id, field, (float)(bipolar ? n * 2 - 1 : n));
@@ -228,9 +228,9 @@ internal sealed class ModulatorShapeWindow : NotaWindow
             Child = new Glyph(GlyphKind.Grip, 10) { Foreground = NotaPalette.TextTertiary, VerticalAlignment = VerticalAlignment.Center },
         };
         ToolTip.SetTip(grip, Loc.T("modular.warp_order_tip"));
-        var kind = ModularView.PickChip(ModularView.WarpKindName(warps[at].Kind), 20, chip => ModularView.ShowWarpKinds(chip, (int)warps[at].Kind, k => ChangeKind(at, k)), stretch: true);
-        var bar = Bar(ModulatorField.WarpAmount + at, ModularView.IsBipolar(warps[at].Kind));
-        var bin = ModularView.HeaderGlyph(GlyphKind.Trash, NotaPalette.TextTertiary, Loc.T("modular.remove_warp"), () => ModularView.RemoveWarp(Mods, _lfo.Id, at, Edited));
+        var kind = ModularView.CycleNodes.PickChip(ModularView.CycleNodes.WarpKindName(warps[at].Kind), 20, chip => ModularView.CycleNodes.ShowWarpKinds(chip, (int)warps[at].Kind, k => ChangeKind(at, k)), stretch: true);
+        var bar = Bar(ModulatorField.WarpAmount + at, ModularView.CycleNodes.IsBipolar(warps[at].Kind));
+        var bin = ModularView.HeaderGlyph(GlyphKind.Trash, NotaPalette.TextTertiary, Loc.T("modular.remove_warp"), () => ModularView.CycleNodes.RemoveWarp(Mods, _lfo.Id, at, Edited));
         var row = new Grid { Height = RowH, ColumnDefinitions = new ColumnDefinitions("14,110,*,18"), ColumnSpacing = 8, Background = Brushes.Transparent };
         Control[] cells = [grip, kind, bar, bin];
         for (int i = 0; i < cells.Length; i++) { Grid.SetColumn(cells[i], i); row.Children.Add(cells[i]); }
@@ -266,7 +266,7 @@ internal sealed class ModulatorShapeWindow : NotaWindow
     {
         if (Mods.ReadShape(_lfo.Id) is not { } shape || at >= shape.Warps.Count || shape.Warps[at].Kind == kind) return;
         var warps = shape.Warps.ToArray();
-        warps[at] = new(kind, ModularView.IsBipolar(kind) ? warps[at].Amount : Math.Abs(warps[at].Amount));
+        warps[at] = new(kind, ModularView.CycleNodes.IsBipolar(kind) ? warps[at].Amount : Math.Abs(warps[at].Amount));
         Mods.SetShape(_lfo.Id, shape with { Warps = warps });
         Edited();
     }

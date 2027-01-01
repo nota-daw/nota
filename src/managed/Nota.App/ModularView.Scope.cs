@@ -49,7 +49,7 @@ public sealed partial class ModularView
         _scopeFrozen.Clear();
         foreach (var w in new List<ScopeWindow>(_scopeWindows.Values)) w.Close();
         _scopeWindows.Clear();
-        foreach (var w in new List<ModulatorShapeWindow>(_shapeWindows.Values)) w.Close();
+        foreach (var w in new List<ModulatorShapeWindow>(_cycles._shapeWindows.Values)) w.Close();
     }
 
     private void SetScopeFrozen(ModulatorCollection mods, ModulatorEndpoint scope, bool on)

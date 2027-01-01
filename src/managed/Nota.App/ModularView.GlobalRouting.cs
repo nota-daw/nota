@@ -67,7 +67,7 @@ public sealed partial class ModularView
         _globalConnectFrom = null;
         _globalConnectPort = null;
         _connecting = false;
-        ClearParamUnderCable();
+        _targets.ClearParamUnderCable();
         var pointer = _globalConnectPointer;
         _globalConnectPointer = null;
         pointer?.Capture(null);
@@ -102,7 +102,7 @@ public sealed partial class ModularView
         var kind = _globalConnectKind;
         var output = _globalConnectPort;
         var target = GlobalInputAt(e.GetPosition(_viewport));
-        var onCable = kind == GlobalRouteKind.Cv && target is null ? CableAt(e.GetPosition(_viewport)) : null;
+        var onCable = kind == GlobalRouteKind.Cv && target is null ? _targets.CableAt(e.GetPosition(_viewport)) : null;
         CancelGlobalMain();
         if (from is null) return;
         if (onCable is not null && output is not null) { ConnectGlobalDepth(from, output, onCable); return; }

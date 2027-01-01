@@ -64,9 +64,10 @@ public sealed partial class ModulatorCollection
         return NativeMethods.SetModulatorTable(Handle, _track.Id, modulatorId, table.Handle, -1, null) != 0;
     }
 
-    /// <summary>Remember the name of a wavetable that could not be restored.</summary>
-    public bool SetMissingWavetable(int modulatorId, string name) =>
-        NativeMethods.SetModulatorBank(Handle, _track.Id, modulatorId, -1, name) != 0;
+    /// <summary>Remember the name of a wavetable that could not be restored, and play its saved frame if there is one.</summary>
+    public bool SetMissingWavetable(int modulatorId, string name, AuroraWavetable? frame = null) =>
+        (frame is null ? NativeMethods.SetModulatorBank(Handle, _track.Id, modulatorId, -1, name)
+            : NativeMethods.SetModulatorTable(Handle, _track.Id, modulatorId, frame.Handle, -1, name)) != 0;
 
     /// <summary>The wavetable, and the bank it is or -1.</summary>
     public (int Bank, AuroraWavetableInfo Info) ReadWavetable(int modulatorId)

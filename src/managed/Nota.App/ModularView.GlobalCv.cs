@@ -142,7 +142,7 @@ public sealed partial class ModularView
             {
                 var own = new List<ParamPickerEntry>();
                 string name = node.Owner + " / " + node.Title;
-                AddModulatorEntries(own, owner.Id, node.Address.Slot, onlyTarget is null ? name : null, field => new GlobalCvTarget(node, field));
+                _targets.AddModulatorEntries(own, owner.Id, node.Address.Slot, onlyTarget is null ? name : null, field => new GlobalCvTarget(node, field));
                 if (onlyTarget is null && own.Count > 0) entries.Add(ParamPickerEntry.Heading(name));
                 entries.AddRange(own);
                 continue;
@@ -189,7 +189,7 @@ public sealed partial class ModularView
     {
         if (edge.Global is not { Kind: GlobalRouteKind.Cv } route || CurrentGlobalCvEdge(route) is null) return;
         _globalRouteInspector?.Hide();
-        if (route.OnCable != 0) { ShowLinkEditor(_viewport, edge.LinkOwner, edge.LinkIdentity, atPointer: true); return; }
+        if (route.OnCable != 0) { _cables.ShowLinkEditor(_viewport, edge.LinkOwner, edge.LinkIdentity, atPointer: true); return; }
         var flyout = _globalRouteInspector = new Flyout();
         var content = new StackPanel { Width = 320, Spacing = 8 };
         content.Children.Add(new TextBlock { Text = Loc.T("modular.global_cv_route"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
@@ -239,7 +239,7 @@ public sealed partial class ModularView
             {
                 if (!ReferenceEquals(_globalRouteInspector, flyout)) return;
                 flyout.Hide();
-                ShowLinkEditor(_viewport, edge.LinkOwner, edge.LinkIdentity, atPointer: true);
+                _cables.ShowLinkEditor(_viewport, edge.LinkOwner, edge.LinkIdentity, atPointer: true);
             };
             content.Children.Add(apply); content.Children.Add(curve); content.Children.Add(reconnect);
         }

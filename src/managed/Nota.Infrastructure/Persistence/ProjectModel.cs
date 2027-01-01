@@ -531,6 +531,8 @@ public sealed class WavetableDto
     public int Frames { get; set; }
     public bool UseCustom { get; set; } = true;
     public bool Missing { get; set; }
+    /// <summary>A modulator's: the frame it plays (float samples), for when the file is missing.</summary>
+    public byte[]? Frame { get; set; }
 }
 
 public sealed class VoiceSampleDto

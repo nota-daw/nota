@@ -158,7 +158,7 @@ int32_t nota_track_modulator_table_info(
     if (!e || !out || !modulator(e, track_id, mod_id).table(t)) return -1;
     nota::c_abi::fillAuroraInfo(t.table.get(), out);
     out->use_custom = t.table && t.bank < 0 ? 1 : 0;
-    if (!t.table && !t.missing.empty()) {
+    if (!t.missing.empty()) {
         out->missing = 1;
         const size_t n = std::min(t.missing.size(), sizeof(out->name) - 1);
         std::memcpy(out->name, t.missing.data(), n);

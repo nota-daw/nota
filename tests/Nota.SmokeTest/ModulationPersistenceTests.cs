@@ -18,6 +18,7 @@ internal static class ModulationPersistenceTests
         {
             foreach (var result in CheckLegacyBundle(directory)) yield return result;
             foreach (var result in CheckCycleRoundTrip(directory)) yield return result;
+            foreach (var result in CheckMissingWavetable(directory)) yield return result;
             foreach (var result in CheckSharedTargetMigration(directory)) yield return result;
         }
         finally { Directory.Delete(directory, recursive: true); }
@@ -169,6 +170,50 @@ internal static class ModulationPersistenceTests
         float again = reference.Zip(Render(original, false, 4096), (a, b) => Math.Abs(a - b)).Skip(settled).Max();
         yield return (reference.Max(Math.Abs) > 0.01f && delta < 1e-6f && again == 0,
             $"a reopened project and a second export sound the same (reopened {delta:G3}, again {again:G3})");
+    }
+
+    private static IEnumerable<(bool, string)> CheckMissingWavetable(string directory)
+    {
+        string wave = Path.Combine(directory, "table-source.wav");
+        WavWriter.WriteStereo(wave, 1, SampleRate, i => (0.2 * Math.Sin(2 * Math.PI * 441 * i / SampleRate), 0.0));
+        using var original = new Nota.Engine.Engine();
+        var track = original.Tracks.AddAudio();
+        track.Clips.AddAudio(wave, 0);
+        int gain = track.Devices.AddAudioEffectIndex(4);
+        var mod = track.Modulation;
+        int lfo = mod.AddId(ModulatorKind.Lfo);
+        var frames = new float[3 * 2048];
+        for (int i = 0; i < 2048; i++)
+        {
+            double turn = 2 * Math.PI * i / 2048;
+            frames[i] = (float)Math.Sin(turn);
+            frames[2048 + i] = (float)Math.Sin(3 * turn);
+            frames[4096 + i] = (float)(0.6 * Math.Sin(5 * turn));
+        }
+        AuroraWavetable.FromFrames(frames, 3, "Mine", 0, out var table);
+        using (table) mod.SetWavetable(lfo, table!);
+        mod.SetFieldById(lfo, ModulatorField.Waveform, 6);
+        mod.SetFieldById(lfo, ModulatorField.WavePosition, 0.7f);
+        mod.RestoreCvRoute(new(0, lfo, -1, -1, -1, -1, 0, -1, gain, -1, -1, 0, 0.3f), -6, 0);
+
+        string bundle = Path.Combine(directory, "table.nota");
+        var document = Capture(original);
+        ProjectService.Save(document, bundle, original.Audio);
+        File.Delete(Path.Combine(bundle, document.Tracks[0].Modulators[0].Wavetable!.Sample));
+        var reference = Render(original, false, 4096);
+        // Saved and opened again without the file, it still has the frame.
+        for (int pass = 1; pass <= 2; pass++)
+        {
+            using var reopened = new Nota.Engine.Engine();
+            var warnings = ProjectService.Apply(ProjectService.Load(bundle), reopened.Project(), bundle);
+            var back = reopened.Tracks.At(0)!.Modulation;
+            var (bank, info) = back.ReadWavetable(back.GetIdAt(0));
+            float delta = reference.Zip(Render(reopened, false, 4096), (a, b) => Math.Abs(a - b)).Max();
+            yield return (bank == -1 && info is { Missing: true, Name: "Mine" } && warnings.Count(w => w.Contains("\"Mine\"")) == 1 && delta < 1e-5f,
+                $"without its wavetable file an LFO plays the saved frame and names the file, pass {pass} ({delta:G3}; {string.Join("; ", warnings)})");
+            bundle = Path.Combine(directory, "table-again.nota");
+            ProjectService.Save(Capture(reopened), bundle, reopened.Audio);
+        }
     }
 
     // Before v43 only the last cable into a parameter was heard.

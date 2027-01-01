@@ -50,7 +50,11 @@ Paths: `E/` is `src/native/nota.engine/modules/engine/src/`, `M/` is `src/manage
 
 ## Phase 5: Finish
 
-- [ ] T031 `clang-format` on every changed native file; full build and tests
+- [x] T031 `clang-format` on every changed native file; full build and tests
 - [ ] T032 Benchmark before and after
-- [ ] T033 `CHANGELOG.md`, `FEATURES.md`, the manual
+- [x] T033 `CHANGELOG.md`, `FEATURES.md`, the manual
 - [ ] T034 Converge, screenshots, pull request
+
+## Phase 6: Convergence
+
+- [x] T035 Save the LFO's wavetable frame and play it when the table's file is missing per Edge Cases, `research.md` § 6 (partial)
