@@ -219,7 +219,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
     // Reads a temp float32 WAV (which may need RF64 even for a shorter PCM output) and
     // writes the final file in the request's format, applying `gain`. Pure I/O — no
     // engine.
-    private static void Transcode(string tmpPath, int headerBytes, string outPath, int sr, in ExportRequest r,
+    internal static void Transcode(string tmpPath, int headerBytes, string outPath, int sr, in ExportRequest r,
                                   float gain, IProgress<double>? progress,
                                   double baseFrac, double spanFrac)
     {
