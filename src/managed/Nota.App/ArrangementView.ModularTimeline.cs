@@ -14,6 +14,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Nota.Application.Editing;
 using Nota.Application.Localization;
 using Nota.Application;
@@ -140,8 +141,19 @@ public sealed partial class ArrangementView
         internal IReadOnlyList<TrackVM> Shown => _shown;
         internal Control Plot => _plot;
         internal AutomationAddress? Picked => _picked?.AutoAddress is { } a ? LaneKey(a) : null;
-        internal TrackVM? PasteRow => HasKeys && _picked is { } row && _shown.Contains(row) ? row : null;
+        internal TrackVM? PasteRow => HadKeys && _picked is { } row && _shown.Contains(row) ? row : null;
         internal bool HasKeys => IsKeyboardFocusWithin && IsEffectivelyVisible;
+
+        /// <summary>It has the keyboard, or had it until a menu or the command palette opened.</summary>
+        internal bool HadKeys => HasKeys || IsEffectivelyVisible && _lastFocused?.TryGetTarget(out var c) == true && (ReferenceEquals(c, this) || this.IsVisualAncestorOf(c));
+
+        private static WeakReference<Control>? _lastFocused;
+
+        static ModularTimeline() => GotFocusEvent.AddClassHandler<Control>((c, e) =>
+        {
+            if (ReferenceEquals(c, e.Source) && c is not (MenuItem or MenuBase) && c.FindAncestorOfType<CommandPaletteView>(includeSelf: true) is null)
+                _lastFocused = new(c);
+        });
 
         private static ToggleButton FilterCell(string text, bool on) => new()
         {
@@ -314,16 +326,11 @@ public sealed partial class ArrangementView
         public void LaneEdited(TrackVM edited)
         {
             if (!edited.OwnLane) { if (edited.Id == _trackId) Reload(); return; }
+            if (edited.AutoPoints.Count == 0) _empty.Add(edited);   // stays on show until it is put away
             if (_o.AutomationRow(edited.Id) is not { } row || !_o.AutoShown.Shows(row.Id) || LaneKey(row.AutoAddress) != LaneKey(edited.AutoAddress)) return;
             _o.LoadAutoPoints(row);
             _o._lanes.InvalidateVisual();
             _o._footerLanes.InvalidateVisual();
-        }
-
-        // An edit here: a lane whose last point went stays on show until it is put away.
-        private void Edited(TrackVM row)
-        {
-            if (row.AutoPoints.Count == 0) _empty.Add(row);
         }
 
         // Lanes follow their device wherever the chain was edited, and after an undo. One whose device
@@ -579,7 +586,6 @@ public sealed partial class ArrangementView
                 var row = _t._shown[i];
                 if (!ReferenceEquals(_t._picked, row)) _t.Pick(row);
                 _auto.AutoPointerPressed(e);
-                _t.Edited(row);
                 e.Handled = true;
             }
 

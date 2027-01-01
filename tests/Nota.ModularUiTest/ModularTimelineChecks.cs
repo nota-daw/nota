@@ -99,7 +99,21 @@ internal static class ModularTimelineChecks
         mouse.Up(P(0, 6, 0.5), RawInputModifiers.Shift);
         check(timeline.HasKeys && arrangement.AutomationKeys && arrangement.HasAutoSelection, "Shift+drag selects a range and the timeline has the keys");
         Shot("range");
-        check(arrangement.CopyAutoSelection() && arrangement.DeleteAutoSelection() && timeline.Shown.Count == 1, "a cleared lane stays on show");
+        var edit = new MenuItem { Header = "Edit" };
+        var elsewhere = new TextBox();
+        var bar = new Menu { Items = { edit } };
+        DockPanel.SetDock(bar, Dock.Top);
+        DockPanel.SetDock(elsewhere, Dock.Top);
+        hidden.Content = null;
+        hidden.Content = new DockPanel { Children = { bar, elsewhere, arrangement } };
+        pump();
+        edit.Focus();
+        check(AutomationCommands.Run(arrangement, "edit.copy") is not null && AutomationCommands.Run(arrangement, "edit.delete") is not null && Points(lfo, ModulatorFields.RateHz).Length < 2,
+            "a command picked in a menu acts on the range");
+        arrangement.Refresh(); pump();
+        check(timeline.Shown.Count == 1 && arrangement.HasAutoSelection, "a cleared lane stays on show");
+        elsewhere.Focus();
+        check(AutomationCommands.Run(arrangement, "edit.delete") is null, "but not once the keyboard went elsewhere");
         check(arrangement.PasteAuto() && Points(lfo, ModulatorFields.RateHz).Length == 2, $"paste puts the range back ({Points(lfo, ModulatorFields.RateHz).Length})");
         arrangement.ClearAutoSelection();
 
@@ -195,6 +209,19 @@ internal static class ModularTimelineChecks
         check(Lanes() is [var left] && left == second, $"a deleted device's empty lane leaves, the next one's follows it ({string.Join(", ", Lanes())})");
         track.Devices.RemoveAudioEffect(second); modular.Refresh(); arrangement.Refresh(); pump();
         check(Lanes().Length == 0, "and the last goes with its device");
+
+        // MIDI Learn on the master's nodes comes back with the project.
+        var master = engine.Tracks.Master;
+        var knob = MidiTarget.ModulatorParam(master.Id, master.Modulation.AddId(ModulatorKind.Macro), ModulatorFields.Depth);
+        var learn = new MidiLearnService(engine.Tracks, engine.Midi, engine.Session, new Nota.App.Controllers.ControlApplier(engine));
+        learn.SelectForLearn(new MidiBinding(knob, "Macro"));
+        learn.HandleGamepadAxis((int)GamepadAxis.LeftX, 127);
+        var saves = Directory.CreateTempSubdirectory("nota-master-mapping-");
+        learn.SaveMappings(saves.FullName);
+        var reopened = new MidiLearnService(engine.Tracks, engine.Midi, engine.Session, new Nota.App.Controllers.ControlApplier(engine));
+        reopened.LoadMappings(saves.FullName);
+        saves.Delete(recursive: true);
+        check(learn.MappingFor(knob) is not null && reopened.MappingFor(knob) is not null, "a mapping on a node of the master is kept");
 
         // The node goes, and its lanes with it.
         track.Modulation.RemoveById(macro);

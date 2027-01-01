@@ -560,8 +560,11 @@ public sealed class MidiLearnService
         or MidiTargetKind.TrackArm or MidiTargetKind.TrackSelect or MidiTargetKind.TrackSend
         or MidiTargetKind.SessionSlotLaunch;
 
+    private const int MasterIndex = -2;   // the master is not among the tracks; -1 is a track not found
+
     private int IndexOfTrackId(int trackId)
     {
+        if (trackId == _tracks.Master.Id) return MasterIndex;
         if (trackId < 0) return -1;
         int n = _tracks.Count;
         for (int i = 0; i < n; i++)
@@ -570,5 +573,5 @@ public sealed class MidiLearnService
     }
 
     private int TrackIdAtIndex(int index)
-        => index >= 0 && index < _tracks.Count && _tracks.TryGetSnapshot(index, out var ti) ? ti.Id : -1;
+        => index == MasterIndex ? _tracks.Master.Id : index >= 0 && index < _tracks.Count && _tracks.TryGetSnapshot(index, out var ti) ? ti.Id : -1;
 }
