@@ -31,6 +31,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turning stays for two seconds after you let go. A pad with a synth or an effect chain shows its sound as it plays.
 - **Tracks and groups on the LED display** (#1597). Every track has an entry of its own before its devices, with volume, pan and
   sends on the knobs. An audio track shows the wave of the clip that plays, a group the sound of its tracks.
+- **Automation in Modular** (#1607). The **Timeline** under the graph shows the selected track's clips and a lane for every
+  automated parameter. Edit them there as in the Arrangement, or right-click a control on a node for **Show automation**.
+- **Automate CV nodes** (#1607). LFO, envelope follower, MIDI→CV, ADSR, Macro and Math take automation on every control that
+  shapes their signal, in Modular and in the Arrangement. These controls also take MIDI Learn.
+  - A duplicated track now keeps its CV nodes and the links inside the track, those into a rack included.
+    Lanes and arpeggiator targets inside a rack also work in the copy.
 - **Sidechain source on the small plug-in card** (#551). The Sidechain line on an S card is now a list: pick None, a track or one
   of its pads, chains or voices without switching the card to L. Picking a source, on S or L, can now be undone.
 - **Turn plug-in formats on and off** (#306). Preferences → Plug-ins → **Formats** has a switch for each format. One that is off
@@ -49,6 +55,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
+  Modular's CV items are back on device parameters there.
 - Tracks stay in sync when you bypass an effect with look-ahead or turn it back on (#1525).
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.

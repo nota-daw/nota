@@ -278,7 +278,8 @@ bool EngineRuntime::redo() {
 
 namespace {
 bool isParamKind(MixKind k) {
-    return k == MixKind::DeviceParam || k == MixKind::MidiDeviceParam || k == MixKind::PluginParam;
+    return k == MixKind::ModulatorParam || k == MixKind::DeviceParam || k == MixKind::MidiDeviceParam ||
+           k == MixKind::PluginParam;
 }
 // The CV-modulation target kind (Engine_Modulation) a parameter value step addresses.
 int32_t cvKindOf(MixKind k) {
@@ -298,6 +299,10 @@ bool EngineRuntime::paramTargetExists(MixKind kind, int32_t trackId, int32_t dev
     case MixKind::MidiDeviceParam: {
         auto* m = devices().midiDeviceAt(trackId, deviceIndex);
         return m && paramIndex < m->paramCount();
+    }
+    case MixKind::ModulatorParam: {
+        const auto track = findTrackAuthoring(trackId);
+        return track && AutomationOps::modulatorFieldAutomatable(*track, deviceIndex, paramIndex);
     }
     case MixKind::PluginParam: return paramIndex < automation().pluginParamCount(trackId, deviceIndex);
     default: return false;
@@ -319,8 +324,11 @@ bool EngineRuntime::mixValue(const MixTarget& t, float& v) const {
         if (!paramTargetExists(t.kind, t.trackId, t.deviceIndex, t.paramIndex)) return false;
         // A CV-modulated parameter: the user edits (and undo restores) the link's base, not
         // the value the modulation is driving right now.
-        if (automation().cvBaseValue(cvKindOf(t.kind), t.trackId, t.deviceIndex, t.paramIndex, v)) return true;
+        if (t.kind != MixKind::ModulatorParam &&
+            automation().cvBaseValue(cvKindOf(t.kind), t.trackId, t.deviceIndex, t.paramIndex, v))
+            return true;
         switch (t.kind) {
+        case MixKind::ModulatorParam: v = automation().modulatorGet(t.trackId, t.deviceIndex, t.paramIndex); break;
         case MixKind::DeviceParam: v = devices().deviceGetParam(t.trackId, t.deviceIndex, t.paramIndex); break;
         case MixKind::MidiDeviceParam: v = devices().midiEffectGetParam(t.trackId, t.deviceIndex, t.paramIndex); break;
         default: v = automation().pluginParamGet(t.trackId, t.deviceIndex, t.paramIndex); break;
@@ -381,6 +389,7 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
     if (isParamKind(c.kind)) {
         if (!paramTargetExists(c.kind, c.trackId, c.deviceIndex, c.paramIndex)) return false; // gone: skip
         switch (c.kind) { // the user-facing setters: CV bases, PDC and plugin hosts follow
+        case MixKind::ModulatorParam: automation().modulatorSet(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         case MixKind::DeviceParam: devices().deviceSetParam(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         case MixKind::MidiDeviceParam: devices().midiEffectSetParam(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         default: automation().pluginParamSet(c.trackId, c.deviceIndex, c.paramIndex, v); break;

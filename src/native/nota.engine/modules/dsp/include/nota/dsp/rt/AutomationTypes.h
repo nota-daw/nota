@@ -27,6 +27,9 @@ enum class AutomationTarget : int32_t {
     // An instrument-wide MIDI controller (specs/020): paramIndex = the controller (0-127 CC,
     // 128 pitch wheel, 129 channel pressure), values in the controller's units; deviceIndex -1.
     MidiController = 7,
+    // A field of a CV node (specs/164): deviceIndex = the modulator's id on its track, which lasts
+    // as long as the node; paramIndex = the ModField; values in the field's own units.
+    ModulatorParam = 8,
 };
 
 // A control every track has, so its envelope can follow a clip to another track.

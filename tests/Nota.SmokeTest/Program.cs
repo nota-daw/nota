@@ -1190,6 +1190,14 @@ if (args.Length >= 1 && args[0] == "--loop")
     Console.WriteLine(failures == 0 ? "LOOP PASSED" : $"LOOP FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
+// Lanes on CV nodes alone: `--cv-automation`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--cv-automation")
+{
+    using (var cvEngine = new Nota.Engine.Engine()) Check(ModulatorCollection.RunSelfTest(cvEngine), "modulation self-test");
+    foreach (var (ok, label) in ModulatorAutomationTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "CV AUTOMATION PASSED" : $"CV AUTOMATION FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
 // Device-parameter and section undo alone: `--paramundo`. Also part of the full run.
 if (args.Length >= 1 && args[0] == "--paramundo")
 {
@@ -17734,6 +17742,7 @@ Console.WriteLine("-- mix undo --");
 foreach (var (ok, label) in MixUndoTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- param + section undo --");
+foreach (var (ok, label) in ModulatorAutomationTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ParamSectionUndoTests.Run()) Check(ok, label);
 Console.WriteLine("-- section names --");
 foreach (var (ok, label) in SectionNamingTests.Run()) Check(ok, label);

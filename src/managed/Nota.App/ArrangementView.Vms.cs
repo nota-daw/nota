@@ -57,6 +57,10 @@ public sealed partial class ArrangementView
         public AutomationAddress AutoAddress => new(Id, AutoTarget, AutoDeviceIndex, AutoParamIndex, AutoParamId, AutoChain, AutoSlot);
         public string AutoLabel = Loc.T("arrangement.vol");
         public List<AutoPt> AutoPoints = new();
+        /// <summary>A lane of Modular's timeline (specs/164), not a track's row: a track has one
+        /// per parameter, each with its own header. Picking a target there asks this.</summary>
+        public Action<AutomationAddress>? Picked;
+        public bool OwnLane => Picked is not null;
         // Group lane summary (M-groups): descendant clips aggregated for the lane preview —
         // a stacked mini-clip per child sub-lane when collapsed, a thin span strip when
         // expanded. Empty for non-group tracks. Computed in ApplyHierarchy.

@@ -49,6 +49,7 @@ Modulator& Modulator::operator=(const Modulator& o) {
     inputB.store(o.inputB.load(std::memory_order_relaxed), std::memory_order_relaxed);
     mathOffset.store(o.mathOffset.load(std::memory_order_relaxed), std::memory_order_relaxed);
     outValue.store(o.outValue.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    cycles.store(o.cycles.load(std::memory_order_relaxed), std::memory_order_relaxed);
     scopeWindowMs.store(o.scopeWindowMs.load(std::memory_order_relaxed), std::memory_order_relaxed);
     scopeSync.store(o.scopeSync.load(std::memory_order_relaxed), std::memory_order_relaxed);
     scopeWindowBeats.store(o.scopeWindowBeats.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -223,8 +224,10 @@ float Modulator::eval(double beat, double timeSec) const {
     if (kind == ModulatorKind::Macro) return depth.load(std::memory_order_relaxed); // manual knob value 0..1
     if (kind == ModulatorKind::EnvFollower || kind == ModulatorKind::MidiToCv || kind == ModulatorKind::Adsr)
         return envValue.load(std::memory_order_relaxed) * depth.load(std::memory_order_relaxed);
-    double cyc;
-    if (tempoSync.load(std::memory_order_relaxed)) {
+    double cyc = cycles.load(std::memory_order_relaxed);
+    if (!std::isnan(cyc)) {
+        // the rate is automated: how far it has run is already worked out
+    } else if (tempoSync.load(std::memory_order_relaxed)) {
         const float rb = rateSyncBeats.load(std::memory_order_relaxed);
         cyc = rb > 1e-6f ? beat / static_cast<double>(rb) : 0.0;
     } else {
