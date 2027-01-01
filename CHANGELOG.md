@@ -59,6 +59,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Modular's CV items are back on device parameters there.
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
+- Saving a project no longer stores zeros or extra bytes when a plug-in's state
+  changes size while Nota reads it (#1608).
 - **A project with missing audio keeps its clips and its recordings** (#1573). When a file isn't there, for example
   because iCloud or Dropbox hasn't downloaded it, what plays it is silent and a message names the file. Saving keeps
   the clip, take, Session clip or sample, and no longer deletes the file when it arrives. Open the project again to
