@@ -16,9 +16,8 @@ public partial class MainWindow
 
     private void ToggleModularWindow()
     {
-        if (_modular is null) return;
+        if (_modular is not { } view) return;
         if (_modularWindow is { } open) { open.Close(); return; }
-        var view = _modular;
         var settings = App.Services.GetRequiredService<ISettingsService>();
         var win = new ModularWindow(this)
         {

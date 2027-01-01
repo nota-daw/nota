@@ -29,6 +29,9 @@ internal static class DiskStreamingAndHybridBufferTests
             yield return CheckSessionStreamingFromStopped(longWav, launchScene: false);
             yield return CheckSessionStreamingFromStopped(longWav, launchScene: true);
             yield return CheckAudioImportStreaming(longWav);
+            yield return CheckStreamedMonoRead(longWav, playing: false);
+            yield return CheckStreamedMonoRead(longWav, playing: true);
+            yield return CheckStreamedMonoReadOutsideFile(longWav);
             yield return CheckStreamedWarpDuringPlayback(longWav, 3, "Complex");
             yield return CheckStreamedWarpDuringPlayback(longWav, 5, "RePitch");
             yield return CheckHybridLiveBypassAndLookaheadHits(longWav);
@@ -665,6 +668,53 @@ internal static class DiskStreamingAndHybridBufferTests
 
     // A streamed file that lost its end after it was loaded: saving goes on, says so and writes no
     // file for it, whether or not its content name was known before.
+    // #1566: Convert to MIDI reads the clip as mono. A streamed buffer holds no samples of its own,
+    // and during playback the page cache answers with silence.
+    private static (bool Ok, string Label) CheckStreamedMonoRead(string longWav, bool playing)
+    {
+        (float[] Data, int Read, bool Streamed) Read(SampleLoadingPolicy policy, double offset, long length)
+        {
+            using var e = new Nota.Engine.Engine();
+            e.Samples.LoadingPolicy = policy;
+            e.RenderOffline(new float[128], 64, Rate);
+            var t = e.Tracks.AddAudio();
+            int c = t.Clips.AddAudio(longWav, 0, offset, length, 1f);
+            bool streamed = t.Clips.TryGetAudioClipInfo(c, out var info) && e.Samples.IsStreaming(info.SampleId);
+            if (playing && policy == SampleLoadingPolicy.Auto)
+            {
+                e.Transport.Play();
+                e.RenderOffline(new float[128], 64, Rate);
+            }
+            var data = new float[t.Clips.ReadAudioMono(c, null, out _)];
+            return (data, t.Clips.ReadAudioMono(c, data, out _), streamed);
+        }
+
+        bool ok = true;
+        double worst = 0;
+        foreach (var (offset, length) in new (double, long)[] { (0, 0), (40.0 * Rate, 2 * Rate) })
+        {
+            var want = Read(SampleLoadingPolicy.MemoryOnly, offset, length);
+            var got = Read(SampleLoadingPolicy.Auto, offset, length);
+            ok &= got.Streamed && !want.Streamed && want.Read > 0 && got.Read == want.Read && want.Data.Max(Math.Abs) > 0.1;
+            for (int i = 0; i < Math.Min(want.Data.Length, got.Data.Length); i++)
+                worst = Math.Max(worst, Math.Abs(want.Data[i] - got.Data[i]));
+        }
+        return (ok && worst < 1e-6, $"#1566 a streamed clip reads as mono like one in memory (playing={playing}, max diff {worst:E1})");
+    }
+
+    private static (bool Ok, string Label) CheckStreamedMonoReadOutsideFile(string longWav)
+    {
+        using var e = new Nota.Engine.Engine();
+        e.Samples.LoadingPolicy = SampleLoadingPolicy.Auto;
+        var t = e.Tracks.AddAudio();
+        int c = t.Clips.AddAudio(longWav, 0, 44.0 * Rate, 2 * Rate, 1f);   // the file ends one second in
+        var data = new float[t.Clips.ReadAudioMono(c, null, out _)];
+        int read = t.Clips.ReadAudioMono(c, data, out _);
+        int inside = Math.Min(Rate, data.Length);
+        bool ok = read == data.Length && read > 0 && data[..inside].Max(Math.Abs) > 0.1f && data[inside..].All(v => v == 0f);
+        return (ok, $"#1566 the part of a clip past the end of its file reads as silence ({read} frames)");
+    }
+
     private static (bool Ok, string Label) CheckShortenedSourceIsNotSaved(string tmpDir)
     {
         string wav = Path.Combine(tmpDir, $"shortened-{Guid.NewGuid():N}.wav");

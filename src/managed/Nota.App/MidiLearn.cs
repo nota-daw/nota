@@ -100,6 +100,9 @@ public enum MidiTargetKind
     // midimap.json's Key so a rename keeps the mapping. A note or button runs it with its
     // defaults; a CC sets its first number parameter.
     UserTool,
+    // A CV node's field (specs/164). Appended: saved as an int. DeviceIndex = the node's id on its
+    // track (its position in midimap.json: ids change on load), ParamIndex = the field.
+    ModulatorParam,
 }
 
 /// <summary>Stable identity of a mappable control. TrackId is a runtime engine id;
@@ -132,6 +135,7 @@ public readonly record struct MidiTarget(MidiTargetKind Kind, int TrackId, int D
     public static MidiTarget DeviceParam(int track, int dev, int p) => new(MidiTargetKind.DeviceParam, track, dev, p);
     public static MidiTarget PluginParam(int track, int dev, int p) => new(MidiTargetKind.PluginParam, track, dev, p);
     public static MidiTarget MidiDeviceParam(int track, int dev, int p) => new(MidiTargetKind.MidiDeviceParam, track, dev, p);
+    public static MidiTarget ModulatorParam(int track, int modulator, int field) => new(MidiTargetKind.ModulatorParam, track, modulator, field);
     public static MidiTarget TrackVolume(int track) => new(MidiTargetKind.TrackVolume, track, -1, -1);
     public static MidiTarget TrackPan(int track) => new(MidiTargetKind.TrackPan, track, -1, -1);
     public static MidiTarget TrackMute(int track) => new(MidiTargetKind.TrackMute, track, -1, -1);

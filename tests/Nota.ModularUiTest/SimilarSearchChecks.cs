@@ -170,6 +170,37 @@ internal static class SimilarSearchChecks
             model.Samples.CollectionChanged += (_, _) => onUi &= Dispatcher.UIThread.CheckAccess();
             model.SimilarStatusChanged += () => onUi &= Dispatcher.UIThread.CheckAccess();
 
+            CheckBpmPanel();
+
+            // #1485: the panel is anchored to the BPM chip, so the filter it types must not replace the chip.
+            void CheckBpmPanel()
+            {
+                Flyout? Panel() => (Flyout?)typeof(BrowserView).GetField("_bpmPanel", flags)!.GetValue(view);
+                window.UpdateLayout();
+                var bpm = chips.Children[2];
+                var at = bpm.TranslatePoint(new Point(bpm.Bounds.Width / 2, bpm.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(at, MouseButton.Left);
+                window.MouseUp(at, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                var panel = Panel();
+                check(panel is { IsOpen: true } && chips.Children.Contains(bpm), "#1485 The tempo panel stays open after the click");
+                if (panel is null) return;
+                var min = ((StackPanel)((StackPanel)panel.Content!).Children[0]).Children.OfType<TextBox>().First();
+                min.Text = "1";
+                min.Text = "12";
+                min.Text = "120";
+                Dispatcher.UIThread.RunJobs();
+                check(panel.IsOpen && model.SampleFilter.BpmMin == 120, $"#1485 …and while a range is typed, filtering live ({model.SampleFilter.BpmMin})");
+                string Caption(Control chip) => ((StackPanel)((Border)chip).Child!).Children.OfType<TextBlock>().First().Text ?? "";
+                check(Caption(chips.Children[2]).Contains("120"), $"#1485 The chip shows the range while the panel is open ({Caption(chips.Children[2])})");
+                panel.Hide();
+                Dispatcher.UIThread.RunJobs();
+                check(Panel() is null && Caption(chips.Children[2]).Contains("120"), "#1485 The range stays after the panel closes");
+                model.SampleFilter = model.SampleFilter with { BpmMin = 0, BpmMax = 0 };
+                typeof(BrowserView).GetMethod("RebuildSampleChips", flags)!.Invoke(view, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+
             async Task<(ControlledSampleIndex.Request Request, Task Done)> Start(string path)
             {
                 var request = fixture.Index.Expect(path);

@@ -138,6 +138,9 @@ public sealed class Settings
     public double ModularWindowHeight { get; set; } = 800;
     public int? ModularWindowX { get; set; }
     public int? ModularWindowY { get; set; }
+    /// <summary>Modular's timeline (specs/164): on show under the graph, and its height (0 = the default).</summary>
+    public bool ModularTimelineShown { get; set; } = true;
+    public double ModularTimelineHeight { get; set; }
     /// <summary>The Mixer was shown when the user last showed or hid it; restored on launch
     /// (specs/054). Quitting the app does not count as hiding it.</summary>
     public bool MixerShown { get; set; }
@@ -281,6 +284,9 @@ public sealed class Settings
     /// right away (#250). On by default; Preferences → Plug-ins.</summary>
     public bool OpenPluginWindowOnInsert { get; set; } = true;
     public HashSet<string> DisabledPluginIds { get; set; } = [];
+    /// <summary>Plug-in formats turned off (#306), by format id: neither scanned nor offered for adding.
+    /// The ones that are off are kept, so a format a later version hosts starts on.</summary>
+    public HashSet<string> DisabledPluginFormats { get; set; } = [];
     public List<string> PluginFormatPriority { get; set; } = [];
 
     // --- browser view options (the ⋮ button next to the browser search) ------

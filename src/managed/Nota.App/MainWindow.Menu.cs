@@ -160,7 +160,7 @@ public partial class MainWindow
         // Track headers focused: duplicate the selected tracks.
         if (_trackHeadersFocused && Timeline.DuplicateSelectedTracks()) { _vm.StatusText = Loc.T("main.duplicated_track_s"); return; }
         // In automation mode a selected range duplicates the envelope slice (chains on repeat).
-        if (Timeline.AutoShown.Any && Timeline.DuplicateAutoSelection()) { _vm.StatusText = Loc.T("main.menu.duplicated_automation"); return; }
+        if (AutomationCommands.Run(Timeline, "edit.duplicate") is { } done) { _vm.StatusText = done; return; }
         // A time-range selection duplicates the covered slice (chains on repeat) before clips.
         if (Timeline.DuplicateTimeSelection()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.menu.duplicated_range"); return; }
         if (Timeline.DuplicateSelectedClip()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.menu.duplicated_clip_s"); }
@@ -229,6 +229,7 @@ public partial class MainWindow
         if (SessionFocused && _session!.CopySelection()) return;
         if (_trackHeadersFocused && Timeline.CopySelectedTracks()) { _vm.StatusText = Loc.T("main.copied_track_s"); return; }
         if (EditFirstRoll() is { } roll && roll.CopySelection()) { _vm.StatusText = Loc.T("main.menu.copied_notes"); return; }
+        if (AutomationCommands.Run(Timeline, "edit.copy") is { } done) { _vm.StatusText = done; return; }
         if (Timeline.CopyTimeSelection()) { _vm.StatusText = Loc.T("main.copied_range"); return; }
         if (Timeline.CopySelectedClip()) { _vm.StatusText = Loc.T("main.menu.copied_clip"); return; }
         if (EditLastRoll() is { } late && late.CopySelection()) _vm.StatusText = Loc.T("main.menu.copied_notes");
@@ -239,6 +240,7 @@ public partial class MainWindow
         if (SessionFocused && _session!.CutSelection()) return;
         if (_trackHeadersFocused && Timeline.CutSelectedTracks()) { _vm.StatusText = Loc.T("main.cut_track_s"); return; }
         if (EditFirstRoll() is { } roll && roll.CutSelection()) { _vm.StatusText = Loc.T("main.menu.cut_notes"); return; }
+        if (AutomationCommands.Run(Timeline, "edit.cut") is { } done) { _vm.StatusText = done; return; }
         if (Timeline.CutTimeSelection()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.cut_range"); return; }
         if (Timeline.CutSelectedClip()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.menu.cut_clip"); return; }
         if (EditLastRoll() is { } late && late.CutSelection()) _vm.StatusText = Loc.T("main.menu.cut_notes");
@@ -249,6 +251,7 @@ public partial class MainWindow
         if (SessionFocused && _session!.PasteSelection()) return;
         if (_trackHeadersFocused && Timeline.PasteTracks()) { _vm.StatusText = Loc.T("main.pasted_track_s"); return; }
         if (ActiveRoll() is { } roll && roll.PasteClipboard()) { _vm.StatusText = Loc.T("main.menu.pasted_notes"); return; }
+        if (AutomationCommands.Run(Timeline, "edit.paste") is { } done) { _vm.StatusText = done; return; }
         if (Timeline.PasteClipboard()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.menu.pasted_clip"); }
     }
     // ⌘⇧C: the Arrangement's selected clips go to session slots, the Session view's selected
@@ -269,6 +272,7 @@ public partial class MainWindow
         if (SessionFocused && _session!.DeleteSelection()) return;
         if (_trackHeadersFocused && Timeline.DeleteSelectedTracks()) { _vm.StatusText = Loc.T("main.deleted_track_s"); return; }
         if (EditFirstRoll() is { } roll && roll.DeleteSelection()) { _vm.StatusText = Loc.T("main.menu.deleted_notes"); return; }
+        if (AutomationCommands.Run(Timeline, "edit.delete") is { } done) { _vm.StatusText = done; return; }
         if (Timeline.DeleteSelectedClips()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.deleted_clip_s"); return; }
         if (EditLastRoll() is { } late && late.DeleteSelection()) _vm.StatusText = Loc.T("main.menu.deleted_notes");
     }

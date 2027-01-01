@@ -30,12 +30,13 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
     { EngineAutomationTarget.Volume => "volume", EngineAutomationTarget.Pan => "pan", EngineAutomationTarget.DeviceParameter => "device_param",
       EngineAutomationTarget.PluginParameter => "plugin_param", EngineAutomationTarget.MidiEffectParameter => "midi_param",
       EngineAutomationTarget.Send => "send", EngineAutomationTarget.Tempo => "tempo", EngineAutomationTarget.MidiController => "midi_cc",
+      EngineAutomationTarget.ModulatorParameter => "cv_param",
       _ => t.ToString() };
 
     // The targets add_automation_lane takes (#627): anything else is refused instead of quietly
     // becoming a volume lane. The names and their meanings live in the tool's description; the
     // refusal itself carries the rest, so the tool list every client loads stays in its budget.
-    private const string LaneTargets = "volume, pan, device_param, midi_param, tempo or midi_cc";
+    private const string LaneTargets = "volume, pan, device_param, midi_param, cv_param, tempo or midi_cc";
 
     [McpServerTool(Name = "list_automation"), ToolSafety(Safety.Read), Description("List a track's automation lanes (id, target, device/param, point count).")]
     public Task<Lane[]> ListAutomation(int trackId) => Read(() =>
@@ -57,7 +58,7 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
 
     [McpServerTool(Name = "get_automation_points"), ToolSafety(Safety.Read), Description(
         "Get the breakpoints of an automation lane (beat, value in native units, curve). Name the lane by laneId, "
-        + "or by target with deviceIndex and paramIndex (device_param, midi_param), deviceIndex (-1 = instrument) "
+        + "or by target with deviceIndex and paramIndex (device_param, midi_param, cv_param), deviceIndex (-1 = instrument) "
         + "and paramId (plugin_param) or ctl (midi_cc).")]
     public Task<Point[]> GetAutomationPoints(int trackId, int? laneId = null, string? target = null, int? deviceIndex = null,
         int? paramIndex = null, string? paramId = null, string? ctl = null, [Description("Deprecated, use laneId")] int? laneIndex = null)
@@ -79,10 +80,10 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
 
     [McpServerTool(Name = "add_automation_lane"), ToolSafety(Safety.Change), Description(
         "Add an automation lane. target: volume, pan, device_param (deviceIndex, paramIndex), midi_param (a MIDI "
-        + "effect: deviceIndex from list_midi_fx, paramIndex from describe_device), tempo (master only, BPM 20 to "
+        + "effect: deviceIndex from list_midi_fx, paramIndex from describe_device), cv_param (CV node: id and field; a wrong one lists them), tempo (master only, BPM 20 to "
         + "300: the project tempo; two points on one beat jump, curve shapes a ramp) "
-        + "or midi_cc (instrument tracks only: a controller sent to the instrument; values CC 0..1, a pedal is down "
-        + "from 0.5, or wheel -1..1; where the lane has points it overrides the clip data for that controller). The "
+        + "or midi_cc (instrument tracks only; values CC 0..1, a pedal is down "
+        + "from 0.5, or wheel -1..1; its points override the clip data for that controller). The "
         + "master (masterTrackId) takes tempo, pan and device_param; its volume is not a lane "
         + "here. Returns the laneId, also of a lane already there; -1 when refused, as send always is.")]
     public Task<int> AddAutomationLane(int trackId, string target, int deviceIndex = -1, int paramIndex = -1,
@@ -97,10 +98,24 @@ public sealed class AutomationTools(TrackCollection tracks, EditHistory history,
         var t = target.ToLowerInvariant() switch
         { "volume" => EngineAutomationTarget.Volume, "pan" => EngineAutomationTarget.Pan,
           "device_param" => EngineAutomationTarget.DeviceParameter, "midi_param" => EngineAutomationTarget.MidiEffectParameter,
-          "tempo" => EngineAutomationTarget.Tempo,
+          "tempo" => EngineAutomationTarget.Tempo, "cv_param" => EngineAutomationTarget.ModulatorParameter,
           _ => throw new ArgumentException($"\"{target}\" is not an automation lane target ({LaneTargets}; a hosted plug-in's parameter: add_plugin_param_automation).") };
-        return LaneId(track, track.Automation.Add(t, deviceIndex, paramIndex));
+        int lane = track.Automation.Add(t, deviceIndex, paramIndex);
+        if (lane < 0 && t == EngineAutomationTarget.ModulatorParameter)
+            throw new ArgumentException($"No such field on a CV node of track {trackId}. {CvNodes(track)}");
+        return LaneId(track, lane);
     });
+
+    // What cv_param can name on a track: nodes have no tool of their own, so the refusal lists them.
+    private static string CvNodes(Nota.Engine.Track track)
+    {
+        var nodes = new List<string>();
+        for (int i = 0; i < track.Modulation.Count; i++)
+            if (ModulatorFields.Of(track.Modulation.GetKind(i)) is { Count: > 0 } fields)
+                nodes.Add($"{track.Modulation.GetIdAt(i)} = {track.Modulation.GetKind(i)} ("
+                    + string.Join(", ", fields.Select(f => FormattableString.Invariant($"{f.Id} {f.Name} {f.Min}..{f.Max}"))) + ")");
+        return nodes.Count == 0 ? "It has no CV node to automate." : "Nodes and fields: " + string.Join("; ", nodes) + ".";
+    }
 
     private static int LaneId(Nota.Engine.Track track, int index) => index < 0 ? -1 : track.Automation.GetId(index);
 

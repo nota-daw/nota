@@ -79,6 +79,28 @@ internal static class PluginAvailabilityTests
             yield return (visible && !browser.InstrumentTree.Any(e => e.PluginId == clap)
                 && !reloaded.IsEnabled(clap) && reloaded.FormatPriority()[0].Id == "CLAP",
                 "plugin availability: CLAP follows the same visibility and priority settings");
+
+            // Whole formats (#306): off hides and isn't scanned, on gives each plug-in its own choice back.
+            plugins.SetEnabled(clap, true);
+            plugins.SetEnabled(vst3, true);
+            var choice = browser.InstrumentTree.Single(e => e.PluginId == clap);
+            bool all = plugins.FormatsToScan() is null;
+            plugins.SetFormatEnabled("CLAP", false);
+            yield return (all && plugins.IsEnabled(clap) && !browser.InstrumentTree.Any(e => e.PluginId == clap) && choice.ResolvePluginIndex(plugins) < 0
+                && !plugins.CanInsert(9) && plugins.Entries().All(e => e.Format != "CLAP") && catalog.IndexOfId(clap) == 9,
+                "plugin availability: a format that is off is offered nowhere, and saved projects still find its plug-ins");
+            yield return (plugins.FormatsToScan()!.Order().SequenceEqual(["AudioUnit", "VST2", "VST3"]) && plugins.FormatPriority().Count == 4,
+                "plugin availability: a rescan leaves out the format that is off, and it keeps its place in the order");
+            bool pair = plugins.ReviewDuplicates().Count == 1;
+            plugins.SetFormatEnabled("VST2", false);
+            yield return (pair && plugins.ReviewDuplicates().Count == 0, "plugin availability: duplicates of a format that is off are not reviewed");
+            yield return (!new PluginAvailability(catalog, new SettingsService(path)).IsFormatEnabled("CLAP"), "plugin availability: a format stays off after a restart");
+            plugins.SetFormatEnabled("VST2", true);
+            plugins.SetFormatEnabled("CLAP", true);
+            yield return (plugins.FormatsToScan() is null && browser.InstrumentTree.Any(e => e.PluginId == clap) && !plugins.IsEnabled(catalog.Id(4)!),
+                "plugin availability: a format turned on again brings its plug-ins back, each with its own choice");
+            foreach (var format in catalog.Formats) plugins.SetFormatEnabled(format.Id, false);
+            yield return (plugins.FormatsToScan() is { Count: 0 } && !plugins.Entries().Any(), "plugin availability: with every format off nothing is scanned or offered");
         }
         finally { work.Delete(recursive: true); }
     }

@@ -10,6 +10,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_add_plugin_instrument_track")]
     internal static partial int AddPluginInstrumentTrack(EngineHandle engine, int catalogIndex);
 
+    [LibraryImport(Library, EntryPoint = "nota_engine_add_missing_plugin_instrument_track", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int AddMissingPluginInstrumentTrack(EngineHandle engine, string identifier, string name);
+
     [LibraryImport(Library, EntryPoint = "nota_track_set_instrument_plugin")]
     internal static partial EngineResult SetTrackInstrumentPlugin(EngineHandle engine, int trackId, int catalogIndex);
 

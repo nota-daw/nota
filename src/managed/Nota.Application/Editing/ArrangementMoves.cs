@@ -24,6 +24,17 @@ public static class ArrangementMoves
     /// <summary>The fine nudge (⌥←/⌥→): a 64th note, whatever the grid.</summary>
     public const double FineNudgeBeats = 1.0 / 16;
 
+    /// <summary>The step, in beats, that moves a clip starting at <paramref name="start"/> by
+    /// <paramref name="samples"/> samples in direction <paramref name="dir"/> (#339), through the
+    /// tempo map. Left of the song start there is only as much as is left.</summary>
+    public static double SampleStep(double start, int dir, int samples, double sampleRate,
+        Func<double, double> beatToSeconds, Func<double, double> secondsToBeat)
+    {
+        if (samples <= 0 || sampleRate <= 0 || dir == 0) return 0;
+        double target = beatToSeconds(start) + Math.Sign(dir) * samples / sampleRate;
+        return target <= 0 ? start : Math.Abs(secondsToBeat(target) - start);
+    }
+
     /// <summary>The beat shift for nudging a selection whose earliest clip starts at
     /// <paramref name="firstStart"/> by <paramref name="step"/> in direction <paramref name="dir"/>
     /// (-1 left, +1 right). The block moves as one and stops at the song start, so a nudge left
