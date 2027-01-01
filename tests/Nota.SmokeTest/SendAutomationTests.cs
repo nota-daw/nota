@@ -308,10 +308,30 @@ internal static class SendAutomationTests
         catch (EngineException) { refused = true; }
         yield return (there >= 0 && back >= 0 && refused && b.Automation.GetPoints(back).Length == 0,
             "sends: the first points of a lane that would feed back are refused");
+
+        // Recorded points go in past that check, so the write asks for itself: a write that starts
+        // on the empty lane, and one that had started before the other way got its points.
+        var buffer = new float[1024];
+        eng.Automation.IsRecording = true;
+        eng.Transport.Play();
+        eng.Automation.BeginWrite(b, AutomationTarget.Send, 0, -1, "");
+        for (int i = 0; i < 4; i++) { eng.Diagnostics.RenderDeviceBlock(buffer, 512); Thread.Sleep(5); }
+        eng.Automation.EndWrite(b, AutomationTarget.Send, 0, -1, "");
+        bool late = b.Automation.GetPoints(back).Length == 0;
+        a.Automation.SetPoints(there, []);
+        eng.Automation.BeginWrite(b, AutomationTarget.Send, 0, -1, "");
+        a.Automation.SetPoints(there, [new(0, 0.5f)]);
+        for (int i = 0; i < 4; i++) { eng.Diagnostics.RenderDeviceBlock(buffer, 512); Thread.Sleep(5); }
+        eng.Automation.EndWrite(b, AutomationTarget.Send, 0, -1, "");
+        eng.Transport.Stop();
+        eng.Automation.IsRecording = false;
+        yield return (late && b.Automation.GetPoints(back).Length == 0 && a.Automation.GetPoints(there).Length == 1,
+            "sends: recording never gives a lane that would feed back its first points");
         b.Automation.Remove(back);
         yield return (b.Automation.AddSend(a.Id) < 0 && a.Automation.AddSend(a.Id) < 0,
             "sends: a lane that would feed back is not added");
         a.Automation.Remove(there);
+        a.SetSend(1, 0);                            // the level its lane played
         yield return (b.Automation.AddSend(a.Id) >= 0, "sends: it is added once the other way is gone");
     }
 

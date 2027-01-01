@@ -141,6 +141,44 @@ internal static class SendAutomationChecks
         check(e.History.Undo() && Math.Abs(keys.GetSend(0) - before) < 1e-4f && !e.History.CanUndo, "one undo takes the whole drag back");
         keys.Automation.Reenable(0);
 
+        // Held for longer than a marker pass: the header is not rebuilt under the hand.
+        void Settle() { for (int i = 0; i < 10; i++) { Thread.Sleep(50); window.SyncReenableAutomation(); pump(); } }   // the window's own tick
+        Settle();
+        e.History.Clear();
+        knob = SendControlOf(keys.Id, reverb.Id, lanes);
+        var left = knob.TranslatePoint(new Point(0, knob.Bounds.Height / 2), window)!.Value;
+        double wide = knob.Bounds.Width;
+        Point At(double x) => left + new Vector(wide * x, 0);
+        window.MouseMove(At(.3)); window.MouseDown(At(.3), MouseButton.Left); window.MouseMove(At(.5)); pump();
+        Settle();
+        float halfway = keys.GetSend(0);
+        bool kept = ReferenceEquals(knob, SendControlOf(keys.Id, reverb.Id, lanes)) && keys.Automation.IsOverridden(0);
+        window.MouseMove(At(.8)); pump();
+        float after = keys.GetSend(0);
+        window.MouseUp(At(.8), MouseButton.Left);
+        Settle();
+        check(kept && after > halfway + .05f && !ReferenceEquals(knob, SendControlOf(keys.Id, reverb.Id, lanes)),
+            $"a header send drag goes on after it took the lane over, and the header follows on release ({kept}/{halfway}/{after})");
+        check(e.History.Undo() && Math.Abs(keys.GetSend(0) - before) < 1e-4f && !e.History.CanUndo, "and it is one undo step");
+        keys.Automation.Reenable(0);
+
+        // A controller: a touched fader, then a knob that sends values alone.
+        var applier = new Nota.App.Controllers.ControlApplier(e);
+        var target = new Nota.App.MidiTarget(Nota.App.MidiTargetKind.TrackSend, vocals.Id, -1, 0);
+        foreach (bool touch in new[] { true, false })
+        {
+            before = vocals.GetSend(0);
+            e.History.Clear();
+            e.Automation.IsRecording = true;
+            if (touch) applier.TouchBegin(target);
+            applier.SetNormalized(target, .9);
+            if (touch) applier.TouchEnd(target); else applier.Poll(Environment.TickCount64 + 60_000);
+            e.Automation.IsRecording = false;
+            check(vocals.Automation.Count == 1 && Math.Abs(vocals.GetSend(0) - .9f) < 1e-3f && e.History.Undo()
+                  && vocals.Automation.Count == 0 && Math.Abs(vocals.GetSend(0) - before) < 1e-4f && !e.History.CanUndo,
+                $"a send recorded from a controller {(touch ? "fader held by its touch" : "knob")} is one undo step");
+        }
+
         // The return moves to another bus: the lane, its label and the control follow.
         lanes.SetAutoTarget(row = lanes.Tracks.Single(t => t.Id == keys.Id), EngineTarget.Send, 1, -1);
         row.AutoPoints.Clear();

@@ -47,10 +47,18 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
             if (!_touchedMix.Contains(key)) m.Poll(nowMs);
     }
 
-    private void MixTouch(MixGestureTarget target, Action set)
+    private void MixTouch(MixGestureTarget target, Action set) => Movement(target).Touch(set, Environment.TickCount64);
+
+    private MixMovement Movement(MixGestureTarget target)
     {
         if (!_mixUndo.TryGetValue(target, out var m)) _mixUndo[target] = m = new MixMovement(engine.Mixer, target, MixPause);
-        m.Touch(set, Environment.TickCount64);
+        return m;
+    }
+
+    // Before an automation write starts: the lane it makes and the level are then one undo step.
+    private void OpenMovement(MidiTarget t)
+    {
+        if (MixKey(t) is { } k) Movement(k).Begin(Environment.TickCount64);
     }
 
     // Motor faders held by their touch sensor (FR-024): the touch is the movement — automation
@@ -64,6 +72,7 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
         RefreshProject();
         if (!_touched.Add(t)) return;
         if (MixKey(t) is { } k) _touchedMix.Add(k);
+        OpenMovement(t);
         if (Lane(t) is { } lane && engine.Tracks.FindById(t.TrackId) is { } track)
             engine.Automation.BeginWrite(track, lane, LaneDevice(t), -1, "", latch: false);
     }
@@ -119,6 +128,7 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
         }
         if (engine.Tracks.FindById(t.TrackId) is not { } track) return;
         var devices = track.Devices;
+        OpenMovement(t);
         if (!_touched.Contains(t)) BeginLatchWrite(track, t);   // a hardware move is a latching automation gesture
 
         switch (t.Kind)

@@ -138,6 +138,9 @@ class AutomationOps {
     int32_t automationLaneReturn(int32_t trackId, int32_t laneIndex) const; // -1 = not a Send lane
     int32_t returnOnBus(int32_t bus) const;
     bool sendClosesLoop(int32_t trackId, int32_t returnTrackId) const; // specs/166
+    // Whether the first points on this lane would close a feedback loop: a send lane connects its
+    // return once it has points, so an empty one is checked before it gets any (specs/166).
+    bool firstPointsCloseLoop(int32_t trackId, const TrackLane& lane) const;
 
     // Master-volume automation (graph-level, not tied to a track). One lane applied
     // to the master gain in applyAutomation; persisted in `.nota` v5.

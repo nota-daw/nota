@@ -18,19 +18,25 @@ internal sealed class AutomationUi
     private readonly AutomationController _automation;
     private readonly Button _chip;
     private readonly Action _requestFit;
+    private readonly ArrangementView _timeline;
     private readonly AutomationMarkers _markers;
     private readonly AutomationContextMenu _menu;
+    private bool _headersLate;
 
     public AutomationUi(TrackCollection tracks, AutomationController automation, Mixer mixer, ArrangementView timeline,
         Action showArrangement, Button chip, Action requestFit, Func<MidiTarget, MenuItem?> controllerSubmenu)
     {
         _automation = automation;
+        _timeline = timeline;
         _chip = chip;
         _requestFit = requestFit;
         _markers = new AutomationMarkers(tracks, automation, mixer);
         _markers.OverridesChanged += () =>   // dim / undim lanes; the chip says how many
         {
-            timeline.Refresh();   // the header keys too
+            // The header keys too, but a rebuilt header would end the drag that took the lane over:
+            // those wait until the control is let go.
+            _headersLate = ValueGrab.AnyHeld;
+            timeline.Refresh(rebuildHeaders: !_headersLate);
             ToolTip.SetTip(chip, Loc.F("automation.chip.tip", AutomationMarkers.Overridden.Count));
         };
         timeline.AutoShown.Changed += () => timeline.Refresh();   // a header key showed / hid a lane
@@ -49,6 +55,9 @@ internal sealed class AutomationUi
         bool on = _automation.IsOverridden;
         if (_chip.IsVisible != on) { _chip.IsVisible = on; _requestFit(); }
         _markers.Tick(now);
+        if (!_headersLate || ValueGrab.AnyHeld) return;
+        _headersLate = false;
+        _timeline.Refresh();
     }
 
     /// <summary>The chip: hand every overridden lane back.</summary>

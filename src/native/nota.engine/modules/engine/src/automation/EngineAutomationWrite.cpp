@@ -219,6 +219,9 @@ void AutomationOps::beginAutomationWrite(
         laneIndex = addAutomationLane(trackId, target, deviceIndex, paramIndex);
     }
     if (laneIndex < 0) return;
+    if (const auto t = rt_.findTrackAuthoring(trackId);
+        !t || firstPointsCloseLoop(trackId, t->automation[static_cast<size_t>(laneIndex)]))
+        return;
     // Recording this lane supersedes any hand override of it.
     for (size_t i = 0; i < rt_.overrides_.size(); ++i)
         if (rt_.overrides_[i].trackId == trackId && rt_.overrides_[i].laneIndex == laneIndex) {
@@ -306,6 +309,8 @@ void AutomationOps::sampleAutomationWritesAt(double beat) {
     for (auto& aw : rt_.activeWrites_) {
         auto old = rt_.findTrackAuthoring(aw.trackId);
         if (!old || aw.laneIndex < 0 || aw.laneIndex >= static_cast<int32_t>(old->automation.size())) continue;
+        // Asked again here: another lane may have got its first points since the write began.
+        if (firstPointsCloseLoop(aw.trackId, old->automation[static_cast<size_t>(aw.laneIndex)])) continue;
         const float v = currentTargetValue(*old, aw.target, aw.deviceIndex, aw.paramIndex);
         auto nt = rt_.cloneTrack(*old);
         auto& pts = nt->automation.write()[static_cast<size_t>(aw.laneIndex)].points;
@@ -339,6 +344,7 @@ void AutomationOps::sampleAutomationWritesAt(double beat) {
 void AutomationOps::recordAutomationClick(const ActiveWrite& aw, double beat) {
     auto old = rt_.findTrackAuthoring(aw.trackId);
     if (!old || aw.laneIndex < 0 || aw.laneIndex >= static_cast<int32_t>(old->automation.size())) return;
+    if (firstPointsCloseLoop(aw.trackId, old->automation[static_cast<size_t>(aw.laneIndex)])) return;
     const float v = currentTargetValue(*old, aw.target, aw.deviceIndex, aw.paramIndex);
     const auto& was = old->automation[static_cast<size_t>(aw.laneIndex)].points;
     auto nt = rt_.cloneTrack(*old);
@@ -731,10 +737,7 @@ bool AutomationOps::setAutomationPointsImpl(
     if (!old || laneIndex < 0 || laneIndex >= static_cast<int32_t>(old->automation.size())) return false;
     const TrackLane& was = old->automation[static_cast<size_t>(laneIndex)];
     const bool tempo = was.target == AutomationTarget::Tempo;
-    // A send lane connects its return once it has points (specs/166).
-    if (was.target == AutomationTarget::Send && was.points.empty() && count > 0 &&
-        sendClosesLoop(trackId, was.returnId))
-        return false;
+    if (count > 0 && firstPointsCloseLoop(trackId, was)) return false;
     // The limit is on the compiled map, not the lane: a jump is two lane points on one beat,
     // so a migrated #568 map of kMaxPoints steps becomes about twice as many lane points.
     if (tempo && count > 2 * static_cast<int32_t>(TempoMap::kMaxPoints)) return false;

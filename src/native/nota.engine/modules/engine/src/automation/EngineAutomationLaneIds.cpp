@@ -117,6 +117,10 @@ bool AutomationOps::sendClosesLoop(int32_t trackId, int32_t returnTrackId) const
     return false;
 }
 
+bool AutomationOps::firstPointsCloseLoop(int32_t trackId, const TrackLane& lane) const {
+    return lane.target == AutomationTarget::Send && lane.points.empty() && sendClosesLoop(trackId, lane.returnId);
+}
+
 int32_t AutomationOps::automationLaneReturn(int32_t trackId, int32_t laneIndex) const {
     const auto t = rt_.findTrackAuthoring(trackId);
     const TrackLane* l = laneAt(t.get(), laneIndex);
