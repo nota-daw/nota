@@ -42,6 +42,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Long WAV exports** (#1571). Other programs could read only the start of a long
+  recording. Masters and stems that exceed the RIFF size limit use RF64 so readers
+  that support it can play the whole file.
+
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
 
