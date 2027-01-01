@@ -2,10 +2,9 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Sample nudge (#339, specs/165): the rendered sound moves by exactly the samples asked for,
-// wherever the clip is and whatever the tempo did before it.
+// wherever the clip is and whatever the tempo did before it. The rule alone is in Nota.UnitTests.
 
 using Nota.Application.Editing;
-using Nota.Application.Input;
 using Nota.Engine;
 
 namespace Nota.SmokeTest;
@@ -16,23 +15,6 @@ internal static class SampleNudgeTests
 
     public static IEnumerable<(bool ok, string label)> Run()
     {
-        double Beats(double s) => s * 2;
-        double Seconds(double b) => b / 2;
-        yield return (Math.Abs(ArrangementMoves.SampleStep(4, 1, 10, Rate, Seconds, Beats) - 20.0 / Rate) < 1e-12, "sample nudge: a step is its samples in beats");
-        double near = ArrangementMoves.SampleStep(4.0 / Rate, -1, 10, Rate, Seconds, Beats);
-        yield return (ArrangementMoves.NudgeDelta(4.0 / Rate, near, -1) == -4.0 / Rate && ArrangementMoves.SampleStep(0, -1, 1, Rate, Seconds, Beats) == 0,
-            "sample nudge: it stops at the song start");
-
-        foreach (bool mac in new[] { true, false })
-        {
-            var actions = KeyActionCatalog.Create(mac);
-            string[] ids = ["arr.nudge10SamplesLeft", "arr.nudge10SamplesRight", "arr.nudgeSampleLeft", "arr.nudgeSampleRight"];
-            var platform = mac ? KeyPlatform.Mac : KeyPlatform.Windows;
-            bool free = ids.All(id => actions.Single(a => a.Id == id).DefaultPrimary is { } key && ReservedKeys.Reason(key, platform) is null
-                && actions.Count(a => a.DefaultPrimary == key || a.DefaultAlternative == key) == 1);
-            yield return (free, $"sample nudge: its keys are free on {platform}");
-        }
-
         string folder = Directory.CreateTempSubdirectory("nota-sample-nudge-").FullName;
         try
         {
