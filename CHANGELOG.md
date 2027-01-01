@@ -34,6 +34,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- The Piano Roll checks the selection once per draw when previewing a large paste (#1614).
 - **LED screens redrawn for every built-in device** (#1597). Nearly every knob now changes the picture above it, the values read
   as on the device's card, and names no longer overlap or repeat. A line under the picture shows all eight knobs.
   - Nota Twin has eight new pages, and Delay's are split into Main, Time and More.
