@@ -30,6 +30,31 @@ public sealed partial class ModularView
 
         // ---- cables into cables -----------------------------------------------------
 
+        // Inputs of Math and Scope, then the cables into devices, modulators and other cables.
+        internal void AddCvEdges(CvTopology cv, List<(CvTopologyLink Link, int Port)> incoming, Dictionary<int, GNode> modNodes)
+        {
+            foreach (var mn in modNodes.Values)
+            {
+                view.AddModInputEdge(mn, ModulatorInput.A, mn.InputA, modNodes);
+                view.AddModInputEdge(mn, ModulatorInput.B, mn.InputB, modNodes);
+            }
+
+            // CV links (Phase 3/14): dashed brass edges. Source is a modulator node or,
+            // for param → param links, the source device node.
+            foreach (var (link, port) in incoming)
+            {
+                if (link.Source.Track != view._trackId || link.Source.Chain >= 0) continue;
+                var from = link.Source.Kind == CvObjectKind.Modulator
+                    ? modNodes.GetValueOrDefault(link.Source.Slot) : view.TrackCvNode(link.Source);
+                if (from is null || view.TrackCvNode(link.Target) is not { } to || to == from && to.Slot != Slot.Modulator) continue;
+                string name = view._cvTargets[(CvTargetKind(link.Target.Kind), link.Target.Slot)][port];
+                view._edgeList.Add(new GEdge(from, PortKind.Cv, to, PortKind.Cv)
+                { LinkOwner = link.Source.Track, LinkIdentity = link.Identity, LinkNumber = CableNumber(link), ToCvInput = port, Tip = $"{from.Title} → {to.Title}.{name}" });
+            }
+
+            AddDepthCables(cv, source => source.Kind == CvObjectKind.Modulator ? modNodes.GetValueOrDefault(source.Slot) : view.TrackCvNode(source));
+        }
+
         /// <summary>Adds the cables that drive the depth of one that is shown, and of each other.</summary>
         internal void AddDepthCables(CvTopology cv, Func<CvPortAddress, GNode?> nodeOf)
         {

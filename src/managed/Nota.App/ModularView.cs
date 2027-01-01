@@ -435,30 +435,6 @@ public sealed partial class ModularView : UserControl
     // (and islands vs chain nodes) don't collide. Islands carry their track id in SlotIndex.
     private string PosKey(GNode n) => n.Global is not null ? n.Id : n.Slot == Slot.Island ? $"isl:{n.SlotIndex}" : $"{_trackId}/{n.Id}";
 
-    private void AddCvEdges(CvTopology cv, List<(CvTopologyLink Link, int Port)> incoming, Dictionary<int, GNode> modNodes)
-    {
-        foreach (var mn in modNodes.Values)
-        {
-            AddModInputEdge(mn, ModulatorInput.A, mn.InputA, modNodes);
-            AddModInputEdge(mn, ModulatorInput.B, mn.InputB, modNodes);
-        }
-
-        // CV links (Phase 3/14): dashed brass edges. Source is a modulator node or,
-        // for param → param links, the source device node.
-        foreach (var (link, port) in incoming)
-        {
-            if (link.Source.Track != _trackId || link.Source.Chain >= 0) continue;
-            var from = link.Source.Kind == CvObjectKind.Modulator
-                ? modNodes.GetValueOrDefault(link.Source.Slot) : TrackCvNode(link.Source);
-            if (from is null || TrackCvNode(link.Target) is not { } to || to == from && to.Slot != Slot.Modulator) continue;
-            string name = _cvTargets[(CvTargetKind(link.Target.Kind), link.Target.Slot)][port];
-            _edgeList.Add(new GEdge(from, PortKind.Cv, to, PortKind.Cv)
-            { LinkOwner = link.Source.Track, LinkIdentity = link.Identity, LinkNumber = _cables.CableNumber(link), ToCvInput = port, Tip = $"{from.Title} → {to.Title}.{name}" });
-        }
-
-        _cables.AddDepthCables(cv, source => source.Kind == CvObjectKind.Modulator ? modNodes.GetValueOrDefault(source.Slot) : TrackCvNode(source));
-    }
-
     private void Rebuild()
     {
         CancelCable();
@@ -571,7 +547,7 @@ public sealed partial class ModularView : UserControl
             mx += NodeW + GapX;
         }
 
-        AddCvEdges(cv, incoming, modNodes);
+        _cables.AddCvEdges(cv, incoming, modNodes);
 
         int edges = _edgeList.Count;
         _status.Text = Loc.F("modular.pattern_n", trackName, Loc.F("modular.nodes", _nodes.Count), Loc.Plural("modular.edges", edges));
