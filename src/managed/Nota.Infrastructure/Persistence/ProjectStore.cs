@@ -21,9 +21,10 @@ public sealed class ProjectStore(
     Session session,
     AudioIo audio,
     SampleProvenance samples,
-    ISoundFontLibrary? soundFonts = null) : IProjectStore
+    ISoundFontLibrary? soundFonts = null,
+    SampleStreaming? streaming = null) : IProjectStore
 {
-    private readonly ProjectTarget _target = new(reset.Run, tracks, transport, mixer, midi, session, audio, samples, soundFonts);
+    private readonly ProjectTarget _target = new(reset.Run, tracks, transport, mixer, midi, session, audio, samples, soundFonts, streaming);
     private string? _uid;
     private bool _fresh;   // a new project: saving it over a bundle doesn't take that bundle's uid
 

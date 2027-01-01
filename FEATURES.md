@@ -1779,7 +1779,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   supported processors), download sizes, and plugins this computer can't install listed
   last with the reason. A progress bar with **Cancel** stays at the bottom of Settings while
   an install runs. A project that needs a missing registry plugin offers to install it and
-  reopens with its saved settings. Plugins are found even when installed in a different
+  reopens with its saved settings. Until then a missing plugin, also in a rack, stays as a
+  card with its settings kept (an instrument is silent). Plugins are found even when installed in a different
   folder than on the computer that saved the project.
 - **AI Models** (Settings → Downloads, third side): **htdemucs** (Separate Stems, MIT) and
   **basic-pitch** (Convert to MIDI, Apache-2.0), plus the **ONNX Runtime** 1.23.2 library they

@@ -42,6 +42,27 @@ PluginHostImpl::PluginHostImpl(
 
 PluginHostImpl::~PluginHostImpl() = default;
 
+namespace {
+
+// A VST or Audio Unit identifier is format-name-file hash-unique id; the name may hold dashes itself.
+// A CLAP or LV2 one is format:id and holds no name.
+std::string nameInIdentifier(const std::string& identifier) {
+    const auto first = identifier.find('-');
+    const auto last = identifier.rfind('-');
+    if (first == std::string::npos || last == first || identifier.find(':') < first) return identifier;
+    const auto hash = identifier.rfind('-', last - 1);
+    return hash > first + 1 ? identifier.substr(first + 1, hash - first - 1) : identifier;
+}
+
+plugins::PluginDescriptor missingDescriptor(const std::string& identifier, const std::string& name) {
+    plugins::PluginDescriptor desc;
+    desc.identifier = identifier;
+    desc.name = name.empty() ? nameInIdentifier(identifier) : name;
+    return desc;
+}
+
+} // namespace
+
 std::shared_ptr<const plugins::IPluginLookup> PluginHostImpl::catalog() const {
     return catalog_;
 }
@@ -86,11 +107,15 @@ std::shared_ptr<dsp::Device> PluginHostImpl::createEffectById(
 std::shared_ptr<dsp::Device> PluginHostImpl::createMissingEffect(
     const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) {
     if (identifier.empty()) return nullptr;
-    plugins::PluginDescriptor desc;
-    desc.identifier = identifier;
-    desc.name = name.empty() ? identifier : name;
     return std::make_shared<detail::PluginEffect>(
-        desc, sampleRate, maxBlock, backendRegistry(), catalog(), registryOwner_);
+        missingDescriptor(identifier, name), sampleRate, maxBlock, backendRegistry(), catalog(), registryOwner_);
+}
+
+std::shared_ptr<dsp::Instrument> PluginHostImpl::createMissingInstrument(
+    const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) {
+    if (identifier.empty()) return nullptr;
+    return std::make_shared<detail::PluginInstrument>(
+        missingDescriptor(identifier, name), sampleRate, maxBlock, backendRegistry(), catalog(), registryOwner_);
 }
 
 dsp::PluginLoadsServiced PluginHostImpl::servicePluginLoads() {

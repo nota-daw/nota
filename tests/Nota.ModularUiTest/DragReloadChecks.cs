@@ -87,6 +87,28 @@ internal static class DragReloadChecks
             $"#617 the stale drag ends without bringing back the note the edit removed, nothing committed ({View()} | engine {Engine()} | {commits} commits)");
         Check(!(bool)Prop<object>(grid, "IsEditingNotes"), "#617 the drag is over");
 
+        // #1474: a Ctrl drag holds copies appended after the press, a Draw click the note it added.
+        // Neither is stale, so the release must keep them, as one undo step.
+        track.Clips.SetNotes(clip, original);
+        engine.History.Clear();
+        Load();
+        pump();
+        commits = 0;
+        // Away from the press above: a second one at the same place is a double-click, which deletes the note.
+        press += new Vector(-0.25 * ppb(), 0);
+        host.MouseDown(press, MouseButton.Left, RawInputModifiers.Control);
+        pump();
+        foreach (double beats in new[] { 0.5, 1.0 })
+        {
+            host.MouseMove(press + new Vector(beats * ppb(), 0), RawInputModifiers.LeftMouseButton | RawInputModifiers.Control);
+            pump();
+        }
+        string copying = View();
+        host.MouseUp(press + new Vector(ppb(), 0), MouseButton.Left, RawInputModifiers.Control);
+        pump();
+        Check(commits == 1 && Engine().Split(' ').Order().SequenceEqual(new[] { "60@1", "62@2", "62@3" }),
+            $"#1474 a Ctrl drag leaves the copy and the original ({copying} | engine {Engine()} | {commits} commits)");
+
         host.Close();
         return ran;
     }

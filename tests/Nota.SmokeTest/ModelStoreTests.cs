@@ -36,6 +36,12 @@ internal static class ModelStoreTests
         var tmp = Directory.CreateTempSubdirectory("nota-models-test-").FullName;
         try
         {
+            // #1478: on Linux the root of the path can be another, full volume than the folder itself.
+            string existing = Directory.CreateDirectory(Path.Combine(tmp, "home")).FullName;
+            long? free = DiskSpace.FreeBytes(Path.Combine(existing, "nota", "models"), dir => dir == existing ? 5_000 : 0);
+            yield return (free == 5_000, $"free space is asked of the nearest existing folder, not the root of its path ({free})");
+            yield return (DiskSpace.FreeBytes(Path.Combine(existing, "nota", "models")) > 0, "…and this volume reports some");
+
             foreach (var r in Flow(tmp)) yield return r;
         }
         finally

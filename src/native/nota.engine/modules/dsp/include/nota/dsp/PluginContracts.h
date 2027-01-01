@@ -68,6 +68,9 @@ class NOTA_DSP_API IPluginHost {
     /// Stands in for an effect the catalog doesn't have: it passes audio through and keeps its state.
     [[nodiscard]] virtual std::shared_ptr<Device> createMissingEffect(
         const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) = 0;
+    /// The same for an instrument: it is silent and keeps its state.
+    [[nodiscard]] virtual std::shared_ptr<Instrument> createMissingInstrument(
+        const std::string& identifier, const std::string& name, double sampleRate, int32_t maxBlock) = 0;
 
     virtual PluginLoadsServiced servicePluginLoads() = 0;
     virtual int32_t pendingPluginLoads() const = 0;
