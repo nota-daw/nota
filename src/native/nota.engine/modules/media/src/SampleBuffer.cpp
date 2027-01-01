@@ -30,9 +30,8 @@ float pickChannel(float l, float r, PeakChannel ch) noexcept {
 
 void SampleBuffer::computeBlockPeakAndMeanSq(const float* interleaved, int32_t channels, int64_t frameCount,
     float& outMin, float& outMax, float& outMeanSq) noexcept {
-    computeBlockChannelLevels(
-        interleaved, channels, frameCount, outMin, outMax, outMeanSq, nullptr, nullptr, nullptr, nullptr, nullptr,
-        nullptr);
+    computeBlockChannelLevels(interleaved, channels, frameCount, outMin, outMax, outMeanSq, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr);
 }
 
 void SampleBuffer::computeBlockChannelLevels(const float* interleaved, int32_t channels, int64_t frameCount,
@@ -111,6 +110,19 @@ int64_t SampleBuffer::readAllInterleaved(float* out, int64_t capFloats) const {
     return source ? source->readAllInterleaved(out, capFloats) : 0;
 }
 
+int64_t SampleBuffer::readMono(int64_t first, int64_t count, float* out) const {
+    if (!out || first < 0 || first >= frames || channels <= 0) return 0;
+    const int64_t n = std::min(count, frames - first);
+    if (samples.empty()) return source ? source->readMono(first, n, out) : 0;
+    const float* p = samples.data() + first * channels;
+    for (int64_t i = 0; i < n; ++i, p += channels) {
+        float acc = 0.0f;
+        for (int32_t ch = 0; ch < channels; ++ch) acc += p[ch];
+        out[i] = acc / static_cast<float>(channels);
+    }
+    return n;
+}
+
 void SampleBuffer::buildPeakTable() {
     updatePeakTable(0, frames);
 }
@@ -137,23 +149,18 @@ void SampleBuffer::updatePeakTable(int64_t f0, int64_t f1) {
     f0 = std::max<int64_t>(0, f0);
     f1 = std::min(f1, frames);
     if (f1 <= f0) return;
-    const bool inMemory = !samples.empty() && channels > 0
-        && static_cast<int64_t>(samples.size()) >= frames * static_cast<int64_t>(channels);
+    const bool inMemory = !samples.empty() && channels > 0 &&
+                          static_cast<int64_t>(samples.size()) >= frames * static_cast<int64_t>(channels);
     for (int64_t b = f0 / kPeakBlock; b <= (f1 - 1) / kPeakBlock; ++b) {
         const int64_t s0 = b * kPeakBlock;
         const int64_t s1 = std::min(frames, (b + 1) * kPeakBlock);
         const size_t idx = static_cast<size_t>(b);
         if (inMemory) {
-            computeBlockChannelLevels(
-                samples.data() + static_cast<size_t>(s0) * static_cast<size_t>(channels),
-                channels, s1 - s0,
-                peakTable[idx * 2], peakTable[idx * 2 + 1], rmsTable[idx],
-                stereo ? &peakTableL[idx * 2] : nullptr,
-                stereo ? &peakTableL[idx * 2 + 1] : nullptr,
-                stereo ? &rmsTableL[idx] : nullptr,
-                stereo ? &peakTableR[idx * 2] : nullptr,
-                stereo ? &peakTableR[idx * 2 + 1] : nullptr,
-                stereo ? &rmsTableR[idx] : nullptr);
+            computeBlockChannelLevels(samples.data() + static_cast<size_t>(s0) * static_cast<size_t>(channels),
+                channels, s1 - s0, peakTable[idx * 2], peakTable[idx * 2 + 1], rmsTable[idx],
+                stereo ? &peakTableL[idx * 2] : nullptr, stereo ? &peakTableL[idx * 2 + 1] : nullptr,
+                stereo ? &rmsTableL[idx] : nullptr, stereo ? &peakTableR[idx * 2] : nullptr,
+                stereo ? &peakTableR[idx * 2 + 1] : nullptr, stereo ? &rmsTableR[idx] : nullptr);
             continue;
         }
         const double inv = 1.0 / static_cast<double>(s1 - s0);

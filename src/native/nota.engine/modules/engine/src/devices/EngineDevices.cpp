@@ -577,12 +577,21 @@ float DeviceOps::samplerPlayPosition(int32_t trackId) const {
 int32_t DeviceOps::addPluginInstrumentTrack(int32_t catalogIndex) {
     if (!rt_.host_) return 0;
     const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    auto inst = rt_.host_->createInstrument(catalogIndex, sr, kMaxBlock);
+    return addHostedInstrumentTrack(rt_.host_->createInstrument(catalogIndex, sr, kMaxBlock));
+}
+
+int32_t DeviceOps::addMissingInstrumentTrack(const std::string& identifier, const std::string& name) {
+    if (!rt_.host_) return 0;
+    const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
+    return addHostedInstrumentTrack(rt_.host_->createMissingInstrument(identifier, name, sr, kMaxBlock));
+}
+
+int32_t DeviceOps::addHostedInstrumentTrack(std::shared_ptr<dsp::Instrument> inst) {
     if (!inst) return 0;
     auto g = std::make_shared<Graph>(*rt_.authoring_);
     const int32_t id = rt_.nextTrackId_++;
     auto track = std::make_shared<Track>(id, TrackType::Instrument);
-    track->instrument = inst;
+    track->instrument = std::move(inst);
     g->tracks.push_back(track);
     rt_.publish(g);
     recomputePdc();
@@ -644,17 +653,12 @@ int32_t DeviceOps::clipAudioMono(
     len = std::min<int64_t>(len, 30000000); // ~11 min @ 44.1k — bound offline memory
     if (!out) return static_cast<int32_t>(len);
     const int32_t n = static_cast<int32_t>(std::min<int64_t>(len, maxFrames));
-    const int ch = sb.channels;
-    for (int32_t i = 0; i < n; ++i) {
-        const int64_t f = off + i;
-        float acc = 0.0f;
-        if (f >= 0 && f < sb.frames) {
-            const float* p = &sb.samples[static_cast<size_t>(f * ch)];
-            for (int k = 0; k < ch; ++k) acc += p[k];
-            acc /= static_cast<float>(ch);
-        }
-        out[i] = acc;
-    }
+    if (n <= 0) return 0;
+    // The part of the region outside the file is silence.
+    std::fill_n(out, n, 0.0f);
+    const int64_t from = std::clamp<int64_t>(off, 0, sb.frames);
+    const int64_t to = std::clamp<int64_t>(off + n, from, sb.frames);
+    if (to > from && sb.readMono(from, to - from, out + (from - off)) != to - from) return 0;
     return n;
 }
 

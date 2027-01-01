@@ -114,6 +114,7 @@ public sealed class DeviceTools(TrackCollection tracks, Mixer mixer, EditHistory
                 GroupRefusal.RackInRun => "A rack can't go inside another rack.",
                 GroupRefusal.CantHost => "A MIDI Effect Rack holds built-in MIDI effects only.",
                 GroupRefusal.InstrumentCantNest => "This instrument can't go in a rack chain (an Instrument Rack, or a Custom instrument, which stays on its own track).",
+                GroupRefusal.MissingSample => "The instrument's audio file is missing. Put the file back and open the project again, then group it.",
                 GroupRefusal.NotInstrumentTrack => "Only an instrument track has MIDI effects and an instrument.",
                 _ => "No such track or run.",
             });

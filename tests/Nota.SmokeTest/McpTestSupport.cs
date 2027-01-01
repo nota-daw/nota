@@ -75,12 +75,12 @@ internal static class PersistenceTestExtensions
     public static Nota.Infrastructure.ProjectTarget Project(this Nota.Engine.Engine engine,
         Nota.Application.Samples.SampleProvenance? samples = null) =>
         new(engine.Reset, engine.Tracks, engine.Transport, engine.Mixer, engine.Midi, engine.Session,
-            engine.Audio, samples ?? new(engine.Tracks));
+            engine.Audio, samples ?? new(engine.Tracks), Streaming: engine.Samples);
 
     public static Nota.Infrastructure.ProjectStore ProjectStore(this Nota.Engine.Engine engine,
         Nota.Application.Samples.SampleProvenance? samples = null) =>
         new(new Nota.Application.ProjectReset(engine.Reset), engine.Tracks, engine.Transport,
-            engine.Mixer, engine.Midi, engine.Session, engine.Audio, samples ?? new(engine.Tracks));
+            engine.Mixer, engine.Midi, engine.Session, engine.Audio, samples ?? new(engine.Tracks), streaming: engine.Samples);
 
     public static Nota.Infrastructure.ClipAi ClipAi(this Nota.Engine.Engine engine, Nota.Application.IModelStore models,
         Nota.Application.Samples.SampleProvenance? samples = null) =>

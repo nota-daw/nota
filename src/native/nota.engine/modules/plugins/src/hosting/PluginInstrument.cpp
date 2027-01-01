@@ -65,6 +65,13 @@ PluginInstrument::PluginInstrument(const plugins::PluginDescriptor& desc, double
     editor_.onOpenChanged = [this](bool open) { gate_.setHoldAwake(open); };
     if (desc.name.empty() && desc.identifier.empty()) return;
     load_ = PluginLoader::instance().request(desc_, *registry_, [this](std::string& error) {
+        if (isMissing(desc_)) { // installed and scanned since?
+            const auto catalog = catalog_.lock();
+            plugins::PluginDescriptor found;
+            if (!catalog || !catalogDescriptionById(catalog, desc_.identifier, true, found)) return false;
+            desc_ = std::move(found);
+            if (const auto backend = registry_->findForPlugin(desc_)) backend->prepareOnMainThread();
+        }
         auto inst = createHostedPluginInstance(*registry_, desc_, sr_, HostedProcessBuffer::framesPerCall, &error);
         return inst != nullptr && attach(std::move(inst));
     });

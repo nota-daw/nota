@@ -37,6 +37,12 @@ int32_t nota_engine_add_plugin_instrument_track(NotaEngine* e, int32_t catalog_i
     return id > 0 ? id : 0;
 }
 
+int32_t nota_engine_add_missing_plugin_instrument_track(NotaEngine* e, const char* identifier, const char* name) {
+    if (!e || !identifier || *identifier == 0) return 0;
+    const int32_t id = nota::c_abi::eng(e).tracks().addMissingPluginInstrument(identifier, name ? name : "").id();
+    return id > 0 ? id : 0;
+}
+
 NotaResult nota_track_set_instrument_plugin(NotaEngine* e, int32_t track_id, int32_t catalog_index) {
     if (!e) return NOTA_ERR_INVALID_ARG;
     return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).devices().setPluginInstrument(catalog_index)
