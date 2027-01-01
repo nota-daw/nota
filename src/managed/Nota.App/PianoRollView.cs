@@ -2745,6 +2745,7 @@ public sealed partial class PianoRollView : UserControl
             _o.DrawGridLines(ctx, w, h);
             _o.DrawReferenceNotes(ctx, w, h, outside: false);
             var notes = _o._notes;
+            IReadOnlyList<int>? placed = null;   // Validate on first use, once across both paint layers.
             // Other clips' notes first, so the active clip's draw on top where they overlap.
             bool multi = _o._set.IsMulti;
             for (int pass = multi ? 0 : 1; pass < 2; pass++)
@@ -2753,8 +2754,7 @@ public sealed partial class PianoRollView : UserControl
                 for (int i = 0; i < notes.Count; i++)
                 {
                     var n = notes[i];
-                    if (_o.IsHiddenGhost(i)) continue;
-                    if (!_o.HasRow(n.Pitch)) continue;
+                    if (_o.IsHiddenGhost(i) || !_o.HasRow(n.Pitch)) continue;
                     bool inactive = multi && _o._owner[i] != _o._set.Active;
                     if (inactive != (pass == 0)) continue;
                     using var erasing = _erasing.Contains(i) ? ctx.PushOpacity(ErasingOpacity) : default;   // Erase's preview
@@ -2784,7 +2784,7 @@ public sealed partial class PianoRollView : UserControl
                         // A pending placement covers part of this note: the part settling will cut
                         // (or all of it, when it goes) reads faint behind a dashed track-colour edge.
                         var fate = _o._placementPending && _o._selection.Count > 0
-                            ? NoteOverwrite.Fate(i, notes, _o.PlacedForRender(), _o._owner) : default;
+                            ? NoteOverwrite.Fate(i, notes, placed ??= _o.PlacedForRender(), _o._owner) : default;
                         double appear = _o._recPreview?.Progress(n.Pitch, _o._recClipStart + n.StartBeat) ?? 1;
                         if (fate.Kind == NoteFateKind.Kept && appear < 1)
                             ctx.FillRectangle(RecordPreview.AppearBrush(c, appear), dr, (float)NotaRadius.FineValue);
