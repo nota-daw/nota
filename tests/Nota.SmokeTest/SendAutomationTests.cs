@@ -135,29 +135,34 @@ internal static class SendAutomationTests
         yield return (track.Automation.Add(AutomationTarget.Send, 0, -1) < 0 && track.Automation.Count == 0,
             "sends: a lane is not added by position, only by its return");
 
-        track.SetSend(1, 0.3f);
-        eng.History.Clear();
-        eng.Automation.IsRecording = true;
-        eng.Transport.Play();
         var buffer = new float[1024];
-        var g = new MixGesture(eng.Mixer, Nota.Engine.MixGestureTarget.Send(track.Id, 1));
-        g.Begin();
-        eng.Automation.BeginWrite(track, AutomationTarget.Send, 1, -1, "");
-        for (int i = 1; i <= 20; i++)
+        foreach (bool returns in new[] { false, true })   // the move ends elsewhere, or where it began
         {
-            track.SetSend(1, 0.3f + i * 0.025f);
-            eng.Diagnostics.RenderDeviceBlock(buffer, 512);
-            Thread.Sleep(10);
+            track.SetSend(1, 0.3f);
+            eng.History.Clear();
+            eng.Automation.IsRecording = true;
+            eng.Transport.Play();
+            var g = new MixGesture(eng.Mixer, Nota.Engine.MixGestureTarget.Send(track.Id, 1));
+            g.Begin();
+            eng.Automation.BeginWrite(track, AutomationTarget.Send, 1, -1, "");
+            for (int i = 1; i <= 20; i++)
+            {
+                track.SetSend(1, 0.3f + i * 0.025f);
+                eng.Diagnostics.RenderDeviceBlock(buffer, 512);
+                Thread.Sleep(10);
+            }
+            if (returns) track.SetSend(1, 0.3f);
+            eng.Automation.EndWrite(track, AutomationTarget.Send, 1, -1, "");
+            g.End();
+            eng.Automation.IsRecording = false;
+            eng.Transport.Stop();
+            string move = returns ? "recorded move back to its first level" : "recorded move";
+            bool written = track.Automation.Count == 1 && track.Automation.GetReturnId(0) == second.Id
+                           && track.Automation.GetPoints(0) is { Length: >= 2 } p && (returns || p.Max(x => x.Value) > 0.7f);
+            yield return (written, $"sends: a {move} writes the lane of its return");
+            bool together = eng.History.Undo() && track.Automation.Count == 0 && Math.Abs(track.GetSend(1) - 0.3f) < 1e-4f && !eng.History.CanUndo;
+            yield return (together, $"sends: one undo takes back a {move}, envelope and level ({track.Automation.Count}/{track.GetSend(1)})");
         }
-        eng.Automation.EndWrite(track, AutomationTarget.Send, 1, -1, "");
-        g.End();
-        eng.Automation.IsRecording = false;
-        eng.Transport.Stop();
-        bool written = track.Automation.Count == 1 && track.Automation.GetReturnId(0) == second.Id
-                       && track.Automation.GetPoints(0) is { Length: >= 2 } p && p.Max(x => x.Value) > 0.7f;
-        yield return (written, "sends: a recorded move writes the lane of its return");
-        bool together = eng.History.Undo() && track.Automation.Count == 0 && Math.Abs(track.GetSend(1) - 0.3f) < 1e-4f && !eng.History.CanUndo;
-        yield return (together, $"sends: one undo takes back the envelope and the level ({track.Automation.Count}/{track.GetSend(1)})");
 
         // Not recording: the hand takes the send over until it is re-enabled.
         int lane = track.Automation.AddSend(first.Id);
