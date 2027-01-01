@@ -272,6 +272,12 @@ if (args.Contains("--utility-true-peak"))
     foreach (var (ok, label) in UtilityTruePeakTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
+if (args.Contains("--modulation"))
+{
+    foreach (var (ok, label) in CvRoutingTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--issue-1325"))
 {
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);

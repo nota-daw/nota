@@ -167,7 +167,7 @@ internal static class ParamPickerPanel
         return flyout;
     }
 
-    // A 22px row: a parameter (with its group in ink 4 while a grouped search mixes devices), or
+    // A 22px row: a parameter (with its note, or its group while a grouped search mixes devices, in ink 4), or
     // a group heading (sentence case, ink 3) that can't be picked.
     private static Control Row(ParamPickerEntry? e, bool showGroup)
     {
@@ -191,7 +191,7 @@ internal static class ParamPickerPanel
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
         };
         grid.Children.Add(label);
-        if (showGroup && e.Group is { Length: > 0 } g)
+        if ((e.Note ?? (showGroup ? e.Group : null)) is { Length: > 0 } g)
         {
             var group = new TextBlock
             {

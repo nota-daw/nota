@@ -120,6 +120,7 @@ public sealed partial class ModularView : UserControl
     private readonly Canvas _world = new();                 // node host (transformed)
     private readonly GridLayer _grid;
     private readonly EdgeLayer _edges;
+    private readonly DepthMarks _depthMarks;
     private readonly MiniMap _mini;
     private readonly Panel _viewport = new() { ClipToBounds = true, Background = CanvasBg };
     // Shown on the canvas in Track view while no track is picked (an empty project).
@@ -171,11 +172,13 @@ public sealed partial class ModularView : UserControl
         _servicePluginLoads = servicePluginLoads;
         _grid = new GridLayer(this);
         _edges = new EdgeLayer(this);
+        _depthMarks = new DepthMarks(this);
         _mini = new MiniMap(this);
 
         _viewport.Children.Add(_grid);
         _viewport.Children.Add(_edges);
         _viewport.Children.Add(_world);
+        _viewport.Children.Add(_depthMarks);   // over the nodes, so that one is never hidden
         _viewport.Children.Add(_emptyHint);
 
         // hint + minimap overlays (screen-space, not transformed)
@@ -408,10 +411,11 @@ public sealed partial class ModularView : UserControl
         PollGlobalTopology();
         PollGlobalActivity();
         for (int i = 0; i < _liveKnobs.Count; i++) _liveKnobs[i]();
+        for (int i = _editorLive.Count - 1; i >= 0 && i < _editorLive.Count; i--) _editorLive[i]();
         _cardRefresh.Tick();   // the device cards' knobs, then their graphs
         _pulse = playing ? (_pulse + 0.06) % 1.0 : 0;
         _cvPhase = (_cvPhase + 0.03) % 1.0;   // CV dash-flow runs even when stopped
-        if (_edgeList.Count > 0) _edges.InvalidateVisual();
+        if (_edgeList.Count > 0) RedrawCables();
     }
 
     internal double Scale => _scale;
@@ -439,10 +443,11 @@ public sealed partial class ModularView : UserControl
         _liveKnobs.Clear();
         _cardRefresh.Clear();
         ClearParamUnderCable();
+        _rowTargets.Clear();
         _globalInspector?.Hide();
         ParamPickerPanel.CloseOpen();   // its list may name a device that just left the chain
         if (_global) { RebuildGlobal(); return; }
-        if (_trackId <= 0 || CurrentTrack is not { } currentTrack) { _grid.InvalidateVisual(); _edges.InvalidateVisual(); _mini.InvalidateVisual(); return; }
+        if (_trackId <= 0 || CurrentTrack is not { } currentTrack) { _grid.InvalidateVisual(); RedrawCables(); _mini.InvalidateVisual(); return; }
 
         bool master = _trackId == _tracks.Master.Id;
         Nota.Engine.TrackSnapshot ti = default;
@@ -461,7 +466,7 @@ public sealed partial class ModularView : UserControl
         foreach (var link in cv.Links)
         {
             var target = link.Target;
-            if (target.Track != _trackId || target.Chain >= 0) continue;
+            if (target.Track != _trackId || target.Chain >= 0 || target.Kind == CvObjectKind.Cable) continue;
             var key = (CvTargetKind(target.Kind), target.Slot);
             if (!_cvTargets.TryGetValue(key, out var list)) { list = new List<string>(); _cvTargets[key] = list; }
             incoming.Add((link, list.Count));
@@ -551,11 +556,13 @@ public sealed partial class ModularView : UserControl
             if (link.Source.Track != _trackId || link.Source.Chain >= 0) continue;
             var from = link.Source.Kind == CvObjectKind.Modulator
                 ? modNodes.GetValueOrDefault(link.Source.Slot) : TrackCvNode(link.Source);
-            if (from is null || TrackCvNode(link.Target) is not { } to || to == from) continue;
+            if (from is null || TrackCvNode(link.Target) is not { } to || to == from && to.Slot != Slot.Modulator) continue;
             string name = _cvTargets[(CvTargetKind(link.Target.Kind), link.Target.Slot)][port];
             _edgeList.Add(new GEdge(from, PortKind.Cv, to, PortKind.Cv)
-            { LinkOwner = link.Source.Track, LinkIdentity = link.Identity, ToCvInput = port, Tip = $"{from.Title} → {to.Title}.{name}" });
+            { LinkOwner = link.Source.Track, LinkIdentity = link.Identity, LinkNumber = CableNumber(link), ToCvInput = port, Tip = $"{from.Title} → {to.Title}.{name}" });
         }
+
+        AddDepthCables(cv, source => source.Kind == CvObjectKind.Modulator ? modNodes.GetValueOrDefault(source.Slot) : TrackCvNode(source));
 
         int edges = _edgeList.Count;
         _status.Text = Loc.F("modular.pattern_n", trackName, Loc.F("modular.nodes", _nodes.Count), Loc.Plural("modular.edges", edges));
@@ -571,7 +578,7 @@ public sealed partial class ModularView : UserControl
         }
 
         _grid.InvalidateVisual();
-        _edges.InvalidateVisual();
+        RedrawCables();
         _mini.InvalidateVisual();
     }
 
@@ -593,7 +600,7 @@ public sealed partial class ModularView : UserControl
 
     private void AddNode(GNode n)
     {
-        if (n.Slot is Slot.Device or Slot.Instrument or Slot.MidiFx)
+        if (n.Slot is Slot.Device or Slot.Instrument or Slot.MidiFx or Slot.Modulator)
         {
             var (kind, device) = TargetOf(n);
             n.CvIdentity = LocalCvEndpoint(_trackId, kind, device);
@@ -872,19 +879,20 @@ public sealed partial class ModularView : UserControl
         string name = dev.GetAudioEffectParameterName(d, pp);
         float min = dev.GetAudioEffectParameterMin(d, pp), max = dev.GetAudioEffectParameterMax(d, pp);
         double span = Math.Max(1e-6, max - min);
-        float val = dev.GetAudioEffectParameter(d, pp);
         bool modulated = m.IsDeviceParameterModulated(d, pp);
         bool exposed = _exposedParams.Contains((t, d, pp));
         string Text(double frac) => Fmt((float)(min + frac * span));
-        var row = ParamRow(name, (val - min) / span, (dev.GetAudioEffectParameterDefault(d, pp) - min) / span, Text,
+        var target = new TargetRef(0, d, pp, default);
+        double Own() => modulated && TargetState(t, target) is { } s ? s.Base : (dev.GetAudioEffectParameter(d, pp) - min) / span;
+        var row = ParamRow(name, Own(), (dev.GetAudioEffectParameterDefault(d, pp) - min) / span, Text,
             frac => dev.SetAudioEffectParameter(d, pp, (float)(min + frac * span)),
             () => tr.Automation.BeginWrite(Nota.Engine.AutomationTarget.DeviceParameter, d, pp, ""),
             () => tr.Automation.EndWrite(Nota.Engine.AutomationTarget.DeviceParameter, d, pp, ""),
-            () => (dev.GetAudioEffectParameter(d, pp) - min) / span,
-            out var track,
+            Own, out var track,
             labelInk: exposed ? BrassBright : modulated ? Text2 : null, modulated: modulated,
             // Right-click → CV modulation menu (create / edit / remove a link).
             context: c => ShowModulateMenu(c, 0, d, pp, name));
+        if (modulated) FollowCables(track, t, target);
         MidiLearn.Bind(track, MidiTarget.DeviceParam(t, d, pp), name);
         return row;
     }
@@ -897,14 +905,15 @@ public sealed partial class ModularView : UserControl
         string name = dev.GetMidiEffectParameterName(ix, pp);
         float min = dev.GetMidiEffectParameterMin(ix, pp), max = dev.GetMidiEffectParameterMax(ix, pp);
         double span = Math.Max(1e-6, max - min);
-        float val = dev.GetMidiEffectParameter(ix, pp);
         bool modulated = m.IsParameterModulated(2, ix, pp);
         string Text(double frac) => Fmt((float)(min + frac * span));
-        var row = ParamRow(name, (val - min) / span, (dev.GetMidiEffectParameterDefault(ix, pp) - min) / span, Text,
+        var target = new TargetRef(2, ix, pp, default);
+        double Own() => modulated && TargetState(t, target) is { } s ? s.Base : (dev.GetMidiEffectParameter(ix, pp) - min) / span;
+        var row = ParamRow(name, Own(), (dev.GetMidiEffectParameterDefault(ix, pp) - min) / span, Text,
             frac => dev.SetMidiEffectParameter(ix, pp, (float)(min + frac * span)), null, null,
-            () => (dev.GetMidiEffectParameter(ix, pp) - min) / span,
-            out var track, labelInk: modulated ? Text2 : null, modulated: modulated,
+            Own, out var track, labelInk: modulated ? Text2 : null, modulated: modulated,
             context: c => ShowModulateMenu(c, 2, ix, pp, name));
+        if (modulated) FollowCables(track, t, target);
         MidiLearn.Bind(track, MidiTarget.MidiDeviceParam(t, ix, pp), name);
         return row;
     }
@@ -916,15 +925,16 @@ public sealed partial class ModularView : UserControl
         int t = _trackId, pp = param;
         string name = dev.GetPluginParameterName(-1, pp);
         string pid = dev.GetPluginParameterId(-1, pp);
-        float val = dev.GetPluginParameter(-1, pp);   // normalized 0..1
         bool modulated = m.IsParameterModulated(1, -1, pp);
         // Instrument params are modulated by dragging a CV cable onto the node (no right-click menu).
-        var row = ParamRow(name, val, dev.GetInstrumentParameterDefault(pp), frac => frac.ToString("0.00", NotaNum.Culture),
+        var target = new TargetRef(1, -1, pp, default);
+        double Own() => modulated && TargetState(t, target) is { } s ? s.Base : dev.GetPluginParameter(-1, pp);
+        var row = ParamRow(name, Own(), dev.GetInstrumentParameterDefault(pp), frac => frac.ToString("0.00", NotaNum.Culture),
             frac => dev.SetPluginParameter(-1, pp, (float)frac),
             () => tr.Automation.BeginWrite(Nota.Engine.AutomationTarget.PluginParameter, -1, -1, pid),
             () => tr.Automation.EndWrite(Nota.Engine.AutomationTarget.PluginParameter, -1, -1, pid),
-            () => dev.GetPluginParameter(-1, pp),
-            out var track, labelInk: modulated ? Text2 : null, modulated: modulated);
+            Own, out var track, labelInk: modulated ? Text2 : null, modulated: modulated);
+        if (modulated) FollowCables(track, t, target);
         MidiLearn.Bind(track, MidiTarget.PluginParam(t, -1, pp), name);   // so a cable dropped on the row links it
         return row;
     }
@@ -934,12 +944,13 @@ public sealed partial class ModularView : UserControl
     // knob did carries over: drag (automation gesture), double-click reset to the default,
     // ⌥-click / double-click the value to type one (ValueEntry), right-click menu (`context`, else
     // the parameter menu), live follow (`live`, skipped while dragged). A modulated parameter draws
-    // its line in ink 2 instead of orange (the teal arc it replaces); `labelInk` tints the name
+    // its line in ink 2 instead of orange, over the hatched reach of its cables (FollowCables); `labelInk` tints the name
     // (orange for an exposed CV source, ink 2 for a modulated one). Without a tint the name lifts
     // to ink 2 while the value differs from its default, as the knob cell's label did.
     private Control ParamRow(string name, double norm0, double? def, Func<double, string> textAt, Action<double> set,
         Action? begin, Action? end, Func<double>? live, out SliderTrack track,
-        IBrush? labelInk = null, bool modulated = false, Action<Control>? context = null, Control? labelControl = null)
+        IBrush? labelInk = null, bool modulated = false, Action<Control>? context = null, Control? labelControl = null,
+        double labelWidth = 62, double valueWidth = 38)
     {
         if (def is { } dd && (double.IsNaN(dd) || double.IsInfinity(dd))) def = null;
         double? dflt = def is { } d0 ? Math.Clamp(d0, 0, 1) : null;
@@ -988,7 +999,8 @@ public sealed partial class ModularView : UserControl
                 if (Math.Abs(f - bar.Norm) > 1e-3) { bar.Norm = f; value.Text = textAt(f); PaintLabel(f); }
             });
         PaintLabel(Math.Clamp(norm0, 0, 1));
-        var grid = new Grid { Height = ParamRowH, ColumnDefinitions = new ColumnDefinitions("62,*,38"), ColumnSpacing = 8, Tag = bar };
+        var grid = new Grid { Height = ParamRowH, ColumnDefinitions = new ColumnDefinitions
+            { new(labelWidth, GridUnitType.Pixel), new(1, GridUnitType.Star), new(valueWidth, GridUnitType.Pixel) }, ColumnSpacing = 8, Tag = bar };
         Control labelCell = labelControl ?? lbl!;
         labelCell.VerticalAlignment = VerticalAlignment.Center;
         grid.Children.Add(labelCell);
@@ -1032,13 +1044,22 @@ public sealed partial class ModularView : UserControl
         4 => (Loc.T("modular.macro"), "MACRO"),
         5 => (Loc.T("modular.math"), "MATH"),
         6 => (Loc.T("modular.scope"), "SCOPE"),
+        7 => (Loc.T("modular.random"), "RANDOM"),
+        8 => (Loc.T("modular.steps"), "STEPS"),
         _ => ("LFO", "LFO"),
     };
 
     private GNode? TrackCvNode(CvPortAddress port) => _nodes.FirstOrDefault(n => n.CvIdentity == port.Identity
         && TargetOf(n) == (CvTargetKind(port.Kind), port.Slot));
 
-    private static int CvTargetKind(CvObjectKind kind) => kind == CvObjectKind.Instrument ? 1 : kind == CvObjectKind.MidiEffect ? 2 : 0;
+    private static int CvTargetKind(CvObjectKind kind) => kind switch
+    {
+        CvObjectKind.Instrument => 1,
+        CvObjectKind.MidiEffect => 2,
+        CvObjectKind.Modulator => ModulatorTarget,
+        CvObjectKind.Cable => CableTarget,
+        _ => 0,
+    };
 
     private GNode ModulatorNode(CvTopologyModulator mod, Point at)
     {
@@ -1046,9 +1067,10 @@ public sealed partial class ModularView : UserControl
         var (title, badge) = ModKindLabel(kind);
         var n = new GNode($"mod{modId}", $"{title} {modId}", Brass, at)
         {
-            Slot = Slot.Modulator, ModId = modId, ModKind = kind, CvOut = true, CvIn = kind == 6, Badge = badge,
+            Slot = Slot.Modulator, ModId = modId, ModKind = kind, CvOut = true, CvIn = true, Badge = badge,
             ModEndpoint = mod.Endpoint, InputA = mod.InputA, InputB = mod.InputB,
         };
+        n.CvInputLabels = CvInputsFor(ModulatorTarget, modId);
         BuildModulatorView(n, modId, kind);
         return n;
     }
@@ -1057,6 +1079,7 @@ public sealed partial class ModularView : UserControl
     {
         if (kind == 5) { BuildMathView(n, modId); return; }
         if (kind == 6) { BuildScopeView(n, modId); return; }
+        if (Cycles(kind)) { BuildCycleView(n, modId, (ModulatorKind)kind); return; }
 
         // Header, the ports right under it (CV out on the first row, like every node), an
         // optional select row (waveform for LFO, MIDI source for MIDI→CV), then the value rows.
@@ -1086,23 +1109,15 @@ public sealed partial class ModularView : UserControl
                 ModFieldCell(Loc.T("common.release"), modId, 7, 1f, 2000f, v => v.ToString("0", NotaNum.Culture) + " ms"),
                 ModFieldCell(Loc.T("modular.depth"), modId, 4, 0f, 1f, v => (v * 100).ToString("0", NotaNum.Culture) + " %"));
         }
-        else if (kind == 2)   // MIDI→CV: source select + Smooth / Depth
+        else   // MIDI→CV: source select + Smooth / Depth
         {
             col.Children.Add(MidiSourceRow(modId));
             list = ParamList(
                 ModFieldCell(Loc.T("modular.smooth"), modId, 6, 0.1f, 500f, v => v.ToString("0", NotaNum.Culture) + " ms"),
                 ModFieldCell(Loc.T("modular.depth"), modId, 4, 0f, 1f, v => (v * 100).ToString("0", NotaNum.Culture) + " %"));
         }
-        else   // LFO: waveform, then Rate (with its Sync / Free toggle) / Depth / Phase
-        {
-            col.Children.Add(WaveSyncRow(modId));
-            list = ParamList(
-                ModRateCell(modId),
-                ModFieldCell(Loc.T("modular.depth"), modId, 4, 0f, 1f, v => (v * 100).ToString("0", NotaNum.Culture) + "\u2009%"),
-                ModFieldCell(Loc.T("modular.phase"), modId, 5, 0f, 1f, v => (v * 360).ToString("0", NotaNum.Culture) + "°"));
-        }
         // Under a rule, unless the select row above already drew one.
-        col.Children.Add(kind is 0 or 2 ? list : Ruled(list));
+        col.Children.Add(kind == 2 ? list : Ruled(list));
         WrapFrame(n, col, headBorder);
     }
 
@@ -1169,19 +1184,6 @@ public sealed partial class ModularView : UserControl
 
     private static readonly string[] WaveNames = { Loc.T("modular.sine"), Loc.T("modular.tri"), Loc.T("modular.saw"), Loc.T("modular.sqr"), Loc.T("modular.rnd") };
 
-    // LFO waveform selector. The Sync/Free toggle sits on the Rate row (ModRateCell).
-    private Control WaveSyncRow(int modId)
-    {
-        var mods = CurrentTrack?.Modulation;
-        var seg = DeviceCardKit.Segments(WaveNames, () => (int)Math.Round(mods?.ReadFieldById(modId, 0) ?? 0f),
-            i => { mods?.SetFieldById(modId, 0, i); Rebuild(); }, out _, fill: true, padX: 3);
-        return SelectRow(seg);
-    }
-
-    // A compact Sync/Free toggle beside the Rate row's name.
-    private Border SyncToggle(int modId, bool synced) =>
-        ToggleLabel(synced ? Loc.T("modular.sync") : Loc.T("modular.free"), null, () => { CurrentTrack?.Modulation.SetFieldById(modId, 1, synced ? 0f : 1f); Rebuild(); });
-
     // A small clickable label chip (Sync/Free, the Scope's ms/Sync).
     private static Border ToggleLabel(string text, string? tip, Action onClick)
     {
@@ -1197,46 +1199,12 @@ public sealed partial class ModularView : UserControl
     }
 
     // A modulator field as a value row (0..1 bar → [min,max] field value).
-    private Control ModFieldCell(string label, int modId, int field, float min, float max, Func<double, string> fmt)
-    {
-        var mods = CurrentTrack?.Modulation;
-        double span = Math.Max(1e-6, max - min);
-        float v0 = mods?.ReadFieldById(modId, field) ?? min;
-        return ParamRow(label, (v0 - min) / span, null, frac => fmt((float)(min + frac * span)),
-            frac => mods?.SetFieldById(modId, field, (float)(min + frac * span)), null, null,
-            () => ((mods?.ReadFieldById(modId, field) ?? min) - min) / span, out _);
-    }
+    private Control ModFieldCell(string label, int modId, int field, float min, float max, Func<double, string> fmt) =>
+        CurrentTrack?.Modulation is { } mods ? ModulatorRow(modId, LinearRow(mods, modId, label, field, min, max, fmt)) : new Border();
 
-    // Rate row: musical divisions when synced, Hz when free. The Sync/Free toggle sits beside its name.
-    private Control ModRateCell(int modId)
-    {
-        var mods = CurrentTrack?.Modulation;
-        bool synced = (mods?.ReadFieldById(modId, 1) ?? 0f) > 0.5f;
-        int field = synced ? 3 : 2;
-        float min = synced ? 0.0625f : 0.01f, max = synced ? 4f : 20f;
-        Func<double, string> fmt = synced ? DivisionLabel : v => v.ToString("0.00", NotaNum.Culture) + "\u2009Hz";
-        double span = Math.Max(1e-6, max - min);
-        float v0 = mods?.ReadFieldById(modId, field) ?? min;
-        var label = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 4,
-            Children = { new TextBlock { Text = Loc.T("modular.rate"), FontSize = NotaType.RowLabel, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center }, SyncToggle(modId, synced) },
-        };
-        return ParamRow(Loc.T("modular.rate"), (v0 - min) / span, null, frac => fmt((float)(min + frac * span)),
-            frac => mods?.SetFieldById(modId, field, (float)(min + frac * span)), null, null,
-            () => ((mods?.ReadFieldById(modId, field) ?? min) - min) / span, out _, labelControl: label);
-    }
-
-    private static string DivisionLabel(double beats)
-    {
-        if (beats >= 3.5) return Loc.T("common.1_bar");
-        int denom = (int)Math.Round(4.0 / Math.Max(0.0625, beats));
-        return "1/" + Math.Clamp(denom, 1, 64);
-    }
-
-    // Right-click a param knob: create / edit / remove a CV link (same or cross-track).
-    // targetKind: 0 device, 1 instrument (device = -1), 2 MIDI-FX (device = chain index).
-    private void ShowModulateMenu(Control anchor, int targetKind, int device, int param, string paramName)
+    // Right-click a parameter: its sources with their depths, a new source, expose, remove all.
+    // targetKind: 0 device, 1 instrument (device = -1), 2 MIDI-FX (device = chain index), 3 modulator.
+    private void ShowModulateMenu(Control anchor, int targetKind, int device, int param, string paramName, Action<ItemCollection>? more = null)
     {
         var flyout = new MenuFlyout();
         flyout.Items.Add(MenuKit.Header(paramName, null, Loc.T("modular.parameter")));
@@ -1248,32 +1216,24 @@ public sealed partial class ModularView : UserControl
         int t = _trackId;
         var target = new TargetRef(targetKind, device, param, LocalCvEndpoint(t, targetKind, device));
         PopulateModulateItems(flyout.Items, flyout.Hide, anchor, t, target, paramName, _tracks.ReadCvTopology());
+        more?.Invoke(flyout.Items);
         flyout.ShowAt(anchor, showAtPointer: true);
     }
 
     private void PopulateModulateItems(ItemCollection items, Action hideFlyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv)
     {
-        // Already modulated? Offer edit + remove (the link may be owned by another track);
-        // Remove goes last, in the destructive group.
-        MenuItem? remove = null;
         var capabilities = _tracks.ReadCvParameterPort(LocalCvPort(t, target));
-        var link = cv.Links.FirstOrDefault(l => l.Target.Track == t && l.Target.Chain < 0
-            && CvTargetKind(l.Target.Kind) == target.Kind && l.Target.Slot == target.Device && l.Target.Parameter == target.Param);
-        if (link.Identity != 0 && TrackOf(link.Source.Track) is { } owner)
+        int sources = AddSourceItems(items, anchor, t, target, cv);
+        if ((capabilities & CvParameterPort.Input) != 0)
         {
-            bool cross = link.Source.Track != link.Target.Track;
-            string srcLabel = link.Source.Kind == CvObjectKind.Modulator
-                ? Loc.F("modular.lfo_caps_n", link.Source.Slot)
-                : owner.Devices.GetAudioEffectParameterName(link.Source.Chain < 0 ? link.Source.Slot : link.Source.Rack,
-                    link.Source.Parameter);
-            var edit = new MenuItem { Header = Loc.F("modular.edit_modulation", srcLabel + (cross ? " (" + TrackName(owner.Id) + ")" : "")) };
-            edit.Click += (_, _) => ShowLinkEditor(anchor, owner.Id, link.Identity, srcLabel);
-            items.Add(edit);
-            remove = MenuKit.Danger(Loc.T("modular.remove_modulation"), null,
-                () => RemoveTrackCv(owner.Id, link.Identity));
+            if (sources == 0) AddCvSourceMenuItems(items, hideFlyout, anchor, t, target, paramName, cv);
+            else
+            {
+                var add = new MenuItem { Header = Loc.T("modular.add_a_source") };
+                AddCvSourceMenuItems(add.Items, hideFlyout, anchor, t, target, paramName, cv);
+                items.Add(add);
+            }
         }
-        else if ((capabilities & CvParameterPort.Input) != 0)
-            AddCvSourceMenuItems(items, hideFlyout, anchor, t, target, paramName, cv);
 
         // Expose toggle — only device params can be CV sources (param source is device-only).
         if ((capabilities & CvParameterPort.Output) != 0)
@@ -1285,10 +1245,11 @@ public sealed partial class ModularView : UserControl
             items.Add(ex);
         }
 
-        if (remove is not null)
+        // Last, in the destructive group.
+        if (sources > 0)
         {
             items.Add(new Separator());
-            items.Add(remove);
+            items.Add(MenuKit.Danger(Loc.T("modular.remove_all_modulation"), GlyphKind.Trash, () => RemoveAllModulation(t, target)));
         }
     }
 
@@ -1296,7 +1257,8 @@ public sealed partial class ModularView : UserControl
     {
         int sources = 0;
         // Same-track modulators.
-        foreach (var mod in cv.Modulators.Where(m => m.Endpoint.TrackId == t))
+        var taken = SourcesOf(cv, t, target).Where(l => l.Source.Kind == CvObjectKind.Modulator).Select(l => l.Source.Identity.Object).ToHashSet();
+        foreach (var mod in cv.Modulators.Where(m => m.Endpoint.TrackId == t && !taken.Contains(m.Endpoint.Identity)))
         {
             var mi = new MenuItem { Header = Loc.F("modular.modulate_with", ModKindLabel((int)mod.Kind).title, mod.Endpoint.Id) };
             mi.Click += (_, _) => LinkModulator(mod.Endpoint, t, target);
@@ -1332,7 +1294,7 @@ public sealed partial class ModularView : UserControl
     internal void EditCvEdge(GEdge e)
     {
         if (!e.IsCv) return;
-        if (e.LinkOwner >= 0) { ShowLinkEditor(_edges, e.LinkOwner, e.LinkIdentity, e.Tip, atPointer: true); return; }
+        if (e.LinkOwner >= 0) { ShowLinkEditor(_edges, e.LinkOwner, e.LinkIdentity, atPointer: true); return; }
         if (e.ModInput is not null) ShowModInputEditor(e);
     }
 
@@ -1382,7 +1344,7 @@ public sealed partial class ModularView : UserControl
         return ApplyModInput(target, port, source, ModulatorEndpoint.Disconnected);
     }
 
-    // The CV link popover's value read-out and mode chips.
+    // The Scope's value read-out and chips.
     private static TextBlock MonoValue(string s)
     {
         var t = new TextBlock { Text = s, FontSize = 9, Foreground = Text1, HorizontalAlignment = HorizontalAlignment.Center };
@@ -1408,39 +1370,6 @@ public sealed partial class ModularView : UserControl
     {
         if (TrackOf(owner)?.Modulation.RemoveRoutingCv(identity) != true) return;
         _selectedEdge = null; Rebuild(); Changed?.Invoke();
-    }
-
-    private void ShowLinkEditor(Control anchor, int ownerTrack, ulong identity, string titleText, bool atPointer = false)
-    {
-        if (TrackOf(ownerTrack)?.Modulation is not { } mods || mods.ReadCvRoute(identity) is not { } route) return;
-        var title = new TextBlock { Text = titleText, FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Text3, TextWrapping = TextWrapping.Wrap };
-
-        var depth = new Slider { Minimum = -1, Maximum = 1, Value = route.Depth, Width = 180, SmallChange = 0.05, LargeChange = 0.2 };
-        var depthVal = MonoValue(((int)Math.Round(route.Depth * 100)) + "\u2009%");
-        depth.PropertyChanged += (_, ev) => { if (ev.Property == Slider.ValueProperty) { mods.SetRoutingCvDepth(identity, (float)depth.Value); depthVal.Text = ((int)Math.Round(depth.Value * 100)) + "\u2009%"; } };
-        var depthRow = new DockPanel { LastChildFill = true };
-        var dl = new TextBlock { Text = Loc.T("modular.depth"), FontSize = 8, FontWeight = FontWeight.SemiBold, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-        DockPanel.SetDock(dl, Dock.Left); DockPanel.SetDock(depthVal, Dock.Right);
-        depthRow.Children.Add(dl); depthRow.Children.Add(depthVal); depthRow.Children.Add(depth);
-
-        var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
-        var modeNames = new[] { Loc.T("modular.add_2"), Loc.T("modular.multiply"), Loc.T("modular.override") };
-        var chips = new Border[3];
-        void SyncModes(int sel) { for (int i = 0; i < 3; i++) { bool on = i == sel; chips[i].Background = on ? NotaPalette.Accent : Brushes.Transparent; chips[i].BorderBrush = on ? NotaPalette.Accent : BorderStrong; ((TextBlock)chips[i].Child!).Foreground = on ? BrassBright : Text2; } }
-        for (int i = 0; i < 3; i++)
-        {
-            int mode = i;
-            chips[i] = SegChip(modeNames[i], i == route.Mode, () => { mods.SetRoutingCvMode(identity, mode); SyncModes(mode); });
-            modeRow.Children.Add(chips[i]);
-        }
-
-        var flyout = new Flyout { Placement = atPointer ? Avalonia.Controls.PlacementMode.Pointer : Avalonia.Controls.PlacementMode.Bottom };
-        var remove = new Button { Content = Loc.T("modular.remove_modulation"), FontSize = 10, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
-        remove.Click += (_, _) => { flyout.Hide(); RemoveTrackCv(ownerTrack, identity); };
-
-        var panel = new StackPanel { Spacing = 8, Width = 220, Children = { title, depthRow, new TextBlock { Text = Loc.T("modular.mode"), FontSize = 8, FontWeight = FontWeight.SemiBold, Foreground = Text3 }, modeRow, remove } };
-        flyout.Content = panel;
-        flyout.ShowAt(anchor);
     }
 
     // ---- node visual ----------------------------------------------------
@@ -1535,7 +1464,15 @@ public sealed partial class ModularView : UserControl
         }
         else if (n.Slot == Slot.Modulator)
         {
-            actions.Children.Add(BadgeText(string.IsNullOrEmpty(n.Badge) ? Loc.T("modular.lfo_caps") : n.Badge));
+            if (n.IsMathNode || n.IsScopeNode) actions.Children.Add(BadgeText(n.Badge));
+            else actions.Children.Add(KindChip(n));
+            if (n.ModKind == (int)ModulatorKind.Lfo)
+            {
+                var shape = HeaderGlyph(GlyphKind.PopOut, Text3, Loc.T("modular.open_shape"), () => { });
+                shape.PointerReleased += (_, e) => { OpenShapeWindow(n.ModEndpoint, shape); e.Handled = true; };
+                actions.Children.Add(shape);
+            }
+            if (Cycles(n.ModKind)) actions.Children.Add(FoldGlyph(n));
             if (n.IsScopeNode)
             {
                 // Opens on release: opened on the press, the release raises the main window over it (macOS).
@@ -1599,7 +1536,7 @@ public sealed partial class ModularView : UserControl
         {
             if (n.Slot == Slot.Island || Math.Abs(e.NewSize.Width - n.Width) < 0.5) return;
             n.Width = e.NewSize.Width;
-            _edges.InvalidateVisual(); _mini.InvalidateVisual();
+            RedrawCables(); _mini.InvalidateVisual();
         };
         n.View = frame;
         n.Ring = ring;
@@ -1808,7 +1745,7 @@ public sealed partial class ModularView : UserControl
         e.Pointer.Capture(_viewport);
         HighlightTargets(true);
         ConnectHintChanged?.Invoke(true);   // hint: drop on a track's header to modulate across tracks
-        _edges.InvalidateVisual();
+        RedrawCables();
     }
 
     // Drops a cable without connecting it. Its source may not be in the graph that is shown next.
@@ -1820,12 +1757,13 @@ public sealed partial class ModularView : UserControl
         HighlightTargets(false);
         ConnectHintChanged?.Invoke(false);   // clear the cross-track drop hint
         ClearParamUnderCable();
-        _edges.InvalidateVisual();
+        RedrawCables();
     }
 
     private void FinishConnect(PointerReleasedEventArgs e)
     {
-        var onControl = ParamControlAt(e.GetPosition(_viewport));
+        var onCable = CableAt(e.GetPosition(_viewport));
+        var onControl = onCable is null ? ParamControlAt(e.GetPosition(_viewport)) : null;
         CancelCable();
         e.Pointer.Capture(null);
 
@@ -1835,8 +1773,11 @@ public sealed partial class ModularView : UserControl
             && otherTrack != _trackId)
         { ShowCrossTrackPicker(anchor, otherTrack, _connectMod); return; }
 
+        // Dropped on a cable's diamond: it drives that cable's depth (specs/170).
+        if (onCable is not null) { LinkToCable(_connectMod, onCable); return; }
+
         // Dropped right on a knob / parameter row: link that parameter, no picker (FR-001a).
-        if (onControl is { } hit) { _edges.InvalidateVisual(); LinkModulator(_connectMod, _trackId, hit.target); return; }
+        if (onControl is { } hit) { RedrawCables(); LinkModulator(_connectMod, _trackId, hit.target); return; }
 
         var scr = e.GetPosition(_viewport);
         var world = new Point((scr.X - _pan.X) / _scale, (scr.Y - _pan.Y) / _scale);
@@ -1848,9 +1789,12 @@ public sealed partial class ModularView : UserControl
             double h = n.View.Bounds.Height > 0 ? n.View.Bounds.Height : 120;
             if (world.X >= n.World.X && world.X <= n.World.X + n.NodeWidth && world.Y >= n.World.Y && world.Y <= n.World.Y + h) { target = n; break; }
         }
-        _edges.InvalidateVisual();
+        RedrawCables();
         if (target == null) return;
-        if (target.IsMathNode || target.IsScopeNode)
+        // A click on a modulator's own output is not a drop on it.
+        if (target.ModEndpoint == _connectMod && target.Slot == Slot.Modulator
+            && Point.Distance(world, _connectStartWorld) < 14) return;
+        if (target.IsScopeNode || target.IsMathNode && world.Y < target.World.Y + target.PortY(2) - PortRow / 2)
         {
             bool b = target.IsMathNode &&
                 Math.Abs(world.Y - target.MathInAnchor(true).Y) < Math.Abs(world.Y - target.MathInAnchor(false).Y);
@@ -1860,8 +1804,8 @@ public sealed partial class ModularView : UserControl
         else ShowTargetPicker(target, _connectMod);
     }
 
-    // Nodes a CV cable can drop onto: insert effects, MIDI FX, the instrument, and Math inputs.
-    private static bool IsConnectTarget(GNode n) => n.Slot is Slot.Device or Slot.MidiFx or Slot.Instrument || n.IsMathNode || n.IsScopeNode;
+    // Nodes a CV cable can drop onto: insert effects, MIDI FX, the instrument and the modulators.
+    private static bool IsConnectTarget(GNode n) => n.Slot is Slot.Device or Slot.MidiFx or Slot.Instrument or Slot.Modulator;
 
     // While wiring, outline valid target nodes in brass (thicker so it's obvious).
     private void HighlightTargets(bool _)
@@ -1887,8 +1831,8 @@ public sealed partial class ModularView : UserControl
         _edgeTip.IsVisible = true;
     }
     internal void HideEdgeTip() => _edgeTip.IsVisible = false;
-    internal void SelectEdge(GEdge? e) { SelectNone(); _selectedEdge = e; _edges.InvalidateVisual(); }
-    internal GEdge? HoverEdge { get => _hoverEdge; set { if (!ReferenceEquals(_hoverEdge, value)) { _hoverEdge = value; _edges.InvalidateVisual(); } } }
+    internal void SelectEdge(GEdge? e) { SelectNone(); _selectedEdge = e; RedrawCables(); }
+    internal GEdge? HoverEdge { get => _hoverEdge; set { if (!ReferenceEquals(_hoverEdge, value)) { _hoverEdge = value; RedrawCables(); } } }
     internal GEdge? SelectedEdge => _selectedEdge;
 
     private void SelectNode(GNode sel)
@@ -1909,7 +1853,7 @@ public sealed partial class ModularView : UserControl
     /// so the host can refresh the arrangement + detail panel.</summary>
     public event Action? Changed;
 
-    private static Control HeaderGlyph(GlyphKind glyph, IBrush color, string tip, Action act)
+    internal static Control HeaderGlyph(GlyphKind glyph, IBrush color, string tip, Action act)
     {
         var tb = new Glyph(glyph, 10) { Foreground = color };
         var b = new Border
@@ -2001,7 +1945,7 @@ public sealed partial class ModularView : UserControl
 
     private void OnViewportMoved(object? sender, PointerEventArgs e)
     {
-        if (_connecting) { _connectCursor = e.GetPosition(_viewport); if (_globalConnectFrom is null) TrackParamUnderCable(_connectCursor); _edges.InvalidateVisual(); return; }
+        if (_connecting) { _connectCursor = e.GetPosition(_viewport); if (_globalConnectFrom is null) TrackParamUnderCable(_connectCursor); else TrackGlobalCable(_connectCursor); RedrawCables(); return; }
         if (!_panning) return;
         var p = e.GetPosition(_viewport);
         _pan = _panOrigin + (p - _panStart);
@@ -2057,7 +2001,7 @@ public sealed partial class ModularView : UserControl
         _world.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Relative);
         _zoomLabel.Text = $"{_scale * 100:0}\u2009%";
         _grid.InvalidateVisual();
-        _edges.InvalidateVisual();
+        RedrawCables();
         _mini.InvalidateVisual();
     }
 
@@ -2284,7 +2228,7 @@ public sealed partial class ModularView : UserControl
         {
             if (Global is { } g) return g.Ports.Where(p => !p.Output).Select(p => (p.Signal, p.Label)).ToList();
             var l = new List<(PortKind, string)>();
-            if (IsMathNode) { l.Add((PortKind.Cv, "A")); l.Add((PortKind.Cv, "B")); return l; }
+            if (IsMathNode) { l.Add((PortKind.Cv, "A")); l.Add((PortKind.Cv, "B")); }
             if (AudioIn) l.Add((PortKind.Audio, Loc.T("modular.audio_in")));
             if (MidiIn) l.Add((PortKind.Midi, Loc.T("modular.midi_in")));
             // One CV input per incoming link (labelled with the driven param), or a single generic
@@ -2329,7 +2273,8 @@ public sealed partial class ModularView : UserControl
             int idx = -1;
             for (int i = 0; i < ports.Count; i++)
                 if (ports[i].kind == kind) { idx = i; break; }
-            if (idx >= 0 && kind == PortKind.Cv && !output && !IsMathNode)
+            if (idx >= 0 && IsMathNode && !output) idx += 2;   // under A and B
+            if (idx >= 0 && kind == PortKind.Cv && !output)
                 idx = Math.Min(ports.Count - 1, idx + Math.Clamp(cvInput, 0, Math.Max(0, CvInputRows - 1)));
             if (idx < 0) idx = Math.Max(0, ports.Count - 1);
             return new Point(World.X + (output ? NodeWidth : 0), World.Y + PortY(idx));
@@ -2342,6 +2287,8 @@ public sealed partial class ModularView : UserControl
         public GNode To; public PortKind ToKind;
         public int LinkOwner = -1;
         public ulong LinkIdentity;
+        public int LinkNumber = -1;  // what another cable names this one by, to drive its depth
+        public GEdge? ToCable;       // a depth cable ends in the middle of this one
         public int ToMathInput = -1; // Math-input edge: 0 = A, 1 = B (anchors at that port)
         public int ToCvInput = -1;   // which CV input port on a regular target node this edge lands on
         public ModulatorInput? ModInput;
@@ -2405,10 +2352,23 @@ public sealed partial class ModularView : UserControl
         private (Point a, Point c1, Point c2, Point b) Curve(GEdge e)
         {
             var a = ToScreen(e.FromPort >= 0 ? e.From.IndexedAnchor(e.FromPort, true) : e.From.Anchor(e.FromKind, output: true));
-            var b = ToScreen(e.ToPort >= 0 ? e.To.IndexedAnchor(e.ToPort, false) : e.ToMathInput >= 0 ? e.To.MathInAnchor(e.ToMathInput == 1)
+            var b = e.ToCable is { } cable ? Middle(cable) : ToScreen(e.ToPort >= 0 ? e.To.IndexedAnchor(e.ToPort, false) : e.ToMathInput >= 0 ? e.To.MathInAnchor(e.ToMathInput == 1)
                                                  : e.To.Anchor(e.ToKind, output: false, e.ToCvInput < 0 ? 0 : e.ToCvInput));
+            if (e.From == e.To && e.ToCable is null)
+            {
+                // A modulator driving itself: one arch over its node.
+                double s = _v._scale, top = Math.Min(a.Y, b.Y) - 110 * s;
+                return (a, new Point(a.X + 80 * s, top), new Point(b.X - 80 * s, top), b);
+            }
             double dx = Math.Max(30, Math.Abs(b.X - a.X) * 0.5);
             return (a, new Point(a.X + dx, a.Y), new Point(b.X - dx, b.Y), b);
+        }
+
+        /// <summary>The middle of a cable, where one that drives its depth ends.</summary>
+        internal Point Middle(GEdge e)
+        {
+            var (a, c1, c2, b) = Curve(e);
+            return Bez(a, c1, c2, b, 0.5);
         }
 
         private static Point Bez(Point a, Point c1, Point c2, Point b, double t)

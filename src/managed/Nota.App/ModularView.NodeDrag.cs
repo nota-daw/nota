@@ -95,7 +95,7 @@ public sealed partial class ModularView
             n.World = at;
             Canvas.SetLeft(n.View, at.X);
             Canvas.SetTop(n.View, at.Y);
-            graph._edges.InvalidateVisual();
+            graph.RedrawCables();
             graph._mini.InvalidateVisual();
         }
 

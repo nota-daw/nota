@@ -52,7 +52,8 @@ internal sealed class GlobalNode(string key, string title, string owner, GlobalA
     }
 }
 internal sealed record GlobalEdge(GlobalNode From, string FromPort, GlobalNode To, string ToPort, GlobalRouteKind Kind,
-    int RouteIndex = -1, int SourcePart = -1, bool TapPre = false, float Level = 1, ModulatorInput? ModInput = null, ulong Identity = 0, int Parameter = -1)
+    int RouteIndex = -1, int SourcePart = -1, bool TapPre = false, float Level = 1, ModulatorInput? ModInput = null, ulong Identity = 0, int Parameter = -1,
+    ulong OnCable = 0, int OnCableTrack = -1)   // a cable that drives the depth of another
 {
     public bool Editable => Kind is GlobalRouteKind.Main or GlobalRouteKind.Send or GlobalRouteKind.Midi or GlobalRouteKind.Sidechain or GlobalRouteKind.Cv;
 }
@@ -112,7 +113,8 @@ internal sealed class ModularGlobalGraph
             var a = Edges[i]; var b = other.Edges[i];
             if (a.From.Key != b.From.Key || a.To.Key != b.To.Key || a.FromPort != b.FromPort || a.ToPort != b.ToPort
                 || a.Kind != b.Kind || a.RouteIndex != b.RouteIndex || a.SourcePart != b.SourcePart || a.TapPre != b.TapPre
-                || a.ModInput != b.ModInput || a.Identity != b.Identity || a.Parameter != b.Parameter) return false;
+                || a.ModInput != b.ModInput || a.Identity != b.Identity || a.Parameter != b.Parameter
+                || a.OnCable != b.OnCable || a.OnCableTrack != b.OnCableTrack) return false;
         }
         return true;
     }
@@ -197,6 +199,7 @@ internal sealed class ModularGlobalGraph
                 .Port("cv", PortKind.Cv, true, GlobalRouteKind.Cv);
             if (source.HasInputA) mod.Port("a", PortKind.Cv, false, GlobalRouteKind.Cv, source.HasInputB ? "A" : null);
             if (source.HasInputB) mod.Port("b", PortKind.Cv, false, GlobalRouteKind.Cv, "B");
+            if (source.Kind != ModulatorKind.Scope) mod.Port("cv", PortKind.Cv, false, GlobalRouteKind.Cv);
             mod.InputA = source.InputA;
             mod.InputB = source.InputB;
         }
@@ -473,12 +476,34 @@ internal sealed class ModularGlobalGraph
             Edges.Add(new(from, sourcePort, to, targetPort, GlobalRouteKind.Cv, RouteIndex: link.Index,
                 Identity: link.Identity, Parameter: parameter));
         }
+        AddDepthRoutes(cv);
         foreach (var source in cv.Modulators)
         {
             var ep = source.Endpoint;
             if (!_addressed.TryGetValue(new(ep.TrackId, -1, -1, GlobalNodeKind.Modulator, ep.Id), out var node)) continue;
             AddModInput(node, ModulatorInput.A, node.InputA);
             AddModInput(node, ModulatorInput.B, node.InputB);
+        }
+    }
+
+    // A cable into another cable's depth ends at that cable, which can itself drive a third.
+    private void AddDepthRoutes(CvTopology cv)
+    {
+        var waiting = cv.Links.Where(l => l.Target.Kind == CvObjectKind.Cable).ToList();
+        for (bool found = true; found;)
+        {
+            found = false;
+            foreach (var link in waiting.ToArray())
+            {
+                var on = Edges.FirstOrDefault(e => e.Identity != 0 && e.Identity == link.Target.Identity.Object && e.From.Address.Track == link.Target.Track);
+                if (on is null || CvNode(link.Source) is not { } from) continue;
+                waiting.Remove(link);
+                string port = link.Source.Kind == CvObjectKind.Modulator ? "cv" : $"param:{link.Source.Parameter}";
+                from.Port(port, PortKind.Cv, true, GlobalRouteKind.Cv, port == "cv" ? "CV" : GlobalParamName(from.Address, link.Source.Parameter));
+                Edges.Add(new(from, port, on.To, on.ToPort, GlobalRouteKind.Cv, RouteIndex: link.Index, Identity: link.Identity, Parameter: 0,
+                    OnCable: on.Identity, OnCableTrack: link.Target.Track));
+                found = true;
+            }
         }
     }
 
@@ -502,11 +527,13 @@ internal sealed class ModularGlobalGraph
         Edges.Add(new(from, "cv", target, port == ModulatorInput.A ? "a" : "b", GlobalRouteKind.Cv, ModInput: port));
     }
 
-    private string GlobalParamName(GlobalAddress a, int param)
+    private string GlobalParamName(GlobalAddress a, int param) => TrackOf(a.Track) is { } track ? ParamName(track, a, param) : "";
+
+    internal static string ParamName(Track track, GlobalAddress a, int param)
     {
-        if (TrackOf(a.Track) is not { } track) return "";
         if (a.Chain < 0) return a.Kind switch
         {
+            GlobalNodeKind.Modulator => ModularView.ModulatorFieldName(track.Modulation, a.Slot, param),
             GlobalNodeKind.Instrument => track.Devices.GetPluginParameterName(-1, param),
             GlobalNodeKind.MidiEffect => track.Devices.GetMidiEffectParameterName(a.Slot, param),
             _ => track.Devices.GetAudioEffectParameterName(a.Slot, param),

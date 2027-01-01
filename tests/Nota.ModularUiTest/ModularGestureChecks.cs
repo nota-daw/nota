@@ -182,9 +182,11 @@ internal static class ModularGestureChecks
     }
 
     /// <summary>A shown graph of a track with two effects and a modulator, beside another with one.</summary>
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         private readonly Engine _engine = new();
+        internal Engine Engine => _engine;
+        internal Window Host => _host;
         private readonly Action _pump;
         private readonly Window _host;
         private Point _at;
@@ -226,6 +228,7 @@ internal static class ModularGestureChecks
         internal void Grab(ModularView.GNode node) => Press(Header(node));
         internal void Move(Vector by) { _host.MouseMove(_at += by, RawInputModifiers.LeftMouseButton); _pump(); }
         internal void MoveOver(ModularView.GNode node, Vector by) { _host.MouseMove(_at = Header(node), RawInputModifiers.LeftMouseButton); Move(by); }
+        internal void MoveTo(Point to) => Move(to - _at);
         internal void Up() { _host.MouseUp(_at, MouseButton.Left); _pump(); }
 
         /// <summary>What happens when the window is left in the middle of a drag.</summary>
@@ -241,9 +244,12 @@ internal static class ModularGestureChecks
 
         internal string Chain => string.Join(",", Enumerable.Range(0, Track.Devices.AudioEffectCount).Select(Track.Devices.GetAudioEffectName));
 
-        internal void PullCable()
+        /// <summary>A point of the canvas, as the window counts it.</summary>
+        internal Point OnCanvas(Point p) => EnvelopeEditingChecks.Prop<Control>(View, "_viewport").TranslatePoint(p, _host)!.Value;
+
+        internal void PullCable(int kind = -1)
         {
-            var node = View.Nodes.First(n => n.Slot == ModularView.Slot.Modulator);
+            var node = View.Nodes.First(n => n.Slot == ModularView.Slot.Modulator && (kind < 0 || n.ModKind == kind));
             var world = node.Anchor(ModularView.PortKind.Cv, output: true);
             var viewport = EnvelopeEditingChecks.Prop<Control>(View, "_viewport");
             Press(viewport.TranslatePoint(new Point(world.X * View.Scale + View.Pan.X, world.Y * View.Scale + View.Pan.Y), _host)!.Value);

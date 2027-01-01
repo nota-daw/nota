@@ -16,6 +16,9 @@ namespace Nota.Presentation;
 /// <summary>One row of the picker: a group heading (not pickable) or an entry carrying what to link.</summary>
 public sealed record ParamPickerEntry(bool IsHeading, string Label, string? Group, object? Payload)
 {
+    /// <summary>A quiet word at the end of the row.</summary>
+    public string? Note { get; init; }
+
     public static ParamPickerEntry Heading(string text) => new(true, text, text, null);
     public static ParamPickerEntry Item(string label, object payload, string? group = null) => new(false, label, group, payload);
 }
