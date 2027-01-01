@@ -18,13 +18,28 @@ dotnet run --project src/managed/Nota.App
 
 Use scripts/build.sh on macOS and Linux. Require green smoke and architecture checks. Apply the native gates in the [constitution](../../.specify/memory/constitution.md), including clang-format -i on changed native files, strict warnings across presets, standalone headers, clangd, export and performance checks.
 
+## Verification matrix
+
+On 2027-01-01 the contributor agreed to split acceptance testing by behaviour. The scenarios below describe expected results. The matrix replaces the earlier requirement to repeat every scenario manually in every theme.
+
+| Coverage | Method | Evidence |
+|---|---|---|
+| Track settings, independent copies, routing, rendered audio, undo, rollback and saved projects | Unit and engine tests independent of theme | The December 31 Windows build passed, including 867 unit tests and full smoke. The January 1 focused run passed 80 checks. |
+| Media options, cancellation, partial insertion and missing sources | Engine tests with real audio fixtures | All four content and copy combinations passed. The two new unsaved-take checks are detailed below. |
+| Nested names, keyboard navigation, menu and drop placement, selection, dialog defaults, folder actions and prompt layout | Headless UI in Studio Dark, Studio Light, Ember Graphite and Ember Paper | The December 19 local harness passed 122 checks, including 32 insertion cases. The December 31 committed arrangement suite passed 105 checks. |
+| Application restart, physical Browser drag, both insertion menus, Explorer and deletion | Manual Windows checks | The contributor confirmed these workflows and exercised the four themes. The headless drop handler and store reopen tests supplement this evidence. |
+
+The manual checks are complete under this plan. No claim is made that each combination ran interactively. Render tests check the resulting audio and graph changes. They do not guarantee uninterrupted sound while devices load. Strict native and ASan verification remain separate under T065.
+
+Run `dotnet run --project tests/Nota.SmokeTest -c Release -- --track-templates` after building the engine. In `TrackTemplateMediaTests.UnsavedTake`, the test loads a short take and removes the temporary WAV before saving, leaving no source or project bundle. Saving without content succeeds. A reference-only replacement with content enabled fails with guidance to enable copying and leaves the old revision available. Retrying with copying enabled restores one take with 11,025 sample frames in a fresh project. This simulates the storage condition without a recording device.
+
 ## Acceptance runs
 
 1. **SC-001/002** Create two grouped rhythm guitars, bass, sampled drums and vocals plus an unselected guide. Add a nested group, edited presets, a recorded take, MIDI, automation and a Session clip. Save the group and a selected child together with the remaining band. Restart and insert after a guide in another song. Check order, no duplicate child, device state against Duplicate, no song content and unchanged guide. Repeat with vocals alone.
 2. **SC-003/005** Route guitars to an included bus and send to an external Reverb return. Insert twice during playback. Verify separate buses, independent edits and one undo/redo per set. Repeat with zero, one and two matching returns, a same-name audio track and reordered return slots. Only one matching return restores sends and their automation. Check warnings and master fallback for absent outputs.
 3. **SC-004** Cancel replacement, corrupt a disposable revision and simulate a failed device restore after the first track. In smoke tests assert zero intermediate publications, unchanged undo and redo, no orphan samples and no changes to existing tracks. Confirm the previous revision survives a failed save.
 4. **SC-006** Save Rhythm under Guitars/Electric and Guitars/Acoustic. Restart and insert each via both menus and Browser drag. Verify all six paths, including empty space with a prior selection and the last child of a group. Test keyboard navigation and all four themes.
-5. **SC-007** Save all four checkbox combinations with file-backed drum and vocal sources. Close Nota and move the originals aside. Copied templates retain drums and only the content-enabled one retains vocals. Referenced templates list missing files. Cancel and verify no changes. Continue and verify available tracks, devices and clips survive in one undo step. Restore originals and retry. Check an unsaved take without a durable source prompts for copy mode.
+5. **SC-007** Save all four checkbox combinations with file-backed drum and vocal sources. Close Nota and move the originals aside. Copied templates retain drums and only the content-enabled one retains vocals. Referenced templates list missing files. Cancel and verify no changes. Continue and verify available tracks, devices and clips survive in one undo step. Restore originals and retry. Check the save error directs the user to copy media when a take has no persistent source.
 6. **FR-006** Save the destination, replace the copied template, close and reopen the song. Verify original inserted sounds and routes survive. Check that new templates never alter existing project-open, Duplicate or Paste behaviour.
 
 ## Implementation environment
@@ -84,7 +99,7 @@ Native CTest passed 58 checks and skipped the optional CLAP and VST2 cases. The 
 
 After integrating develop at d389ca80, scripts/build-win.ps1 passed in an isolated Windows checkout with the updated tests and architecture inventory. The build reused existing Nota Remote web assets because Node was unavailable. All 60 native tests and 187 managed unit tests passed. Desktop architecture, headless UI, full smoke (8,889 passing checks) and scanner checks passed. The focused track template and engine boundary runs passed 78 and 54 checks respectively.
 
-Headless keyboard input opened Guitars/Electric/Rhythm in all four themes. Unit tests cover the empty catalogue, identical names under different parents and isolated replacement. The contributor confirmed the Windows interactions listed above. The full combination of same-name templates, group placement, cancellation, replacement, playback, rollback and project reopening in every theme is still unconfirmed.
+Headless keyboard input opened Guitars/Electric/Rhythm in all four themes. Unit tests cover the empty catalogue, identical names under different parents and isolated replacement. The contributor confirmed the Windows interactions listed above. At this stage the manual matrix was incomplete. The verification matrix above records the subsequent agreement.
 
 Three Linux Release benchmark runs compared d389ca80 with 8b95b59a on a Ryzen AI 7 350 under WSL2. Nota was open in the background. Idle CPU was zero in both builds. Median playback CPU for eight audio tracks was 10.7% and 10.2% of one core respectively. Median offline milliseconds per second of audio went from 24.6 to 23.9 for audio, 13.5 to 13.3 for synths, 33.5 to 33.3 for sidechains and 14.3 to 14.2 for racks. These small differences do not establish a speedup.
 

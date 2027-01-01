@@ -23,8 +23,44 @@ internal static class TrackTemplateMediaTests
         return buffer.Any(s => Math.Abs(s) > 0.0001f);
     }
 
+    private static IEnumerable<(bool, string)> UnsavedTake(string root)
+    {
+        using var source = new Nota.Engine.Engine();
+        var track = source.Tracks.AddAudio();
+        // Keep only the engine's audio, as for a recording without a saved project or source file.
+        string path = Path.Combine(root, "temporary-take.wav");
+        WavWriter.WriteSine(path, 0.25, 440, 44100);
+        track.RestoreTake(path, 1, 1, 0, 0, 11025);
+        if (!track.TryGetTakeInfo(0, out var original) || original.SampleId <= 0)
+            throw new InvalidOperationException("Missing unsaved take fixture");
+        File.Delete(path);
+
+        string directory = Path.Combine(root, "unsaved-take-library");
+        var store = new TrackTemplateStore(source.Project(), directory);
+        var request = new SaveTrackTemplate([track.Id], Guid.Empty, "Take", IncludeContent: false, CopyMedia: false);
+        var setup = Value(store.SaveAsync(request, default));
+        var replacement = request with { IncludeContent = true, Replace = setup.Key };
+        var refused = store.SaveAsync(replacement, default).GetAwaiter().GetResult();
+        yield return (refused is TemplateResult<TrackTemplateEntry>.Failure failure &&
+            failure.Error.Kind == TemplateFailure.MissingDependency &&
+            failure.Error.Resource?.Contains("Copy media into template", StringComparison.OrdinalIgnoreCase) == true &&
+            Value(store.ListAsync(default)).Entries.Single().Key == setup.Key,
+            "templates: a take without a persistent source requires copy mode and preserves the prior revision");
+
+        var copied = Value(store.SaveAsync(replacement with { CopyMedia = true }, default));
+        using var destination = new Nota.Engine.Engine();
+        var library = new TrackTemplateStore(destination.Project(), directory);
+        var inserted = Value(library.InsertAsync(copied.Key, new TemplatePlacement.Append(), default));
+        var restored = destination.Tracks.FindById(inserted.TrackIds.Single())!;
+        yield return (restored.TakeCount == 1 && restored.TryGetTakeInfo(0, out var take) &&
+            take.SampleId > 0 && destination.Audio.TryGetSampleInfo(take.SampleId, out var sample) &&
+            sample.Frames == 11025,
+            "templates: retrying with copy mode restores the unsaved take in a fresh project");
+    }
+
     internal static IEnumerable<(bool, string)> Run(string root)
     {
+        foreach (var check in UnsavedTake(root)) yield return check;
         string path = Path.Combine(root, "nested-kit.wav");
         WavWriter.WriteSine(path, 1, 220, 44100);
         using var source = new Nota.Engine.Engine();

@@ -68,7 +68,7 @@ Use the [spec](spec.md), [plan](plan.md), [research](research.md), [data model](
 - [x] T033 [P] Add an Unreleased entry to CHANGELOG.md, update FEATURES.md via nota-features and manual pages via nota-docs. Record nota-shortcuts as N/A unless bindings changed.
 - [ ] T034 Confirm engine cases are registered in tests/Nota.SmokeTest/Program.cs. Run clang-format -i on every changed native source and header in src/native/nota.engine/ and any changed perf or benchmark files. Check strict presets, headers, JUCE exports, clangd and performance per ARCHITECTURE.md.
 - [X] T035 Run scripts/build-win.ps1 through native, managed and smoke success. Execute the Release unit, architecture and engine boundary checks in specs/164-track-templates/quickstart.md. Address regressions without relaxing baselines.
-- [ ] T036 Run all manual scenarios in specs/164-track-templates/quickstart.md across the four themes. Record observed results and check keyboard access, playback, rollback and saved projects.
+- [X] T036 Verify playback, rollback and saved projects through automated tests, keyboard and UI behaviour headlessly across four themes, and desktop integration manually per the agreed quickstart.md verification matrix.
 - [ ] T037 Run speckit-converge against specs/164-track-templates/spec.md and tests until Converged. Verify every FR-001–FR-009 and SC-001–SC-007 and reference #1290 in the submission.
 
 ## Dependencies and execution order
@@ -110,7 +110,7 @@ First prove atomic insertion, then demonstrate US1 with a self-contained band an
 - [x] T052 Extend routing fixtures to two distinct guitar sends with zero, one and two matching returns. Exercise nested groups, MIDI, sidechains, rejected cycles, independent edits to two copies, undo, redo and reopen per FR-005, US2/AC1–4, SC-003, SC-005 and T022–T023
 - [x] T053 Replace whole-sample control-thread reads in TemplateMedia.Write with bounded transfers from stable sources. Verify cancellation, source lifetime, memory use and responsiveness with long recordings per plan technical context and T014
 - [x] T054 Distinguish missing and ambiguous endpoints in TemplateRoutes.cs and report the affected source, route and resulting disconnection or Master fallback in one localized warning. Assert the message for both cases per FR-005 and SC-005
-- [ ] T055 Verify two same-name templates in separate folders after restart through Browser drag and both insertion menus. Cover keyboard navigation, selection, placement, cancellation, folder operations and missing-media confirmation in all four themes. Record actual interactive results in quickstart.md per FR-004, FR-008, FR-010, FR-011, SC-006, T010, T027–T028, T036 and T041 (partial)
+- [X] T055 Verify both Rhythm paths, insertion menus, drop handling, selection, placement, folder actions and missing-media UI in four themes. Combine with manual restart, physical drag, menu, Explorer and deletion checks per FR-004, FR-008, FR-010, FR-011 and SC-006.
 - [x] T056 Extract pure route matching and placement policy into Nota.Application and save-dialog state into Nota.Presentation. Keep storage and engine adapters in Infrastructure and test the policies independently per plan source structure 2 and 4, T018 and T025
 
 ## Phase 9: Convergence
@@ -120,15 +120,15 @@ First prove atomic insertion, then demonstrate US1 with a self-contained band an
 - [X] T059 Complete capacity and device-state validation in TemplateValidation.cs and TemplateRestore.cs. Exercise a malformed nested rack payload and an exceeded engine limit, reject silent loader fallback and preserve the confirmed missing-media path per FR-003, FR-007, SC-004 and T049
 - [X] T060 Extend TrackInsertionTests.cs and TrackTemplateMediaTests.cs to count zero graph publications on late failure and one on success. Verify staged samples and plug-ins are released and selection, existing tracks, clipboard and both history stacks survive failure per plan technical context, FR-007, T003 and T047
 - [X] T061 Render distinguishable MIDI and sidechain signals in TemplateRoutingTests.cs before and after project reopen. Change one copy and verify the other responds only to its own sources, including after undo and redo per FR-005, FR-006, SC-003 and T023
-- [ ] T062 Start with an empty library, save Electric/Rhythm and Acoustic/Rhythm, restart and insert each through Browser drag and both menus. Verify keyboard access, placement inside and outside groups, selection after cancellation, missing-media choices, replacement isolation and folder actions across four themes. Record observed Windows results in quickstart.md per US1/AC5–9, US3/AC1–2, FR-010–011, SC-006, T010, T028, T036, T041 and T055 (partial)
+- [X] T062 Cover empty library, both Rhythm entries, replacement isolation, placement, cancellation and media choices with complementary unit, headless, engine and Windows evidence per US1/AC5-9, US3/AC1-2, T036 and T055.
 
 ## Phase 10: Convergence
 
 - [ ] T063 **CRITICAL** After the upstream EditorPreview.h and MidiNoteBook.h diagnostics are resolved, rerun strict dev, dev-cpp, dev-asan and release builds, ASan runtime tests and the standard build on the integrated tree. Record results in specs/164-track-templates/quickstart.md without relaxing warnings per Constitution IV and IX, T034, T041, T046 and T057 (partial)
-- [ ] T064 Record outstanding interactive cases per theme in specs/164-track-templates/quickstart.md for T036, T055 and T062. Distinguish the confirmed Windows workflows and headless keyboard coverage from the same-name restart, replacement, group placement, cancellation, media choices, playback, rollback and reopen matrix (partial)
+- [X] T064 Distinguish manual Windows evidence from headless and engine checks in quickstart.md and record the coverage of each method per T036, T055 and T062.
 
 ## Phase 11: Convergence
 
 - [ ] T065 **CRITICAL** Record strict dev, dev-cpp, dev-asan and release results on the integrated engine and run ASan tests once strict compilation succeeds. Keep the passing standard Windows build distinct from the C4251 diagnostic in EditorPreview.h per Constitution IX and T063 (partial)
 - [X] T066 **CRITICAL** Create specs/164-track-templates/mockup.html, link it from spec.md and obtain retrospective review. Record that implementation preceded the mockup requirement per Constitution VII
-- [ ] T067 Reconcile the interactive checklist with the December 19 headless evidence and December 31 build. Identify any remaining scenarios requiring human confirmation or an agreed change to the verification plan per T036, T055, T062 and T064 (partial)
+- [X] T067 Reconcile the December 19 headless evidence and December 31 Windows build with the agreed verification plan. Verify reference-only failure and copy-mode recovery for an unsaved take per T036, T055, T062, T064 and SC-007.

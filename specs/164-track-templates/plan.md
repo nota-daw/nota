@@ -20,7 +20,7 @@ Follow [architecture](../../ARCHITECTURE.md), [Studio design](../../DESIGN.md), 
 - Store under the NotaPaths user data root in TrackTemplates. Honour NOTA_DATA_DIR. Separate catalogue metadata from media so opening a menu never reads audio.
 - Scale from one track to the engine's existing limits. Validate capacity before insertion. Stream large copies and deduplicate by content within each revision.
 - Audio-thread impact under AR-4 through AR-7 and AR-9: no new callback work, locks, allocation or I/O. Capture stable state on the serialized control thread. Perform file work on workers with pinned source lifetimes. Restore devices on their required control thread. Publish one graph per successful insert, zero for failure. Leave transport, tempo and existing Session scenes untouched.
-- Verify through unit, architecture, native, smoke, playback and manual UI checks in [quickstart](quickstart.md).
+- Verify shared engine and storage behaviour through unit, native and smoke tests, including rendered playback. Exercise UI behaviour headlessly in all four themes. Reserve manual Windows checks for restart, physical drag, both insertion menus, Explorer and deletion. See the [verification matrix](quickstart.md#verification-matrix) for the agreed coverage and evidence.
 
 ## Constitution Check
 
