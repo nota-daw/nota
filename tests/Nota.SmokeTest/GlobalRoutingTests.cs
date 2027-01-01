@@ -533,11 +533,8 @@ internal static class GlobalRoutingTests
             var bypassPdc = Pdc(false, false, bypassLast: true);
             yield return (bypassPdc.Latency == 240 && bypassPdc.Peak < 1e-6,
                 $"bypassing the last compressor leaves only the first delay ({bypassPdc.Latency} samples, null peak {bypassPdc.Peak:G3})");
-            // First check the dry delay alone. Then cancel it against the compressor
-            // to catch old samples coming from the look-ahead line itself.
-            foreach (var (cancel, rack) in new[] { (false, false), (true, false), (true, true) })
+            (Track Dry, Track Wet, int Fx) DelayPair(Nota.Engine.Engine e, bool cancel, bool rack)
             {
-                using var e = new Nota.Engine.Engine();
                 var dry = e.Tracks.AddAudio();
                 var wet = e.Tracks.AddAudio();
                 dry.SetPan(-1); wet.SetPan(-1);
@@ -560,6 +557,14 @@ internal static class GlobalRoutingTests
                     effectRack.DryWet = 0.5f; // Both the rack's dry line and the compressor must refill.
                 }
                 else fx = UnityDelay(wet);
+                return (dry, wet, fx);
+            }
+            // First check the dry delay alone. Then cancel it against the compressor
+            // to catch old samples coming from the look-ahead line itself.
+            foreach (var (cancel, rack) in new[] { (false, false), (true, false), (true, true) })
+            {
+                using var e = new Nota.Engine.Engine();
+                var (_, wet, fx) = DelayPair(e, cancel, rack);
                 var block = new float[1024 * 2];
                 e.RenderOffline(block, 1024, 48000);
                 e.Transport.Play();
@@ -572,6 +577,45 @@ internal static class GlobalRoutingTests
                 double rest = block.Skip(240 * 2).Max(x => Math.Abs((double)x));
                 yield return (wet.Devices.LatencySamples == 240 && stale < 1e-6 && (cancel ? rest < 1e-6 : rest > 0.01),
                     $"no stale audio on re-enable (inverse {cancel}, rack {rack}, first 240 frames {stale:G3}, rest {rest:G3})");
+            }
+            foreach (bool rack in new[] { false, true })
+            {
+                using var e = new Nota.Engine.Engine();
+                e.Diagnostics.RenderThreads = 4;
+                e.Diagnostics.Lookahead = LookaheadMode.Auto;
+                var (dry, wet, fx) = DelayPair(e, true, rack);
+                dry.SetArmed(true); // Only the compressor track can supply cache hits.
+                const int frames = 128;
+                var block = new float[frames * 2];
+                e.RenderOffline(block, frames, 48000);
+                e.Transport.Play();
+
+                // Include the first block after each edit and render past the 240-frame delay.
+                (long Hits, float Peak) RenderUntilCached()
+                {
+                    long before = e.Diagnostics.ReadLookaheadStatistics().CacheHits;
+                    float peak = 0;
+                    for (int i = 0; i < 32; ++i)
+                    {
+                        e.Diagnostics.RenderDeviceBlock(block, frames);
+                        peak = Math.Max(peak, block.Max(Math.Abs));
+                        long hits = e.Diagnostics.ReadLookaheadStatistics().CacheHits - before;
+                        if (i >= 2 && hits > 0) return (hits, peak);
+                        Thread.Sleep(5);
+                    }
+                    return (0, peak);
+                }
+
+                var active = RenderUntilCached();
+                wet.Devices.SetAudioEffectBypassed(fx, true);
+                var bypass = RenderUntilCached();
+                int bypassLatency = wet.Devices.LatencySamples;
+                wet.Devices.SetAudioEffectBypassed(fx, false);
+                var resumed = RenderUntilCached();
+                yield return (active.Hits > 0 && bypass.Hits > 0 && resumed.Hits > 0
+                    && bypassLatency == 0 && wet.Devices.LatencySamples == 240
+                    && active.Peak < 1e-6 && bypass.Peak < 1e-6 && resumed.Peak < 1e-6,
+                    $"read-ahead cancels through bypass and resume (rack {rack}, hits/peak {active}, {bypass}, {resumed})");
             }
             var retainedPdc = Pdc(false, false, true);
             yield return (retainedPdc.Peak < 1e-6,
