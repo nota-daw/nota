@@ -89,7 +89,12 @@ class NOTA_ENGINE_CORE_API Engine::MidiRouting {
     bool cvRoute(int32_t owner, int32_t index, engine::CvRouteInfo& out) const;
     engine::CvTopology cvTopology() const;
     int32_t cvParameterPorts(const engine::CvPortAddress& address, int32_t first, std::span<uint8_t> ports) const;
-    bool restoreCv(int32_t owner, const engine::CvRouteSpec& route, float base);
+    bool restoreCv(int32_t owner, const engine::CvRouteSpec& route, float base, int32_t number = 0);
+    bool cvCurve(int32_t owner, uint64_t id, engine::CvCurve& out) const;
+    bool setCvCurve(int32_t owner, uint64_t id, const engine::CvCurve& curve);
+    bool cvLive(int32_t owner, uint64_t id, engine::CvLive& out) const;
+    bool cvTarget(int32_t owner, const engine::CvRouteSpec& route, engine::CvTargetState& out) const;
+    int32_t clearCvTarget(int32_t owner, const engine::CvRouteSpec& route);
     bool setCvLiveSettings(int32_t owner, uint64_t id, const float* depth, const int32_t* mode);
     uint64_t cvId(int32_t owner, int32_t index) const;
     bool removeCv(int32_t owner, uint64_t id);

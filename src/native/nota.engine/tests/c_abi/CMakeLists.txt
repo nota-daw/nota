@@ -7,6 +7,7 @@ if(NOTA_BUILD_C_ABI)
             c_abi
         SOURCE
             test_c_abi.cpp
+            test_modulation.cpp
         LIBRARIES
             nota::c_abi)
     target_include_directories(catch2_test_c_abi

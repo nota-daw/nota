@@ -256,6 +256,12 @@ class WavetableSynth final : public Instrument,
     void renderWithAutomation(
         float* out, int32_t frames, const dsp::AutomationRenderContext& automation, int32_t offset) override;
 
+    // A built-in bank, its frames back to back.
+    static constexpr int kBankFrames = 16;
+    static const float* bankFrames(int bank) {
+        return sharedTables() + static_cast<size_t>(bank) * kFrames * kTableSize;
+    }
+
   private:
     static constexpr int kBanks = 4, kFrames = 16, kTableSize = 2048, kUnison = 7, kVoices = 16;
     static constexpr int kRevCombs = 4, kRevAll = 2;

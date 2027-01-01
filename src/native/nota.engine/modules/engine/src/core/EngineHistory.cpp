@@ -315,6 +315,8 @@ bool EngineRuntime::mixValue(const MixTarget& t, float& v) const {
         v = masterVolume();
         return true;
     }
+    if (t.kind == MixKind::ModulatorParam || t.kind == MixKind::CableDepth)
+        return automation().innerValue(t.trackId, t.kind == MixKind::CableDepth, t.deviceIndex, t.paramIndex, v);
     if (isParamKind(t.kind)) {
         if (!paramTargetExists(t.kind, t.trackId, t.deviceIndex, t.paramIndex)) return false;
         // A CV-modulated parameter: the user edits (and undo restores) the link's base, not
@@ -378,6 +380,8 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
         setMasterVolume(v);
         return true;
     }
+    if (c.kind == MixKind::ModulatorParam || c.kind == MixKind::CableDepth)
+        return automation().setInnerValue(c.trackId, c.kind == MixKind::CableDepth, c.deviceIndex, c.paramIndex, v);
     if (isParamKind(c.kind)) {
         if (!paramTargetExists(c.kind, c.trackId, c.deviceIndex, c.paramIndex)) return false; // gone: skip
         switch (c.kind) { // the user-facing setters: CV bases, PDC and plugin hosts follow

@@ -138,6 +138,14 @@ class RenderRoutingPlan {
         Track* targetTrack = nullptr;
         int32_t masterWrite = -1;
     };
+    // The cables of one target, next to each other in cvLinks(). Inner targets are a modulator's
+    // field or a cable's depth (specs/170).
+    struct CompiledCvTarget {
+        size_t first = 0, count = 0;
+        const Modulator* mod = nullptr;
+        const CvLink* cable = nullptr;
+        int32_t param = -1;
+    };
 
     struct CompiledCcRouteEntry {
         const MidiDevice* arp = nullptr;
@@ -177,6 +185,8 @@ class RenderRoutingPlan {
     const TrackLane* masterPanLane() const noexcept { return masterPanLane_; }
     const std::vector<int32_t>& modulatorTrackIndices() const noexcept { return modulatorTrackIndices_; }
     const std::vector<CompiledCvLinkEntry>& cvLinks() const noexcept { return cvLinks_; }
+    const std::vector<CompiledCvTarget>& cvTargets() const noexcept { return cvTargets_; }
+    const std::vector<CompiledCvTarget>& innerCvTargets() const noexcept { return innerCvTargets_; }
     const std::vector<size_t>& masterCvLinks() const noexcept { return masterCvLinks_; }
     MasterTimeline* masterTimeline() const noexcept { return masterTimeline_.get(); }
 
@@ -188,6 +198,7 @@ class RenderRoutingPlan {
     static CompiledParamEndpoint compileAutomationTarget(Track& t, const TrackLane& lane);
     static CompiledParamEndpoint compileCvSourceParam(Track& t, const CvLink& link);
     static CompiledParamEndpoint compileCvTargetParam(Track& tgt, const CvLink& link);
+    void groupCvLinks(const Graph& graph);
 
     int32_t trackCount_ = 0;
     int32_t returnCount_ = 0;
@@ -204,7 +215,8 @@ class RenderRoutingPlan {
     const TrackLane* masterPanLane_ = nullptr;
     std::vector<int32_t> modulatorTrackIndices_;
     std::vector<CompiledCvLinkEntry> cvLinks_;
-    std::vector<size_t> masterCvLinks_;
+    std::vector<CompiledCvTarget> cvTargets_, innerCvTargets_;
+    std::vector<size_t> masterCvLinks_;              // the first cable of each Master target
     std::shared_ptr<MasterTimeline> masterTimeline_; // reused across plans; only render writes samples
     std::vector<std::unique_ptr<std::vector<CompiledCcRouteEntry>>> trackCcRoutes_;
 };

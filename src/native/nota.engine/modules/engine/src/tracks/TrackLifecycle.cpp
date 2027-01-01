@@ -3,6 +3,8 @@
 //
 // EngineRuntime — tracks, mixer strips, send/return buses, arrangement clips (geometry + move/trim/split/duplicate/delete), MIDI clips & notes, and audio-clip/sample persistence.
 
+#include "automation/AutomationOps.h"
+#include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "clips/ClipOps.h"
 #include "tracks/TrackOps.h"
@@ -393,6 +395,17 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
         if (!copy) return nullptr;
         nt->devices.push_back(std::move(copy));
     }
+    // Its modulators and cables. A cable to another track is settled by whoever places the copy.
+    nt->nextModId = src.nextModId;
+    nt->nextCvId = src.nextCvId;
+    if (!src.modulators.empty()) {
+        nt->modulators = src.modulators;
+        for (auto& m : nt->modulators.write()) m.detach();
+    }
+    if (!src.cvLinks.empty()) {
+        nt->cvLinks = src.cvLinks;
+        for (auto& l : nt->cvLinks.write()) l.detach();
+    }
     // Warped clips must not share a stretcher across tracks — rebuild per clip.
     const double spb = rt_.transport_.samplesPerBeat(), devSR = rt_.transport_.sampleRate();
     bool hasWarped = false;
@@ -414,6 +427,7 @@ int32_t TrackOps::duplicateTrack(int32_t trackId) {
     const int32_t newId = rt_.nextTrackId_++;
     auto nt = deepCloneTrack(*src, newId);
     if (!nt) return -1;
+    AutomationOps::dropCopiedCables(*nt, {});
 
     // Insert the copy right after the source (new snapshot; checkpoints undo).
     auto g = std::make_shared<Graph>();
@@ -437,6 +451,7 @@ int32_t TrackOps::addTrackLike(int32_t trackId) {
     const int32_t newId = rt_.nextTrackId_++;
     auto nt = deepCloneTrack(*src, newId, /*withContent=*/false); // publish sizes the Session slots, all empty
     if (!nt) return -1;
+    AutomationOps::dropCopiedCables(*nt, {});
     nt->setGroupId(-1);
     nt->setArmed(false);
     nt->name.clear();
@@ -717,6 +732,7 @@ std::vector<int32_t> TrackOps::insertTrackClones(
         if (s->type() == TrackType::Return) continue; // return-bus identity can't be duplicated
         auto nt = deepCloneTrack(*s, remap[s->id()]);
         if (!nt) return {};
+        AutomationOps::dropCopiedCables(*nt, remap);
         auto it = remap.find(s->groupId());
         nt->setGroupId(it != remap.end() ? it->second : keepParent ? s->groupId() : rootParent);
         if (auto output = remap.find(s->mainOutput()); output != remap.end()) nt->setMainOutput(output->second);

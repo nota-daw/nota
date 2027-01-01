@@ -492,7 +492,14 @@ NOTA_API int32_t nota_track_add_nested_automation_lane(NotaEngine* engine, int32
 /* ---- CV modulation (Phase 3, Modular editor) ----------------------------
  * Modulator (LFO) sources + edges to built-in device params on the same track.
  * Modulator fields via a selector: 0 waveform, 1 tempoSync, 2 rateHz,
- * 3 rateSyncBeats, 4 depth, 5 phase. CV modes: 0 Add, 1 Multiply, 2 Override. */
+ * 3 rateSyncBeats, 4 depth, 5 phase. CV modes: 0 Add, 1 Multiply, 2 Override.
+ * Kinds: 0 LFO, 1 envelope follower, 2 MIDI to CV, 3 ADSR, 4 Macro, 5 Math, 6 Scope, 7 Random,
+ * 8 Steps. LFO, Random and Steps share one cycle (specs/170), fields 19 and up: 19 rate unit
+ * (0 note, 1 Hz, 2 ms, 3 s, 4 pitch), 20 phase unit (0 degrees, 1 note, 2 ms, 3 s), 21 phase
+ * beats, 22 phase ms, 23 retrigger (0 off, 1 note, 2 note with random phase, 3 song), 24 min,
+ * 25 max, 26 / 27 slide after and its unit (0 share of the step, 1 beats, 2 ms, 3 s; a time is
+ * kept in ms), 28 / 29 slide before and its unit, 30 steps in use, 31 step mode (0 hold, 1 gate,
+ * 2 trigger), 32 gate length, 33 wavetable position, 34 seed, 40..55 the amount of each warp. */
 NOTA_API int32_t nota_engine_modulation_selftest(NotaEngine* engine);
 NOTA_API int32_t nota_track_add_modulator(NotaEngine* engine, int32_t track_id, int32_t kind);
 NOTA_API NotaResult nota_track_remove_modulator(NotaEngine* engine, int32_t track_id, int32_t mod_id);
@@ -508,6 +515,15 @@ typedef struct NotaModulatorSettings {
     float scope_window_beats;
     int32_t scope_zoom, scope_trigger;
     float scope_height;
+    int32_t rate_unit, phase_unit;
+    float phase_beats, phase_ms;
+    int32_t retrigger;
+    float min, max, slide_after;
+    int32_t slide_after_unit;
+    float slide_before;
+    int32_t slide_before_unit, step_count, step_mode;
+    float gate_length, wave_position;
+    int32_t seed;
 } NotaModulatorSettings;
 typedef struct NotaModulatorState {
     int32_t id, kind;
@@ -541,6 +557,35 @@ NOTA_API int32_t nota_scope_history_capacity(void);
 NOTA_API void nota_track_modulator_scope_trace(const NotaEngine* engine, int32_t track_id, int32_t mod_id, double* x,
     float* y, int32_t cap, const float* held_values, const float* held_dts, int32_t held_count,
     NotaScopeTraceInfo* out);
+/* An LFO's drawn shape and warps, and a Steps pattern (specs/170). Points run 0..1 both ways, x
+ * ascending; step and point values run from Min (0) to Max (1). Warps: 0 Bend, 1 Skew, 2 Mirror,
+ * 3 Fold, 4 Sync, 5 Quantize, 6 Smooth; amounts 0..1, or -1..1 for Bend and Skew. */
+enum { NOTA_MOD_POINTS = 64, NOTA_MOD_WARPS = 16, NOTA_MOD_STEPS = 32, NOTA_CV_CURVE_POINTS = 32 };
+typedef struct NotaModulatorShape {
+    int32_t point_count;
+    float x[NOTA_MOD_POINTS], y[NOTA_MOD_POINTS];
+    int32_t warp_count;
+    int32_t warps[NOTA_MOD_WARPS];
+    float amounts[NOTA_MOD_WARPS];
+    float steps[NOTA_MOD_STEPS];
+} NotaModulatorShape;
+NOTA_API int32_t nota_track_modulator_shape(
+    const NotaEngine* engine, int32_t track_id, int32_t mod_id, NotaModulatorShape* out);
+/* One undo step. warps_from[i] (may be null: all new) is the place warp i had before, -1 for a new
+ * one: cables into its amount follow it, and those into a warp that is gone go. 1 when applied. */
+NOTA_API int32_t nota_track_modulator_set_shape(
+    NotaEngine* engine, int32_t track_id, int32_t mod_id, const NotaModulatorShape* shape, const int32_t* warps_from);
+/* Changes the kind and keeps the id, the cables and the settings both kinds have. Returns how many
+ * cables went with fields the new kind lacks, or -1 when refused (Math and Scope have inputs). */
+NOTA_API int32_t nota_track_replace_modulator(NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t kind);
+/* What its graph draws, -1..1 before Min, Max and Amount: an LFO's cycle with the first `warps` warps
+ * (-1 = all), eight steps of Random around now, or the whole pattern. Returns the values written. */
+NOTA_API int32_t nota_track_modulator_preview(
+    const NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t warps, float* out, int32_t cap);
+/* Cycles so far, Phase included: the fraction is the place in the cycle or step. */
+NOTA_API double nota_track_modulator_cycle(const NotaEngine* engine, int32_t track_id, int32_t mod_id);
+/* A field as its cables move it now; its own value when nothing does. 2 and 3: the rate in use. */
+NOTA_API float nota_track_modulator_live(const NotaEngine* engine, int32_t track_id, int32_t mod_id, int32_t field);
 // Complete checked CV edit. Chain -1 is track-level; a nested Drum Rack host
 // uses the existing rack addressing. link_id 0 adds; otherwise it reconnects /
 // changes settings of that stable link on owner_track. Returns index, -1 invalid,
@@ -560,6 +605,7 @@ typedef struct NotaCvRouteInfo {
     uint64_t identity;
     NotaCvRoute route;
     float base;
+    int32_t number; /* stays while the track lives; target_kind 4 names a cable by it */
 } NotaCvRouteInfo;
 typedef enum NotaCvRouteStatus {
     NOTA_CV_CHANGED = 0,
@@ -577,6 +623,34 @@ NOTA_API int32_t nota_routing_cv_info(
     const NotaEngine* engine, int32_t owner_track, int32_t index, NotaCvRouteInfo* out);
 /* Project restoration takes the saved base and permits pending hosted targets. */
 NOTA_API int32_t nota_routing_restore_cv(NotaEngine* engine, int32_t owner_track, const NotaCvRoute* route, float base);
+/* As above, with the cable's saved number, so other cables can name it. */
+NOTA_API int32_t nota_routing_restore_numbered_cv(
+    NotaEngine* engine, int32_t owner_track, const NotaCvRoute* route, float base, int32_t number);
+/* How a cable answers its source (specs/170): 0 linear, 1 exp, 2 log, 3 S, 4 drawn through points
+ * that run 0..1 over the source's own range. Setting it is one undo step. */
+typedef struct NotaCvCurve {
+    int32_t kind, point_count;
+    float x[NOTA_CV_CURVE_POINTS], y[NOTA_CV_CURVE_POINTS];
+} NotaCvCurve;
+NOTA_API int32_t nota_routing_cv_curve(
+    const NotaEngine* engine, int32_t owner_track, uint64_t link_id, NotaCvCurve* out);
+NOTA_API int32_t nota_routing_set_cv_curve(
+    NotaEngine* engine, int32_t owner_track, uint64_t link_id, const NotaCvCurve* curve);
+/* A cable's depth now, as other cables move it, what its source gives and what that can reach. */
+typedef struct NotaCvLive {
+    float depth, source, low, high;
+} NotaCvLive;
+NOTA_API int32_t nota_routing_cv_live(const NotaEngine* engine, int32_t owner_track, uint64_t link_id, NotaCvLive* out);
+/* A modulated target, by the target half of `route`: its own value, how far its cables can take it
+ * and its value now, as shares 0..1 of its range. 0 when nothing modulates it. */
+typedef struct NotaCvTargetState {
+    float base, low, high, live;
+    int32_t sources;
+} NotaCvTargetState;
+NOTA_API int32_t nota_routing_cv_target(
+    const NotaEngine* engine, int32_t owner_track, const NotaCvRoute* route, NotaCvTargetState* out);
+/* Removes every cable into that target as one undo step; returns how many. */
+NOTA_API int32_t nota_routing_clear_cv_target(NotaEngine* engine, int32_t owner_track, const NotaCvRoute* route);
 /* Live inspector controls address a stable link without a structural history
  * step. A null depth or mode leaves that setting in place. */
 NOTA_API int32_t nota_routing_set_cv_live_settings(
@@ -639,7 +713,9 @@ NOTA_API int32_t nota_track_add_cv_link_to(NotaEngine* engine, int32_t track_id,
 /* Param → param: a source param (src_device/src_param on track_id) drives a target param. */
 NOTA_API int32_t nota_track_add_cv_link_from_param(NotaEngine* engine, int32_t track_id, int32_t src_device,
     int32_t src_param, int32_t target_track, int32_t target_device, int32_t target_param);
-/* Target-kind variants (target_kind: 0 device, 1 instrument (dev=-1), 2 MIDI-FX). */
+/* Target-kind variants (target_kind: 0 device, 1 instrument (dev=-1), 2 MIDI-FX, 3 modulator
+ * (device = its id, param = the field; 2 is Rate in either unit), 4 a cable's depth (device = its
+ * number, param 0)). */
 NOTA_API int32_t nota_track_add_cv_link_to_target(NotaEngine* engine, int32_t track_id, int32_t mod_id,
     int32_t target_kind, int32_t target_track, int32_t target_device, int32_t target_param);
 NOTA_API int32_t nota_track_add_cv_link_from_param_target(NotaEngine* engine, int32_t track_id, int32_t src_device,
@@ -1233,6 +1309,15 @@ NOTA_API int32_t nota_aurora_table_from_frames(
 NOTA_API int32_t nota_aurora_table_info(const NotaAuroraTable* table, NotaAuroraTableInfo* out);
 /* The base frames (2048 × frames floats) into out; returns floats written, or the count when out is null. */
 NOTA_API int64_t nota_aurora_table_frames(const NotaAuroraTable* table, float* out, int64_t cap);
+/* An LFO's wavetable (specs/170): a table, or with a null table one of Aurora's banks (0 Analog,
+ * 1 Pulse, 2 Formant, 3 Chroma), or with bank -1 the name of a table that could not be found. info
+ * fills `out` as a track query does, and returns the bank, or -1. */
+NOTA_API int32_t nota_track_modulator_set_table(NotaEngine* engine, int32_t track_id, int32_t mod_id,
+    const NotaAuroraTable* table, int32_t bank, const char* missing_name);
+NOTA_API int32_t nota_track_modulator_table_info(
+    const NotaEngine* engine, int32_t track_id, int32_t mod_id, NotaAuroraTableInfo* out);
+NOTA_API int64_t nota_track_modulator_table_read(
+    const NotaEngine* engine, int32_t track_id, int32_t mod_id, float* out, int64_t cap);
 NOTA_API void nota_aurora_table_free(NotaAuroraTable* table);
 /* Put the table into oscillator osc (0/1) and make it the active source. checkpoint 1 = one
  * undo step (the instrument is republished; sounding notes stop), 0 = in place, no undo (a

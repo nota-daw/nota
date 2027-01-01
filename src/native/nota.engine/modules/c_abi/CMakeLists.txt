@@ -10,6 +10,7 @@ set(NOTA_C_ABI_SOURCES
     src/nota_engine_device.cpp
     src/nota_engine_automation.cpp
     src/nota_engine_modulation.cpp
+    src/nota_engine_modulation_cycle.cpp
     src/nota_engine_presets.cpp
     src/nota_engine_audio.cpp
     src/nota_engine_midi_routing.cpp

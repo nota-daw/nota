@@ -375,6 +375,7 @@ class Track {
     void updateMidiCv(const MidiEv* evs, int n);
     float midiVelocity() const { return midiVel_.load(std::memory_order_relaxed); }
     float midiNoteNorm() const { return midiNote_.load(std::memory_order_relaxed); }
+    int32_t noteOns() const { return liveHeld->noteOns.load(std::memory_order_relaxed); }
     bool midiGate() const { return midiHeld_.load(std::memory_order_relaxed) > 0; }
 
     // A silent Session track released its instrument's notes on going silent (#343), so it
@@ -410,6 +411,7 @@ class Track {
         uint64_t outputEpoch = 0, blockOutputEpoch = 0, receiverLocalEpoch = 0;
         bool pendingOutputReset = false;
         uint64_t renderedMidiPipelineRevision = 0, renderedMidiBypassRevision = 0;
+        std::atomic<int32_t> noteOns{0};           // restarts a modulator on Note (specs/170)
         std::atomic<uint64_t> midiOutputSerial{0}; // post-FX event blocks, read by Modular
         std::atomic<uint64_t> requestedMidiBypassRevision{0};
         std::array<float, 128> outputVelocity{}, outputVelocityStart{};
@@ -768,6 +770,7 @@ class Track {
     std::unique_ptr<std::vector<CcRoute>> ccRoutes;
     bool ccRoutesDirty = true;
     int32_t nextModId = 1; // monotonic modulator-id source
+    int32_t nextCvId = 1;  // and the cables' numbers
 
     // UI metadata (message thread only; never read by the audio thread). `name` is the
     // user-facing track name (empty = fall back to a default); `colorIndex` is a palette

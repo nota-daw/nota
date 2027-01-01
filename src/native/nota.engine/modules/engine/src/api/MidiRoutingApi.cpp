@@ -161,9 +161,29 @@ int32_t Engine::MidiRouting::cvParameterPorts(
     auto p = impl_.lock();
     return p ? p->runtime.automation().cvParameterPorts(address, first, ports) : 0;
 }
-bool Engine::MidiRouting::restoreCv(int32_t owner, const engine::CvRouteSpec& route, float base) {
+bool Engine::MidiRouting::restoreCv(int32_t owner, const engine::CvRouteSpec& route, float base, int32_t number) {
     auto p = impl_.lock();
-    return p && p->runtime.automation().restoreRoutingCv(owner, route, base);
+    return p && p->runtime.automation().restoreRoutingCv(owner, route, base, number);
+}
+bool Engine::MidiRouting::cvCurve(int32_t owner, uint64_t id, engine::CvCurve& out) const {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().routingCvCurve(owner, id, out);
+}
+bool Engine::MidiRouting::setCvCurve(int32_t owner, uint64_t id, const engine::CvCurve& curve) {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().setRoutingCvCurve(owner, id, curve);
+}
+bool Engine::MidiRouting::cvLive(int32_t owner, uint64_t id, engine::CvLive& out) const {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().routingCvLive(owner, id, out);
+}
+bool Engine::MidiRouting::cvTarget(int32_t owner, const engine::CvRouteSpec& route, engine::CvTargetState& out) const {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().routingCvTarget(owner, route, out);
+}
+int32_t Engine::MidiRouting::clearCvTarget(int32_t owner, const engine::CvRouteSpec& route) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().clearRoutingCvTarget(owner, route) : 0;
 }
 bool Engine::MidiRouting::setCvLiveSettings(int32_t owner, uint64_t id, const float* depth, const int32_t* mode) {
     auto p = impl_.lock();

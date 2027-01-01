@@ -221,7 +221,7 @@ void RackOps::publishWithRefMap(
         keep.reserve(t.cvLinks.size());
         for (CvLink l : t.cvLinks) {
             const int32_t tgt = l.targetTrack < 0 ? t.id() : l.targetTrack;
-            if (tgt == trackId) {
+            if (tgt == trackId && !isInnerTarget(l.targetKind)) {
                 const Ref n = map(cvTargetRef(l));
                 if (n.fam == kDropRef) continue;
                 setCvTargetRef(l, n);
