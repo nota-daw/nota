@@ -24,6 +24,20 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Modulate the modulators** (#1539, #1249). In Modular, every modulator has a CV input. Drop a cable on any of its rows, such as
+  an LFO's Rate, or on the diamond in the middle of another cable to drive that cable's depth. Modulators may also drive each
+  other in a loop, or themselves.
+  - Several sources on one parameter now add up. Before, only one of them was heard.
+  - A modulated row shows how far its sources reach and where the value is now. The parameter's menu lists the sources
+    with their depth, adds one, or removes them all.
+  - A cable's editor has a **Curve**: Linear, Exp, Log, S, or one you draw.
+- **LFO, redrawn** (#1539, #1250). Draw the shape, or take one from a wavetable, in a window of its own. **Warps** bend, skew,
+  mirror, fold, sync, quantize or smooth it, in any order.
+  - Rate reads in notes, Hz, ms, seconds or as a pitch. Phase takes degrees or a time.
+  - **Retrigger** starts the cycle with the song, with each note, with each note at a random place, or never. Min, Max and Amount set the range.
+- **Random and Steps** (#1539). Two new modulators. Random gives a new value on each step, held or sliding. Steps plays a
+  pattern of up to 32 steps that you draw, as levels, gates or triggers.
+- **Replace a modulator** (#1539). The chip in a modulator's header swaps it for another kind and keeps its cables and, where it can, its settings.
 - **Nota.UI Showcase on Android and iOS** (#1557). The gallery of Nota's shared controls now also builds for phones.
   On a touch screen, a finger on a knob, slider or fader changes its value and no longer scrolls the page.
 - **A pad's wave on the LED display** (#1597). A Drum Rack opens on a **Pad** page in Nota Remote's Macros and on the
@@ -34,6 +48,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- Projects from earlier versions sound as they did (#1539). Where several cables met on one parameter, those that were not heard open
+  at 0 % depth, so raise it to hear them.
 - **LED screens redrawn for every built-in device** (#1597). Nearly every knob now changes the picture above it, the values read
   as on the device's card, and names no longer overlap or repeat. A line under the picture shows all eight knobs.
   - Nota Twin has eight new pages, and Delay's are split into Main, Time and More.

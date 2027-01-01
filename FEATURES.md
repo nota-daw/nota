@@ -336,14 +336,23 @@ own window — see
   modulator's CV output onto any device, instrument or MIDI-FX parameter to link them with
   a patch cable: drop it on a knob to link that knob, or on the node to pick from a
   searchable parameter panel (type to filter, ↑ ↓ and Enter; fast with plug-ins of
-  thousands of parameters); click an edge to edit depth and mode, select and delete edges.
-  Modulators: **LFO** (with phase), an **envelope follower**, **MIDI→CV**
+  thousands of parameters); click an edge to edit its depth, mode (Add, Multiply, Override) and response
+  curve (Linear, Exp, Log, S or drawn), select and delete edges. Several sources on one
+  parameter add up; a modulated row shows their reach and the value now, and the
+  parameter's menu lists them. Cables also drive the modulators' own values (drop one on a
+  row) and the depth of other cables (drop it on the diamond), in a loop too.
+  Modulators: **LFO** (five shapes, a drawn one or a wavetable frame, with up to 16
+  warps in order: Bend, Skew, Mirror, Fold, Sync, Quantize, Smooth; a shape window),
+  **Random** (held or sliding values), **Steps** (1–32 drawn steps: Hold, Gate, Trigger),
+  an **envelope follower**, **MIDI→CV**
   (velocity/gate/note), **ADSR** (gated by notes), **Macro** (a manual control → CV) and
   **Math** (two CV inputs → one output); any parameter can also be a CV source
   (param → param). A **CV Scope** oscilloscope reads any modulator signal: drag its trace
   taller (76–320 px) or open it in its own window, set its time window in ms or in beats,
   zoom it 1–8×, hold a repeating shape still with a rising-edge trigger, or freeze it. CV
-  ports are drawn only where they actually work. Nodes come from the browser's **Modular**
+  ports are drawn only where they actually work. LFO, Random and Steps share Rate (notes, Hz,
+  ms, seconds or pitch), Phase, Retrigger (Off, Note, Note with random phase, Song), Min, Max
+  and Amount. **Replace** swaps a modulator's kind and keeps its cables. Nodes come from the browser's **Modular**
   tab (dragged to a spot on the canvas, or double-clicked into the middle) and the command
   palette. Beside the canvas, Track view shows the arrangement's own track headers — every
   control, menu, tray and meter, on the side **Track headers on the right** picks: click one

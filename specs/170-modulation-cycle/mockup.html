@@ -1,0 +1,249 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/170 · Modulation foundation and cycle modulators — mockup</title>
+<style>
+  @font-face { font-family:"Geist"; font-weight:400; src:url("../../assets/fonts/Geist-Regular.ttf"); }
+  @font-face { font-family:"Geist"; font-weight:500; src:url("../../assets/fonts/Geist-Medium.ttf"); }
+  @font-face { font-family:"Geist"; font-weight:600; src:url("../../assets/fonts/Geist-SemiBold.ttf"); }
+  /* Studio Dark / Studio Light tokens (src/managed/Nota.UI/Theme/Themes/*.json). */
+  :root { --Accent:#FF9F1C; --AccentBright:#FFB547; --AccentDeep:#C77612; --AccentPale:#FFD08A; --AccentSoft:#4A3B28; --Bevel:#FFFFFF14; --BgApp:#1E1F22; --BgSunken:#17181A; --CanvasBg:#1E1F22; --Danger:#F06A6E; --GraphBorder:#45484E; --GridBar:#3A3C41; --Groove:#1A1B1E; --Panel:#26282C; --Picked:#FFB547; --Record:#F06A6E; --Rule:#45484E; --Sage:#7FB08A; --Seam:#141517; --ShadowModal:#00000080; --Steel:#6A9FD8; --Success:#6CC673; --SurfaceAbyss:#17181A; --SurfaceCard:#2B2D31; --SurfaceDeep:#1B1C1F; --SurfaceHover:#393C41; --SurfaceInset:#232427; --SurfaceRaised:#303237; --TextAxis:#82868C; --TextDisabled:#757981; --TextOnAccent:#17181A; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --TooltipBg:#34363B; --TooltipText:#E8E9EB; --Track1:#7FB87A; --Track2:#5FB3A8; --Track3:#5AA6C4; --Track4:#6A9FD8; --TrackHeaderSelected:#2E3034; --VizGrid:#2E2F32; --VizInk:#D6D8DC; --Well:#FFFFFF0E; --WellTrack:#FFFFFF17; }
+  [data-theme=light] { --Accent:#EF8A0C; --AccentBright:#C46A00; --AccentDeep:#D47800; --AccentPale:#8A4A00; --AccentSoft:#FBE3C4; --Bevel:#FFFFFFFF; --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --CanvasBg:#C9CBCF; --Danger:#B3262C; --GraphBorder:#B3B6BB; --GridBar:#ADB0B5; --Groove:#C9CCD0; --Panel:#E4E5E7; --Picked:#8A4A00; --Record:#B3262C; --Rule:#B3B6BB; --Sage:#4A7F56; --Seam:#9DA0A6; --ShadowModal:#1E202440; --Steel:#3F78B8; --Success:#22692B; --SurfaceAbyss:#D6D8DB; --SurfaceCard:#E4E5E7; --SurfaceDeep:#CFD1D4; --SurfaceHover:#F7F8F9; --SurfaceInset:#DCDEE0; --SurfaceRaised:#EEEFF1; --TextAxis:#797C81; --TextDisabled:#797C81; --TextOnAccent:#17181A; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --TooltipBg:#EEEFF1; --TooltipText:#16171A; --Track1:#4A7F46; --Track2:#3A8A7F; --Track3:#357C99; --Track4:#3F78B8; --TrackHeaderSelected:#F2F3F4; --VizGrid:#C0C3C6; --VizInk:#252629; --Well:#0000000F; --WellTrack:#0000001C; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px; background:var(--SurfaceAbyss); color:var(--TextPrimary); font:11px "Geist",sans-serif; font-variant-numeric:tabular-nums; }
+  h1 { font-size:14px; font-weight:600; margin:0 0 4px; }
+  .note { color:var(--TextSecondary); max-width:1240px; line-height:1.55; margin:0 0 12px; min-height:34px; }
+  .controls { display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .lbl { color:var(--TextTertiary); font-size:10px; }
+  svg { display:block; } .ic { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .seg { display:inline-flex; gap:1px; padding:2px; border-radius:7px; background:var(--Well); }
+  .seg span { height:20px; line-height:20px; padding:0 8px; border-radius:5px; font-size:10.5px; color:var(--TextTertiary); cursor:pointer; white-space:nowrap; text-align:center; transition:background .12s,color .12s; }
+  .seg span:hover { color:var(--TextSecondary); } .seg span.on { background:var(--AccentSoft); color:var(--Picked); }
+
+  .win { width:1762px; border:1px solid var(--Seam); background:var(--BgApp); position:relative; overflow:hidden; }
+  .title { height:28px; line-height:28px; text-align:center; font-weight:600; background:var(--BgApp); }
+  .transport { height:46px; display:flex; align-items:center; gap:18px; padding:0 14px; background:var(--SurfaceCard); border-bottom:1px solid var(--Seam); color:var(--TextTertiary); }
+  .transport b { font-size:16px; font-weight:500; color:var(--TextPrimary); } .tbox { display:flex; gap:4px; } .tbtn { width:28px; height:26px; border-radius:7px; display:grid; place-items:center; color:var(--TextSecondary); }
+  .tbtn.on { background:var(--AccentSoft); color:var(--Picked); } .tbtn.live { background:var(--Accent); color:var(--TextOnAccent); }
+  .main { display:grid; grid-template-columns:40px 210px 200px 1310px; height:700px; }
+  .rail { background:var(--BgSunken); border-right:1px solid var(--Seam); display:flex; flex-direction:column; align-items:center; gap:6px; padding-top:8px; }
+  .browser { background:var(--Panel); border-right:1px solid var(--Seam); padding:8px; }
+  .search { height:26px; border-radius:6px; background:var(--Well); color:var(--TextTertiary); display:flex; align-items:center; gap:6px; padding:0 8px; margin-bottom:8px; }
+  .bh { color:var(--TextTertiary); font-size:10px; padding:10px 6px 4px; }
+  .bi { height:26px; display:flex; align-items:center; justify-content:space-between; padding:0 6px; border-radius:6px; font-weight:500; } .bi:hover { background:var(--SurfaceHover); } .bi i { font-style:normal; font-weight:400; color:var(--TextTertiary); font-size:10px; }
+  .tracks { background:var(--Panel); border-right:1px solid var(--Seam); }
+  .tk { height:52px; border-bottom:1px solid var(--Seam); border-left:3px solid var(--c); padding:7px 9px; } .tk.sel { background:var(--TrackHeaderSelected); } .tk b { font-weight:600; font-size:12px; } .tk span { color:var(--TextTertiary); font-size:10px; margin-left:5px; }
+  .vol { height:13px; width:92px; margin-top:6px; border-radius:4px; background:var(--WellTrack); position:relative; } .vol::after { content:""; position:absolute; inset:0 40% 0 0; border-right:2px solid var(--TextSecondary); background:var(--Well); border-radius:4px 0 0 4px; }
+  .mod { display:flex; flex-direction:column; min-width:0; }
+  .tool { height:34px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 12px; background:var(--SurfaceCard); border-bottom:1px solid var(--Seam); }
+  .tool .r { display:flex; gap:10px; align-items:center; color:var(--TextTertiary); }
+  .canvas { position:relative; flex:1; overflow:hidden; background-color:var(--CanvasBg); background-image:radial-gradient(var(--GridBar) .8px,transparent .9px); background-size:20px 20px; }
+  .canvas > svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .hint { position:absolute; left:14px; bottom:9px; color:var(--TextTertiary); font-size:10px; }
+  .status { height:22px; flex:none; line-height:22px; padding:0 12px; background:var(--BgSunken); border-top:1px solid var(--Seam); color:var(--TextSecondary); font-size:10.5px; display:flex; justify-content:space-between; }
+  .mini { position:absolute; right:12px; bottom:12px; width:140px; height:76px; background:var(--BgSunken); border:1px solid var(--Rule); border-radius:6px; }
+  .mini i { position:absolute; border-radius:1px; }
+
+  /* Modular node: 214 wide, corner 7, raised; header 34 tinted by category */
+  .node { position:absolute; width:214px; border-radius:7px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam),inset 0 1px 0 var(--Bevel); }
+  .node:hover { box-shadow:0 0 0 1px var(--Rule); } .node.sel { box-shadow:0 0 0 1px var(--Accent); } .node.target { box-shadow:0 0 0 1px var(--AccentBright); }
+  .nh { height:34px; border-radius:7px 7px 0 0; display:flex; align-items:center; gap:8px; padding:0 10px; font-size:12px; font-weight:600; background:color-mix(in srgb,var(--cat) var(--w),transparent); border-bottom:1px solid color-mix(in srgb,var(--cat) 35%,transparent); }
+  .nh .n { flex:1; white-space:nowrap; } .nh .ic { width:12px; height:12px; color:var(--TextTertiary); cursor:pointer; }
+  .power { width:18px; height:10px; border-radius:3px; background:var(--Accent); position:relative; } .power::after { content:""; position:absolute; right:1px; top:1px; width:8px; height:8px; border-radius:2px; background:var(--TextOnAccent); }
+  .dot { width:6px; height:6px; border-radius:2px; background:var(--Accent); }
+  .kind { display:flex; align-items:center; gap:2px; height:18px; padding:0 4px 0 6px; border-radius:5px; font-size:10px; font-weight:400; color:var(--TextTertiary); cursor:pointer; } .kind:hover { background:var(--Well); color:var(--TextPrimary); } .kind.open { background:var(--AccentSoft); color:var(--Picked); } .kind .ic { width:9px; height:9px; color:inherit; }
+  .ports { padding:2px 12px 6px; } .pr { height:22px; display:flex; justify-content:space-between; align-items:center; font-size:10px; color:var(--TextTertiary); position:relative; }
+  .p { position:absolute; width:9px; height:9px; border:2px solid var(--SurfaceRaised); box-sizing:border-box; top:6.5px; } .p.l { left:-16.5px; } .p.r { right:-16.5px; }
+  .p.cv { background:var(--Accent); transform:rotate(45deg); border-radius:1px; cursor:crosshair; } .p.au { background:var(--Sage); border-radius:50%; } .p.midi { background:var(--Steel); border-radius:2px; }
+  .graph { height:64px; margin:0 10px 6px; border-radius:6px; background:var(--Groove); position:relative; overflow:hidden; } .graph svg { width:100%; height:100%; }
+  .rows { border-top:1px solid var(--GridBar); padding:6px 10px; display:flex; flex-direction:column; gap:2px; }
+  .row { height:18px; display:grid; grid-template-columns:62px 1fr 42px; gap:8px; align-items:center; border-radius:4px; position:relative; }
+  .row .l { font-size:10.5px; color:var(--TextTertiary); display:flex; align-items:center; gap:4px; white-space:nowrap; } .row .v { text-align:right; font-size:10.5px; white-space:nowrap; } .row .v small, small.u { color:var(--TextTertiary); font-size:inherit; }
+  .row.md .l { color:var(--TextSecondary); } .row.hot { background:var(--AccentSoft); box-shadow:0 0 0 3px var(--AccentSoft); } .row.hot .l { color:var(--Picked); }
+  .row.off .l,.row.off .v { color:var(--TextDisabled); } .row.off .bar b { background:var(--TextDisabled); } .row.off .bar u { background:var(--Well); }
+  .row.long { grid-template-columns:92px 1fr 42px; }
+  .row.wide { grid-template-columns:62px 1fr; }
+  .unit { height:16px; padding:0 3px 0 5px; border-radius:3px; background:var(--Well); color:var(--TextSecondary); font-size:10px; display:inline-flex; align-items:center; gap:1px; cursor:pointer; } .unit .ic { width:8px; height:8px; } .unit.open,.field.open { background:var(--AccentSoft); color:var(--Picked); }
+  .bar { height:9px; border-radius:4px; background:var(--Groove); position:relative; overflow:hidden; cursor:ew-resize; }
+  .bar u { position:absolute; inset:0 auto 0 0; background:var(--AccentSoft); } .bar b { position:absolute; top:0; bottom:0; width:3px; margin-left:-1.5px; background:var(--Accent); border-radius:1px; }
+  .bar .rg { position:absolute; top:0; bottom:0; background:repeating-linear-gradient(90deg,var(--AccentDeep) 0 2px,transparent 2px 4px); } .bar .live { position:absolute; top:0; bottom:0; width:1.5px; background:var(--TextPrimary); }
+  .bar.m b { background:var(--TextSecondary); } .bar.m u { background:none; }
+  .field { height:18px; border-radius:6px; background:var(--Groove); display:flex; align-items:center; justify-content:space-between; padding:0 6px; font-size:10.5px; color:var(--TextPrimary); cursor:pointer; white-space:nowrap; } .field .ic { width:9px; height:9px; }
+  .node .seg,.pop .seg,.shape .seg { background:var(--Groove); display:flex; } .node .seg span,.pop .seg span { flex:1; padding:0 2px; height:18px; line-height:18px; font-size:10px; } .node .seg span.on,.pop .seg span.on,.shape .seg span.on { box-shadow:inset 0 1px 0 var(--Bevel); }
+  .segrow { padding:0 10px 6px; }
+  .quiet { height:18px; display:flex; align-items:center; gap:5px; color:var(--TextTertiary); font-size:10.5px; cursor:pointer; } .quiet:hover { color:var(--TextPrimary); } .quiet .ic { width:10px; height:10px; }
+
+  .menu,.pop { position:absolute; z-index:9; background:var(--SurfaceRaised); border-radius:7px; box-shadow:0 0 0 1px var(--Seam); padding:4px; min-width:200px; }
+  .mi { min-height:24px; display:grid; grid-template-columns:14px 1fr auto; gap:7px; align-items:center; padding:0 8px; border-radius:6px; cursor:pointer; white-space:nowrap; } .mi i { font-style:normal; color:var(--TextTertiary); font-size:10px; } .mi .ic { width:12px; height:12px; color:var(--Accent); }
+  .mi:hover,.mi.hov { background:var(--Accent); color:var(--TextOnAccent); } .mi:hover i,.mi.hov i,.mi:hover .ic,.mi.hov .ic { color:inherit; } .mi.dis { color:var(--TextDisabled); pointer-events:none; } .mi.dis i { color:inherit; }
+  .mh { color:var(--TextTertiary); font-size:10px; padding:5px 8px 3px; } .ms { height:1px; background:var(--Rule); margin:4px 6px; } .danger { color:var(--Danger); }
+  .pop { width:262px; padding:11px; display:flex; flex-direction:column; gap:9px; } .pop h3,.shape h3 { margin:0; font-size:12px; font-weight:600; } .pop .row { grid-template-columns:48px 1fr 42px; } .pop .row.wide { grid-template-columns:48px 1fr; }
+  .curve { height:132px; border-radius:6px; background:var(--Groove); position:relative; } .curve svg { width:100%; height:100%; } .axis { position:absolute; font-size:9px; color:var(--TextAxis); }
+  .kv { display:flex; justify-content:space-between; color:var(--TextTertiary); font-size:10.5px; } .kv b { font-weight:400; color:var(--TextPrimary); }
+  .btn { height:24px; border-radius:7px; background:var(--Well); display:grid; place-items:center; color:var(--TextSecondary); cursor:pointer; } .btn:hover { background:var(--SurfaceHover); }
+  .tip { position:absolute; z-index:9; background:var(--TooltipBg); color:var(--TooltipText); border-radius:5px; box-shadow:0 0 0 1px var(--Seam); padding:4px 8px; font-size:10.5px; }
+  .shape { position:absolute; z-index:9; left:560px; top:250px; width:620px; background:var(--SurfaceCard); border-radius:9px; box-shadow:0 0 0 1px var(--Seam),0 12px 32px var(--ShadowModal); }
+  .shape .bd { padding:12px; display:flex; flex-direction:column; gap:10px; } .shape .hd { height:30px; display:flex; align-items:center; justify-content:space-between; padding:0 12px; border-bottom:1px solid var(--Seam); } .line { display:flex; align-items:center; gap:10px; } .line .sp { flex:1; }
+  .big { height:150px; border-radius:6px; background:var(--Groove); } .big svg { width:100%; height:100%; }
+  .wr { display:grid; grid-template-columns:12px 110px 1fr 46px 14px; gap:10px; align-items:center; height:22px; } .wr .ic { width:12px; height:12px; color:var(--TextTertiary); }
+  .qs { margin-top:14px; color:var(--TextSecondary); line-height:1.6; max-width:1240px; } .qs b { color:var(--TextPrimary); font-weight:600; }
+</style>
+</head>
+<body>
+<h1>Modulation foundation and cycle modulators (#1539, #1249, #1250)</h1>
+<div class="controls"><span class="lbl">Theme</span><div class="seg" id="theme"></div><span class="lbl">State</span><div class="seg" id="state"></div></div>
+<p class="note" id="note"></p>
+<div class="win">
+  <div class="title">Night Drive</div>
+  <div class="transport" id="transport"></div>
+  <div class="main">
+    <div class="rail" id="rail"></div><div class="browser" id="browser"></div><div class="tracks" id="tracks"></div>
+    <div class="mod">
+      <div class="tool"><div class="seg"><span class="on">Track</span><span>Global</span></div><div class="r"><div class="seg"><span>−</span><span>+</span></div><div class="btn" style="padding:0 9px">Fit</div>100 %<svg class="ic"><use href="#pop"/></svg></div></div>
+      <div class="canvas" id="canvas"></div>
+      <div class="status"><span id="status"></span><span>44.1 kHz · 0 · 0.0 ms</span></div>
+    </div>
+  </div>
+</div>
+<div class="qs">
+  <b>Two sources on one parameter add up.</b> Today only the last cable is heard. Opening an older project sets the depth of the cables that were not heard to 0 %, so it sounds the same.<br>
+  <b>Modulators may drive each other in a loop.</b> The loop runs one control step late and every value stays inside its range. Math and Scope inputs keep the rule from #962.<br>
+  <b>Rate</b> is one cycle for LFO and one step for Random and Steps. <b>Polarity</b> from #1250 is Min: 0 % is unipolar, −100 % is bipolar. Existing LFOs open with Retrigger on Song, as they play now.<br>
+  <b>Not in this part:</b> project-level modulators (cables to other tracks already work), MSEG, MIDI and audio modulators, Button, XY pad and Stack.
+</div>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol><symbol id="up" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></symbol>
+  <symbol id="pop" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5"/></symbol><symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol><symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="find" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l5 5"/></symbol><symbol id="grip" viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></symbol>
+  <symbol id="graph" viewBox="0 0 24 24"><path d="M4 6h5v5H4zM15 13h5v5h-5zM9 8h3v8h3"/></symbol><symbol id="grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z" fill="currentColor"/></symbol><symbol id="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z" fill="currentColor"/></symbol><symbol id="rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor"/></symbol>
+</svg>
+<script>
+const $=s=>document.querySelector(s), q=new URLSearchParams(location.search);
+const ic=n=>`<svg class="ic"><use href="#${n}"/></svg>`;
+const STATES={
+  overview:['Overview','Every modulator has a CV input, and any of its rows can be a target. Random 2 moves the rate of LFO 1. Macro 4 moves both Cutoff and, through the diamond on the cable, how deep LFO 1 reaches. A modulated row hatches the range it can travel; the thin line is the value now.'],
+  compact:['Compact','The chevron folds a modulator to its graph, Rate and Amount. Folding hides no cable.'],
+  drag:['Dragging a cable','While a CV cable is dragged, the row under the pointer lights up and every CV cable shows a diamond: drop there to modulate that cable’s depth. Dropping on the node’s CV port opens the parameter list.'],
+  pick:['Parameter list','Dropped on the CV port of LFO 1: the same searchable list devices have, now for modulators.'],
+  cable:['Cable and curve','Click a cable. Each cable has its own response curve, so one modulator can move two targets differently. Draw: drag a point, double-click to add or remove one.'],
+  sources:['Several sources','Right-click a parameter. Every source is listed with its depth, and another can be added.'],
+  replace:['Replace','Click the kind in the header. Cables, curves and depths stay. Between LFO, Random and Steps, Rate, Phase, Retrigger, Min, Max and Amount stay too.'],
+  units:['Rate units','Rate can be a note length, Hz, ms, seconds or a pitch. Changing the unit keeps the speed as close as it can. Phase has the same menu with degrees, note, ms and seconds.'],
+  retrigger:['Retrigger','When the cycle starts again. The same four choices on LFO, Random and Steps.'],
+  shape:['Shape editor','The pop-out on LFO opens its shape in a window: draw it or take it from a wavetable, then stack any number of warps. They run from top to bottom.'],
+};
+let theme=q.get('theme')==='light'?'light':'dark', state=STATES[q.get('state')]?q.get('state'):'overview', still=q.get('anim')==='0', t=.3;
+let curve=q.get('curve')||'Draw', wave='Draw', out='Gate', src='Draw';
+let pts=[[0,0],[.3,.1],[.55,.62],[.78,.7],[1,1]];
+const steps=[1,.35,.6,.2,.85,.35,.5,.1,1,.35,.7,.2,.9,.55,.3,.75], rnd=[.3,.85,.55,.1,.7,.4,.95,.25,.3];
+const shapePts=[[0,.1],[.12,.95],[.34,.55],[.5,.72],[.68,.2],[.84,.4],[1,.1]];
+
+const seg=(id,items,on)=>`<div class="seg" data-seg="${id}">${items.map(x=>`<span class="${x===on?'on':''}" data-v="${x}">${x}</span>`).join('')}</div>`;
+const num=s=>s.replace(/ (.+)$/,' <small>$1</small>');
+function bar(v,o={}){return `<div class="bar ${o.rg?'m':''}" ${o.id?`data-live="${o.id}"`:''}>${o.rg?`<span class="rg" style="left:${o.rg[0]*100}%;width:${(o.rg[1]-o.rg[0])*100}%"></span>`:`<u style="width:${v*100}%"></u>`}<b style="left:${v*100}%"></b>${o.rg?'<span class="live"></span>':''}</div>`}
+function row(l,v,tx,o={}){return `<div class="row ${o.rg?'md':''} ${o.off?'off':''} ${o.hot?'hot':''} ${o.long?'long':''}" ${o.rid?`id="${o.rid}"`:''}><span class="l">${l}${o.unit?`<span class="unit ${o.open?'open':''}">${o.unit}${ic('down')}</span>`:''}</span>${bar(v,o)}<span class="v">${num(tx)}</span></div>`}
+const ports=rs=>`<div class="ports">${rs.map(([a,b])=>`<div class="pr">${a?`<i class="p l ${a[0]}"></i>`:''}<span>${a?a[1]:''}</span><span>${b?b[1]:''}</span>${b?`<i class="p r ${b[0]}"></i>`:''}</div>`).join('')}</div>`;
+function node(id,x,y,cat,title,body,o={}){
+  const w=cat==='--Accent'?'16%':'24%';
+  return `<div class="node ${o.sel?'sel':''} ${o.target?'target':''}" id="${id}" style="left:${x}px;top:${y}px;--cat:var(${cat});--w:${w}"><div class="nh">${o.kind?'<i class="dot"></i>':o.fixed?'<i class="dot" style="background:var(--Success)"></i>':'<i class="power"></i>'}<span class="n">${title}</span>${o.kind?`<span class="kind ${o.open?'open':''}">${o.kind}${ic('down')}</span>`:''}${o.pop?ic('pop'):''}${o.fold?ic(o.folded?'down':'up'):''}${o.fixed||o.inst?'':ic('trash')}</div>${body}</div>`}
+
+const bend=p=>Math.pow(p,1.25), lerp=(ps,x)=>{for(let i=1;i<ps.length;i++)if(x<=ps[i][0]){const[a,b]=[ps[i-1],ps[i]];return a[1]+(b[1]-a[1])*(x-a[0])/Math.max(1e-6,b[0]-a[0])}return ps.at(-1)[1]};
+const lfoRaw=p=>({Sine:.5+.5*Math.sin(p*2*Math.PI),Tri:1-Math.abs(2*p-1),Saw:p,Sqr:p<.5?1:0,Rnd:rnd[Math.floor(p*7.99)],Draw:lerp(shapePts,p)})[wave];
+const lfo=p=>{p=((p%1)+1)%1;const v=lfoRaw(bend(p)); return v+( Math.round(v*6)/6-v)*.3};
+const random=p=>{const x=(((p%1)+1)%1)*8,i=Math.floor(x),f=x-i,sm=u=>u*u*(3-2*u);const pre=f>.85?sm((f-.85)/.15)*.5:0,prev=i?rnd[i-1]:rnd[7],nx=rnd[i+1]; if(f<.25){const s=prev+(rnd[i]-prev)*.5;return s+(rnd[i]-s)*sm(f/.25)}return rnd[i]+(nx-rnd[i])*pre};
+const plot=(f,w,h,pad=6,n=160)=>Array.from({length:n+1},(_,i)=>`${i?'L':'M'}${(i/n*w).toFixed(1)} ${(h-pad-f(i/n*.9999)*(h-2*pad)).toFixed(1)}`).join('');
+const gridl=(w,h,n)=>Array.from({length:n-1},(_,i)=>`<path d="M${(i+1)*w/n} 0V${h}" stroke="var(--VizGrid)"/>`).join('')+`<path d="M0 ${h/2}H${w}" stroke="var(--GraphBorder)"/>`;
+const graph=(f,id,n)=>`<div class="graph"><svg viewBox="0 0 194 64">${gridl(194,64,n)}<path d="${plot(f,194,64)}" fill="none" stroke="var(--VizInk)" stroke-width="1.4"/><circle data-dot="${id}" r="3" fill="var(--Accent)"/></svg></div>`;
+const stepGraph=()=>`<div class="graph"><svg viewBox="0 0 194 64">${steps.map((v,i)=>`<rect x="${i*12+1.5}" y="2" width="11" height="60" fill="var(${i%4?'--SurfaceDeep':'--SurfaceInset'})" rx="2"/><rect data-step="${i}" x="${i*12+1.5}" y="${62-v*58}" width="${out==='Gate'?7:out==='Trigger'?2:11}" height="${v*58}" rx="1" fill="var(--VizInk)"/>`).join('')}</svg></div>`;
+
+function common(k,o={}){return row('Rate',o.rate[0],o.rate[1],{unit:o.rate[2],rg:o.rate[3],id:o.rate[3]&&k+'rate',rid:k+'-rate',open:state==='units'&&k==='lfo'})
+ +(o.folded?'':row('Phase',o.phase||0,(o.phase||0)*360+' °',{unit:'°',hot:state==='drag'&&k==='lfo',rid:k+'-phase'})
+ +`<div class="row wide" id="${k}-re"><span class="l">Retrigger</span><div class="field ${state==='retrigger'&&k==='lfo'?'open':''}">${o.re}${ic('down')}</div></div>`
+ +row('Min',o.min,o.minT)+row('Max',o.max,o.maxT))+row('Amount',o.amt,Math.round(o.amt*100)+' %')}
+
+function render(){
+  document.documentElement.dataset.theme=theme;
+  $('#theme').innerHTML=['dark','light'].map(x=>`<span class="${x===theme?'on':''}" data-theme-pick="${x}">${x==='dark'?'Dark':'Light'}</span>`).join('');
+  $('#state').innerHTML=Object.entries(STATES).map(([k,v])=>`<span class="${k===state?'on':''}" data-state="${k}">${v[0]}</span>`).join('');
+  $('#note').textContent=STATES[state][1];
+  const f=state==='compact';
+  const cv=['cv','CV'], co=['cv','CV out'];
+  let h='<svg id="cables"></svg>';
+  h+=node('pentad',20,24,'--Steel','Nota Pentad',ports([[['midi','MIDI in'],['au','Audio out']],[cv,null]]),{inst:1});
+  h+=node('filter',588,24,'--Sage','Nota Auto Filter',ports([[['au','Audio in'],['au','Audio out']],[cv,null]])+`<div class="rows">${row('Cutoff',.54,'840 Hz',{rg:[.35,.93],id:'cut',rid:'cutoff'})+row('Reso',.3,'30 %')+row('Drive',.15,'3.0 dB')+row('Dry/wet',1,'100 %')}</div>`,{fold:1});
+  h+=node('chamber',832,24,'--Sage','Nota Chamber',ports([[['au','Audio in'],['au','Audio out']],[cv,null]])+`<div class="rows">${row('Size',.55,'55 %')+row('Decay',.4,'2.4 s')+row('Dry/wet',.25,'25 %',{rg:[.25,.7],id:'wet'})}</div>`,{fold:1});
+  h+=node('output',1076,24,'--TextTertiary','Track output',ports([[['au','Audio in'],null]]),{fixed:1});
+  h+=node('random',20,170,'--Accent','Random 2',ports([[cv,co]])+graph(random,'random',8)+`<div class="rows">${common('random',{rate:[.45,'1/8','Note'],re:'Song',min:0,minT:'−100 %',max:1,maxT:'100 %',amt:.6,folded:f})}${f?'':row('Slide after',.25,'25 %',{unit:'%',long:1})+row('Slide before',.15,'15 %',{unit:'%',long:1})}</div>`,{kind:'Random',fold:1,folded:f,sel:state==='drag'});
+  h+=node('lfo',264,116,'--Accent','LFO 1',ports([[cv,co]])+graph(lfo,'lfo',4)+(f?'':`<div class="segrow">${seg('wave',['Sine','Tri','Saw','Sqr','Rnd','Draw'],wave)}</div>`)+`<div class="rows">${common('lfo',{rate:[.35,'1/4','Note',[.2,.62]],re:'Note',phase:.25,min:.2,minT:'−60 %',max:1,maxT:'100 %',amt:.8,folded:f})}${f?'':row('Bend',.62,'+25 %')+row('Quantize',.3,'30 %')+`<div class="quiet">${ic('plus')}Add warp</div>`}</div>`,{kind:'LFO',fold:1,folded:f,pop:1,open:state==='replace',target:state==='drag'||state==='pick',sel:['units','retrigger','replace','shape'].includes(state)});
+  h+=node('macro',264,f?330:500,'--Accent','Macro 4',ports([[cv,co]])+`<div class="rows">${row('Macro',.35,'35 %')}</div>`,{kind:'Macro'});
+  h+=node('steps',588,f?230:236,'--Accent','Steps 3',ports([[cv,co]])+stepGraph()+(f?'':`<div class="segrow">${seg('out',['Hold','Gate','Trigger'],out)}</div>`)+`<div class="rows">${f?'':row('Steps',.47,'16')+row('Gate length',.6,'60 %',{off:out!=='Gate'})}${common('steps',{rate:[.6,'1/16','Note'],re:'Song',min:.5,minT:'0 %',max:1,maxT:'100 %',amt:.45,folded:f})}</div>`,{kind:'Steps',fold:1,folded:f});
+  h+='<svg id="over" style="z-index:5"></svg>';
+  h+='<div class="hint">Drag from a CV out onto a node, a row or a cable to modulate it · Space + drag — pan · Ctrl + wheel — zoom · F — fit</div>';
+  h+=`<div class="mini">${[[8,8,'Steel'],[62,8,'Sage'],[86,8,'Sage'],[110,8,'TextTertiary'],[8,24,'Accent',28],[32,18,'Accent',36],[32,58,'Accent',8],[62,30,'Accent',32]].map(([x,y,c,hh])=>`<i style="left:${x}px;top:${y}px;width:20px;height:${hh||10}px;background:var(--${c})"></i>`).join('')}</div>`;
+  h+=overlay(); $('#canvas').innerHTML=h;
+  $('#status').textContent=state==='drag'?'Modulate Phase of LFO 1 with Random 2':'Keys · 8 nodes · 8 edges';
+  place(); cables(); tick(0);
+}
+function overlay(){
+  const mi=(l,r='',c='',i='')=>`<div class="mi ${c}"><span>${i}</span><span>${l}</span><i>${r}</i></div>`, ck=ic('check');
+  if(state==='drag') return `<div class="tip" data-at="lfo-phase" style="margin:20px 0 0 96px">Phase of LFO 1</div>`;
+  if(state==='pick') return `<div class="menu" style="left:276px;top:172px;width:222px"><div class="search" style="margin:2px 2px 4px">${ic('find')}Find a parameter</div><div class="mh">LFO 1</div>${mi('Rate','Modulated')+mi('Phase','','hov')+mi('Min')+mi('Max')+mi('Amount')}<div class="mh">Warp</div>${mi('Bend')+mi('Quantize')}</div>`;
+  if(state==='sources') return `<div class="menu" data-at="cutoff" style="margin:20px 0 0 70px;width:250px"><div class="mh">Cutoff</div>${mi('Type value…')+mi('Reset to default')}<div class="ms"></div><div class="mh">Modulated by</div>${mi('LFO 1','+40 %  ›','hov')+mi('Macro 4','+20 %  ›')+mi('Add a source','›')}<div class="ms"></div>${mi('Expose as CV output')}<div class="ms"></div>${mi('<span class="danger">Remove all modulation</span>')}</div>`;
+  if(state==='replace') return `<div class="menu" style="left:392px;top:146px;width:236px"><div class="mh">Replace, keeping cables and cycle settings</div>${mi('LFO','','',ck)+mi('Random','','hov')+mi('Steps')}<div class="ms"></div><div class="mh">Replace, keeping cables</div>${mi('Envelope follower')+mi('MIDI → CV')+mi('ADSR')+mi('Macro')}<div class="ms"></div>${mi('Math','Needs A and B inputs','dis')+mi('Scope','Needs an input','dis')}</div>`;
+  if(state==='units') return `<div class="menu" data-at="lfo-rate" style="margin:20px 0 0 26px">${mi('Note','1/4','',ck)+mi('Hz','2.07 Hz')+mi('ms','484 ms','hov')+mi('Seconds','0.48 s')+mi('Pitch','C−3')}</div>`;
+  if(state==='retrigger') return `<div class="menu" data-at="lfo-re" style="margin:20px 0 0 70px;width:276px">${mi('Off','Runs freely')+mi('Note','Every note starts the cycle','',ck)+mi('Note, random phase','Starts anywhere','hov')+mi('Song','Follows the arrangement')}</div>`;
+  if(state==='cable') return `<div class="pop" style="left:566px;top:150px"><h3>LFO 1 → Cutoff</h3>${row('Depth',.7,'+40 %',{rg:[.7,.83],id:'depth'})}<div class="kv"><span>Depth modulated by</span><b>Macro 4 · +25 %</b></div><div class="row wide"><span class="l">Mode</span>${seg('mode',['Add','Multiply','Override'],'Add')}</div><div class="row wide" style="margin-top:3px"><span class="l">Curve</span>${seg('curve',['Linear','Exp','Log','S','Draw'],curve)}</div><div class="curve" style="margin-top:3px"><svg id="curve" viewBox="0 0 240 132"></svg></div><div class="kv" style="margin-top:-5px;font-size:9px"><span>−60 %</span><span>LFO 1 out</span><span>100 %</span></div><div class="kv"><span>Cutoff moves</span><b>220 Hz – 7.6 kHz</b></div><div class="btn">Remove modulation</div></div>`;
+  if(state==='shape') return `<div class="shape"><div class="hd"><h3>LFO 1 · Keys</h3>${ic('x')}</div><div class="bd"><div class="line">${seg('src',['Draw','Wavetable'],src)}${src==='Draw'?'<span class="lbl">Grid</span><div class="field" style="width:62px">1/16'+ic('down')+'</div><span class="lbl">Snap</span><i class="power"></i>':'<div class="field" style="width:130px">Basic shapes'+ic('down')+'</div><span class="lbl">Position</span><div style="width:110px">'+bar(.4)+'</div>40 %'}<span class="sp"></span><div class="field" style="width:96px">Shapes${ic('down')}</div></div><div class="big"><svg viewBox="0 0 596 150">${gridl(596,150,16)}<path d="${plot(p=>lerp(shapePts,p),596,150,10)}" fill="none" stroke="var(--TextTertiary)" stroke-dasharray="3 3"/><path d="${plot(lfo,596,150,10,400)}" fill="none" stroke="var(--VizInk)" stroke-width="1.6"/>${src==='Draw'?shapePts.map((p,i)=>`<circle cx="${p[0]*596}" cy="${140-p[1]*130}" r="4" fill="${i===2?'var(--Accent)':'var(--Groove)'}" stroke="${i===2?'var(--Accent)':'var(--VizInk)'}" stroke-width="1.4"/>`).join(''):''}</svg></div><div class="line"><span class="lbl">Dashed: the shape before warps</span></div><div>${[['Bend',.62,'+25 %'],['Quantize',.3,'30 %']].map(w=>`<div class="wr">${ic('grip')}<div class="field">${w[0]}${ic('down')}</div>${bar(w[1])}<span style="text-align:right">${num(w[2])}</span>${ic('trash')}</div>`).join('')}<div class="quiet" style="margin:5px 0 0 22px">${ic('plus')}Add warp<small class="u">Bend, Skew, Mirror, Fold, Sync, Quantize, Smooth</small></div></div></div></div>`;
+  return '';
+}
+const C=()=>$('#canvas').getBoundingClientRect();
+function place(){document.querySelectorAll('[data-at]').forEach(e=>{const r=$('#'+e.dataset.at).getBoundingClientRect(),c=C();e.style.left=r.left-c.left+'px';e.style.top=r.top-c.top+'px'})}
+function pt(id,side,i){const r=document.querySelectorAll(`#${id} .p.${side}`)[i].getBoundingClientRect(),c=C();return[r.left+r.width/2-c.left,r.top+r.height/2-c.top]}
+const bez=(a,b)=>{const d=Math.max(30,Math.abs(b[0]-a[0])*.5);return`M${a}C${a[0]+d} ${a[1]} ${b[0]-d} ${b[1]} ${b}`}, mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+function cables(){
+  const au=[['pentad',0,'filter',0],['filter',0,'chamber',0],['chamber',0,'output',0]];
+  const cv=[['random',0,'lfo',0],['lfo',0,'filter',1],['macro',0,'filter',1],['steps',0,'chamber',1]];
+  let s=au.map(([a,i,b,j])=>`<path d="${bez(pt(a,'r',i),pt(b,'l',j))}" stroke="var(--Sage)" stroke-width="2" fill="none"/>`).join(''), o='';
+  const main=mid(pt('lfo','r',0),pt('filter','l',1));
+  const dash='stroke-dasharray="6 6" class="flow"';
+  cv.forEach(([a,i,b,j],k)=>{const A=pt(a,'r',i),B=pt(b,'l',j),sel=state==='cable'&&k===1; s+=`<path d="${bez(A,B)}" stroke="var(${sel?'--AccentBright':'--Accent'})" stroke-width="${sel?2.5:1.5}" fill="none" ${dash}/>`; if(state==='drag'&&k!==1){const m=mid(A,B);o+=dia(m,0)}});
+  s+=`<path d="${bez(pt('macro','r',0),[main[0]-2,main[1]+6])}" stroke="var(--Accent)" stroke-width="1.5" fill="none" ${dash}/>`;
+  o+=dia(main,1);
+  if(state==='drag'){const r=$('#lfo-phase').getBoundingClientRect(),c=C(),e=[r.left-c.left+92,r.top-c.top+10];o+=`<path d="${bez(pt('random','r',0),e)}" stroke="var(--AccentBright)" stroke-width="1.5" fill="none" ${dash}/><circle cx="${e[0]}" cy="${e[1]}" r="3.5" fill="var(--AccentBright)"/>`}
+  $('#cables').innerHTML=s; $('#over').innerHTML=o;
+}
+const dia=(m,f)=>`<rect x="${m[0]-5}" y="${m[1]-5}" width="10" height="10" rx="1" transform="rotate(45 ${m})" fill="var(${f?'--Accent':'--CanvasBg'})" stroke="var(${f?'--CanvasBg':'--Accent'})" stroke-width="2"/>`;
+const shapeOf=x=>({Linear:x,Exp:x*x*x,Log:1-Math.pow(1-x,3),S:x*x*(3-2*x),Draw:lerp(pts,x)})[curve];
+function drawCurve(l){const s=$('#curve');if(!s)return;const X=x=>10+x*220,Y=y=>116-y*106;
+  s.innerHTML=`<path d="M10 63H230M120 10V116" stroke="var(--VizGrid)"/><path d="M${X(0)} ${Y(0)}L${X(1)} ${Y(1)}" stroke="var(--GraphBorder)" stroke-dasharray="3 3"/><path d="${Array.from({length:81},(_,i)=>`${i?'L':'M'}${X(i/80)} ${Y(shapeOf(i/80))}`).join('')}" fill="none" stroke="var(--VizInk)" stroke-width="1.6"/>${curve==='Draw'?pts.map((p,i)=>`<circle data-pt="${i}" cx="${X(p[0])}" cy="${Y(p[1])}" r="4.5" fill="var(--Groove)" stroke="var(--VizInk)" stroke-width="1.5" style="cursor:grab"/>`).join(''):''}<path d="M${X(l)} 116V${Y(shapeOf(l))}" stroke="var(--Accent)" stroke-dasharray="2 2"/><circle cx="${X(l)}" cy="${Y(shapeOf(l))}" r="3.5" fill="var(--Accent)" pointer-events="none"/>`}
+function tick(dt){
+  t+=dt; const lp=(t*.5)%1,rp=(t*.125)%1,si=Math.floor(t*4)%16,L=lfo(lp),R=random(rp),S=steps[si]*(out==='Trigger'?((t*4)%1<.1):out==='Gate'?((t*4)%1<.6):1);
+  const dot=(k,p,v)=>{const d=$(`[data-dot=${k}]`);if(d){d.setAttribute('cx',p*194);d.setAttribute('cy',58-v*52)}}; dot('lfo',lp,L);dot('random',rp,R);
+  document.querySelectorAll('[data-step]').forEach((e,i)=>e.setAttribute('fill',i===si?'var(--Accent)':'var(--VizInk)'));
+  const live={lforate:.2+.42*R,cut:.42+.51*shapeOf(L),wet:.25+.45*S,depth:.76}; for(const k in live){const e=$(`[data-live="${k}"] .live`);if(e)e.style.left=live[k]*100+'%'}
+  document.querySelectorAll('.flow').forEach(e=>e.style.strokeDashoffset=-t*18); drawCurve(L);
+}
+$('#transport').innerHTML=`<div class="tbox"><span class="tbtn">${ic('grip')}</span><span class="tbtn">${ic('grid')}</span><span class="tbtn on">${ic('graph')}</span></div><div class="tbox"><span class="tbtn">${ic('stop')}</span><span class="tbtn live">${ic('play')}</span><span class="tbtn" style="color:var(--Record)">${ic('rec')}</span></div><span><b>5.2.01</b> bars</span><span><b>124.00</b> BPM</span><b>4 / 4</b><span><b>1/4</b> Auto grid</span>`;
+$('#rail').innerHTML=['find','grip','grid'].map(i=>`<span class="tbtn">${ic(i)}</span>`).join('')+`<span class="tbtn on">${ic('graph')}</span>`;
+$('#browser').innerHTML=`<div class="search">${ic('find')}Search</div>`+[['Cycle',[['LFO','Modulator'],['Random','Modulator'],['Steps','Modulator']]],['Modulators',[['Envelope follower','Modulator'],['ADSR','Modulator'],['MIDI → CV','Converter'],['Macro','Control']]],['Tools',[['Math','CV utility'],['Scope','Monitor']]]].map(([h,l])=>`<div class="bh">${h}</div>`+l.map(x=>`<div class="bi">${x[0]}<i>${x[1]}</i></div>`).join('')).join('');
+$('#tracks').innerHTML='<div class="tool" style="color:var(--TextTertiary)">Tracks</div>'+[['Drums',1],['Bass',2],['Keys',3],['Lead',4]].map(([n,c])=>`<div class="tk ${n==='Keys'?'sel':''}" style="--c:var(--Track${c})"><b>${n}</b><span>MIDI</span><div class="vol"></div></div>`).join('');
+const go=()=>{const u=new URLSearchParams({theme,state});try{history.replaceState(0,'','?'+u)}catch{}render()};
+document.addEventListener('click',e=>{const s=e.target.closest('[data-state]'),th=e.target.closest('[data-theme-pick]'),g=e.target.closest('[data-seg] span');
+  if(s){state=s.dataset.state;go()}else if(th){theme=th.dataset.themePick;go()}
+  else if(g){const k=g.parentNode.dataset.seg,v=g.dataset.v;if(k==='wave')wave=v;else if(k==='out')out=v;else if(k==='curve')curve=v;else if(k==='src')src=v;else{g.parentNode.querySelectorAll('span').forEach(x=>x.classList.toggle('on',x===g));return}render()}});
+let grab=-1; const cpos=e=>{const r=$('#curve').getBoundingClientRect();return[((e.clientX-r.left)*240/r.width-10)/220,(116-(e.clientY-r.top)*132/r.height)/106].map(v=>Math.min(1,Math.max(0,v)))};
+document.addEventListener('pointerdown',e=>{const p=e.target.closest?.('[data-pt]');if(p){grab=+p.dataset.pt;e.preventDefault()}});
+document.addEventListener('pointermove',e=>{if(grab<0)return;const[x,y]=cpos(e),n=pts.length-1;pts[grab]=[grab===0?0:grab===n?1:Math.min(pts[grab+1][0]-.02,Math.max(pts[grab-1][0]+.02,x)),y];tick(0)});
+document.addEventListener('pointerup',()=>grab=-1);
+document.addEventListener('dblclick',e=>{if(!e.target.closest?.('#curve')||curve!=='Draw')return;const p=e.target.closest('[data-pt]');if(p){const i=+p.dataset.pt;if(i&&i<pts.length-1)pts.splice(i,1)}else pts=[...pts,cpos(e)].sort((a,b)=>a[0]-b[0]);tick(0)});
+render(); document.fonts.ready.then(()=>{place();cables();tick(0)});
+if(!still){let last=performance.now();const loop=n=>{tick(Math.min(.1,(n-last)/1000));last=n;requestAnimationFrame(loop)};requestAnimationFrame(loop)}
+</script>
+</body>
+</html>
