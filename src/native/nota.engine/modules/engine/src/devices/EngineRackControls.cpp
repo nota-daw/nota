@@ -87,10 +87,10 @@ void RackOps::chainMidiParamSet(int32_t t, int32_t di, int32_t c, int32_t i, int
 void RackOps::setChainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d, bool b) {
     auto* r = coreAt(t, di);
     Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
-    if (dev) {
+    if (dev && dev->bypassed() != b) {
         if (rt_.hybrid_) rt_.hybrid_->invalidate(true);
         dev->setBypassed(b);
-        rt_.devices().recomputePdc();
+        rt_.devices().recomputePdc(true);
     }
 }
 bool RackOps::chainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d) const {

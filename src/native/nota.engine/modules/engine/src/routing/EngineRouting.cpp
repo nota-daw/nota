@@ -645,7 +645,7 @@ void EngineRuntime::prepareMainAudio(Graph& graph) const {
         const auto& t = *tracks[i];
         auto& node = plan->nodes[i];
         node.id = t.id();
-        node.ownLatency = t.instrument && !t.off ? t.instrument->latencySamples() : 0;
+        node.ownLatency = t.instrument && !t.off && !t.instrument->bypassed() ? t.instrument->latencySamples() : 0;
         node.effectLatency = devices().trackLatency(t) - node.ownLatency;
         if (t.frozen() && t.frozenBuf) {
             node.ownLatency += node.effectLatency;

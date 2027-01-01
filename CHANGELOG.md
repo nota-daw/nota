@@ -49,6 +49,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- Tracks stay in sync when you bypass an effect with look-ahead or turn it back on (#1525).
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
 - **A project with missing audio keeps its clips and its recordings** (#1573). When a file isn't there, for example

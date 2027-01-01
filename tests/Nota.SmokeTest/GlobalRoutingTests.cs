@@ -489,7 +489,7 @@ internal static class GlobalRoutingTests
                 yield return (bins > 0 && peaks.Max(Math.Abs) > 0.01f,
                     "Master internal recording captures actual custom-main audio through the shared segment finalizer");
             }
-            (double Peak, int Latency) Pdc(bool ownAtMerge, bool changeLatency, bool editDuringPlayback = false)
+            (double Peak, int Latency) Pdc(bool ownAtMerge, bool changeLatency, bool editDuringPlayback = false, bool bypassLast = false)
             {
                 using var e = new Nota.Engine.Engine();
                 var source = e.Tracks.AddAudio(); var receiver = e.Tracks.AddAudio(); var last = e.Tracks.AddAudio();
@@ -509,6 +509,7 @@ internal static class GlobalRoutingTests
                 source.RouteOutputTo(receiver); receiver.RouteOutputTo(last);
                 e.RenderOffline(new float[128], 64, 48000);
                 if (changeLatency) last.Devices.SetAudioEffectParameter(lastFx, 7, 10);
+                if (bypassLast) last.Devices.SetAudioEffectBypassed(lastFx, true);
                 e.Transport.Seek(0); e.Transport.Play();
                 var output = new float[8192 * 2];
                 if (editDuringPlayback)
@@ -529,6 +530,30 @@ internal static class GlobalRoutingTests
             var changedPdc = Pdc(false, true);
             yield return (changedPdc.Latency == 720 && changedPdc.Peak < 1e-6,
                 $"changing device look-ahead rebuilds cumulative routing PDC (null peak {changedPdc.Peak:G3})");
+            var bypassPdc = Pdc(false, false, bypassLast: true);
+            yield return (bypassPdc.Latency == 240 && bypassPdc.Peak < 1e-6,
+                $"bypassing the last compressor leaves only the first delay ({bypassPdc.Latency} samples, null peak {bypassPdc.Peak:G3})");
+            // A disabled compensation delay stops recording. Its old contents must not
+            // play out when the compressor is enabled again during playback.
+            using (var e = new Nota.Engine.Engine())
+            {
+                var dry = e.Tracks.AddAudio();
+                dry.Clips.AddAudio(wav, 0);
+                var wet = e.Tracks.AddAudio().Devices;
+                int fx = wet.AddAudioEffectIndex(1);
+                wet.SetAudioEffectParameter(fx, 7, 5);
+                var block = new float[1024 * 2];
+                e.RenderOffline(block, 1024, 48000);
+                e.Transport.Play();
+                e.RenderOffline(block, 1024, sampleRate: null);
+                wet.SetAudioEffectBypassed(fx, true);
+                e.RenderOffline(block, 1024, sampleRate: null);
+                wet.SetAudioEffectBypassed(fx, false);
+                e.RenderOffline(block, 1024, sampleRate: null);
+                double stale = block.Take(240 * 2).Max(x => Math.Abs((double)x));
+                yield return (stale < 1e-6 && block.Skip(240 * 2).Any(x => Math.Abs(x) > 0.01),
+                    $"re-enabling compensation cannot replay pre-bypass audio (peak {stale:G3})");
+            }
             var retainedPdc = Pdc(false, false, true);
             yield return (retainedPdc.Peak < 1e-6,
                 $"adding an unrelated track during playback retains active routing delay history (null peak {retainedPdc.Peak:G3})");
