@@ -3697,8 +3697,8 @@ NOTA_API void nota_track_set_device_folded(NotaEngine* engine, int32_t track_id,
 NOTA_API int32_t nota_track_device_folded(const NotaEngine* engine, int32_t track_id, int32_t device_index);
 
 /* Plugin delay compensation (M3-7, FR-38). Total reported latency of a track's
- * chain (instrument + effects), in samples; the engine delays other tracks to
- * match the highest so they stay aligned. */
+ * active instrument and effects, in samples. Bypassed devices add no delay.
+ * The engine delays the other tracks to match the highest latency. */
 NOTA_API int32_t nota_track_latency_samples(const NotaEngine* engine, int32_t track_id);
 /* Deterministic self-test of the compensation delay line: returns 1 if an
  * impulse emerges at exactly the requested delay, else 0. */

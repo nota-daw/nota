@@ -247,7 +247,7 @@ class NOTA_DSP_API Device {
     virtual void setTransportInfo(const TransportInfo&) {}
 
     bool bypassed() const noexcept { return bypassed_.load(std::memory_order_relaxed); }
-    void setBypassed(bool b) noexcept { bypassed_.store(b, std::memory_order_relaxed); }
+    virtual void setBypassed(bool b) noexcept { bypassed_.store(b, std::memory_order_relaxed); }
 
     bool folded() const noexcept { return folded_; }
     void setFolded(bool f) noexcept { folded_ = f; }

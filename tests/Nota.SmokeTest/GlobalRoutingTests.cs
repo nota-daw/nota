@@ -489,6 +489,14 @@ internal static class GlobalRoutingTests
                 yield return (bins > 0 && peaks.Max(Math.Abs) > 0.01f,
                     "Master internal recording captures actual custom-main audio through the shared segment finalizer");
             }
+            int UnityDelay(Track track)
+            {
+                int fx = track.Devices.AddAudioEffectIndex(1);
+                track.Devices.SetAudioEffectParameter(fx, 0, 0); track.Devices.SetAudioEffectParameter(fx, 1, 1);
+                track.Devices.SetAudioEffectParameter(fx, 4, 0); track.Devices.SetAudioEffectParameter(fx, 10, 0);
+                track.Devices.SetAudioEffectParameter(fx, 7, 5);
+                return fx;
+            }
             (double Peak, int Latency) Pdc(bool ownAtMerge, bool changeLatency, bool editDuringPlayback = false, bool bypassLast = false)
             {
                 using var e = new Nota.Engine.Engine();
@@ -497,14 +505,6 @@ internal static class GlobalRoutingTests
                 source.Clips.AddAudio(wav, 0);
                 if (ownAtMerge) receiver.Clips.AddAudio(inverse, 0);
                 else { var dry = e.Tracks.AddAudio(); dry.SetPan(-1); dry.Clips.AddAudio(inverse, 0); }
-                int UnityDelay(Track track)
-                {
-                    int fx = track.Devices.AddAudioEffectIndex(1);
-                    track.Devices.SetAudioEffectParameter(fx, 0, 0); track.Devices.SetAudioEffectParameter(fx, 1, 1);
-                    track.Devices.SetAudioEffectParameter(fx, 4, 0); track.Devices.SetAudioEffectParameter(fx, 10, 0);
-                    track.Devices.SetAudioEffectParameter(fx, 7, 5);
-                    return fx;
-                }
                 UnityDelay(source); int lastFx = UnityDelay(last);
                 source.RouteOutputTo(receiver); receiver.RouteOutputTo(last);
                 e.RenderOffline(new float[128], 64, 48000);
@@ -533,26 +533,29 @@ internal static class GlobalRoutingTests
             var bypassPdc = Pdc(false, false, bypassLast: true);
             yield return (bypassPdc.Latency == 240 && bypassPdc.Peak < 1e-6,
                 $"bypassing the last compressor leaves only the first delay ({bypassPdc.Latency} samples, null peak {bypassPdc.Peak:G3})");
-            // A disabled compensation delay stops recording. Its old contents must not
-            // play out when the compressor is enabled again during playback.
-            using (var e = new Nota.Engine.Engine())
+            // First check the dry delay alone. Then cancel it against the compressor
+            // to catch old samples coming from the look-ahead line itself.
+            foreach (bool cancel in new[] { false, true })
             {
+                using var e = new Nota.Engine.Engine();
                 var dry = e.Tracks.AddAudio();
+                var wet = e.Tracks.AddAudio();
+                dry.SetPan(-1); wet.SetPan(-1);
                 dry.Clips.AddAudio(wav, 0);
-                var wet = e.Tracks.AddAudio().Devices;
-                int fx = wet.AddAudioEffectIndex(1);
-                wet.SetAudioEffectParameter(fx, 7, 5);
+                if (cancel) wet.Clips.AddAudio(inverse, 0);
+                int fx = UnityDelay(wet);
                 var block = new float[1024 * 2];
                 e.RenderOffline(block, 1024, 48000);
                 e.Transport.Play();
                 e.RenderOffline(block, 1024, sampleRate: null);
-                wet.SetAudioEffectBypassed(fx, true);
+                wet.Devices.SetAudioEffectBypassed(fx, true);
                 e.RenderOffline(block, 1024, sampleRate: null);
-                wet.SetAudioEffectBypassed(fx, false);
+                wet.Devices.SetAudioEffectBypassed(fx, false);
                 e.RenderOffline(block, 1024, sampleRate: null);
                 double stale = block.Take(240 * 2).Max(x => Math.Abs((double)x));
-                yield return (stale < 1e-6 && block.Skip(240 * 2).Any(x => Math.Abs(x) > 0.01),
-                    $"re-enabling compensation cannot replay pre-bypass audio (peak {stale:G3})");
+                double rest = block.Skip(240 * 2).Max(x => Math.Abs((double)x));
+                yield return (stale < 1e-6 && (cancel ? rest < 1e-6 : rest > 0.01),
+                    $"no stale audio on re-enable (inverse {cancel}, first 240 frames {stale:G3}, rest {rest:G3})");
             }
             var retainedPdc = Pdc(false, false, true);
             yield return (retainedPdc.Peak < 1e-6,

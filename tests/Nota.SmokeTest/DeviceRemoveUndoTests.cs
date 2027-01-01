@@ -105,7 +105,7 @@ internal static class DeviceRemoveUndoTests
         int bypassLatency = chain.LatencySamples;
         chain.SetAudioEffectBypassed(c, false);
         int enabled = Onset();
-        yield return (bypassLatency == 0 && Math.Abs(with - bypassed - lat) <= 2 &&
+        yield return (bypassed >= 0 && bypassLatency == 0 && Math.Abs(with - bypassed - lat) <= 2 &&
                       chain.LatencySamples == lat && Math.Abs(enabled - with) <= 2,
             $"compressor bypass realigns the other track (onsets {with}, {bypassed}, {enabled}, bypass latency {bypassLatency})");
         e.Tracks.FindById(a)!.Devices.RemoveAudioEffectOrThrow(c);

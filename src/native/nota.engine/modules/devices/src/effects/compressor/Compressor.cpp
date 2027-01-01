@@ -64,6 +64,11 @@ void Compressor::setSampleRate(double sr, int32_t /*maxBlock*/) {
     srA_.store(static_cast<float>(sr_), std::memory_order_relaxed);
 }
 
+void Compressor::setBypassed(bool bypass) noexcept {
+    if (!bypass && bypassed()) resumeGeneration_.fetch_add(1, std::memory_order_release);
+    Device::setBypassed(bypass);
+}
+
 void Compressor::setTransport(double, double samplesPerBeat, bool) {
     if (samplesPerBeat > 0.0) spb_ = samplesPerBeat;
 }
@@ -85,6 +90,12 @@ float Compressor::dbToLin(float db) {
 void Compressor::process(float* buf, int32_t frames) {
     if (frames <= 0) return;
     const auto cpuTimer = blockTimer(frames, sr_);
+    // The look-ahead line paused during bypass. Refill it with the other tracks' compensation delays.
+    const auto generation = resumeGeneration_.load(std::memory_order_acquire);
+    if (renderedGeneration_ != generation) {
+        std::fill(laBuf_.begin(), laBuf_.end(), 0.0f);
+        renderedGeneration_ = generation;
+    }
     const double sr = sr_;
     const int chr = charIndex();
     static const float chAtk[kNumChars] = {1.0f, 1.4f, 0.5f, 1.7f, 0.3f}; // Clean/Glue/Punch/Opto/FET
