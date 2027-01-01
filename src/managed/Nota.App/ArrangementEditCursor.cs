@@ -52,17 +52,18 @@ internal sealed class ArrangementEditCursor(ArrangementView view, Func<bool> pla
     /// <summary>A click on a lane or a clip. Stopped, it moves the playhead and the cursor goes.
     /// Playing, it places the cursor and pauses Follow, so the place stays in view. A Ctrl, Cmd
     /// or Shift click selects and leaves the cursor as it is.</summary>
-    public void Click(double beat, KeyModifiers keys)
+    /// <param name="snap">The grid of the axis that was clicked; the Arrangement's when null.</param>
+    public void Click(double beat, KeyModifiers keys, Func<double, double>? snap = null)
     {
         bool plain = (keys & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift)) == 0;
         if (!playing())
         {
             if (plain) Clear();
-            view.SeekTo(beat);
+            view.SeekTo(beat, snap);
             return;
         }
         if (!plain) return;
-        Set(Math.Max(0, view.Snap(beat)));
+        Set(Math.Max(0, (snap ?? view.Snap)(beat)));
         view.NoteManualScroll();
     }
 

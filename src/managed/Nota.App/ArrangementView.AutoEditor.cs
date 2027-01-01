@@ -202,7 +202,7 @@ public sealed partial class ArrangementView
                     // Single click: behave like the arrangement — move the playhead when stopped, the
                     // edit cursor while playing. Points come from double-clicking, never a single click.
                     _o.ClearAutoSelection();
-                    _o.EditCursor.Click(_axis.XToBeat(pos.X), e.KeyModifiers);
+                    _o.EditCursor.Click(_axis.XToBeat(pos.X), e.KeyModifiers, _axis.Snap);
                     return;
                 }
             }

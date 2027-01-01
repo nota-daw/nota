@@ -117,6 +117,29 @@ internal static class ModularTimelineChecks
         check(arrangement.PasteAuto() && Points(lfo, ModulatorFields.RateHz).Length == 2, $"paste puts the range back ({Points(lfo, ModulatorFields.RateHz).Length})");
         arrangement.ClearAutoSelection();
 
+        // Zoomed in, a click and a paste land on this timeline's grid, not on the Arrangement's.
+        var kept = Points(lfo, ModulatorFields.RateHz);
+        void Zoom(int dy)
+        {
+            for (int i = 0; i < 12; i++) window.MouseWheel(plot.TranslatePoint(P(0, 2, 0.5), window)!.Value, new Vector(0, dy), RawInputModifiers.Control);
+            pump();
+        }
+        Zoom(1);
+        double fine = Enumerable.Range(1, 63).Select(i => 2 + i / 32.0).First(b => timeline.Snap(b) == b && Math.Abs(arrangement.Snap(b) - b) > 1e-3);
+        mouse.Click(P(0, fine, 0.95));
+        check(Math.Abs(arrangement.PlayheadBeats - fine) < 1e-6, $"a click on a lane lands on the grid shown here ({arrangement.PlayheadBeats} for {fine}, the Arrangement has {arrangement.Snap(fine)})");
+        check(arrangement.PasteAuto() && Points(lfo, ModulatorFields.RateHz).Any(q => Math.Abs(q.Beat - fine) < 1e-6), "and so does a paste");
+        engine.History.Undo();
+        arrangement.SeekTo(0);
+        var ruler = timeline.GetVisualDescendants().OfType<Control>().First(c => c.GetType().Name == "Ruler");
+        var onRuler = ruler.TranslatePoint(new Point(X(fine), ruler.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(onRuler, MouseButton.Left); window.MouseUp(onRuler, MouseButton.Left);
+        check(Math.Abs(arrangement.PlayheadBeats - fine) < 1e-6, $"and a click on the ruler ({arrangement.PlayheadBeats})");
+        Zoom(-1);
+        arrangement.ClearAutoSelection();
+        arrangement.Refresh(); pump();
+        check(Points(lfo, ModulatorFields.RateHz).SequenceEqual(kept), "the paste is one undo step");
+
         // Show automation on a control in the graph.
         Control Bar(MidiTarget t) => modular.GetVisualDescendants().OfType<Control>().First(b => MidiLearn.GetBinding(b)?.Target == t);
         void ShowLane(MidiTarget t)

@@ -141,6 +141,7 @@ public sealed partial class ArrangementView
         internal IReadOnlyList<TrackVM> Shown => _shown;
         internal Control Plot => _plot;
         internal AutomationAddress? Picked => _picked?.AutoAddress is { } a ? LaneKey(a) : null;
+        internal double Snap(double beat) => _axis.Snap(beat);
         internal TrackVM? PasteRow => HadKeys && _picked is { } row && _shown.Contains(row) ? row : null;
         internal bool HasKeys => IsKeyboardFocusWithin && IsEffectivelyVisible;
 
@@ -662,7 +663,7 @@ public sealed partial class ArrangementView
 
             private void Seek(PointerEventArgs e)
             {
-                _t._o.SeekTo(Math.Max(0, _t._axis.XToBeat(Math.Clamp(e.GetPosition(this).X, 0, Bounds.Width))));
+                _t._o.SeekTo(Math.Max(0, _t._axis.XToBeat(Math.Clamp(e.GetPosition(this).X, 0, Bounds.Width))), _t._axis.Snap);
                 e.Handled = true;
             }
 

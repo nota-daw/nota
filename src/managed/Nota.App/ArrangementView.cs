@@ -2149,9 +2149,9 @@ public sealed partial class ArrangementView : UserControl
 
     /// <summary>Moves the transport playhead to <paramref name="beat"/> (ruler / grid
     /// click), snapped to the current snap grid.</summary>
-    internal void SeekTo(double beat)
+    internal void SeekTo(double beat, Func<double, double>? snap = null)
     {
-        beat = Math.Max(0, Snap(beat));
+        beat = Math.Max(0, (snap ?? Snap)(beat));
         _engine?.Transport.Seek(beat);
         SetPlayhead(beat);   // immediate visual feedback (the timer keeps it in sync)
     }

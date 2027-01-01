@@ -89,7 +89,7 @@ public sealed partial class ArrangementView
             if (click)
             {
                 o.ClearAutoSelection();
-                o.EditCursor.Click(lane.Axis.XToBeat(_press.X), e.KeyModifiers);
+                o.EditCursor.Click(lane.Axis.XToBeat(_press.X), e.KeyModifiers, lane.Axis.Snap);
             }
             rows.Owner.InvalidateVisual();
             return true;
