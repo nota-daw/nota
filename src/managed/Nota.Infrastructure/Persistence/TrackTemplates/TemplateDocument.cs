@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application;
+using Nota.Application.Localization;
 using Nota.Engine;
 
 namespace Nota.Infrastructure;
@@ -69,7 +70,7 @@ internal static class TemplateCapture
             foreach (var (path, id) in doc.SampleRefs)
                 references.Add(path, ClipFiles.Source(target.Samples, id) ??
                     ClipFiles.BundleCopy(target.Audio, id, projectDirectory) ??
-                    throw new FileNotFoundException("No persistent source. Enable Copy media into template.", path));
+                    throw new FileNotFoundException(Loc.T("track_templates.no_source"), path));
             doc.SampleRefs.Clear();
         }
         return (doc, new TemplateDocument(1, endpoints, references, request.IncludeContent, request.CopyMedia)

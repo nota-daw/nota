@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Engine;
 
@@ -57,7 +57,7 @@ internal static class TemplateValidation
             if (row.Instrument is { } instrument)
             {
                 if (instrument.Kind == -1 ? string.IsNullOrEmpty(instrument.PluginId) :
-                    !Enum.IsDefined((InstrumentKind)instrument.Kind)) throw new InvalidDataException(row.Name);
+                    instrument.Kind != -2 && !Enum.IsDefined((InstrumentKind)instrument.Kind)) throw new InvalidDataException(row.Name);
                 if (instrument.Kind is 1 or 10 && instrument.Sampler is null) throw new InvalidDataException(row.Name);
                 Endpoint(instrument.SidechainSource);
                 Asset(instrument.Sampler?.Sample);

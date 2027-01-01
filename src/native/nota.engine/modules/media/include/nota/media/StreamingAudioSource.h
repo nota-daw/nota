@@ -96,6 +96,7 @@ class NOTA_MEDIA_API StreamingAudioSource final : public AudioSource,
     void preparePlaybackWindow(
         int64_t minFrame, int64_t maxFrame, bool reverse, bool allowSyncFill) const noexcept override;
     void primeAround(int64_t frame, bool reverse = false) const override;
+    int64_t readFramesAt(int64_t start, float* out, int64_t frames) const;
     int64_t readAllInterleaved(float* out, int64_t capFloats) const override;
 
     StreamRuntimeStats runtimeStats() const noexcept override;

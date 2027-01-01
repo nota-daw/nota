@@ -61,6 +61,23 @@ TEST_CASE("Media: WAV codec round-trip, streaming, analysis and warp") {
         CHECK_THAT(sl, Catch::Matchers::WithinAbs(wavBuf->at(kSr * 2, 0), 1e-4f));
     }
 
+    SECTION("Retained stream reads bounded chunks after the original path disappears") {
+        nota::media::AudioDecodeOptions opts;
+        opts.policy = nota::media::SampleLoadPolicy::StreamAlways;
+        auto buffer = nota::media::decodeAudioFile(wavPath.string(), opts);
+        REQUIRE(buffer != nullptr);
+        auto* stream = dynamic_cast<nota::media::StreamingAudioSource*>(buffer->source.get());
+        REQUIRE(stream != nullptr);
+#ifndef _WIN32
+        REQUIRE(fs::remove(wavPath));
+#endif
+        float chunk[8]{};
+        REQUIRE(stream->readFramesAt(kSr + 17, chunk, 4) == 4);
+        CHECK_THAT(chunk[6], Catch::Matchers::WithinAbs(wavBuf->at(kSr + 20, 0), 1e-4f));
+        REQUIRE(stream->readFramesAt(totalFrames - 1, chunk, 4) == 1);
+        CHECK_THAT(chunk[1], Catch::Matchers::WithinAbs(wavBuf->at(totalFrames - 1, 1), 1e-4f));
+    }
+
     SECTION("Shared streaming windows") {
         nota::media::test::checkSharedStreamingWindows(wavPath.string(), *wavBuf);
     }

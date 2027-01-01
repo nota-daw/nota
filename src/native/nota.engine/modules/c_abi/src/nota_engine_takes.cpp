@@ -10,8 +10,7 @@
 #include "nota_engine_internal.h"
 
 #include "nota/dsp/rt/OutputRouting.h"
-#include "nota/media/AudioCodecRegistry.h"
-#include "nota/media/IAudioDecoder.h"
+#include "nota/media/StreamingAudioSource.h"
 #include "nota/media/SampleBuffer.h"
 #include <memory>
 
@@ -23,7 +22,6 @@
 
 struct NotaSampleReader {
     std::shared_ptr<const nota::media::SampleBuffer> sample;
-    std::unique_ptr<nota::media::IAudioDecoder> decoder;
     int64_t position = 0;
 };
 
@@ -517,16 +515,9 @@ int64_t nota_sample_reader_read(NotaSampleReader* r, float* out, int64_t capacit
         const auto frames = std::min(capacity / s.channels, s.frames - r->position);
         if (frames <= 0) return 0;
         if (s.isStreaming()) {
-            if (!r->decoder) {
-                auto decoder = nota::media::AudioCodecRegistry::instance().openDecoder(s.source->path());
-                if (!decoder) return -1;
-                const auto info = decoder->info();
-                if (info.channels != s.channels || info.totalFrames != s.frames ||
-                    info.sampleRate != s.sourceSampleRate)
-                    return -1;
-                r->decoder = std::move(decoder);
-            }
-            const auto got = r->decoder->readFrames(frames, out);
+            const auto* stream = dynamic_cast<const nota::media::StreamingAudioSource*>(s.source.get());
+            if (!stream) return -1;
+            const auto got = stream->readFramesAt(r->position, out, frames);
             if (got <= 0) return -1;
             r->position += got;
             return got;

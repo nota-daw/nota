@@ -549,6 +549,14 @@ void StreamingAudioSource::primeAround(int64_t frame, bool reverse) const {
     if (scheduler_) scheduler_->wake();
 }
 
+int64_t StreamingAudioSource::readFramesAt(int64_t start, float* out, int64_t frames) const {
+    if (!out || start < 0 || start >= frames_ || frames <= 0) return 0;
+    // Keep reading the original file even if its path was removed or reused.
+    std::lock_guard<std::mutex> lk(ioMu_);
+    if (!asyncDec_ || !asyncDec_->seekToFrame(start)) return 0;
+    return asyncDec_->readFrames(std::min(frames, frames_ - start), out);
+}
+
 int64_t StreamingAudioSource::readAllInterleaved(float* out, int64_t capFloats) const {
     const int64_t total = frames_ * static_cast<int64_t>(channels_);
     if (!out || capFloats <= 0) return total;

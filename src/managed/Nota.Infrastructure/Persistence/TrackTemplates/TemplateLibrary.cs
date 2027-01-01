@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Text.Json;
 using Nota.Application;
@@ -48,6 +48,9 @@ internal sealed class TemplateLibrary(string root)
         finally { File.Delete(temp); }
     }
 
+    public FileStream AcquireReader() =>
+        new(Path.Combine(root, "catalogue.lock"), FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
+
     private FileStream AcquireWriter()
     {
         Directory.CreateDirectory(root);
@@ -82,10 +85,15 @@ internal sealed class TemplateLibrary(string root)
 
     public TrackTemplateCatalogue List()
     {
-        var tree = Read();
-        if (tree.Folders.Count == 0) return tree;
         using var writer = AcquireWriter();
-        tree = Read();
+        var tree = Read();
+        foreach (var marker in Directory.EnumerateFiles(root, "*.retired"))
+        {
+            var ids = Path.GetFileNameWithoutExtension(marker).Split('.');
+            if (ids.Length == 2 && Guid.TryParseExact(ids[0], "N", out var folder) &&
+                Guid.TryParseExact(ids[1], "N", out var revision))
+                Retire(tree, folder, revision);
+        }
         // Older catalogues grouped entries virtually, with every revision directly under root.
         foreach (var folder in tree.Folders) Directory.CreateDirectory(FolderPath(tree, folder.Id));
         foreach (var entry in tree.Entries.Where(e => e.Folder != Guid.Empty))
@@ -208,7 +216,31 @@ internal sealed class TemplateLibrary(string root)
             if (request.Folder != Guid.Empty) Directory.Move(destination, staged);
             throw;
         }
+        if (old is not null) Retire(updated, old.Folder, old.Key.Revision);
         return entry;
+    }
+
+    // Publication has succeeded. A Windows decoder may still hold an audio file
+    // open, so keep a retry marker outside the partially removed directory.
+    private void Retire(TrackTemplateCatalogue tree, Guid folder, Guid revision)
+    {
+        if (tree.Entries.Any(e => e.Key.Revision == revision)) return;
+        string marker = Path.Combine(root, $"{folder:N}.{revision:N}.retired");
+        try
+        {
+            if (folder == Guid.Empty || tree.Folders.Any(f => f.Id == folder))
+            {
+                string path = Path.Combine(FolderPath(tree, folder), revision.ToString("N"));
+                if (Directory.Exists(path))
+                {
+                    if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return;
+                    using (new FileStream(marker, FileMode.OpenOrCreate, FileAccess.Write)) { }
+                    Directory.Delete(path, true);
+                }
+            }
+            File.Delete(marker);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }
 

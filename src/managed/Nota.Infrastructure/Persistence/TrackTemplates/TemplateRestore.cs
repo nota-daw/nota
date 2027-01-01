@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application;
 using Nota.Engine;
@@ -84,7 +84,7 @@ internal static class TemplateRestore
         var chain = track.Devices;
         if (dto.Instrument is { } instrument &&
             (chain.InstrumentKind != instrument.Kind ||
-             (instrument.Kind < 0 && !SamePlugin(instrument.PluginId, chain.InstrumentPluginId))))
+             (instrument.Kind == -1 && !SamePlugin(instrument.PluginId, chain.InstrumentPluginId))))
             throw new InvalidDataException(dto.Name);
         if (chain.AudioEffectCount != dto.Devices.Count || chain.MidiEffectCount != dto.MidiEffects.Count)
             throw new InvalidDataException(dto.Name);

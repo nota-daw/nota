@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application;
 using Nota.Application.Localization;
@@ -89,21 +89,29 @@ internal static class TemplateRoutes
                 if (Missing(device.SidechainSource, Route.Sidechain)) device.SidechainSource = -1;
             track.NestedSidechains?.RemoveAll(n => Missing(n.Source, Route.Sidechain));
             track.CvLinks.RemoveAll(link => Missing(link.TargetTrack, Route.Modulation));
-            RemapSends(track, buses, endpoints, reasons, warnings);
+            RemapSends(track, document.Tracks.Count, buses, endpoints, reasons, warnings);
         }
         return resolved;
     }
 
-    private static void RemapSends(TrackDto track, Dictionary<int, int> buses, ExternalTrack[] endpoints,
+    private static void RemapSends(TrackDto track, int trackCount, Dictionary<int, int> buses, ExternalTrack[] endpoints,
         string[] reasons, List<string> warnings)
     {
         var levels = new float[track.Sends.Length];
         var lanes = track.Automation.Where(l => l.Target == (int)AutomationTarget.Send).ToList();
+        // Send lanes index the combined track list. Only static levels use bus numbers.
+        int SourceBus(AutomationLaneDto lane)
+        {
+            if (lane.ReturnTrack is not int index) return -1;
+            int slot = index - trackCount;
+            return slot >= 0 && slot < endpoints.Length && endpoints[slot].Kind == TrackKind.Return
+                ? endpoints[slot].Bus : -1;
+        }
         for (int i = 0; i < levels.Length; i++)
         {
             if (buses.TryGetValue(i, out int mapped) && mapped >= 0 && mapped < levels.Length)
                 levels[mapped] = track.Sends[i];
-            else if (track.Sends[i] != 0 || lanes.Any(l => l.DeviceIndex == i))
+            else if (track.Sends[i] != 0 || lanes.Any(l => SourceBus(l) == i))
             {
                 int slot = Array.FindIndex(endpoints, e => e.Kind == TrackKind.Return && e.Bus == i);
                 warnings.Add(Loc.F("track_templates.send", track.Name, slot < 0 ? Reason(i.ToString(), false) : reasons[slot]));
@@ -111,8 +119,7 @@ internal static class TemplateRoutes
         }
         foreach (var lane in lanes)
         {
-            if (buses.TryGetValue(lane.DeviceIndex, out int bus) && bus >= 0) lane.DeviceIndex = bus;
-            else track.Automation.Remove(lane);
+            if (!buses.TryGetValue(SourceBus(lane), out int bus) || bus < 0) track.Automation.Remove(lane);
         }
         track.Sends = levels;
     }

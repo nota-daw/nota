@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application;
 using Nota.Infrastructure;
@@ -215,6 +215,7 @@ internal static class TrackTemplateTests
             var store = new TrackTemplateStore(source.Project(), root.FullName);
             int volumeLane = left.Automation.Add(Nota.Engine.AutomationTarget.Volume, -1);
             left.Automation.SetPoints(volumeLane, [new Nota.Engine.AutomationPoint(0, 0.35f)]);
+            left.Automation.SetPoints(left.Automation.AddSend(bus.Id), [new Nota.Engine.AutomationPoint(0, 0.4f)]);
             var folder = Value(store.CreateFolderAsync(Guid.Empty, "Band", default));
             var nested = Value(store.CreateFolderAsync(folder.Id, "Rock", default));
             var entry = Value(store.SaveAsync(new([group.Id, left.Id], nested.Id, "Rhythm", IncludeContent: true), default));
@@ -233,13 +234,16 @@ internal static class TrackTemplateTests
                 "templates: group expands once, missing bus warns and names survive");
             yield return (first.TrackIds.Skip(1).All(id => destination.Tracks.FindById(id)!.GetSend(0) == 0),
                 "templates: a same-name audio track never resolves a send");
-            destination.Tracks.AddReturn()!.Name = "Room";
+            var room = destination.Tracks.AddReturn()!;
+            room.Name = "Room";
             int before = destination.Tracks.Count;
             var second = Value(store.InsertAsync(entry.Key, afterGuide, default));
             var restoredLeft = destination.Tracks.FindById(second.TrackIds[1])!;
             yield return (Math.Abs(destination.Tracks.FindById(second.TrackIds[2])!.GetSend(1) - 0.65f) < 0.0001f &&
                 Math.Abs(restoredLeft.GetSend(1) - 0.35f) < 0.0001f && restoredLeft.GetSend(0) == 0,
                 "templates: send level follows the named bus from slot zero to slot one");
+            yield return (restoredLeft.Automation.Count == 2 && restoredLeft.Automation.GetReturnId(1) == room.Id,
+                "templates: send automation follows the matched return across bus slots");
             yield return (restoredLeft.Automation.TryGetInfo(0, out var lane) &&
                 lane.Target == Nota.Engine.AutomationTarget.Volume &&
                 destination.Tracks.FindById(first.TrackIds[1])!.Automation.Count == 1,
@@ -268,7 +272,9 @@ internal static class TrackTemplateTests
                 destination.Tracks.FindById(fallback.TrackIds.Single())!.GetMainOutput() == destination.Tracks.Master.Id,
                 "templates: absent main output falls back to Master");
             var replacement = new SaveTrackTemplate([guide.Id], nested.Id, "Rhythm", Replace: entry.Key);
+            string oldDirectory = Value(store.LocateAsync(entry.Key));
             var updated = Value(store.SaveAsync(replacement, default));
+            yield return (!Directory.Exists(oldDirectory), "templates: successful replacement reclaims the previous revision");
             var stale = store.SaveAsync(replacement, default).GetAwaiter().GetResult();
             yield return (updated.Key.Entry == entry.Key.Entry && updated.Key.Revision != entry.Key.Revision &&
                 stale is TemplateResult<TrackTemplateEntry>.Failure { Error.Kind: TemplateFailure.Stale } &&
@@ -335,6 +341,11 @@ internal static class TrackTemplateTests
             yield return (deleted && !Directory.Exists(parentPath) && afterDelete.Folders.Count == 0 &&
                 afterDelete.Entries.Single().Key == routed.Key && Directory.Exists(Value(store.LocateAsync(routed.Key))),
                 "templates: deleting a folder removes only its subtree");
+            var empty = destination.Tracks.AddEmptyInstrument();
+            var preset = Value(store.SaveAsync(new([empty.Id], Guid.Empty, "Empty"), default));
+            var copy = Value(store.InsertAsync(preset.Key, new TemplatePlacement.Append(), default));
+            yield return (destination.Tracks.FindById(copy.TrackIds.Single())!.Devices.InstrumentKind == -2,
+                "templates: empty instrument tracks round-trip without a plugin");
             foreach (var result in Media(root.FullName)) yield return result;
             foreach (var result in Band(root.FullName)) yield return result;
             foreach (var result in Roles(root.FullName)) yield return result;

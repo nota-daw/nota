@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 Egor Khindikaynen (Nota). See LICENSES/ for license terms.
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using System.Text.Json;
 using Nota.Application;
@@ -111,11 +111,14 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
         }
         cancellation.ThrowIfCancellationRequested();
         CheckDestination();
+        using var lease = _library.AcquireReader();
+        if (_library.Locate(key) != directory) throw new StaleTemplateException();
         return TemplateRestore.Insert(target, document, metadata, directory, placement);
     });
 
     private (ProjectDocument, TemplateDocument, HashSet<string>) Read(TemplateRevision key, string directory)
     {
+        using var lease = _library.AcquireReader();
         var metadata = JsonSerializer.Deserialize<TemplateDocument>(File.ReadAllBytes(Path.Combine(directory, Metadata)))
             ?? throw new InvalidDataException();
         if (metadata.Version != 1) throw new InvalidDataException();
