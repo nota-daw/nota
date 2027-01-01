@@ -26,3 +26,5 @@
   still saved as "to the end".
 - A warped clip saved without markers (format v5) gets markers made from the stand-in's length.
 - The project has to be opened again to hear a file that arrived.
+- A Sampler or Grain whose file is missing can't be grouped into a rack (`GroupRefusal.MissingSample`): a rack saves the
+  audio itself, so the silence would replace the recording for good. Found in review.

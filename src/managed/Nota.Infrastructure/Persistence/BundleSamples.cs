@@ -48,7 +48,10 @@ internal sealed class BundleSamples(ProjectDocument doc, string bundleDir, Audio
         id = load(silent);
         if (id <= 0) return 0;
         StandIns[id] = new Missing(relative, path);
-        _files[relative] = (silent, id);
+        streaming?.MarkMissing(id);
+        // One reader that streams the file is enough to keep it until the engine closes it.
+        if (_files[relative].SampleId is var first && (first == 0 || streaming?.IsStreaming(first) != true))
+            _files[relative] = (silent, id);
         return id;
     }
 
@@ -78,8 +81,7 @@ internal sealed class BundleSamples(ProjectDocument doc, string bundleDir, Audio
         try
         {
             WriteSilence(path, FramesNeeded(relative));
-            warnings.Add($"The audio file \"{relative}\" is missing or can't be read. What plays it is silent, and its place "
-                         + "is kept when you save. Put the file back, or wait for it to download, and open the project again.");
+            warnings.Add(MissingContentText.Audio(relative));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

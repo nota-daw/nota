@@ -134,7 +134,13 @@ public sealed partial class DeviceChain
 
     /// <summary>Group a contiguous run into a rack in one undo step. Returns the rack address, or a negative refusal code.</summary>
     public int GroupDevices(int midiFirst, int midiCount, bool withInstrument, int fxFirst, int fxCount) =>
-        NativeMethods.GroupDevices(Handle, _track.Id, midiFirst, midiCount, withInstrument ? 1 : 0, fxFirst, fxCount);
+        withInstrument && PlaysMissingSample ? (int)GroupRefusal.MissingSample
+        : NativeMethods.GroupDevices(Handle, _track.Id, midiFirst, midiCount, withInstrument ? 1 : 0, fxFirst, fxCount);
+
+    // A rack saves a Sampler's audio, not the name of its file: the silence that stands in for a missing
+    // file would replace the recording for good (#1573).
+    private bool PlaysMissingSample =>
+        (_track.TryGetSamplerInfo(out var info) || _track.TryGetGrainInfo(out info)) && _engine.Samples.IsMissing(info.SampleId);
 
     /// <summary>Dissolve a one-chain rack in one undo step. Returns the unwrapped device count, or a negative refusal code.</summary>
     public int UngroupRack(int family, int index, out int dropped) =>
@@ -178,6 +184,8 @@ public enum TransferFlags { None = 0, SidechainCleared = 1, LinksDropped = 2, So
 public enum GroupRefusal
 {
     BadRun = -2, NotContiguous = -3, RackInRun = -4, CantHost = -5, InstrumentCantNest = -6, NotInstrumentTrack = -7,
+    /// <summary>The instrument's audio file is missing. Refused here, not by the engine.</summary>
+    MissingSample = -8,
 }
 
 /// <summary>Why nota_track_ungroup_rack refused (specs/044).</summary>

@@ -951,7 +951,7 @@ public sealed class ProjectService
                     if (track is null || track.Id <= 0)
                     {
                         track = tracks.AddMissingPluginInstrument(pid);   // keeps its place and state for the next save (#1572)
-                        warnings.Add($"Plugin instrument \"{track.Devices.GetAudioEffectName(-1)}\" isn't installed. The track is silent, and its settings are kept.");
+                        warnings.Add(MissingContentText.Instrument(track.Devices.GetAudioEffectName(-1)));
                     }
                     if (t.Instrument.State is { } stateRel)
                     {
@@ -1608,8 +1608,7 @@ public sealed class ProjectService
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        warnings?.Add($"The audio file \"{missing.Relative}\" is still missing, so the saved project doesn't have it. "
-                      + $"Nota looked for it at \"{missing.Path}\".");
+        warnings?.Add(MissingContentText.AudioNotSaved(missing));
     }
 
     // Writes a sample unless its content-named file is already complete on disk. False when its audio

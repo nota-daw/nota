@@ -145,8 +145,11 @@ internal static class MissingFilesTests
         using (var e = new Nota.Engine.Engine())
         {
             e.Tracks.AddAudio().Clips.AddAudio(wav, 0, 0, 20_000_000, 1f);
+            e.Tracks.AddSampler(wav, 60, false);   // reads the same file into memory, after the clip that streams it
+            e.Tracks.AddInstrument(InstrumentKind.GrainSynth).SetGrainSample(wav, 57);
             ProjectService.Save(ProjectService.Capture(e.Project(), Transport, []), dir, e.Audio);
         }
+        Resave(dir, dir);   // as above: what a save makes of it with the file there
         Directory.Delete(Path.Combine(dir, "samples"), true);
         string before = Content(dir);
         var temp = StandInFiles();
@@ -156,6 +159,14 @@ internal static class MissingFilesTests
             ProjectService.Apply(ProjectService.Load(dir), project, dir);
             e.Tracks.At(0)!.Clips.TryGetAudioClipInfo(0, out var clip);
             yield return (e.Samples.IsStreaming(clip.SampleId) && StandInFiles().Except(temp).Count() == 1, "missing audio: a long stand-in is streamed");
+            // A rack saves the audio itself, so the silence would take the recording's place for good.
+            foreach (int i in new[] { 1, 2 })
+            {
+                var devices = e.Tracks.At(i)!.Devices;
+                int kind = devices.InstrumentKind, refused = devices.GroupDevices(0, 0, true, 0, 0);
+                yield return (refused == (int)GroupRefusal.MissingSample && devices.InstrumentKind == kind,
+                    $"missing audio: {(InstrumentKind)kind} without its file doesn't go into a rack ({refused})");
+            }
             ProjectService.Save(ProjectService.Capture(project, Transport, []), dir, e.Audio);
         }
         yield return (Content(dir) == before, "missing audio: a long clip keeps its place" + Difference(before, Content(dir)));
