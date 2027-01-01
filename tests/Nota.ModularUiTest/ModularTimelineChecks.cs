@@ -171,6 +171,25 @@ internal static class ModularTimelineChecks
         pump();
         check(track.Modulation.Count == 2, "Delete in the timeline leaves the selected node");
 
+        // A range on one lane is let go when another is picked: the keys act on what is picked.
+        arrangement.SetAutoSelection(timeline.Shown[0], 0, 6);
+        timeline.Show(new(track.Id, EngineTarget.ModulatorParameter, macro, ModulatorFields.Depth, ""));
+        pump();
+        check(!arrangement.HasAutoSelection && Points(lfo, ModulatorFields.RateHz).Length == 2, "picking another lane lets the range go");
+
+        // Empty lanes stay on their own device as the chain changes, and leave with it.
+        int second = track.Devices.AddAudioEffectIndex(4), third = track.Devices.AddAudioEffectIndex(4);
+        AutomationAddress On(int device) => new(track.Id, EngineTarget.DeviceParameter, device, 0, "");
+        int[] Lanes() => [.. timeline.Shown.Where(r => r.AutoDeviceIndex != effect && r.AutoTarget == EngineTarget.DeviceParameter && r.AutoParamIndex == 0 && r.AutoPoints.Count == 0).Select(r => r.AutoDeviceIndex)];
+        timeline.Show(On(second)); timeline.Show(On(third)); pump();
+        check(Lanes() is [var l2, var l3] && l2 == second && l3 == third, $"two empty lanes ({string.Join(", ", Lanes())})");
+        track.Devices.MoveAudioEffect(third, second); modular.Refresh(); arrangement.Refresh(); pump();
+        check(Lanes() is [var m2, var m3] && m2 == third && m3 == second, $"they follow a reorder ({string.Join(", ", Lanes())})");
+        track.Devices.RemoveAudioEffect(second); modular.Refresh(); arrangement.Refresh(); pump();
+        check(Lanes() is [var left] && left == second, $"a deleted device's empty lane leaves, the next one's follows it ({string.Join(", ", Lanes())})");
+        track.Devices.RemoveAudioEffect(second); modular.Refresh(); arrangement.Refresh(); pump();
+        check(Lanes().Length == 0, "and the last goes with its device");
+
         // The node goes, and its lanes with it.
         track.Modulation.RemoveById(macro);
         modular.Refresh(); arrangement.Refresh(); pump();

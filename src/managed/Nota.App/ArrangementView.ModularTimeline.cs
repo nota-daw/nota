@@ -73,7 +73,8 @@ public sealed partial class ArrangementView
         private readonly Border _trackCell;
         private readonly ToggleButton _all, _node;
         private readonly List<TrackVM> _rows = [];      // every lane of the track, in the order they came
-        private readonly HashSet<AutomationAddress> _empty = [];   // lanes on show without points yet
+        private readonly HashSet<TrackVM> _empty = [];   // lanes on show without points yet
+        private readonly Dictionary<TrackVM, ulong> _deviceOf = [];   // the device each lane is on
         private List<TrackVM> _shown = [];              // those the filter lets through
         private readonly Dictionary<TrackVM, LaneHeader> _headerOf = [];
         private IReadOnlyList<ClipVM> _trackClips = [];
@@ -160,7 +161,7 @@ public sealed partial class ArrangementView
             CancelGesture();
             _trackId = trackId;
             if (_o._autoSelTrack is { OwnLane: true }) _o.ClearAutoSelection();
-            _rows.Clear(); _empty.Clear();
+            _rows.Clear(); _empty.Clear(); _deviceOf.Clear();
             _picked = null;
             Reload();
         }
@@ -187,8 +188,8 @@ public sealed partial class ArrangementView
             if (key.TrackId != _trackId || key.Target == AutomationTarget.Send) return;
             if (_rows.Find(r => LaneKey(r.AutoAddress) == key) is not { } row)
             {
-                _empty.Add(key);
                 _rows.Add(row = NewRow(address, a => Show(a)));
+                _empty.Add(row);
             }
             Pick(row);
             Reload();
@@ -203,6 +204,8 @@ public sealed partial class ArrangementView
                 AutoChain = a.Chain, AutoSlot = a.Slot, AutoLane = -1, Picked = picked,
             };
             Describe(row);
+            if ((_trackId == _o._engine?.MasterTrackId ? _o._engine.MasterTrack : _o._engine?.Tracks.FindById(_trackId)) is { } track)
+                _deviceOf[row] = DeviceId(track, a);
             return row;
         }
 
@@ -249,6 +252,7 @@ public sealed partial class ArrangementView
         // One row per lane with points, and per empty lane still on show.
         private void SyncRows(Mixer mixer, Nota.Engine.Track track, bool master)
         {
+            FollowDevices(track);
             var live = new Dictionary<AutomationAddress, AutomationAddress>();
             foreach (var l in LaneSnapshot.Read(track.Automation))
                 if (l.Info.PointCount > 0 && l.Info.Target != AutomationTarget.Send)
@@ -258,9 +262,9 @@ public sealed partial class ArrangementView
                 }
             if (master && mixer.HasMasterVolumeAutomation)
                 live.TryAdd(new(_trackId, AutomationTarget.Volume, -1, -1, ""), new(_trackId, AutomationTarget.Volume, -1, -1, ""));
-            _empty.ExceptWith(live.Keys);
-            _empty.RemoveWhere(a => a.Target == AutomationTarget.ModulatorParameter && !ModulatorFields.TryGet(track.Modulation.GetKindById(a.DeviceIndex), a.ParamIndex, out _));
-            _rows.RemoveAll(r => LaneKey(r.AutoAddress) is var key && !live.ContainsKey(key) && !_empty.Contains(key));
+            _empty.RemoveWhere(r => !_rows.Contains(r) || live.ContainsKey(LaneKey(r.AutoAddress)) || r.AutoTarget == AutomationTarget.ModulatorParameter
+                && !ModulatorFields.TryGet(track.Modulation.GetKindById(r.AutoDeviceIndex), r.AutoParamIndex, out _));
+            _rows.RemoveAll(r => !live.ContainsKey(LaneKey(r.AutoAddress)) && !_empty.Contains(r));
             foreach (var (key, address) in live)
                 if (!_rows.Exists(r => LaneKey(r.AutoAddress) == key)) _rows.Add(NewRow(address, a => Show(a)));
         }
@@ -288,6 +292,7 @@ public sealed partial class ArrangementView
         private void Pick(TrackVM row)
         {
             _picked = row;
+            if (!ReferenceEquals(_o._autoSelTrack, row)) _o.ClearAutoSelection();   // the keys act on the picked lane
             var address = LaneKey(row.AutoAddress);
             if (_nodeOnly && NodeOf(address) != _nodeId) FilterByNode(false);
             _nodeId = NodeOf(address);
@@ -299,7 +304,7 @@ public sealed partial class ArrangementView
         private void Delete(TrackVM row)
         {
             var key = LaneKey(row.AutoAddress);
-            _empty.Remove(key);
+            _empty.Remove(row);
             if (row.AutoPoints.Count > 0) _o.AutomationMenu?.Delete(key);
             Reload();
         }
@@ -318,24 +323,39 @@ public sealed partial class ArrangementView
         // An edit here: a lane whose last point went stays on show until it is put away.
         private void Edited(TrackVM row)
         {
-            if (row.AutoPoints.Count == 0) _empty.Add(LaneKey(row.AutoAddress));
+            if (row.AutoPoints.Count == 0) _empty.Add(row);
         }
 
-        /// <summary>The track's chain was reordered: empty lanes follow their device, as the lanes
-        /// with points do in the engine.</summary>
-        public void Remap(int trackId, bool midi, Func<int, int> map)
+        // Lanes follow their device wherever the chain was edited, and after an undo. One whose device
+        // is gone leaves, so that its place in the chain never stands for another device.
+        private void FollowDevices(Nota.Engine.Track track)
         {
-            if (trackId != _trackId) return;
-            foreach (var row in _rows)
+            foreach (var row in _rows.ToList())
             {
+                ulong id = _deviceOf.GetValueOrDefault(row);
                 var a = row.AutoAddress;
-                bool onChain = !a.IsNested && a.DeviceIndex >= 0 && (midi ? a.Target == AutomationTarget.MidiEffectParameter
-                    : a.Target is AutomationTarget.DeviceParameter or AutomationTarget.PluginParameter);
-                if (!onChain) continue;
-                bool empty = _empty.Remove(LaneKey(a));
-                row.AutoDeviceIndex = map(a.DeviceIndex);
-                if (empty && row.AutoDeviceIndex >= 0) _empty.Add(LaneKey(row.AutoAddress));
+                if (id == 0 || DeviceId(track, a) == id) continue;
+                bool midiRack = a.IsNested && a.DeviceIndex <= -1000;
+                int count = midiRack || !a.IsNested && a.Target == AutomationTarget.MidiEffectParameter ? track.Devices.MidiEffectCount : track.Devices.AudioEffectCount;
+                int at = Enumerable.Range(0, count).Select(i => midiRack ? -1000 - i : i)
+                    .FirstOrDefault(i => DeviceId(track, a with { DeviceIndex = i }) == id, int.MinValue);
+                if (at == int.MinValue) _rows.Remove(row); else row.AutoDeviceIndex = at;
             }
+            foreach (var gone in _deviceOf.Keys.Except(_rows).ToList()) _deviceOf.Remove(gone);
+        }
+
+        // The device an address names, or 0 when it names none.
+        private static ulong DeviceId(Nota.Engine.Track track, AutomationAddress a)
+        {
+            if (a.IsNested)
+                return a.Slot <= -1000 ? track.GetRoutingObjectId(a.DeviceIndex, a.Chain, 2, -1000 - a.Slot)
+                    : track.GetRoutingObjectId(a.DeviceIndex, a.Chain, a.Slot < 0 ? 0 : 1, a.Slot);
+            return a.Target switch
+            {
+                AutomationTarget.MidiEffectParameter => track.GetRoutingObjectId(-1, -1, 2, a.DeviceIndex),
+                AutomationTarget.DeviceParameter or AutomationTarget.PluginParameter => track.GetRoutingObjectId(-1, -1, a.DeviceIndex < 0 ? 0 : 1, a.DeviceIndex),
+                _ => 0,
+            };
         }
 
         // ---- time ------------------------------------------------------------

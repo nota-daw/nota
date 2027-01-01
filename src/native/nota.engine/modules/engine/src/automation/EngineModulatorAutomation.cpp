@@ -11,6 +11,7 @@
 #include "core/EngineRuntime.h"
 #include "core/TempoMap.h"
 #include "devices/DeviceOps.h"
+#include "devices/RackOps.h"
 #include "model/Graph.h"
 #include "model/Track.h"
 #include "render/RenderRoutingPlan.h"
@@ -139,13 +140,16 @@ bool lfoRateCurveSelfTest() {
     if (!near(ramp->cyclesAt(4.0, 2.0), 4.0) || !near(ramp->cyclesAt(2.0, 1.0), 1.5) ||
         !near(ramp->cyclesAt(8.0, 4.0), 10.0))
         return false;
+    // 10 → 30 Hz over the same 4 beats, held at 20 from the middle on, as the control shows it.
+    const auto held = LfoRateCurve::build(Points{{0.0, 10.0f}, {4.0, 30.0f}}, false, 0.01f, 20.0f, nullptr);
+    if (!near(held->cyclesAt(2.0, 1.0), 15.0) || !near(held->cyclesAt(4.0, 2.0), 35.0)) return false;
     // Beats per cycle 4 → 1/16 over 16 beats: ∫ 1/r = 16 ln(64) / 3.9375.
     const auto sync = LfoRateCurve::build(Points{{0.0, 4.0f}, {16.0, 0.0625f}}, true, 0.0625f, 4.0f, nullptr);
     if (!near(sync->cyclesAt(16.0, 8.0), 16.0 * std::log(64.0) / 3.9375, 1e-4)) return false;
     // The phase never leaps and always runs forward, across curves and jumps, under a tempo map too.
     const auto tempo = TempoMap::fromLane({{0.0, 60.0f, 0.5f}, {8.0, 180.0f}, {8.0, 90.0f}});
     if (!tempo) return false;
-    const Points shaped{{0.0, 0.01f, -1.0f}, {5.0, 20.0f, 0.7f}, {9.0, 1.0f}, {9.0, 12.0f}, {12.0, 4.0f}};
+    const Points shaped{{0.0, 0.01f, -1.0f}, {5.0, 35.0f, 0.7f}, {9.0, 1.0f}, {9.0, 12.0f}, {12.0, 4.0f}};
     for (const bool synced : {false, true})
         for (const TempoMap* map : {static_cast<const TempoMap*>(nullptr), tempo.get()}) {
             const auto c = LfoRateCurve::build(shaped, synced, synced ? 0.0625f : 0.01f, synced ? 4.0f : 20.0f, map);
@@ -227,6 +231,20 @@ bool AutomationOps::modulatorAutomationSelfTest() {
     ok = ok && automationLaneInfo(tid, 0, nullptr, &dev, nullptr, nullptr) && dev == lfo;
     ok = ok && rt_.undo() && automationLaneCount(tid) == 2 && modulatorKind(tid, macro) == 4;
 
+    // In a copy of a rack, cables and lanes reach the copy's own chains.
+    const int32_t device = rt_.devices().addTrackBuiltinDevice(tid, 4);
+    const int32_t rack = rt_.racks().groupDevices(tid, 0, 0, false, device, 1);
+    const int32_t nested = static_cast<int32_t>(AutomationTarget::DeviceParam);
+    ok = ok && rack >= 0 && addNestedCvLink(tid, 0, lfo, -1, -1, -1, -1, 0, -1, rack, 0, 0, 0) == 0 &&
+         addNestedAutomationLane(tid, nested, rack, 0, 0, 0, "") == 2;
+    const int32_t rackCopy = rt_.tracks().duplicateTrack(tid);
+    int32_t chain = -2, slot = -2;
+    ok = ok && rackCopy >= 0 && cvLinkPath(rackCopy, 0, nullptr, nullptr, &chain, &slot) && chain == 0 && slot == 0;
+    chain = slot = -2;
+    ok = ok && automationLanePath(rackCopy, 2, &chain, &slot) && chain == 0 && slot == 0 &&
+         nestedChainUid(rackCopy, rack, 0) != nestedChainUid(tid, rack, 0);
+
+    if (rackCopy >= 0) rt_.tracks().removeTrack(rackCopy);
     if (copy >= 0) rt_.tracks().removeTrack(copy);
     rt_.tracks().removeTrack(tid);
     return ok;

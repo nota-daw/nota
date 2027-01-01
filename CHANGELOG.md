@@ -35,7 +35,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   automated parameter. Edit them there as in the Arrangement, or right-click a control on a node for **Show automation**.
 - **Automate CV nodes** (#1607). LFO, envelope follower, MIDI→CV, ADSR, Macro and Math take automation on every control that
   shapes their signal, in Modular and in the Arrangement. These controls also take MIDI Learn.
-  - A duplicated track now keeps its CV nodes and the links inside the track.
+  - A duplicated track now keeps its CV nodes and the links inside the track, those into a rack included.
+    Lanes and arpeggiator targets inside a rack also work in the copy.
 
 ### Changed
 

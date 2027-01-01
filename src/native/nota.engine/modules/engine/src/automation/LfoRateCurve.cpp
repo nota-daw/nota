@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <vector>
@@ -16,13 +17,23 @@
 namespace nota::detail {
 
 namespace {
-// A value that runs from `v0` to `v1` between two beats, shaped as lanes and tempo segments are.
+// A value that runs from `v0` to `v1` between two beats, shaped as lanes and tempo segments are,
+// and held to lo..hi on its way, as the control it drives is.
 struct Ramp {
     double from = 0.0, to = 0.0, v0 = 0.0, v1 = 0.0;
     float curve = 0.0f;
+    double lo = -HUGE_VAL, hi = HUGE_VAL;
     double at(double beat) const {
-        if (v0 == v1 || to <= from) return v1;
-        return v0 + (v1 - v0) * dsp::AutomationLane::shape(std::clamp((beat - from) / (to - from), 0.0, 1.0), curve);
+        if (v0 == v1 || to <= from) return std::clamp(v1, lo, hi);
+        const double t = dsp::AutomationLane::shape(std::clamp((beat - from) / (to - from), 0.0, 1.0), curve);
+        return std::clamp(v0 + (v1 - v0) * t, lo, hi);
+    }
+    // Where it passes `value` on its way, or its end.
+    double beatOf(double value) const {
+        if (!(std::min(v0, v1) < value && value < std::max(v0, v1))) return to;
+        const double f = (value - v0) / (v1 - v0),
+                     k = -static_cast<double>(curve) * dsp::AutomationLane::kCurveSteepness;
+        return from + (to - from) * (std::fabs(k) < 1e-6 ? f : std::log1p(f * std::expm1(k)) / k);
     }
 };
 
@@ -78,19 +89,22 @@ std::shared_ptr<const LfoRateCurve> LfoRateCurve::build(
     auto span = [&](const Ramp& rate) {
         for (double a = rate.from; a < rate.to;) {
             const Ramp bpm = tempo ? tempoRamp(*tempo, a) : Ramp{};
-            const double b = tempo ? std::min(rate.to, bpm.to) : rate.to;
+            double b = tempo ? std::min(rate.to, bpm.to) : rate.to;
+            for (const double bend : {rate.beatOf(rate.lo), rate.beatOf(rate.hi)}) // pieces end where it is held
+                if (bend > a) b = std::min(b, bend);
             add(add, a, b, rate, bpm, 0);
             a = b;
         }
     };
 
-    auto value = [&](const dsp::AutomationPoint& p) {
-        return std::clamp(static_cast<double>(p.value), static_cast<double>(lo), static_cast<double>(hi));
-    };
-    const double first = value(points.front()), last = value(points.back());
+    const double min = lo, max = hi;
+    const double first = std::clamp<double>(points.front().value, min, max);
+    const double last = std::clamp<double>(points.back().value, min, max);
     if (points.front().beat > 0.0) span({0.0, points.front().beat, first, first, 0.0f});
-    for (std::size_t i = 1; i < points.size(); ++i)
-        span({points[i - 1].beat, points[i].beat, value(points[i - 1]), value(points[i]), points[i - 1].curve});
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        const auto &p = points[i - 1], &next = points[i];
+        span({p.beat, next.beat, p.value, next.value, p.curve, min, max});
+    }
     double end = std::max(0.0, points.back().beat);
     if (tempo && tempo->points.back().beat > end) {
         span({end, tempo->points.back().beat, last, last, 0.0f});

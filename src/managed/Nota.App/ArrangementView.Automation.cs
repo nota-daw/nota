@@ -231,7 +231,6 @@ public sealed partial class ArrangementView
     /// the same way). map: old chain index → new, -1 when the device is gone (→ Volume).</summary>
     internal void RemapAutoTargets(int trackId, bool midi, Func<int, int> map)
     {
-        ModularLanes?.Remap(trackId, midi, map);
         if (!_autoTargets.TryGetValue(trackId, out var sel)) return;
         if (sel.chain >= 0)   // a lane into a rack follows the rack (specs/044)
         {
