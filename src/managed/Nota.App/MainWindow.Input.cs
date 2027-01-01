@@ -319,22 +319,15 @@ public partial class MainWindow
             if (clip == "edit.paste" && Timeline.PasteClipboard()) { _session?.Refresh(); _vm.StatusText = Loc.T("main.input.pasted_clip_s"); e.Handled = true; return; }
         }
 
-        // Nudge the selected arrangement clips by the grid step (fine: a 64th); move them to the
+        // Nudge the selected arrangement clips by the grid step, a 64th or whole samples; move them to the
         // next track that takes them (#302). Only with clips selected, and not while the piano
         // roll, the detail panel or the floating detail window has the keys.
         if (ArrangementShown && !_detailWasLastFocused && _detailWindow?.IsActive != true && _editorRoll is not { GridFocused: true }
-            && Keys.Which(e, ClipMoveKeys) is { } move)
+            && Keys.Which(e, ClipMoves.Actions) is { } move && ClipMoves.Run(Timeline, move))
         {
-            bool done = move switch
-            {
-                "arr.nudgeLeft" => Timeline.NudgeSelectedClips(-1, fine: false),
-                "arr.nudgeRight" => Timeline.NudgeSelectedClips(1, fine: false),
-                "arr.nudgeFineLeft" => Timeline.NudgeSelectedClips(-1, fine: true),
-                "arr.nudgeFineRight" => Timeline.NudgeSelectedClips(1, fine: true),
-                "arr.moveToTrackUp" => Timeline.MoveSelectedClipsToTrack(-1),
-                _ => Timeline.MoveSelectedClipsToTrack(1),
-            };
-            if (done) { _session?.Refresh(); e.Handled = true; return; }
+            _session?.Refresh();
+            e.Handled = true;
+            return;
         }
 
         // Delete = clear the selected automation range (automation mode), else remove the
@@ -445,9 +438,6 @@ public partial class MainWindow
         }
         return false;
     }
-
-    private static readonly string[] ClipMoveKeys =
-        { "arr.nudgeLeft", "arr.nudgeRight", "arr.nudgeFineLeft", "arr.nudgeFineRight", "arr.moveToTrackUp", "arr.moveToTrackDown" };
 
     // Track-header keys (see HandleKeyDown). True when the key acted on tracks.
     // 0 toggles the selected clips; with none selected, the tracks whose headers were used last (specs/153).

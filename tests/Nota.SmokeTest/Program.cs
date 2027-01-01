@@ -212,6 +212,13 @@ if (args.Contains("--device-interface"))
     return failures == 0 ? 0 : 1;
 }
 
+// The sample nudge (specs/165) alone: `--sample-nudge`. Also part of the full run.
+if (args.Contains("--sample-nudge"))
+{
+    foreach (var (ok, label) in SampleNudgeTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 // The factory catalog (specs/160) alone: `--factory-presets`. Also part of the full run.
 if (args.Contains("--factory-presets"))
 {
@@ -17801,6 +17808,7 @@ foreach (var (ok, label) in RecentInstrumentsTests.Run()) Check(ok, label);
 Console.WriteLine("-- get plug-ins: registry store --");
 foreach (var (ok, label) in PluginStoreTests.Run()) Check(ok, label);
 foreach (var (ok, label) in PluginAvailabilityTests.Run()) Check(ok, label);
+foreach (var (ok, label) in SampleNudgeTests.Run()) Check(ok, label);
 
 // --- get samples: sample registry index, pack install/uninstall from local archives ---
 Console.WriteLine("-- get samples: sample registry store --");

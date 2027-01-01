@@ -99,6 +99,7 @@ if [ "$part" != 2 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-solo
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --edit-cursor
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --preset-panel
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --plugin-controls
   echo "==> Headless Mixer Devices section (#478)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
   echo "==> Headless Arrangement and clip editor regressions"

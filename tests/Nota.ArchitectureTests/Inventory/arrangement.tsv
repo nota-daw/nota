@@ -3,6 +3,7 @@ src/managed/Nota.App/ArrangementEditCursor.cs	ArrangementEditCursor	041-timeline
 src/managed/Nota.App/ArrangementView.LaneAxis.cs	ArrangementView.LaneAxis	164-modular-automation	added	verified	ArrangementView.LaneAxis	ModularTimelineChecks	specs/164-modular-automation/plan.md	retained
 src/managed/Nota.App/ArrangementView.ModularTimeline.cs	ArrangementView.ModularTimeline	164-modular-automation	added	verified	ArrangementView.ModularTimeline	ModularTimelineChecks	specs/164-modular-automation/plan.md	retained
 src/managed/Nota.App/ArrangementView.ModulatorLanes.cs	ArrangementView.ModulatorLanes	164-modular-automation	added	verified	ArrangementView.ModulatorLanes	ModularTimelineChecks	specs/164-modular-automation/plan.md	retained
+src/managed/Nota.App/ClipMoves.cs	ClipMoves	039-lane-edit	added	unreviewed	-	-	-	-
 src/managed/Nota.App/PaletteActions.cs	PaletteActions	041-timeline	added	verified	PaletteActions	EditCursorChecks	specs/158-edit-cursor/plan.md	extracted
 src/managed/Nota.App/ArrangementTrackActivity.cs	ArrangementTrackActivity	041-timeline	added	verified	ArrangementTrackActivity	TrackActivityChecks	specs/153-deactivate-tracks/plan.md	extracted
 src/managed/Nota.App/ArrangementTrackMix.cs	ArrangementTrackMix	041-timeline	added	verified	ArrangementTrackMix	TrackSoloChecks	specs/156-solo-mute/plan.md	extracted

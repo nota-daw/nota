@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // Keyboard clip moves (specs/039-arrangement-keyboard-moves): ←/→ nudge the selected clips by
-// the grid step, ⌥←/⌥→ by a 64th (#302); ⌥↑/⌥↓ move them to the next track that takes them,
+// the grid step, ⌥←/⌥→ by a 64th (#302), ⌘⌥←/⌘⌥→ by 10 samples, with ⇧ by one (#339);
+// ⌥↑/⌥↓ move them to the next track that takes them,
 // keeping their exact position (#301's comment). Each key press is one undo step.
 
 using System;
@@ -16,16 +17,17 @@ namespace Nota.App;
 
 public partial class ArrangementView
 {
-    /// <summary>←/→: nudges the clip selection by the grid step (<paramref name="fine"/>: a 64th)
-    /// as one block, stopping at the song start. False when no clip is selected.</summary>
-    public bool NudgeSelectedClips(int dir, bool fine)
+    /// <summary>←/→: nudges the clip selection by the grid step (<paramref name="fine"/>: a 64th;
+    /// <paramref name="samples"/>: that many samples, #339) as one block, stopping at the song start.
+    /// The step is measured at the earliest clip. False when no clip is selected.</summary>
+    public bool NudgeSelectedClips(int dir, bool fine, int samples = 0)
     {
-        if (_engine is null || _sel.Count == 0) return false;
         // Starts come from the engine, not the drawn clips: a clip on a folded group's child is
         // still selected and moves with the block, like Duplicate and Copy already take it.
-        var block = SelectedClipStarts();
-        if (block.Count == 0) return false;
-        double delta = ArrangementMoves.NudgeDelta(block.Min(b => b.start), fine ? ArrangementMoves.FineNudgeBeats : SnapStepBeats, dir);
+        if (_engine is not { } engine || SelectedClipStarts() is not { Count: > 0 } block) return false;
+        double first = block.Min(b => b.start);
+        double step = samples > 0 ? ClipMoves.SampleStep(engine.Audio, engine.Transport, first, dir, samples) : fine ? ArrangementMoves.FineNudgeBeats : SnapStepBeats;
+        double delta = ArrangementMoves.NudgeDelta(first, step, dir);
         if (delta == 0) return true;   // already at the song start: the key is still ours
         if (MoveBlock(block.Select(b => (b.track, b.clip, b.track, b.start + delta)).ToArray()) is not { } move) return true;
         Refresh();
