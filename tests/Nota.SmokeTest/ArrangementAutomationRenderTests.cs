@@ -12,7 +12,7 @@ namespace Nota.SmokeTest;
 
 internal static class ArrangementAutomationRenderTests
 {
-    private enum MixerTarget { Track, Group, Return, ExplicitOutput, Master }
+    private enum MixerTarget { Track, Group, Return, Send, ExplicitOutput, Master }
     private enum DeviceTarget { Track, ExplicitOutput, Master, EffectRack }
     private enum InstrumentTarget { Track, InstrumentRack, DrumRack }
 
@@ -48,7 +48,9 @@ internal static class ArrangementAutomationRenderTests
             new AutomationPoint(.37, .2f),
             new AutomationPoint(1.4, .75f),
         };
-        if (target == MixerTarget.Master) e.Mixer.SetMasterVolumeAutomation(gain);
+        if (target == MixerTarget.Send)   // the same curve on a send, before the pan below
+            track.Automation.SetPoints(track.Automation.AddSend(e.Tracks.AddReturn()!.Id), gain);
+        else if (target == MixerTarget.Master) e.Mixer.SetMasterVolumeAutomation(gain);
         else track.Automation.SetPoints(track.Automation.Add(AutomationTarget.Volume, -1, -1), gain);
         track.Automation.SetPoints(track.Automation.Add(AutomationTarget.Pan, -1, -1),
             [new AutomationPoint(0, -.7f, -.4f), new AutomationPoint(1.25, .6f)]);

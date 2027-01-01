@@ -65,6 +65,9 @@ public sealed class AutomationLanes
     /// <summary>Hand this one lane back to playback; other overrides stay. False if it wasn't overridden.</summary>
     public bool Reenable(int index) => NativeMethods.ReenableAutomationLane(Handle, _track.Id, index) != 0;
 
+    /// <summary>Override this lane as a hand move does, without one (a project load). False when there is no such lane.</summary>
+    public bool Override(int index) => NativeMethods.OverrideAutomationLane(Handle, _track.Id, index) != 0;
+
     public bool TryGetInfo(int index, out AutomationLaneInfo info)
     {
         bool available = NativeMethods.AutomationLaneInfo(Handle, _track.Id, index,

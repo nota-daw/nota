@@ -50,6 +50,8 @@ internal sealed class AutomationLaneState
                 Target = (int)info.Target,
                 DeviceIndex = send ? -1 : info.DeviceIndex,
                 ReturnTrack = send && idToIndex.TryGetValue(automation.GetReturnId(l), out int ret) ? ret : null,
+                // A send lane from an older project stays silent until the user turns it on (specs/166).
+                Overridden = send && automation.IsOverridden(l) ? true : null,
                 ParamIndex = info.ParameterIndex,
                 PluginParamId = info.Target == AutomationTarget.PluginParameter ? automation.GetParameterId(l) : null,
                 Points = System.Array.ConvertAll(automation.GetPoints(l), AutomationPointDto.FromEngine),
@@ -98,7 +100,14 @@ internal sealed class AutomationLaneState
             // An older project has no ids: its lanes keep the ones they were just given.
             if (lane.Id is > 0 and int id) automation.RestoreId(li, id);
             if (lane.Points.Length > 0)
-                automation.SetPoints(li, System.Array.ConvertAll(lane.Points, p => p.ToEnginePoint()));
+                try { automation.SetPoints(li, System.Array.ConvertAll(lane.Points, p => p.ToEnginePoint())); }
+                catch (EngineException) when ((AutomationTarget)lane.Target == AutomationTarget.Send)
+                {
+                    automation.Remove(li);
+                    _warnings.Add("Left out a send automation lane: the send would feed back into itself.");
+                    continue;
+                }
+            if (lane.Overridden == true) automation.Override(li);
         }
     }
 

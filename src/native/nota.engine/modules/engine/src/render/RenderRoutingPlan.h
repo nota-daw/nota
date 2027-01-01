@@ -10,6 +10,7 @@
 #include "core/EnginePrelude.h"
 
 #include "automation/Modulation.h"
+#include "model/Track.h"
 #include "nota/dsp/MidiDevice.h"
 
 #include <array>
@@ -89,6 +90,7 @@ class RenderRoutingPlan {
             Invalid = 0,
             Volume,
             Pan,
+            Send, // paramIndex = the bus of the lane's return
             DeviceGeneric,
             MidiDeviceGeneric,
             InstrumentPlugin,
@@ -120,6 +122,7 @@ class RenderRoutingPlan {
         Track* track = nullptr;
         int32_t trackIndex = -1;
         std::vector<CompiledParamEndpoint> laneTargets;
+        std::array<const TrackLane*, kMaxReturns> sendLanes{}; // by bus: the ones that play (specs/166)
         bool hasAnyPluginStepLane = false;
     };
 

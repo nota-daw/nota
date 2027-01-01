@@ -8,15 +8,15 @@ using Nota.Engine;
 
 namespace Nota.Mcp.Tools;
 
-internal readonly record struct LaneAddress(int? Id, string? Target, int? DeviceIndex, int? ParamIndex, string? ParamId, string? Ctl, int? Index)
+internal readonly record struct LaneAddress(int? Id, string? Target, int? DeviceIndex, int? ParamIndex, string? ParamId, string? Ctl, int? ReturnTrackId, int? Index)
 {
-    private const string Targets = "volume, pan, device_param, midi_param, plugin_param, tempo or midi_cc";
+    private const string Targets = "volume, pan, send, device_param, midi_param, plugin_param, tempo or midi_cc";
 
     public (AutomationLanes Lanes, int Index) Resolve(TrackCollection tracks, int trackId)
     {
         var lanes = tracks.FindById(trackId)?.Automation ?? throw new ArgumentException($"No track {trackId}.");
         int? byId = Id is { } id ? ById(lanes, trackId, id) : null;
-        int? byTarget = Target is null && DeviceIndex is null && ParamIndex is null && ParamId is null && Ctl is null
+        int? byTarget = Target is null && DeviceIndex is null && ParamIndex is null && ParamId is null && Ctl is null && ReturnTrackId is null
             ? null : ByTarget(lanes, trackId);
         int? byIndex = Index is { } at
             ? at >= 0 && at < lanes.Count ? at : throw new ArgumentException($"Track {trackId} has no automation lane at laneIndex {at}.")
@@ -44,7 +44,7 @@ internal readonly record struct LaneAddress(int? Id, string? Target, int? Device
             "plugin_param" => (AutomationTarget.PluginParameter, Need(DeviceIndex, "deviceIndex (-1 = the instrument)"), -1,
                 ParamId is { Length: > 0 } p ? p : throw Missing("paramId")),
             "midi_cc" => (AutomationTarget.MidiController, -1, Controller(), ""),
-            "send" => throw new ArgumentException("A send lane is reached by laneId (list_automation)."),
+            "send" => (AutomationTarget.Send, Need(ReturnTrackId, "returnTrackId"), -1, ""),
             _ => throw new ArgumentException($"\"{Target}\" is not an automation lane target ({Targets})."),
         };
         int found = -1;
@@ -57,6 +57,7 @@ internal readonly record struct LaneAddress(int? Id, string? Target, int? Device
                 AutomationTarget.PluginParameter => info.DeviceIndex == device && lanes.GetParameterId(i) == paramId,
                 AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter => info.DeviceIndex == device && info.ParameterIndex == param,
                 AutomationTarget.MidiController => info.ParameterIndex == param,
+                AutomationTarget.Send => lanes.GetReturnId(i) == device,
                 _ => true,
             };
             if (!match) continue;

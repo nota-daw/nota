@@ -20,10 +20,15 @@ public readonly record struct AutomationAddress(
 
     public bool IsNested => Chain >= 0;
 
-    /// <summary>The address <paramref name="c"/> drives, by its MIDI Learn binding or its master target.</summary>
+    /// <summary>The address <paramref name="c"/> drives, by its MIDI Learn binding, its master target or its send.</summary>
     public static AutomationAddress? Of(Avalonia.Controls.Control c, TrackCollection tracks)
         => MidiLearn.GetBinding(c) is { } b ? FromMidiTarget(b.Target, tracks)
-            : AutomationMarker.GetMasterTarget(c) is { } master ? new(tracks.Master.Id, master, -1, -1, "") : null;
+            : AutomationMarker.GetMasterTarget(c) is { } master ? new(tracks.Master.Id, master, -1, -1, "")
+            : AutomationMarker.GetSendTarget(c) is { } send ? OfSend(send.TrackId, tracks.GetReturnIndex(send.ReturnId)) : null;
+
+    // A send by its bus now; null when its return is gone.
+    private static AutomationAddress? OfSend(int trackId, int bus)
+        => bus >= 0 ? new(trackId, AutomationTarget.Send, bus, -1, "") : null;
 
     /// <summary>The address a mapped control drives, or null when it has no automation lane
     /// (mute, solo, transport, session launch, a user tool…).</summary>
@@ -37,6 +42,8 @@ public readonly record struct AutomationAddress(
                 return new(t.TrackId, AutomationTarget.Volume, -1, -1, "");
             case MidiTargetKind.TrackPan:
                 return new(t.TrackId, AutomationTarget.Pan, -1, -1, "");
+            case MidiTargetKind.TrackSend:
+                return OfSend(t.TrackId, t.ParamIndex);
             case MidiTargetKind.DeviceParam:
                 return new(t.TrackId, AutomationTarget.DeviceParameter, t.DeviceIndex, t.ParamIndex, "");
             case MidiTargetKind.MidiDeviceParam:
@@ -56,7 +63,7 @@ public readonly record struct AutomationAddress(
                 return new(t.TrackId, AutomationTarget.DeviceParameter, t.DeviceIndex, t.ParamIndex, "", chain, slot);
             }
             default:
-                // Sends are not an automation target (specs/069); other rack addresses have no nested write path yet.
+                // Other rack addresses have no nested write path yet.
                 return null;
         }
     }

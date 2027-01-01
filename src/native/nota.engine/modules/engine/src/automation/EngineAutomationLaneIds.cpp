@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace nota::detail {
 
@@ -84,6 +85,7 @@ int32_t AutomationOps::addSendAutomationLane(int32_t trackId, int32_t returnTrac
     for (size_t i = 0; i < old->automation.size(); ++i) // one lane per return
         if (old->automation[i].target == AutomationTarget::Send && old->automation[i].returnId == returnTrackId)
             return static_cast<int32_t>(i);
+    if (sendClosesLoop(trackId, returnTrackId)) return -1;
     auto nt = rt_.cloneTrack(*old);
     TrackLane lane;
     lane.id = rt_.nextLaneId_++;
@@ -93,6 +95,26 @@ int32_t AutomationOps::addSendAutomationLane(int32_t trackId, int32_t returnTrac
     const int32_t index = static_cast<int32_t>(nt->automation.size()) - 1;
     rt_.republishWithTrack(trackId, std::move(nt));
     return index;
+}
+
+// Whether the return's audio already reaches the track, so that a send to it would feed back.
+bool AutomationOps::sendClosesLoop(int32_t trackId, int32_t returnTrackId) const {
+    std::vector<int32_t> reached{returnTrackId};
+    for (size_t at = 0; at < reached.size(); ++at) {
+        if (reached[at] == trackId) return true;
+        const auto from = rt_.findTrackAuthoring(reached[at]);
+        if (!from) continue;
+        const auto visit = [&](int32_t id) {
+            if (std::find(reached.begin(), reached.end(), id) == reached.end()) reached.push_back(id);
+        };
+        const int32_t output = from->mainOutput();
+        if (output != Track::kMainLegacy) visit(output);
+        else if (from->groupId() >= 0)
+            visit(from->groupId());
+        for (const auto& t : rt_.authoring_->tracks)
+            if (sendConnected(*from, *t)) visit(t->id());
+    }
+    return false;
 }
 
 int32_t AutomationOps::automationLaneReturn(int32_t trackId, int32_t laneIndex) const {

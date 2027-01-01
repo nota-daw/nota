@@ -158,7 +158,7 @@ public sealed partial class ArrangementView
     private void OnAutomationWriteStarted(Track track, AutomationTarget target, int dev, int param, string paramId)
     {
         if (AutomationRow(track.Id) is not { } t || !AutoShown.Shows(t.Id)) return;
-        if (IsMaster(t) && target is AutomationTarget.MidiEffectParameter or AutomationTarget.Send) return;
+        if (IsMaster(t) && target is (AutomationTarget.MidiEffectParameter or AutomationTarget.Send)) return;
         // Already showing this exact target? leave it be (don't reload/redraw mid-gesture).
         bool same = t.AutoTarget == target && target switch
         {
@@ -493,13 +493,8 @@ public sealed partial class ArrangementView
         bool tempo = IsMaster(t) && t.AutoTarget == AutomationTarget.Tempo;
         if (tempo && live) FreezeTempoAxis();   // normally already frozen by BeginAutoDrag
         int lane = t.AutoChain >= 0 && NestedLaneStill(lanes, t, t.AutoLane) ? t.AutoLane   // the lane itself, wherever its device moved
-            : t.AutoChain >= 0   // a lane into a rack (specs/044): reused, never a new track-level one
-            ? lanes.AddNested(t.AutoTarget, t.AutoDeviceIndex, t.AutoChain, t.AutoSlot, t.AutoParamIndex,
-                                        t.AutoParamId.Length > 0 ? t.AutoParamId : null)
-            : t.AutoTarget == AutomationTarget.PluginParameter
-            ? lanes.AddPluginLane(t.AutoDeviceIndex, t.AutoParamId)
-            : lanes.Add(t.AutoTarget, t.AutoDeviceIndex, t.AutoParamIndex);
-        if (lane < 0) return;
+            : ShownLane.Open(lanes, t, engine.Tracks);
+        if (lane < 0) { if (t.AutoTarget == AutomationTarget.Send) RefuseSendLane(t); return; }
         var pts = t.AutoPoints
             .OrderBy(p => p.Beat)
             .Select(p => new AutomationPoint(p.Beat, p.Value, p.Curve))
@@ -509,6 +504,7 @@ public sealed partial class ArrangementView
         {
             lanes.SetPoints(lane, pts, live);
         }
+        catch (EngineException) when (t.AutoTarget == AutomationTarget.Send) { RefuseSendLane(t); return; }
         finally { if (tempo) engine.Tracks.SetDeferWarpBuild(false); }
         if (tempo && !live && _frozenAxisSeconds is null)
         {
@@ -518,7 +514,15 @@ public sealed partial class ArrangementView
         }
     }
 
-    /// <summary>Target picker: Volume / Pan / built-in device params, plus a
+    // The send would feed back into itself (specs/166): say so, and show the lane as it is.
+    private void RefuseSendLane(TrackVM t)
+    {
+        StatusMessage?.Invoke(Loc.T("modular.global_audio_cycle"));
+        LoadAutoPoints(t);
+        Redraw();
+    }
+
+    /// <summary>Target picker: Volume / Pan / sends / built-in device params, plus a
     /// filterable param picker + "Learn" for each hosted plugin (M9-B3).</summary>
     internal void ShowAutoTargetMenu(Control anchor, TrackVM t)
     {
@@ -555,7 +559,8 @@ public sealed partial class ArrangementView
                     case AutomationTarget.Tempo:
                         key = "TEMPO"; apply = () => SetAutoTarget(t, AutomationTarget.Tempo, -1, -1); break;
                     case AutomationTarget.Send:
-                        continue;   // sends are not an automation target (specs/069)
+                    { int bus = info.DeviceIndex;
+                      key = $"S:{bus}"; apply = () => SetAutoTarget(t, AutomationTarget.Send, bus, -1); break; }
                     case AutomationTarget.MidiController:
                     { int ctl = info.ParameterIndex;
                       key = $"C:{ctl}"; apply = () => SetAutoTarget(t, AutomationTarget.MidiController, -1, ctl); break; }
@@ -588,6 +593,7 @@ public sealed partial class ArrangementView
         if (master)
             flyout.Items.Add(Leaf(Loc.T("tempo.target"), "TEMPO", () => SetAutoTarget(t, AutomationTarget.Tempo, -1, -1), automated));
         flyout.Items.Add(Leaf(Loc.T("common.pan"), "PAN", () => SetAutoTarget(t, AutomationTarget.Pan, -1, -1), automated));
+        AddSendTargets(flyout, t, automated);
         if (AutomationDevices(t) is { } devices)
         {
             // An instrument (deviceIndex -1) exposing params — the built-in Nota Synth

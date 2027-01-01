@@ -41,6 +41,7 @@ static void applyLaneEndpoint(
     case Kind::InstrumentController: return;
     case Kind::Volume: t.setVolume(v); return;
     case Kind::Pan: t.setPan(v); return;
+    case Kind::Send: t.setSend(ep.paramIndex, std::clamp(v, 0.0f, 1.0f)); return;
     case Kind::DeviceGeneric:
         if (ep.device) ep.device->setLiveParam(ep.paramIndex, v);
         return;
@@ -129,7 +130,7 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
         case AutomationTarget::Tempo: break;
         case AutomationTarget::Volume: t.setVolume(v); break;
         case AutomationTarget::Pan: t.setPan(v); break;
-        case AutomationTarget::Send: break;           // specs/069: a send lane does not move the level
+        case AutomationTarget::Send: break;           // needs the graph's returns: played with a routing plan only
         case AutomationTarget::MidiController: break; // plays through the track's MIDI wire (specs/020)
         case AutomationTarget::DeviceParam:
             if (lane.deviceIndex >= 0 && lane.deviceIndex < static_cast<int32_t>(t.devices.size()))

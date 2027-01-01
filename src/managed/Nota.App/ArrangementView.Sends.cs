@@ -3,11 +3,12 @@
 //
 // Arrangement · send levels in the track headers (specs/069, #143). A Large track card carries
 // a row of inline knobs, one per return in bus order, so a send can be set without leaving
-// the Arrangement. The knobs write the live level only (not an undo step, not an automation
-// lane) and follow sends moved anywhere else on the meter tick.
+// the Arrangement. A move is one undo step and can be recorded or override the send's lane
+// (SendControl, specs/166); the knobs follow sends moved anywhere else on the meter tick.
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -36,17 +37,15 @@ public sealed partial class ArrangementView
            && tier == HeaderTier.Large && rowH + 0.5 >= LargeRowHeight;
 
     // The returns in bus order, with their bus and name.
-    private List<(int bus, string name)> SendBuses()
+    private List<(int bus, string name)> SendBuses() => _engine?.Tracks is not { } tracks ? []
+        : _returns.Select(r => (bus: tracks.GetReturnIndex(r.Id), name: r.Name)).Where(b => b.bus >= 0).OrderBy(b => b.bus).ToList();
+
+    // The lane target menu's sends, one per return (specs/166). Returns and the master have none.
+    private void AddSendTargets(MenuFlyout flyout, TrackVM t, HashSet<string> automated)
     {
-        var buses = new List<(int bus, string name)>();
-        if (_engine?.Tracks is not { } tracks) return buses;
-        foreach (var r in _returns)
-        {
-            int bus = tracks.GetReturnIndex(r.Id);
-            if (bus >= 0) buses.Add((bus, r.Name));
-        }
-        buses.Sort((a, b) => a.bus.CompareTo(b.bus));
-        return buses;
+        if (t.IsReturn || IsMaster(t)) return;
+        foreach (var (bus, name) in SendBuses())
+            flyout.Items.Add(Leaf(Loc.F("arrangement.send", SendLetter(bus), name), $"S:{bus}", () => SetAutoTarget(t, AutomationTarget.Send, bus, -1), automated));
     }
 
     private static string SendLetter(int bus) => ((char)('A' + Math.Clamp(bus, 0, 25))).ToString();
@@ -55,13 +54,7 @@ public sealed partial class ArrangementView
     // return before it is deleted (the engine renumbers the lanes the same way).
     private readonly Dictionary<int, int> _autoSendReturn = new();
 
-    private int ReturnOnBus(int bus)
-    {
-        if (_engine?.Tracks is not { } tracks) return -1;
-        for (int i = 0; i < tracks.Count; i++)
-            if (tracks.TryGetSnapshot(i, out var ti) && ti.Kind == TrackKind.Return && tracks.GetReturnIndex(ti.Id) == bus) return ti.Id;
-        return -1;
-    }
+    private int ReturnOnBus(int bus) => _engine?.Tracks is { } tracks ? SendControl.ReturnOnBus(tracks, bus) : -1;
 
     private void NoteSendTarget(TrackVM t)
     {
@@ -127,7 +120,7 @@ public sealed partial class ArrangementView
             ToolTip.SetTip(cell, SendTip(bus, name, level));
             int b = bus;
             var shown = value;
-            SendControl.Attach(knob, track, b, v =>
+            SendControl.Attach(knob, _engine.Tracks, _engine.Mixer, track, b, v =>
             {
                 if (shown is not null) shown.Text = SendLevelText(v);
                 ToolTip.SetTip(cell, SendTip(b, name, v));

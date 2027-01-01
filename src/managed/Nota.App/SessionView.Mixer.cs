@@ -152,7 +152,7 @@ public sealed partial class SessionView
                     // The send amount is written inside the bar (style guide: shell sliders).
                     static string SendText(double v) => v <= 0.005 ? "–" : NotaNum.Str(v * 100, "0");
                     var f = new MiniFader(track.GetSend(bus), 1.0) { Default = 0, Text = SendText };
-                    f.ValueChanged += v => { if (track.IsAvailable) track.SetSend(bus, (float)v); };
+                    SendControl.Attach(f, _tracks, _engine.Mixer, track, bus);
                     ValueEntry.Attach(f, f.EntryField(Loc.T("session.mixer.send"), SendText));
                     sendSyncs.Add(() =>
                     {

@@ -99,6 +99,9 @@ void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<
     for (const auto& snip : snips) {
         if (!sameTrack && !isMixTarget(snip.target)) continue;
         if (snip.target == AutomationTarget::Send && rt_.tracks().trackReturnIndex(snip.returnId) < 0) continue;
+        if (snip.target == AutomationTarget::Send && !hasSendLane(nt, snip.returnId) &&
+            rt_.automation().sendClosesLoop(trackId, snip.returnId))
+            continue; // here it would feed back into itself (specs/166)
         // Find the matching lane on nt, or create one bound to the same target.
         int32_t laneIdx = -1;
         {

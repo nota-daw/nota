@@ -113,7 +113,7 @@ public sealed partial class MixerView
                 if (_tracks.FindById(id) is not { } track) break;
                 var f = new MiniFader(track.GetSend(bus), 1.0) { VerticalAlignment = VerticalAlignment.Center, Text = NotaNum.Pct };
                 int b = bus;
-                SendControl.Attach(f, track, b);
+                SendControl.Attach(f, _tracks, _mixer, track, b);
                 ValueEntry.Attach(f, f.EntryField(Loc.F("common.send", (char)('A' + b)), NotaNum.Pct));
                 _sendFaders.Add((track, b, f));
                 bar = f;

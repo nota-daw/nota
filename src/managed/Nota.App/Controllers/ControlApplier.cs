@@ -65,7 +65,7 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
         if (!_touched.Add(t)) return;
         if (MixKey(t) is { } k) _touchedMix.Add(k);
         if (Lane(t) is { } lane && engine.Tracks.FindById(t.TrackId) is { } track)
-            engine.Automation.BeginWrite(track, lane, -1, -1, "", latch: false);
+            engine.Automation.BeginWrite(track, lane, LaneDevice(t), -1, "", latch: false);
     }
 
     /// <summary>The fader was let go: the automation write and the undo step end now.</summary>
@@ -74,7 +74,7 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
         RefreshProject();
         if (!_touched.Remove(t)) return;
         if (Lane(t) is { } lane && engine.Tracks.FindById(t.TrackId) is { } track)
-            engine.Automation.EndWrite(track, lane, -1, -1, "");
+            engine.Automation.EndWrite(track, lane, LaneDevice(t), -1, "");
         if (MixKey(t) is { } k)
         {
             _touchedMix.Remove(k);
@@ -86,6 +86,7 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
     {
         MidiTargetKind.TrackVolume => MixGestureTarget.Volume(t.TrackId),
         MidiTargetKind.TrackPan => MixGestureTarget.Pan(t.TrackId),
+        MidiTargetKind.TrackSend => MixGestureTarget.Send(t.TrackId, t.ParamIndex),
         MidiTargetKind.MasterVolume => MixGestureTarget.Master,
         _ => null,
     };
@@ -94,8 +95,12 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
     {
         MidiTargetKind.TrackVolume => AutomationTarget.Volume,
         MidiTargetKind.TrackPan => AutomationTarget.Pan,
+        MidiTargetKind.TrackSend => AutomationTarget.Send,
         _ => null,
     };
+
+    // A send's lane is named by its bus.
+    private static int LaneDevice(MidiTarget t) => t.Kind == MidiTargetKind.TrackSend ? t.ParamIndex : -1;
 
     /// <summary>Drive a continuous target to <paramref name="norm"/> (0..1 of its travel).</summary>
     public void SetNormalized(MidiTarget t, double norm)

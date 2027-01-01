@@ -133,10 +133,11 @@ class AutomationOps {
     bool setAutomationLaneId(int32_t trackId, int32_t laneIndex, int32_t laneId);
     int32_t nextAutomationLaneId() const;
     void setNextAutomationLaneId(int32_t next); // never below an id in use
-    // A Send lane is bound to its return's track id. It doesn't move the level (specs/069).
+    // A Send lane is bound to its return's track id. -1 also when the send would feed back into itself.
     int32_t addSendAutomationLane(int32_t trackId, int32_t returnTrackId);
     int32_t automationLaneReturn(int32_t trackId, int32_t laneIndex) const; // -1 = not a Send lane
     int32_t returnOnBus(int32_t bus) const;
+    bool sendClosesLoop(int32_t trackId, int32_t returnTrackId) const; // specs/166
 
     // Master-volume automation (graph-level, not tied to a track). One lane applied
     // to the master gain in applyAutomation; persisted in `.nota` v5.
@@ -218,9 +219,10 @@ class AutomationOps {
     int32_t overrideCount() const;
     bool overrideAt(int32_t index, int32_t* trackId, int32_t* laneIndex) const;
     bool reenableAutomationLane(int32_t trackId, int32_t laneIndex);
-    bool automationWriteSelfTest();       // device-free: touch, latch, override/re-enable
-    bool perLaneOverrideSelfTest();       // part of the above (specs/138)
-    bool automationDeviceRemapSelfTest(); // lanes follow their device on move/remove
+    bool overrideAutomationLane(int32_t trackId, int32_t laneIndex); // as a hand move does; project load
+    bool automationWriteSelfTest();                                  // device-free: touch, latch, override/re-enable
+    bool perLaneOverrideSelfTest();                                  // part of the above (specs/138)
+    bool automationDeviceRemapSelfTest();                            // lanes follow their device on move/remove
 
     float masterPan() const;
     void applyAutomation(Graph* g, double beat, double beatEnd = -1.0);
