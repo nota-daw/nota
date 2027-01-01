@@ -158,13 +158,14 @@ public sealed partial class PreferencesWindow
             if (_main is null) { rescanStatus.Text = Loc.T("preferences.plugin_scanning_is_unavailable_in"); return; }
             rescan.IsEnabled = false;
             rescan.Content = Loc.T("preferences.scanning");
-            int folders = formats.Sum(f => PluginHost.GetScanPathCount(f.Id));
+            var plugins = App.Services.GetRequiredService<PluginAvailability>();
+            int folders = formats.Where(f => plugins.IsFormatEnabled(f.Id)).Sum(f => PluginHost.GetScanPathCount(f.Id));
             rescanStatus.Text = Loc.Plural("preferences.searching_folders", folders);
             try
             {
                 // An explicit Rescan also retries plugins that failed before.
                 var progress = new Progress<PluginScanProgress>(p => rescanStatus.Text = PluginScan.Describe(p));
-                int? n = await PluginScan.RescanAsync(_main, progress, retryFailed: true);
+                int? n = await PluginScan.RescanFormatsAsync(_main, plugins.FormatsToScan(), progress, retryFailed: true);
                 int failed = PluginHost.FailedScanCount;
                 rescanStatus.Text = n is not { } c ? Loc.T("preferences.scanner_worker_not_found")
                     : Loc.Plural("preferences.found_plugins", c) +
@@ -173,11 +174,10 @@ public sealed partial class PreferencesWindow
             finally { rescan.IsEnabled = true; rescan.Content = Loc.T("preferences.rescan_plugins"); }
         };
 
-        var settings = App.Services.GetRequiredService<ISettingsService>();
-        var openOnInsert = SwitchRow(Loc.T("preferences.open_plug_in_window_on"), settings.Current.OpenPluginWindowOnInsert, on =>
+        var openOnInsert = SwitchRow(Loc.T("preferences.open_plug_in_window_on"), _settings.Current.OpenPluginWindowOnInsert, on =>
         {
-            settings.Current.OpenPluginWindowOnInsert = on;
-            settings.Save();
+            _settings.Current.OpenPluginWindowOnInsert = on;
+            _settings.Save();
         });
 
         return Sections(

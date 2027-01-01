@@ -31,6 +31,13 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turning stays for two seconds after you let go. A pad with a synth or an effect chain shows its sound as it plays.
 - **Tracks and groups on the LED display** (#1597). Every track has an entry of its own before its devices, with volume, pan and
   sends on the knobs. An audio track shows the wave of the clip that plays, a group the sound of its tracks.
+- **Sidechain source on the small plug-in card** (#551). The Sidechain line on an S card is now a list: pick None, a track or one
+  of its pads, chains or voices without switching the card to L. Picking a source, on S or L, can now be undone.
+- **Turn plug-in formats on and off** (#306). Preferences → Plug-ins → **Formats** has a switch for each format. One that is off
+  isn't scanned, and its plug-ins are hidden when adding devices; saved projects still load them. Turning a format on
+  scans only that format.
+- **Nudge clips by samples** (#339). Ctrl+Alt+← / → (⌘⌥ on macOS) moves the selected clips by 10 samples, with Shift by
+  1 sample. The keys can be changed in Settings → Shortcuts.
 
 ### Changed
 

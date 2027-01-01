@@ -293,8 +293,8 @@ internal static class PluginCard
         var top = new StackPanel { Spacing = 1, Children = { name, vendor, tags, facts } };
         AddAra(ctx, di, tags, facts, top);
         var actions = new StackPanel { Spacing = 5, Children = { open, save } };
-        if (mini && di >= 0 && devices?.DoesAudioEffectAcceptSidechain(di) == true)
-            actions.Children.Insert(0, SidechainLine(ctx.Tracks, devices, di));
+        if (mini && di >= 0 && ctx.Tracks is { } tracks && devices?.DoesAudioEffectAcceptSidechain(di) == true)
+            actions.Children.Insert(0, SidechainLine(ctx, tracks, devices, di));
         var col = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(actions, Dock.Bottom);
         col.Children.Add(actions);
@@ -321,15 +321,24 @@ internal static class PluginCard
             });
     }
 
-    // S has no room for the sidechain controls: it names the source; L edits it.
-    private static Control SidechainLine(TrackCollection? tracks, DeviceChain devices, int di)
+    // S picks the source (#551); the tap point, gain and mix stay on L.
+    private static Control SidechainLine(DeviceCardContext ctx, TrackCollection tracks, DeviceChain devices, int di)
     {
-        var sc = devices.GetAudioEffectSidechainKey(di);
-        var key = sc is { SourceTrackId: > 0 } current ? current : SidechainKey.None;
-        string label = SidechainSourcePicker.Name(tracks, key, "None");
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 0, 0, 3) };
-        Fact(g, 0, "Sidechain", label);
-        return g;
+        var picker = new SidechainSourcePicker(tracks, ctx.TrackId,
+            () => devices.GetAudioEffectSidechainKey(di) is { SourceTrackId: > 0 } key ? key : SidechainKey.None,
+            (source, part) => DeviceParamControls.SetSidechainSource(ctx, di, source, part), "None");
+        picker.Combo.HorizontalAlignment = HorizontalAlignment.Stretch;
+        picker.Combo.FontSize = NotaType.RowLabel;
+        picker.Picked += _ => ctx.NotifyChanged();
+        ctx.AddDeviceRefresher(picker.Sync);   // follows L, MCP, undo, and pads coming and going
+        var label = new TextBlock
+        {
+            Text = NotaText.Label("Sidechain"), FontSize = NotaType.RowLabel, FontWeight = FontWeight.Medium,
+            Foreground = TextTertiary, VerticalAlignment = VerticalAlignment.Center,
+        };
+        var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,150"), Margin = new Thickness(0, 0, 0, 3), Children = { label, picker.Combo } };
+        Grid.SetColumn(picker.Combo, 1);
+        return line;
     }
 
     private static void Fact(Grid g, int row, string label, string value)
