@@ -159,8 +159,8 @@ public sealed partial class DeviceChain
         if (size == 0)
             return [];
 
-        // The native getter takes a fresh snapshot on each call. If it grew,
-        // it reports the required size without copying anything. Retry once.
+        // The getter reports the full size even when the buffer is too small.
+        // Discard any partial copy and retry once if the state grew.
         for (int attempt = 0; attempt < 2 && size > 0; attempt++)
         {
             var buffer = new byte[size];
