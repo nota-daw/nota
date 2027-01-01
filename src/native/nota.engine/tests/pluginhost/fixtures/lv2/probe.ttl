@@ -4,6 +4,7 @@
 @prefix doap: <http://usefulinc.com/ns/doap#> .
 @prefix lv2: <http://lv2plug.in/ns/lv2core#> .
 @prefix midi: <http://lv2plug.in/ns/ext/midi#> .
+@prefix pset: <http://lv2plug.in/ns/ext/presets#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix state: <http://lv2plug.in/ns/ext/state#> .
@@ -53,7 +54,12 @@
     a lv2:Plugin, lv2:InstrumentPlugin ;
     doap:name "Nota LV2 Synth" ;
     lv2:requiredFeature urid:map ;
+    state:state [ <urn:nota:probe#factory> "555.0"^^xsd:float ] ;
     lv2:port
       [ a lv2:InputPort, atom:AtomPort ; lv2:index 0 ; lv2:symbol "midi" ; lv2:name "MIDI" ;
         atom:bufferType atom:Sequence ; atom:supports midi:MidiEvent ] ,
-      [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out" ] .
+      [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out" ] ,
+      [ a lv2:InputPort, lv2:ControlPort ; lv2:index 2 ; lv2:symbol "level" ; lv2:name "Level" ;
+        lv2:default 0.0 ; lv2:minimum 0.0 ; lv2:maximum 1.0 ; pset:value 0.75 ] ,
+      [ a lv2:InputPort, lv2:ControlPort ; lv2:index 3 ; lv2:symbol "tone" ; lv2:name "Tone" ;
+        lv2:portProperty lv2:sampleRate ; lv2:default 0.25 ; lv2:minimum 0.0 ; lv2:maximum 0.5 ] .

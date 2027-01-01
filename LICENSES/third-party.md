@@ -20,7 +20,7 @@ Build tools and optional downloads have their own sections.
 | .NET | 10 | Managed runtime and ASP.NET Core. Related NuGet libraries include System.Numerics.Tensors and the test dependencies Microsoft.Bcl.AsyncInterfaces, Microsoft.Win32.Registry and System.Security.AccessControl. | MIT | ✅ in use |
 | Acornima | 1.9.1 | JavaScript parser, Jint's dependency (specs/127) | **BSD-3-Clause** | ✅ in use — NuGet (transitive), package license expression checked |
 | ANGLE | 2.1.27548.20260419 | Windows graphics backend (`Avalonia.Angle.Windows.Natives`, bundled LICENSE) | BSD-3-Clause | NuGet |
-| Avalonia | 12.2.2 | UI framework, Avalonia.Desktop, Avalonia.Browser (Nota.UI Showcase only), Themes.Fluent, Wayland, Win32, X11, FreeDesktop, FreeDesktop.AtSpi, Native, Remote.Protocol, Skia and HarfBuzz. Includes Avalonia.AvaloniaEdit 12.0.0 (Scripts), BuildServices 12.0.0, Avalonia.Headless, Markup.Xaml.Loader and Fonts.Inter (tests). | MIT | ✅ in use — includes Avalonia.Wayland on Linux |
+| Avalonia | 12.2.2 | UI framework, Avalonia.Desktop, Avalonia.Browser, Avalonia.Android and Avalonia.iOS (Nota.UI Showcase only), Themes.Fluent, Wayland, Win32, X11, FreeDesktop, FreeDesktop.AtSpi, Native, Remote.Protocol, Skia and HarfBuzz. Includes Avalonia.AvaloniaEdit 12.0.0 (Scripts), BuildServices 12.0.0, Avalonia.Headless, Markup.Xaml.Loader and Fonts.Inter (tests). | MIT | ✅ in use — includes Avalonia.Wayland on Linux |
 | CommunityToolkit.Mvvm | 8.4.0 | View models | MIT | NuGet |
 | Geist and Geist Mono | 1.7.2 | UI typefaces by Vercel. Geist Mono displays values under the classic look (`assets/fonts`). | **SIL OFL 1.1** | ✅ in use — see note 5 |
 | HarfBuzzSharp | 8.3.1.3 | Text shaping, including NativeAssets packages | MIT | NuGet |
@@ -108,6 +108,7 @@ from the [lockfile](../src/web/remote/package-lock.json).
 | Catch2 | v3.16.1 | C++ unit testing framework (test only) | **BSL-1.0** | ✅ in use — CMake dependency via CPM |
 | CPM.cmake | v0.43.2 | CMake package manager (build-time only, not linked) | MIT | ✅ in use — downloaded at configure time, never vendored |
 | Microsoft Test Platform | 18.13.0 | Microsoft.NET.Test.Sdk, Microsoft.CodeCoverage, Microsoft.TestPlatform.ObjectModel and TestHost for managed tests | MIT | ✅ test only, NuGet license checked |
+| AndroidX bindings (Xamarin.AndroidX.AppCompat, DocumentFile, Window) | 1.7.1.3, 1.1.0.3, 1.5.1.2 | Come with Avalonia.Android (Android Nota.UI Showcase only) | MIT; the AndroidX libraries are Apache-2.0 | ✅ not part of Nota |
 | Playwright | 1.66.1 | Opens the web Nota.UI Showcase in four browsers (CI only) | Apache-2.0 | ✅ CI only, npm license checked |
 | [Roslyn](https://github.com/dotnet/roslyn/blob/main/License.txt) | .NET 10 SDK | Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp (architecture tests only) | MIT | ✅ SDK compiler assemblies, excluded from desktop distribution |
 | xUnit.net | 4.0.4 | Managed tests with xunit.v3.mtp-off, xunit.runner.visualstudio 4.0.2, analyzers, assertions, core, extensibility and runners | Apache-2.0 | ✅ test only, NuGet license checked |
@@ -117,11 +118,11 @@ Status key: ✅ cleared · ⚠️ cleared with a condition · ⏳ planned · ❌
 ## Notes
 
 **1 — JUCE is AGPL, and it sets the terms for the whole build.**
-JUCE 8 is used here under the **AGPLv3**. It is statically linked into `nota_pluginhost`,
+JUCE 8 is used here under the **AGPLv3**. It is statically linked into `nota_plugins`
+and `nota-scanworker`,
 so the build is distributed under `AGPL-3.0-only` — this is why Nota's outbound license is
 AGPL and not GPL. The AGPL's §13 network clause applies to the combined work. The core
-engine is deliberately JUCE-free (see `ARCHITECTURE.md`); JUCE lives only in the
-pluginhost module.
+engine and `nota_pluginscanner` are deliberately JUCE-free (see `ARCHITECTURE.md`); JUCE stays in `nota_plugins` and the scan worker probe.
 
 **2 — VST3 SDK is MIT since 2025.**
 Steinberg relicensed the VST3 SDK to MIT; the copy bundled with JUCE 8 carries an MIT
@@ -190,8 +191,8 @@ as the name of the driver type (Preferences → Audio) and ships no ASIO logo.
 independently written C/C++ interface definitions for VST 2.x (`include/vst.h`) under
 **BSD-3-Clause**, compatible with `AGPL-3.0-only`. It contains no Steinberg SDK source or
 headers. Fetched at build time by CPM with pinned tarball hash and `DOWNLOAD_ONLY YES`;
-included privately only by `modules/pluginscanner/src/backends/vst2/` and
-`modules/pluginhost/src/backends/vst2/` (never exposed in public `include/` headers or
+included privately only by `modules/pluginscanner/src/worker/probes/` and
+`modules/plugins/src/backends/vst2/` (never exposed in public `include/` headers or
 shared-library exports). **Trademark:** "VST" is a registered trademark of Steinberg Media
 Technologies GmbH; Nota uses the term solely to identify plug-in format compatibility.
 
@@ -222,8 +223,8 @@ README and the manual. Nothing under that license is part of Nota's own source o
 
 **11 — The ARA SDK is Apache-2.0, on the host side only.**
 `Celemony/ARA_API` (interface headers) and `Celemony/ARA_Library` (the dispatch code JUCE's ARA
-hosting classes need) are pinned by commit and SHA256 and compiled into `nota_pluginhost` and the
-plug-in scanner. Apache-2.0 is one-way compatible with AGPL-3.0-only. The text ships as
+hosting classes need) are pinned by commit and SHA256 and compiled into `nota_plugins` and the
+plug-in scanning binaries. Apache-2.0 is one-way compatible with AGPL-3.0-only. The text ships as
 `Apache-2.0.txt`. **Trademark:** ARA Audio Random Access is a trademark of Celemony Software
 GmbH; Nota uses "ARA2" only to name what a plug-in supports.
 

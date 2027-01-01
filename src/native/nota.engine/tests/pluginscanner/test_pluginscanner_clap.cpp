@@ -3,15 +3,14 @@
 //
 // Tests for the CLAP plugin format: mock backend registration and discovery.
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "fixtures/MockClapBackend.h"
 #include "fixtures/TempDir.h"
 
 #include "nota/core/ConfigFile.h"
-#include "nota/dsp/PluginContracts.h"
-#include "nota/pluginscanner/PluginFormatRegistry.h"
+#include "nota/plugins/PluginFormatRegistry.h"
 #include "nota/pluginscanner/PluginScannerModule.h"
 
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -26,14 +25,14 @@ TEST_CASE("Pluginscanner: CLAP mock registry and discovery") {
     const std::string clapBundle = (tmp / "MockSynth.clap").string();
     auto mock = std::make_shared<nota::test::MockClapBackend>(tmp, std::vector<std::string>{clapBundle});
 
-    nota::pluginscanner::PluginFormatRegistry registry;
+    nota::plugins::PluginFormatRegistry registry;
     registry.registerBackend(mock);
 
     const auto found = registry.find("CLAP");
     REQUIRE(found != nullptr);
 
     SECTION("Registry") {
-        CHECK(found->descriptor().kind == nota::dsp::PluginFormatKind::Clap);
+        CHECK(found->descriptor().kind == nota::plugins::PluginFormatKind::Clap);
         CHECK(found->candidateDisplayName(clapBundle) == "MockSynth");
         CHECK(registry.orderedBackends().size() == 1);
         CHECK(registry.listFormats().size() == 1);
@@ -42,11 +41,8 @@ TEST_CASE("Pluginscanner: CLAP mock registry and discovery") {
     }
 
     SECTION("Discovery") {
-        std::vector<nota::dsp::PluginDescriptor> probed;
-        CHECK(found->probeInWorker(clapBundle, probed));
-        REQUIRE(probed.size() == 1);
-        CHECK(probed[0].format == nota::dsp::PluginFormatKind::Clap);
-        CHECK(probed[0].identifier == "CLAP-MockSynth-deadbeef-1234");
+        CHECK(found->discoverCandidates({tmp.string()}, "") == std::vector<std::string>{clapBundle});
+        CHECK(found->discoverCandidates({}, (tmp / "other").string()).empty());
     }
 
     std::filesystem::remove_all(tmp);
@@ -77,7 +73,7 @@ TEST_CASE("Pluginscanner: Catalog migration cleanup and scan paths") {
         CHECK(nota::core::cfgfile::writeFileAtomic((tmp / "plugins.xml").string(), legacyXml));
 
         auto mockClap = std::make_shared<nota::test::MockClapBackend>(tmp, std::vector<std::string>{clapBundle});
-        nota::pluginscanner::PluginFormatRegistry registry;
+        nota::plugins::PluginFormatRegistry registry;
         registry.registerBackend(mockClap);
 
         auto catalog = nota::pluginscanner::createCatalog(&registry, tmp.string());
@@ -93,14 +89,14 @@ TEST_CASE("Pluginscanner: Catalog migration cleanup and scan paths") {
         CHECK(catalog->indexOfId("VST3-LegacySynth-deadbeef-42") == 0);
         CHECK(catalog->indexOfId("CLAP-MockClap-deadbeef-1234") == 1);
 
-        nota::dsp::PluginDescriptor outLegacy;
+        nota::plugins::PluginDescriptor outLegacy;
         CHECK(catalog->descriptorAt(0, outLegacy));
         CHECK(outLegacy.serializedXml.find("hasARAExtension=\"1\"") != std::string::npos);
     }
 
     SECTION("Scan path backfill") {
         auto mockClap = std::make_shared<nota::test::MockClapBackend>(tmp, std::vector<std::string>{clapBundle});
-        nota::pluginscanner::PluginFormatRegistry registry;
+        nota::plugins::PluginFormatRegistry registry;
         registry.registerBackend(mockClap);
 
         auto catalog = nota::pluginscanner::createCatalog(&registry, tmp.string());
@@ -116,7 +112,7 @@ TEST_CASE("Pluginscanner: Catalog migration cleanup and scan paths") {
         CHECK(nota::core::cfgfile::writeFileAtomic((tmp / "plugins.xml").string(), legacyXml));
 
         auto mockClap = std::make_shared<nota::test::MockClapBackend>(tmp, std::vector<std::string>{clapBundle});
-        nota::pluginscanner::PluginFormatRegistry registry;
+        nota::plugins::PluginFormatRegistry registry;
         registry.registerBackend(mockClap);
 
         auto catalog = nota::pluginscanner::createCatalog(&registry, tmp.string());
@@ -138,7 +134,7 @@ TEST_CASE("Pluginscanner: Catalog migration cleanup and scan paths") {
         CHECK(nota::core::cfgfile::writeFileAtomic((tmp / "plugins.xml").string(), legacyXml));
 
         auto mockClap = std::make_shared<nota::test::MockClapBackend>(tmp, std::vector<std::string>{clapBundle});
-        nota::pluginscanner::PluginFormatRegistry registry;
+        nota::plugins::PluginFormatRegistry registry;
         registry.registerBackend(mockClap);
 
         auto catalog = nota::pluginscanner::createCatalog(&registry, tmp.string());
@@ -160,7 +156,7 @@ TEST_CASE("Pluginscanner: Catalog migration cleanup and scan paths") {
         reloaded->loadFailedOnce();
         CHECK(reloaded->count() == 1);
         CHECK(reloaded->failedCount() == 1);
-        nota::dsp::PluginDescriptor reloadedLegacy;
+        nota::plugins::PluginDescriptor reloadedLegacy;
         CHECK(reloaded->descriptorAt(0, reloadedLegacy));
         CHECK(reloadedLegacy.serializedXml.find("fileTime=\"1234\"") != std::string::npos);
     }
@@ -175,7 +171,7 @@ TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through X
     namespace fs = std::filesystem;
     namespace scan = nota::pluginscanner;
     scan::registerBuiltinFormatBackends();
-    auto& registry = scan::PluginFormatRegistry::instance();
+    auto& registry = nota::plugins::PluginFormatRegistry::instance();
     const auto backend = registry.find("CLAP");
     REQUIRE(backend);
     const auto tmp = nota::test::makeTempDir("nota-clap-worker");
@@ -192,7 +188,7 @@ TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through X
     auto saved = scan::createCatalog(&registry, tmp.string());
     saved->loadOnce();
     REQUIRE(saved->count() == 2);
-    nota::dsp::PluginDescriptor d;
+    nota::plugins::PluginDescriptor d;
     REQUIRE(saved->descriptorOfId("CLAP:org.nota.probe.synth", d));
     CHECK(d.isInstrument);
     CHECK(d.numInputChannels == 0);
@@ -214,7 +210,7 @@ TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through X
         fs::create_directories(root2);
         fs::copy(src, root1 / "Z.clap", fs::copy_options::recursive);
         fs::copy(src, root2 / "A.clap", fs::copy_options::recursive);
-        scan::PluginFormatRegistry clapOnly;
+        nota::plugins::PluginFormatRegistry clapOnly;
         clapOnly.registerBackend(backend);
         auto prioCat = scan::createCatalog(&clapOnly, (tmp / "prio").string());
         prioCat->loadScanPathsOnce();
@@ -223,7 +219,7 @@ TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through X
         prioCat->addScanPathFor("CLAP", root2.string());
         auto prioScanner = scan::createScanner(prioCat, &clapOnly, NOTA_TEST_SCANWORKER);
         REQUIRE(prioScanner->scan(true) == 2);
-        nota::dsp::PluginDescriptor winner;
+        nota::plugins::PluginDescriptor winner;
         REQUIRE(prioCat->descriptorOfId("CLAP:org.nota.probe.synth", winner));
         CHECK(fs::path(winner.fileOrIdentifier).filename() == "Z.clap");
     }
@@ -237,7 +233,7 @@ TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through X
         REQUIRE(extScanner->scanDirectory(extDir.string()) == 1);
         auto reloaded = scan::createCatalog(&registry, (tmp / "ext-cat").string());
         reloaded->loadOnce();
-        nota::dsp::PluginDescriptor uni;
+        nota::plugins::PluginDescriptor uni;
         REQUIRE(reloaded->descriptorOfId("CLAP:org.nota.probe.caf\xc3\xa9+fx/1", uni));
         CHECK(uni.name == "Nota CLAP Caf\xc3\xa9");
 
@@ -252,11 +248,11 @@ TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through X
         auto updCat = scan::createCatalog(&registry, (tmp / "upd-cat").string());
         auto updScanner = scan::createScanner(updCat, &registry, NOTA_TEST_SCANWORKER);
         REQUIRE(updScanner->scanDirectory(updDir.string()) == 2);
-        nota::dsp::PluginDescriptor synthA, gainA;
+        nota::plugins::PluginDescriptor synthA, gainA;
         REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.synth", synthA));
         REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.gain", gainA));
-        nota::dsp::PluginDescriptor synthB = synthA;
-        nota::dsp::PluginDescriptor gainB = gainA;
+        nota::plugins::PluginDescriptor synthB = synthA;
+        nota::plugins::PluginDescriptor gainB = gainA;
         synthB.fileOrIdentifier = backup.string();
         gainB.fileOrIdentifier = backup.string();
         // B finishes first with both products; preferred A finishes second with gain retired.
@@ -264,7 +260,7 @@ TEST_CASE("CLAP worker keeps siblings and selects a deterministic copy through X
             {backup.string(), {synthB, gainB}, synthA.scanStampMs + 1000},
             {synthA.fileOrIdentifier, {synthA}, synthA.scanStampMs + 1000},
         });
-        nota::dsp::PluginDescriptor winnerSynth, winnerGain;
+        nota::plugins::PluginDescriptor winnerSynth, winnerGain;
         REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.synth", winnerSynth));
         REQUIRE(updCat->descriptorOfId("CLAP:org.nota.probe.gain", winnerGain));
         CHECK(fs::path(winnerSynth.fileOrIdentifier).filename() == "A.clap");

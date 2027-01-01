@@ -124,3 +124,18 @@ The supplementary harness ran locally outside the committed suite. It supplied t
 On develop ee2fe7bc the Windows Release engine built and all 867 unit tests, 78 focused template checks, 62 engine boundary checks and 105 headless arrangement checks passed. The build reused existing Nota Remote web assets. The full architecture inventory check reported the same 13 errors on the branch and an isolated checkout of ee2fe7bc.
 
 The scoped architecture check against origin/develop passed with 39 keys and no excesses. The BrowserViewModel limit now reflects its 940 measured lines. BuildSlimRow retains its limit of 27 after the MiniFader and MeterBar namespace moves in c284e5cd and 2162f95e.
+
+## Strict Windows comparison on 2027-01-01
+
+After merging develop at 6e257682, all 171 standard native tests passed. With MSVC 14.52 and warnings treated as errors, dev, dev-cpp, dev-asan and release each stopped while compiling EngineHistory.cpp. The first warning was C4251 at modules/dsp/include/nota/dsp/EditorPreview.h line 17 for EditorPreview::jpeg. MSVC reported C2220 and did not produce the object. ASan runtime checks remain blocked.
+
+For each preset, I replayed the compile command from compile_commands.json against the unmodified modules archived from 6e257682, redirecting object and PDB output to a scratch directory. After normalizing the checkout paths, each pair had identical sets of 125 distinct warning and error messages for this translation unit. No warning flags changed. This comparison does not establish that the rest of the strict build would pass.
+
+To reproduce from a Visual Studio developer shell in src/native/nota.engine, run the following on each checkout.
+
+~~~powershell
+foreach ($preset in 'dev', 'dev-cpp', 'dev-asan', 'release') {
+    cmake --preset $preset
+    cmake --build --preset $preset --target modules/engine/CMakeFiles/nota_engine_core.dir/src/core/EngineHistory.cpp.obj
+}
+~~~

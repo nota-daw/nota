@@ -2,13 +2,12 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
 // C ABI adapter for plugin discovery and catalog (AR-7).
-// Delegates strictly to nota::pluginscanner (JUCE-free interface).
+// The host lists formats. The scanner supplies path policies and runs inspections.
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "nota/nota_engine.h"
 
-#include "nota/dsp/PluginContracts.h"
-#include "nota/pluginhost/PluginHostBackendRegistry.h"
-#include "nota/pluginhost/PluginHostModule.h"
+#include "nota/plugins/PluginSystem.h"
 #include "nota/pluginscanner/PluginScannerModule.h"
 
 #include <cstddef>
@@ -27,7 +26,6 @@ extern "C" NOTA_API int32_t nota_pluginhost_scan_format(
     const char* worker_path, const char* format, const char* only_dir, int32_t flags) {
     if (worker_path == nullptr) return -1;
     try {
-        nota::pluginhost::sharedPluginHost().setCatalog(nota::pluginscanner::sharedCatalogPtr());
         return nota::pluginscanner::sharedScanner().scanEx(
             worker_path, only_dir, flags, format != nullptr ? format : "");
     } catch (...) {
@@ -74,7 +72,7 @@ extern "C" NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaP
     try {
         auto& catalog = nota::pluginscanner::sharedCatalog();
         catalog.loadOnce();
-        thread_local nota::dsp::PluginDescriptor descriptor;
+        thread_local nota::plugins::PluginDescriptor descriptor;
         if (!catalog.descriptorAt(index, descriptor)) return NOTA_ERR_INVALID_ARG;
         const char* format = descriptor.formatName == "VST" ? "VST2" : descriptor.formatName.c_str();
         *entry = {descriptor.identifier.c_str(), descriptor.name.c_str(), format, descriptor.manufacturerName.c_str(),
@@ -86,7 +84,7 @@ extern "C" NOTA_API NotaResult nota_pluginhost_plugin_entry(int32_t index, NotaP
 extern "C" NOTA_API int32_t nota_pluginhost_plugin_has_ara(int32_t index) {
     auto& catalog = nota::pluginscanner::sharedCatalog();
     catalog.loadOnce();
-    nota::dsp::PluginDescriptor descriptor;
+    nota::plugins::PluginDescriptor descriptor;
     return catalog.descriptorAt(index, descriptor) && descriptor.hasAra ? 1 : 0;
 }
 
@@ -176,8 +174,7 @@ extern "C" NOTA_API int32_t nota_pluginhost_is_scan_path_removed(const char* dir
 
 extern "C" NOTA_API int32_t nota_pluginhost_format_count(void) {
     try {
-        nota::pluginhost::registerBuiltinHostBackends();
-        return static_cast<int32_t>(nota::pluginhost::PluginHostBackendRegistry::instance().listFormats().size());
+        return static_cast<int32_t>(nota::plugins::PluginSystem::defaultInstance().hostFormats().size());
     } catch (...) {
         return 0; // AR-7: nothing unwinds across the C ABI
     }
@@ -185,8 +182,7 @@ extern "C" NOTA_API int32_t nota_pluginhost_format_count(void) {
 
 extern "C" NOTA_API const char* nota_pluginhost_format_id(int32_t index) {
     try {
-        nota::pluginhost::registerBuiltinHostBackends();
-        const auto formats = nota::pluginhost::PluginHostBackendRegistry::instance().listFormats();
+        const auto formats = nota::plugins::PluginSystem::defaultInstance().hostFormats();
         if (index < 0 || index >= static_cast<int32_t>(formats.size())) return nullptr;
         thread_local std::string id;
         id = formats[static_cast<size_t>(index)].id;
@@ -199,11 +195,10 @@ extern "C" NOTA_API const char* nota_pluginhost_format_id(int32_t index) {
 extern "C" NOTA_API const char* nota_pluginhost_format_display_name(const char* format) {
     if (format == nullptr || *format == '\0') return nullptr;
     try {
-        nota::pluginhost::registerBuiltinHostBackends();
-        const auto backend = nota::pluginhost::PluginHostBackendRegistry::instance().find(format);
-        if (!backend) return nullptr;
+        nota::plugins::PluginFormatDescriptor descriptor;
+        if (!nota::plugins::PluginSystem::defaultInstance().hostFormat(format, descriptor)) return nullptr;
         thread_local std::string display;
-        display = backend->descriptor().displayName;
+        display = descriptor.displayName;
         return display.empty() ? nullptr : display.c_str();
     } catch (...) {
         return nullptr; // AR-7: nothing unwinds across the C ABI
@@ -213,9 +208,10 @@ extern "C" NOTA_API const char* nota_pluginhost_format_display_name(const char* 
 extern "C" NOTA_API int32_t nota_pluginhost_format_is_file_based(const char* format) {
     if (format == nullptr || *format == '\0') return 0;
     try {
-        nota::pluginhost::registerBuiltinHostBackends();
-        const auto backend = nota::pluginhost::PluginHostBackendRegistry::instance().find(format);
-        return (backend && backend->descriptor().isFileBased) ? 1 : 0;
+        nota::plugins::PluginFormatDescriptor descriptor;
+        return (nota::plugins::PluginSystem::defaultInstance().hostFormat(format, descriptor) && descriptor.isFileBased)
+                   ? 1
+                   : 0;
     } catch (...) {
         return 0; // AR-7: nothing unwinds across the C ABI
     }

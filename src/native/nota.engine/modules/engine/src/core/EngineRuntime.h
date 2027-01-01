@@ -6,7 +6,16 @@
 
 #pragma once
 
+#include "nota/engine/ModelTypes.h"
+#include "nota/dsp/rt/RoutingInputActivity.h"
+#include "nota/dsp/rt/AutomationRender.h"
+#include "nota/dsp/AraContracts.h"
+#include "model/SidechainRouting.h"
+#include "model/MidiNoteBook.h"
+#include "model/MidiInputFilter.h"
+#include "model/MidiFanIn.h"
 #include "model/Track.h"
+#include "nota/dsp/PluginContracts.h"
 #include "model/MidiClip.h"
 #include "model/ArticulationTable.h"
 #include "model/ArticulationSchedule.h"
@@ -38,6 +47,7 @@
 #include "render/RenderTypes.h"
 #include "session/SessionTypes.h"
 
+#include <string>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -64,6 +74,9 @@ struct EngineApiAccess;
 struct MasterMidiSlice;
 
 class EngineRuntime {
+    // Declared first so devices and queued releases die before their host.
+    const std::shared_ptr<dsp::IPluginHost> host_;
+
     friend class RenderGraphExecutor;
     friend class HybridBufferController;
     friend struct EngineApiAccess;
@@ -78,7 +91,8 @@ class EngineRuntime {
     friend class IoOps;
 
   public:
-    EngineRuntime();
+    // Internal offline self-tests can run without any plug-in services.
+    explicit EngineRuntime(std::shared_ptr<dsp::IPluginHost> host = {});
     ~EngineRuntime();
 
     RackOps& racks() noexcept { return racks_; }

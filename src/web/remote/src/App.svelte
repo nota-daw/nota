@@ -4,6 +4,7 @@
   import { look } from './lib/theme.svelte';
   import { device, keepAwake } from './lib/device.svelte';
   import { SCREENS } from './lib/types';
+  import { silent } from './lib/tracks';
   import Header from './components/Header.svelte';
   import Banner from './components/Banner.svelte';
   import Sheets from './components/Sheets.svelte';
@@ -21,7 +22,7 @@
   const form = $derived(device.form);
   const rail = $derived(form !== 'phone');
   const t = $derived(app.track);
-  const noInstrument = $derived(t?.kind === 'audio' && (app.screen === 'Pads' || app.screen === 'Keys'));
+  const noInstrument = $derived(silent(t) && (app.screen === 'Pads' || app.screen === 'Keys'));
   const dim = $derived(app.link === 'lost' || app.link === 'connecting');
 
   // Wear the theme: Nota's, or under Follow phone the pick for the phone's scheme (spec 014).

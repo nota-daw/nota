@@ -40,8 +40,9 @@ public sealed class RemoteClient
     public volatile bool Follow;
     /// <summary>The screen the phone shows: what state it needs pushed.</summary>
     public volatile string Screen = "";
-    /// <summary>The Macros screen's device (index into the track's chain as the phone lists it).</summary>
-    public int MacroDevice;
+    /// <summary>The Macros screen's device (index into the track's chain as the phone lists it, the
+    /// track itself first). −1: the one the track opens on (specs/163).</summary>
+    public int MacroDevice = -1;
     /// <summary>The Macros screen's page of that device (specs/114).</summary>
     public int MacroPage;
     /// <summary>Macros follows the hardware controller — its track, device and page — and the
@@ -54,9 +55,13 @@ public sealed class RemoteClient
     internal string DragDevice = "";
     /// <summary>The held touch started on a page the phone no longer showed: it drives nothing.</summary>
     internal bool DragStale;
+    /// <summary>The held touch has taken its undo step (a pad's knob, specs/163).</summary>
+    internal bool DragBegun;
     /// <summary>The phone walks devices and pages itself (`mac.pg` / `pgs`, `nav`); an older client
     /// gets the flat list of "Device · 1/3" entries it picks with `sub` (specs/114).</summary>
     public bool PagedMacros;
+    /// <summary>Which Drum Rack pad this phone shows: a knob held on another one doesn't stop it (specs/163).</summary>
+    internal PadFocus? Pads;
     /// <summary>The last LED frame sent (RLE4 bytes) and what it showed; null off Macros (specs/114).</summary>
     internal byte[]? SentLed;
     internal string? SentLedKey;

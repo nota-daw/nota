@@ -2,7 +2,7 @@
 # Nota — full feature list
 
 A consolidated list of what Nota (a cross-platform DAW) can do, as of version
-**0.64.1** (plus changes in development on `main`). This document describes what is
+**0.65.1** (plus changes in development on `main`). This document describes what is
 implemented in the code, not what is planned. Sources: `CHANGELOG.md`, `README.md`,
 `ARCHITECTURE.md`.
 
@@ -39,7 +39,8 @@ Contents
   With **Automatic** or **EGL**, Nota prefers native Wayland and falls back to X11.
   **GLX**, **Vulkan**, **CPU** and safe graphics mode require X11 or XWayland.
   Distributed as a portable **AppImage** (`Nota-<version>-<arch>`) that runs on any distro
-  with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+). On **NixOS** (or any
+  with glibc ≥ 2.28 (RHEL/Alma/Rocky 8+, Debian 10+, Ubuntu 18.10+), and as an **RPM**
+  (`Nota-<version>-<arch>.rpm`, package `nota-daw`) for Fedora, RHEL and openSUSE. On **NixOS** (or any
   Linux with Nix) `nix run github:nota-daw/nota` builds and runs a Nix package from the
   flake (x86_64 / aarch64), and `nix develop` / `devenv shell` give a development shell with
   the build tools. Settings live in
@@ -501,7 +502,10 @@ own window — see
   - The instrument card selects too: **Replace…** swaps it for any built-in instrument, an
     empty Instrument Rack or Drum Rack, or an installed plug-in, clips and effects kept; a
     copied instrument pasted on another instrument track replaces that track's; deleting the
-    instrument deletes its track (asking first when it has clips).
+    instrument leaves an empty instrument track.
+  - **Empty instrument track**: **Drop an instrument here** in the chain opens the browser on
+    Instruments, or takes a dropped or double-clicked instrument. Settings → Editing →
+    **Default instrument on new track** starts new tracks with Nota Volt or empty.
   - **Move to track ▸** in a device's menu, or dragging its header onto a track in the
     Arrangement or a Session column, moves it there with its automation; ⌥ copies instead.
     The instrument replaces the other track's instrument and its own track goes.
@@ -851,8 +855,12 @@ own window — see
   the knobs a 128 × 48 dot-matrix display shows a picture of the page — filter curves over the
   live spectrum, envelopes, oscillators, LFOs, EQ and dynamics curves, Reverb's tail with your
   audio's measured tail, delay taps, modulation sweeps, notes for MIDI effects — for every
-  built-in device (plug-ins and racks show their knobs as bars); turning a knob puts its name
-  and value on the top row. Nota renders the dots and sends them, so every client shows the
+  built-in device (plug-ins and racks show their knobs as bars), with all eight knobs on a line under
+  it; turning a knob puts its name and value, in the units of the device's card, on the top row.
+  A Drum Rack's **Pad** page shows the wave of the pad played last with its playhead, and its eight
+  knobs turn that pad. Each track has an entry before its devices, with volume, pan and sends: an audio
+  track shows the wave of the clip that plays, a group the sound of its tracks. Groups are in the
+  track list. Nota renders the dots and sends them, so every client shows the
   same picture. **Follow** (per phone) makes Macros go wherever the controller goes; on its side
   the phone lines the knobs up in one row under a larger display, and the display opens full
   screen.
@@ -2526,7 +2534,8 @@ security boundary or make the session read-only.
   report where a change begins and ends, so an app can make it one undo step.
   Level and gain reduction meters, a colour picker, context-menu rows and a base for filter graphs are there too.
   The **Nota.UI Showcase** app (`showcase/`) shows the palettes, type, text states, shapes,
-  icons and each control in every state, with code to copy. It runs on the desktop and in a browser.
+  icons and each control in every state, with code to copy. It runs on the desktop, in a browser,
+  on Android and on iOS.
 - **Tests**: an engine smoke test after every build, and a performance gate on engine
   pull requests: instruction counts (fails above 1%) and timing (above 15%) per scenario
   against the base branch, plus an idle-CPU check on all three OSes

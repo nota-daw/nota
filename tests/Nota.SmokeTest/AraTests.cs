@@ -178,6 +178,7 @@ internal static class AraTests
             foreach (var r in Editing(entry.Index, wav)) yield return r;
             foreach (var r in Analysis(entry.Index, wav)) yield return r;
             foreach (var r in Roles(entry.Index, wav)) yield return r;
+            foreach (var r in InRack(entry.Index, wav, scratch)) yield return r;
             foreach (var r in Saved(entry.Index, wav, scratch)) yield return r;
         }
         finally
@@ -430,6 +431,41 @@ internal static class AraTests
         song.Engine.WaitForPluginLoads(30000);
         song.Settle();
         yield return (song.Track.AraDeviceIndex == 1 && song.Track.GetAraInfo(1).HasClips, "and has them again when that is undone");
+    }
+
+    // In a rack the plug-in is an ordinary effect. Its settings and edits are kept there, in a saved project too.
+    private static IEnumerable<(bool Ok, string Label)> InRack(int catalog, string wav, string scratch)
+    {
+        using var plain = new Song(wav);
+        var original = plain.Render(Bar);
+        using var song = new Song(wav).WithPlugin(catalog);
+        song.Set("Text field", true);
+        song.Edit(0);
+        double edited = Difference(song.Render(Bar), original, sign: -1);
+
+        int rack = song.Track.Devices.GroupDevices(0, 0, false, song.Plugin, 1);
+        song.Settle();
+        song.Engine.WaitForPluginLoads(30000);
+        song.Settle();
+        yield return (edited < 2e-3 && rack >= 0 && song.Track.AraDeviceIndex < 0, "grouped into a rack the plug-in lets go of the clips");
+        string bundle = Path.Combine(scratch, "rack.nota");
+        ProjectService.Save(Captured(song.Engine), bundle, song.Engine.Audio);
+
+        using var opened = new Song(new Nota.Engine.Engine(), bundle);
+        foreach (var (what, s) in new[] { ("taken out of the rack", song), ("and in a project saved with the rack", opened) })
+        {
+            s.Track.Devices.UngroupRack(0, 0, out _);
+            s.Plugin = 0;
+            s.Settle();
+            s.Engine.WaitForPluginLoads(30000);
+            s.Settle();
+            var d = s.Track.Devices;
+            int field = Enumerable.Range(0, d.GetPluginParameterCount(0)).FirstOrDefault(i => d.GetPluginParameterName(0, i) == "Text field", -1);
+            float value = field < 0 ? -1 : d.GetPluginParameter(0, field);
+            double off = Difference(s.Render(Bar), original, sign: -1);
+            yield return (s.Track.AraDeviceIndex == 0 && value > 0.5f && off < 2e-3,
+                $"{what} it has its edits and settings (off by {off:0.0000}, setting {value:0.0})");
+        }
     }
 
     private static byte[] Replaced(byte[] bytes, string from, string to)

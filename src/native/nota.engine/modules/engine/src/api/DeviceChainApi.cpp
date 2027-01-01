@@ -7,16 +7,12 @@
 
 #include "nota/devices/DeviceIds.h"
 #include "nota/dsp/Device.h"
-#include "nota/dsp/EditorPreview.h"
-#include "nota/dsp/MidiDevice.h"
 #include "nota/dsp/capabilities/IWavetableInstrument.h"
 #include "nota/dsp/capabilities/ILfoPreview.h"
 #include "nota/dsp/capabilities/IAutoFilterLfoPreview.h"
 #include "nota/engine/Device.h"
 #include "nota/engine/DeviceChain.h"
 #include "nota/engine/Engine.h"
-#include "nota/engine/Rack.h"
-#include "nota/engine/RackChain.h"
 #include "nota/engine/Types.h"
 
 #include <string_view>
@@ -345,7 +341,7 @@ bool Engine::DeviceChain::setRhythmVoiceDeviceState(int32_t voice, int32_t dev, 
     auto p = impl_.lock();
     auto* device = p ? p->runtime.tracks().rhythmVoiceDevice(trackId_, voice, dev) : nullptr;
     if (!device) return false;
-    device->setState(data, size);
+    p->runtime.racks().restoreState(*device, data, size);
     return true;
 }
 int32_t Engine::DeviceChain::rhythmAddVoiceDevice(int32_t voice, int32_t kind) {

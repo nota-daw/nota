@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "nota/dsp/PluginContracts.h"
+#include "nota/plugins/PluginDescriptor.h"
 #include "nota/pluginscanner/Export.h"
 
 #include <string>
@@ -18,12 +18,12 @@ inline constexpr std::string_view kScanWireBeginSentinel = "<<<NOTA_PLUGINS_BEGI
 inline constexpr std::string_view kScanWireEndSentinel = "<<<NOTA_PLUGINS_END>>>";
 
 // Frames `descriptors` between stdout sentinels for nota-scanworker -> host transfer.
-NOTA_PLUGINSCANNER_API std::string encodeScanResults(const std::vector<dsp::PluginDescriptor>& descriptors);
+NOTA_PLUGINSCANNER_API std::string encodeScanResults(const std::vector<plugins::PluginDescriptor>& descriptors);
 
 // Slices sentinel markers from raw worker output and decodes all plugin descriptors.
 // Accepts both structured Nota wire payloads and legacy JUCE `<plugins><PLUGIN .../></plugins>` output.
 NOTA_PLUGINSCANNER_API bool decodeScanResults(
-    std::string_view rawWorkerOutput, std::vector<dsp::PluginDescriptor>& outDescriptors);
+    std::string_view rawWorkerOutput, std::vector<plugins::PluginDescriptor>& outDescriptors);
 
 } // namespace nota::pluginscanner
 

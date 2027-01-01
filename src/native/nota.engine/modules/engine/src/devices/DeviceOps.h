@@ -22,6 +22,7 @@ namespace nota::dsp {
 class Device;
 class Instrument;
 class MidiDevice;
+class IPluginHost;
 } // namespace nota::dsp
 
 namespace nota::detail {
@@ -191,7 +192,7 @@ class DeviceOps {
     bool trackDeviceBypassed(int32_t trackId, int32_t deviceIndex) const;
     bool setPluginSleepMode(int32_t trackId, int32_t deviceIndex, int32_t mode);
     int32_t pluginSleepMode(int32_t trackId, int32_t deviceIndex) const;
-    static int32_t pluginEditorSleepSelftest(int32_t catalogIndex);
+    static int32_t pluginEditorSleepSelftest(int32_t catalogIndex, const std::shared_ptr<dsp::IPluginHost>& host);
     void setTrackDeviceFolded(int32_t trackId, int32_t deviceIndex, bool folded);
     bool trackDeviceFolded(int32_t trackId, int32_t deviceIndex) const;
     int32_t trackLatencySamples(int32_t trackId) const;

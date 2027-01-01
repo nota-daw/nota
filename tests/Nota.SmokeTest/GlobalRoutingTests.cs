@@ -622,9 +622,9 @@ internal static class GlobalRoutingTests
                 && restored.Tracks.FindById(Id(4))!.GetMainOutput() == -1 && restored.Tracks.FindById(Id(5))!.GetMidiSources().SequenceEqual([Id(3), Id(4)])
                 && restored.Tracks.FindById(Id(3))!.GetMidiSources().SequenceEqual([Id(5)]),
                 "save/reopen remaps main/MIDI destinations to new ids and restores forward/group and mutual one-hop MIDI links");
-            foreach (var t in saved.Tracks) { t.MainOutput = null; t.MidiFromTracks = null; }
-            saved.FormatVersion = 36;
-            ProjectService.Save(saved, bundle, engine.Audio);
+            foreach (var t in doc.Tracks) { t.MainOutput = null; t.MidiFromTracks = null; }
+            doc.FormatVersion = 36;
+            ProjectService.Save(doc, bundle, engine.Audio);
             using var legacy = new Nota.Engine.Engine();
             var legacyWarnings = ProjectService.Apply(ProjectService.Load(bundle), legacy.Project(), bundle);
             legacy.Tracks.TryGetSnapshot(5, out var legacyReceiver);

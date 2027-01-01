@@ -4,6 +4,7 @@
 // End-to-end C ABI verification tests for `libnota_engine` (`modules/c_abi/`).
 
 #include "nota/nota_engine.h"
+#include <algorithm>
 #include <nota/math/Constants.h>
 
 #include <cmath>
@@ -364,6 +365,29 @@ std::string writeSteadyWav() {
     return path.string();
 }
 
+TEST_CASE("C ABI: a sample's peaks by id") {
+    NotaEngine* eng = nota_engine_create();
+    REQUIRE(eng != nullptr);
+    const std::string wav = writeSteadyWav();
+    const int32_t track = nota_engine_add_audio_track(eng);
+    REQUIRE(nota_track_add_audio_clip(eng, track, wav.c_str(), 0.0) == 0);
+    NotaAudioClipInfo clip{};
+    REQUIRE(nota_track_get_audio_clip_info(eng, track, 0, &clip) == 1);
+
+    // Few points come from the peak table, more points than frames from the samples themselves.
+    for (const int32_t points : {8, 1024, 100000}) {
+        std::vector<float> peaks(static_cast<size_t>(points) * 2, 9.0f);
+        REQUIRE(nota_sample_peaks(eng, clip.sample_id, peaks.data(), points) == points);
+        CHECK(std::all_of(peaks.begin(), peaks.end(), [](float v) { return std::abs(v - 0.5f) < 0.001f; }));
+    }
+    std::vector<float> none(16, 9.0f);
+    CHECK(nota_sample_peaks(eng, 0, none.data(), 8) == 0);
+    CHECK(nota_sample_peaks(eng, clip.sample_id, nullptr, 8) == 0);
+    CHECK(nota_sample_peaks(nullptr, clip.sample_id, none.data(), 8) == 0);
+    CHECK(none.front() == 9.0f);
+    nota_engine_destroy(eng);
+}
+
 TEST_CASE("C ABI: Clip ADSR curves") {
     NotaEngine* eng = nota_engine_create();
     REQUIRE(eng != nullptr);
@@ -410,3 +434,39 @@ TEST_CASE("C ABI: Clip ADSR curves") {
 }
 
 } // namespace
+
+#ifdef NOTA_TEST_CLAP_DIR
+namespace {
+void scanAcrossEngineLifetimes(bool scanFirst) {
+    const auto dir =
+        std::filesystem::temp_directory_path() / (scanFirst ? "nota-1596-scan-first" : "nota-1596-engine-first");
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    nota_set_data_dir(dir.string().c_str());
+    const auto scan = [] {
+        REQUIRE(nota_pluginhost_scan_format(NOTA_TEST_SCANWORKER, "CLAP", NOTA_TEST_CLAP_DIR, 0) == 2);
+    };
+    using Handle = std::unique_ptr<NotaEngine, decltype(&nota_engine_destroy)>;
+    if (scanFirst) scan();
+    Handle first(nota_engine_create(), nota_engine_destroy);
+    REQUIRE(first);
+    if (!scanFirst) scan();
+    Handle second(nota_engine_create(), nota_engine_destroy);
+    REQUIRE(second);
+    first.reset();
+    const auto index = nota_pluginhost_index_of_id("CLAP:org.nota.probe.synth");
+    REQUIRE(index >= 0);
+    CHECK(nota_engine_add_plugin_instrument_track(second.get(), index) > 0);
+    second.reset();
+    CHECK(nota_pluginhost_plugin_count() == 2);
+    nota_set_data_dir(nullptr);
+    std::filesystem::remove_all(dir);
+}
+TEST_CASE("Scan before engine creation") {
+    scanAcrossEngineLifetimes(true);
+}
+TEST_CASE("Scan after engine creation") {
+    scanAcrossEngineLifetimes(false);
+}
+} // namespace
+#endif

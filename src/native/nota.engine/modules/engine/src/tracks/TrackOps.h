@@ -95,6 +95,7 @@ class TrackOps {
     // --- decoded samples, instrument telemetry & Rhythm kit -----------------
     bool sampleInfo(int64_t sampleId, SampleInfo* out) const;
     int64_t sampleRead(int64_t sampleId, float* out, int64_t cap) const;
+    int32_t samplePeaks(int64_t sampleId, float* outMinMax, int32_t maxPoints) const;
     bool samplerInfo(int32_t trackId, SamplerInfo* out) const;
     bool grainInfo(int32_t trackId, SamplerInfo* out) const;
     int32_t grainPlayPositions(int32_t trackId, float* out, int32_t maxN) const;

@@ -143,14 +143,22 @@ internal sealed class PageKnob : StackPanel
         _knob.Default = _session.Devices.Default(param);
         _knob.Value = _session.Devices.Read(param);
         AutomationProperties.SetName(_knob, param.Name);
-        MidiLearn.Bind(_knob, Target(param), param.Name);
+        if (Target(param) is { } target) MidiLearn.Bind(_knob, target, param.Name);
+        else MidiLearn.SetBinding(_knob, null);
         ShowText(param);
     }
 
-    private static MidiTarget Target(ControlParam p) => p.Kind switch
+    // A pad's pan, tune and decay cannot be mapped, as on its card.
+    private static MidiTarget? Target(ControlParam p) => p.Kind switch
     {
         ControlParamKind.DeviceParam => MidiTarget.DeviceParam(p.TrackId, p.DeviceIndex, p.ParamIndex),
         ControlParamKind.MidiParam => MidiTarget.MidiDeviceParam(p.TrackId, p.DeviceIndex, p.ParamIndex),
+        ControlParamKind.TrackVolume => MidiTarget.TrackVolume(p.TrackId),
+        ControlParamKind.TrackPan => MidiTarget.TrackPan(p.TrackId),
+        ControlParamKind.TrackSend => MidiTarget.TrackSend(p.TrackId, p.ParamIndex),
+        ControlParamKind.PadVolume => MidiTarget.RackChainGain(p.TrackId, -1, p.DeviceIndex),
+        ControlParamKind.PadInstrument => MidiTarget.RackChainInstrumentParam(p.TrackId, -1, p.DeviceIndex, p.ParamIndex),
+        ControlParamKind.PadPan or ControlParamKind.PadTune or ControlParamKind.PadDecay => null,
         _ => MidiTarget.PluginParam(p.TrackId, p.DeviceIndex, p.ParamIndex),
     };
 

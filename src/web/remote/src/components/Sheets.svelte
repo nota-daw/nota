@@ -6,6 +6,7 @@
   import { NN } from '../lib/music';
   import { look } from '../lib/theme.svelte';
   import { effectiveAcross } from '../lib/grid';
+  import { depths } from '../lib/tracks';
 
   let { form }: { form: Form } = $props();
   const portrait = $derived(form === 'phone');
@@ -17,6 +18,9 @@
     return app.prefs.sessionGrid === 'nota' ? `${layout}, as Nota shows it` : layout;
   });
   $effect(() => { if (app.sheet === 'menu') nameInput = app.name; });
+
+  // Members sit under their group (specs/163).
+  const depth = $derived(depths(app.proj?.tracks ?? []));
 
   function close() {
     if (app.sheet === 'menu') app.rename(nameInput);
@@ -42,7 +46,7 @@
     <div class="list">
       {#each app.playable as t (t.id)}
         {@const others = app.who[String(t.id)] ?? []}
-        <button class="row" class:on={t.id === app.proj?.you} onclick={() => app.selectTrack(t.id)}>
+        <button class="row" class:on={t.id === app.proj?.you} style:padding-left={`${16 + 16 * Math.min(4, depth[t.id] ?? 0)}px`} onclick={() => app.selectTrack(t.id)}>
           <span class="bar" style:background={t.color}></span>
           <span class="names"><span class="n">{t.name}</span><span class="d">{t.dev}</span></span>
           {#if t.id === app.proj?.you}<span class="who">You</span>{/if}

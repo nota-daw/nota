@@ -3,15 +3,20 @@
 //
 // VST2 pluginhost tests: native backend end-to-end against the VST2 probe plugin.
 
+#include "nota/plugins/PluginHostBackendRegistry.h"
+#include "nota/plugins/IHostedPluginInstance.h"
+#include "nota/dsp/PluginContracts.h"
+#include "nota/dsp/Device.h"     // IWYU pragma: keep (complete returned device)
+#include "nota/dsp/Instrument.h" // IWYU pragma: keep (complete returned instrument)
+#include "nota/plugins/PluginDescriptor.h"
 #include "fixtures/FakeCatalog.h"
 #include "fixtures/HostTestHelpers.h"
 #include "fixtures/MockClapHostBackend.h"
 
 #include "nota/core/Utf8Path.h"
-#include "nota/dsp/Device.h"
-#include "nota/dsp/Instrument.h"
 #include "nota/dsp/rt/TransportInfo.h"
-#include "nota/pluginhost/PluginHostModule.h"
+#include "nota/plugins/PluginHostImpl.h"
+#include "nota/plugins/PluginSystem.h"
 
 #include <algorithm>
 #include <array>
@@ -33,8 +38,8 @@ namespace {
 using nota::test::waitLoaded;
 
 TEST_CASE("Pluginhost: Native VST2 backend end to end") {
-    nota::pluginhost::registerBuiltinHostBackends();
-    const auto formats = nota::pluginhost::PluginHostBackendRegistry::instance().listFormats();
+    nota::plugins::registerBuiltinHostBackends();
+    const auto formats = nota::plugins::PluginHostBackendRegistry::instance().listFormats();
     bool hasVst2 = false;
     bool hasVst3 = false;
     for (const auto& f : formats) {
@@ -61,17 +66,17 @@ TEST_CASE("Pluginhost: Native VST2 backend end to end") {
     }
 
     auto cat = std::make_shared<nota::test::FakeCatalog>();
-    nota::dsp::PluginDescriptor d;
+    nota::plugins::PluginDescriptor d;
     d.identifier = "VST2-Nota VST2 Probe-1-4e563250";
     d.name = "Nota VST2 Probe";
     d.formatName = "VST2";
-    d.format = nota::dsp::PluginFormatKind::Vst2;
+    d.format = nota::plugins::PluginFormatKind::Vst2;
     d.fileOrIdentifier = probePath;
     d.uniqueId = 0x4E563250;
     d.isInstrument = true;
     cat->addEntry(d);
 
-    auto host = nota::pluginhost::createPluginHost(cat);
+    auto host = nota::plugins::createPluginHost(cat);
     REQUIRE(host != nullptr);
     auto inst = host->createInstrumentById(d.identifier, 48000.0, 256);
     REQUIRE(inst != nullptr);
@@ -187,7 +192,7 @@ TEST_CASE("Pluginhost: Native VST2 backend end to end") {
         CHECK(maxTail < 1e-5f);
 
         // Fix #5: editor parameter edits & gestures notify IHostedPluginListener.
-        struct CountingListener final : public nota::pluginhost::IHostedPluginListener {
+        struct CountingListener final : public nota::plugins::IHostedPluginListener {
             int32_t paramCount = 0;
             int32_t lastParamIndex = -1;
             float lastParamValue = -1.0f;

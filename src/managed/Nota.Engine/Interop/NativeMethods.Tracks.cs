@@ -528,6 +528,9 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_sample_read")]
     internal static partial long SampleRead(EngineHandle engine, long sampleId, [Out] float[]? outBuffer, long cap);
 
+    [LibraryImport(Library, EntryPoint = "nota_sample_peaks")]
+    internal static partial int SamplePeaks(EngineHandle engine, long sampleId, [Out] float[] outMinMax, int maxPoints);
+
     // --- MIDI input list (specs/115) ---
     [LibraryImport(Library, EntryPoint = "nota_track_set_midi_inputs", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial EngineResult TrackSetMidiInputs(EngineHandle engine, int trackId, int all, ushort allChannels,

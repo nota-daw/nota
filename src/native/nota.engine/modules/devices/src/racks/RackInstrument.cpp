@@ -703,6 +703,7 @@ std::shared_ptr<Instrument> RackInstrument::clone() const {
     if (!tryGetState(blob)) return nullptr;
     auto r = std::make_shared<RackInstrument>();
     r->setSampleRate(sampleRate_);
+    r->setRestoreHost(restoreHost_);
     r->setState(blob.data(), static_cast<int32_t>(blob.size()));
     r->ensureBlockCapacity(arena_.capacityFrames());
     return r;

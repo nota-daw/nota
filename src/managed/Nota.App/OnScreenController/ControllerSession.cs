@@ -97,6 +97,8 @@ internal sealed class ControllerSession
         if (!Shown || _stepping) return;
         Refresh();   // it may be a track added a moment ago
         var (track, device, page) = _nota();
+        // The hardware's pages start after the ones only the surfaces have (specs/163).
+        if (page is { } p && Devices.At(device) is { } walked) page = p + walked.ExtraPages;
         Focus.Take(track, device, page);
     }
 

@@ -7,15 +7,27 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
 
 namespace Nota.UI;
 
 /// <summary>What the app has on screen: its windows on a desktop, its one view in a browser or on a phone.</summary>
 internal static class OpenRoots
 {
+    // Android makes a view for each activity and keeps none of them, so they are noted as they get a size.
+    private static readonly List<TopLevel> Activities = [];
+
+    static OpenRoots() => TopLevel.ClientSizeProperty.Changed.AddClassHandler<TopLevel>((top, _) =>
+    {
+        if (Application.Current?.ApplicationLifetime is not IActivityApplicationLifetime || top is PopupRoot || Activities.Contains(top)) return;
+        Activities.Add(top);
+        top.Closed += (_, _) => Activities.Remove(top);
+    });
+
     public static IReadOnlyList<Visual> All => Application.Current?.ApplicationLifetime switch
     {
         IClassicDesktopStyleApplicationLifetime desktop => desktop.Windows.ToList<Visual>(),
+        IActivityApplicationLifetime => Activities.ToList<Visual>(),
         ISingleViewApplicationLifetime single when MainView(single) is { } view => [TopLevel.GetTopLevel(view) ?? (Visual)view],
         _ => [],
     };

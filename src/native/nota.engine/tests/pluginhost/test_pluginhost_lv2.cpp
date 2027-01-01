@@ -3,19 +3,22 @@
 //
 // Drives the LV2 scan and host backends against the probe bundle, without JUCE.
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "Lv2TestWindow.h"
 #include "backends/lv2/Lv2HostBackend.h"
-#include "backends/lv2/Lv2ScanBackend.h"
+#include "discovery/FileFormatDiscovery.h"
+#include "nota/pluginscanner/OutOfProcessScanner.h"
 #include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/rt/TransportInfo.h"
-#include "nota/pluginhost/IHostedPluginInstance.h"
-#include "nota/pluginhost/IPluginHostBackend.h"
-#include "nota/pluginhost/PluginHostBackendRegistry.h"
-#include "nota/pluginscanner/IPluginFormatBackend.h"
-#include "nota/pluginscanner/PluginFormatRegistry.h"
+#include "nota/plugins/IHostedPluginInstance.h"
+#include "nota/plugins/IPluginHostBackend.h"
+#include "nota/plugins/PluginHostBackendRegistry.h"
+#include "nota/plugins/IPluginFormatBackend.h"
+#include "nota/plugins/PluginFormatRegistry.h"
 
 #include <array>
 #include <chrono>
+#include <iterator>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -30,7 +33,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 // Minimal definitions so the two backends link without the JUCE-bearing shared modules.
-namespace nota::pluginhost {
+namespace nota::plugins {
 IHostedPluginListener::~IHostedPluginListener() = default;
 IHostedPluginInstance::~IHostedPluginInstance() = default;
 IPluginHostBackend::~IPluginHostBackend() = default;
@@ -42,9 +45,9 @@ std::shared_ptr<IPluginHostBackend> PluginHostBackendRegistry::find(std::string_
         if (b && b->descriptor().id == id) return b;
     return {};
 }
-} // namespace nota::pluginhost
+} // namespace nota::plugins
 
-namespace nota::pluginscanner {
+namespace nota::plugins {
 IPluginFormatBackend::~IPluginFormatBackend() = default;
 PluginFormatRegistry::PluginFormatRegistry() = default;
 PluginFormatRegistry::~PluginFormatRegistry() = default;
@@ -56,25 +59,26 @@ std::shared_ptr<IPluginFormatBackend> PluginFormatRegistry::find(std::string_vie
         if (b && b->descriptor().id == id) return b;
     return {};
 }
-} // namespace nota::pluginscanner
+} // namespace nota::plugins
 
 namespace {
 using namespace nota;
 
-std::vector<dsp::PluginDescriptor> scan() {
-    pluginscanner::PluginFormatRegistry registry;
-    pluginscanner::detail::registerLv2FormatBackend(registry);
+std::vector<plugins::PluginDescriptor> scan() {
+    plugins::PluginFormatRegistry registry;
+    plugins::detail::registerLv2FormatBackend(registry);
     const auto backend = registry.find("LV2");
     const auto candidates = backend->discoverCandidates({NOTA_TEST_LV2_DIR}, "");
     REQUIRE(candidates.size() == 1);
-    std::vector<dsp::PluginDescriptor> found;
-    REQUIRE(backend->probeInWorker(candidates.front(), found));
+    const pluginscanner::OutOfProcessScanner worker(NOTA_TEST_SCANWORKER);
+    const auto found = worker.scanDescriptions("LV2", candidates.front());
+    REQUIRE(found.size() == 2);
     return found;
 }
 
-std::unique_ptr<pluginhost::IHostedPluginInstance> create(const std::string& id) {
-    static pluginhost::PluginHostBackendRegistry registry;
-    static const bool once = (pluginhost::detail::registerLv2HostBackend(registry), true);
+std::unique_ptr<plugins::IHostedPluginInstance> create(const std::string& id) {
+    static plugins::PluginHostBackendRegistry registry;
+    static const bool once = (plugins::detail::registerLv2HostBackend(registry), true);
     (void)once;
     for (const auto& d : scan()) {
         if (d.identifier != id) continue;
@@ -89,7 +93,7 @@ std::unique_ptr<pluginhost::IHostedPluginInstance> create(const std::string& id)
 }
 
 // Runs one 64-frame block of constant input and returns the left channel.
-std::array<float, 64> run(pluginhost::IHostedPluginInstance& plugin, const dsp::HostedMidiEvent* midi = nullptr,
+std::array<float, 64> run(plugins::IHostedPluginInstance& plugin, const dsp::HostedMidiEvent* midi = nullptr,
     int32_t count = 0, const dsp::TransportInfo* time = nullptr) {
     std::array<float, 64> left{}, right{};
     left.fill(1.0f);
@@ -109,6 +113,40 @@ TEST_CASE("LV2 scan lists an effect and an instrument once each") {
         CHECK(d.hasSharedContainer);
         CHECK(d.isInstrument == (d.identifier == "LV2:urn:nota:probe:synth"));
     }
+}
+
+TEST_CASE("LV2 worker and host both reject an incompatible copy of an installed bundle") {
+    namespace fs = std::filesystem;
+    const auto good = scan();
+    auto gain = good[0].isInstrument ? good[1] : good[0];
+    const auto path =
+        fs::temp_directory_path() /
+        ("nota-incompatible-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".lv2");
+    fs::copy(gain.fileOrIdentifier, path, fs::copy_options::recursive);
+    gain.fileOrIdentifier = path.string();
+    const auto ttl = path / "probe.ttl";
+    std::ifstream input(ttl);
+    std::string text((std::istreambuf_iterator<char>(input)), {});
+    input.close();
+    SECTION("unsupported required feature") {
+        text += "\n<urn:nota:probe:gain> lv2:requiredFeature <urn:nota:unsupported> .\n";
+    }
+    SECTION("unsupported mandatory port") {
+        const auto pos = text.find("lv2:AudioPort");
+        REQUIRE(pos != std::string::npos);
+        text.replace(pos, std::string_view("lv2:AudioPort").size(), "<urn:nota:unknownPort>");
+    }
+    std::ofstream(ttl) << text;
+    const pluginscanner::OutOfProcessScanner worker(NOTA_TEST_SCANWORKER);
+    const auto found = worker.scanDescriptions("LV2", gain.fileOrIdentifier);
+    REQUIRE(found.size() == 1);
+    CHECK(found.front().isInstrument);
+    plugins::PluginHostBackendRegistry host;
+    plugins::detail::registerLv2HostBackend(host);
+    std::string error;
+    CHECK_FALSE(host.find("LV2")->createInstance(gain, 48000.0, 64, &error));
+    CHECK(error.find("Unsupported or missing LV2 plug-in") != std::string::npos);
+    fs::remove_all(path);
 }
 
 TEST_CASE("LV2 effect processes, reports latency and tempo, and runs its worker") {
@@ -155,6 +193,20 @@ TEST_CASE("LV2 plug-in starts with the default state its bundle carries") {
     CHECK(text.find("555") != std::string::npos);
 }
 
+TEST_CASE("LV2 control ports start at the values of the bundle's default state") {
+    auto plugin = create("LV2:urn:nota:probe:synth");
+    const int32_t level = plugin->paramIndexOfId("level"), tone = plugin->paramIndexOfId("tone");
+    REQUIRE(level >= 0);
+    REQUIRE(tone >= 0);
+    CHECK(plugin->paramGet(level) == Catch::Approx(0.75f));
+    CHECK(plugin->paramText(tone) == "1.2e+04"); // no value of its own: the port's default, at this rate
+
+    // A new rate makes the instance anew; what was set since stays.
+    plugin->paramSet(level, 0.5f);
+    REQUIRE(plugin->prepare(96000.0, 64));
+    CHECK(plugin->paramGet(level) == Catch::Approx(0.5f));
+}
+
 TEST_CASE("LV2 sample-rate controls follow the rate the plug-in runs at") {
     auto plugin = create("LV2:urn:nota:probe:gain");
     const int32_t cutoff = plugin->paramIndexOfId("cutoff");
@@ -193,8 +245,8 @@ TEST_CASE("LV2 enumerations only take the values of their scale points") {
 }
 
 TEST_CASE("LV2 scan stamps a bundle with its newest file") {
-    pluginscanner::PluginFormatRegistry registry;
-    pluginscanner::detail::registerLv2FormatBackend(registry);
+    plugins::PluginFormatRegistry registry;
+    plugins::detail::registerLv2FormatBackend(registry);
     const auto backend = registry.find("LV2");
     const auto bundle = backend->discoverCandidates({NOTA_TEST_LV2_DIR}, "").front();
     CHECK(backend->candidateTimestampMs(bundle) != 0);

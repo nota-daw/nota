@@ -16,8 +16,10 @@ namespace Nota.Application.Displays;
 public sealed class LedFrame : IEquatable<LedFrame>
 {
     public const int W = 128, H = 48, Levels = 16, Max = 15;
-    /// <summary>The graph area under the header row and its rule.</summary>
-    public const int Top = 9, Bottom = 47;
+    /// <summary>The graph area between the header with its rule and the strip.</summary>
+    public const int Top = 9, Bottom = 43;
+    /// <summary>The strip: where the page's eight knobs stand (specs/163).</summary>
+    public const int Strip = 46;
 
     public byte[] Dots { get; } = new byte[W * H];
 

@@ -12,6 +12,7 @@
 #include "nota/dsp/capabilities/IRhythmInstrument.h"
 #include "nota/dsp/capabilities/ISampleInstrument.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -33,6 +34,19 @@ int64_t TrackOps::sampleRead(int64_t sampleId, float* out, int64_t cap) const {
     auto s = rt_.clips().findSampleById(sampleId);
     if (!s) return 0;
     return s->readAllInterleaved(out, cap);
+}
+
+int32_t TrackOps::samplePeaks(int64_t sampleId, float* outMinMax, int32_t maxPoints) const {
+    if (!outMinMax || maxPoints <= 0) return 0;
+    auto s = rt_.clips().findSampleById(sampleId);
+    if (!s || s->empty()) return 0;
+    const double step = static_cast<double>(s->frames) / maxPoints;
+    for (int32_t i = 0; i < maxPoints; ++i) {
+        const auto f0 = static_cast<int64_t>(i * step);
+        const auto f1 = std::max(f0 + 1, static_cast<int64_t>((i + 1) * step));
+        s->displayLevels(f0, f1, outMinMax[2 * i], outMinMax[2 * i + 1]);
+    }
+    return maxPoints;
 }
 
 bool TrackOps::samplerInfo(int32_t trackId, SamplerInfo* out) const {

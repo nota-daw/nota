@@ -395,9 +395,10 @@ public sealed partial class ProjectService
     }
 
     private static void ApplyDevices(Track track, IEnumerable<DeviceDto> deviceDtos,
-                                     string bundleDir, List<(Track track, int dev, int srcIndex, int part)> scDeferred, List<string> warnings)
+                                     string bundleDir, List<(Track track, int dev, int srcIndex, int part)> scDeferred, List<string> warnings, string label)
     {
         var devices = track.Devices;
+        byte[] ReadEffectState(int di, string rel) => ReadState(bundleDir, rel, $"{label}: \"{devices.GetAudioEffectName(di)}\"", warnings);
         foreach (var d in deviceDtos)
         {
             int di;
@@ -414,7 +415,7 @@ public sealed partial class ProjectService
                 }
                 if (d.State is { } stateRel)
                 {
-                    var blob = ReadBlob(bundleDir, stateRel);
+                    var blob = ReadEffectState(di, stateRel);
                     if (blob.Length > 0) devices.SetPluginState(di, blob);
                 }
             }
@@ -426,7 +427,7 @@ public sealed partial class ProjectService
                 {
                     if (d.State is { } rackRel)
                     {
-                        var blob = ReadBlob(bundleDir, rackRel);
+                        var blob = ReadEffectState(di, rackRel);
                         if (blob.Length > 0) devices.SetPluginState(di, blob);
                     }
                 }
@@ -438,7 +439,7 @@ public sealed partial class ProjectService
                     if (d.BuiltinKind == 16 && d.Params.Length <= 10 && pc > 10) devices.SetAudioEffectParameter(di, 10, 0f);
                     if (d.State is { } devRel)
                     {
-                        var blob = ReadBlob(bundleDir, devRel);
+                        var blob = ReadEffectState(di, devRel);
                         if (blob.Length > 0) devices.SetAudioEffectState(di, blob);
                     }
                 }
@@ -807,6 +808,16 @@ public sealed partial class ProjectService
     {
         string path = ResolveInBundle(bundleDir, relative);
         return File.Exists(path) ? File.ReadAllBytes(path) : Array.Empty<byte>();
+    }
+
+    // Reads a device's saved state. A device without one has no reference, so an empty read means
+    // the file is missing or not downloaded yet: warn before a save stores the defaults over it.
+    private static byte[] ReadState(string bundleDir, string relative, string device, List<string> warnings)
+    {
+        var blob = ReadBlob(bundleDir, relative);
+        if (blob.Length == 0)
+            warnings.Add($"{device} opened with its default settings. If you save now, its own settings are lost. Missing file: \"{relative}\".");
+        return blob;
     }
 
     // A plug-in window's picture (specs/046) is decoration: one that can't be read (permissions,

@@ -156,7 +156,7 @@ internal static class StartupChecks
 
         string engine = App.Services.GetRequiredService<EngineBuildInfo>().Version;
         check(Labels().Contains(AppInfo.Version) && Labels().Contains(engine), "About: both build numbers");
-        check(Labels().Contains(Loc.T("about.2026_nota_daw_team_and_contributors"))
+        check(Labels().Contains(Loc.T("about.nota_daw_team_and_contributors"))
             && !Labels().Any(t => t?.Contains("Desktop DAW") == true), "About: team copyright and no tagline");
         using var resource = typeof(AboutWindow).Assembly.GetManifestResourceStream("Nota.Contributors.txt");
         using var reader = new StreamReader(resource!);

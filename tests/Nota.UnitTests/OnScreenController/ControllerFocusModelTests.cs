@@ -142,4 +142,32 @@ public sealed class ControllerFocusModelTests
         Assert.Equal(before, _changed);
         Assert.Empty(_left);
     }
+
+    private static FocusDevice Mix(int track) => new(new(track, FocusSection.Track, 0), 1, ulong.MaxValue);
+
+    // specs/163: every track has an entry of its own before its devices.
+    [Fact]
+    public void ATrackWithoutAnInstrumentOpensOnItself()
+    {
+        _model.Update([Synth(1) with { Devices = [Mix(1), .. Synth(1).Devices] }, new(2, [Mix(2), Fx(2, 0, 22)]), new(3, [Mix(3)])]);
+        Assert.Equal((1, DeviceAddress.Instrument(1), 0), Shown);
+        _model.StepTrack(1);
+        Assert.Equal((2, Mix(2).Address, 0), Shown);
+        _model.Take(2, Audio(2, 0), null);   // the device Nota selects by itself there
+        Assert.Equal(Mix(2).Address, _model.Device);
+        _model.StepDevice(1);
+        Assert.Equal(Audio(2, 0), _model.Device);
+        _model.StepTrack(1);
+        Assert.Equal((3, Mix(3).Address, 0), Shown);
+    }
+
+    [Fact]
+    public void TheTrackEntryGivesWayToADevicePickedInNota()
+    {
+        _model.Update([new(2, [Mix(2), Fx(2, 0, 22), Fx(2, 1, 23)])]);
+        Assert.Equal(Mix(2).Address, _model.Device);
+        _model.Take(2, Audio(2, 0), null);
+        _model.Take(2, Audio(2, 1), null);
+        Assert.Equal(Audio(2, 1), _model.Device);
+    }
 }

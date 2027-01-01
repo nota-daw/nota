@@ -7,6 +7,7 @@
 // here: the plug-in's latency (PDC) and plug-in-param automation lanes that were made while it
 // loaded, when the parameter ids couldn't be resolved yet.
 
+#include "render/RenderTypes.h"
 #include "ara/AraOps.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
@@ -15,8 +16,8 @@
 #include "model/ParamResolve.h"
 #include "nota/dsp/PluginContracts.h"
 #include "model/Track.h"
-#include "nota/pluginhost/PluginHostModule.h"
 
+#include <atomic>
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -133,7 +134,7 @@ int32_t DeviceOps::settlePluginResidency() {
 int32_t DeviceOps::servicePluginLoads() {
     rt_.ara().chooseDevices();
     const int32_t released = settlePluginResidency();
-    const dsp::PluginLoadsServiced s = pluginhost::sharedPluginHost().servicePluginLoads();
+    const dsp::PluginLoadsServiced s = rt_.host_ ? rt_.host_->servicePluginLoads() : dsp::PluginLoadsServiced{};
     if (s.attached > 0 || s.latencyChanged) recomputePdc(); // the plug-in's latency arrived with it
     // Every tick, not only on an attach: an undo can bring back a track whose lanes were made
     // before its plug-in loaded. Only a lane that now resolves is republished.
@@ -159,7 +160,7 @@ int32_t DeviceOps::waitPluginLoads(int32_t timeoutMs) {
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, timeoutMs));
     for (;;) {
         servicePluginLoads();
-        const int32_t left = pluginhost::sharedPluginHost().pendingPluginLoads();
+        const int32_t left = rt_.host_ ? rt_.host_->pendingPluginLoads() : 0;
         if (left == 0 || std::chrono::steady_clock::now() >= until) return left;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
@@ -188,7 +189,7 @@ void DeviceOps::resolveLoadedPluginLanes() {
 void DeviceOps::giveUpVanishedPluginLoads(const Graph& before, const Graph& after) {
     // Cheap first: usually nothing is loading (the loader's own count), and then no graph is
     // walked at all — this runs on every publish.
-    if (pluginhost::sharedPluginHost().pendingPluginLoads() == 0) return;
+    if (!rt_.host_ || rt_.host_->pendingPluginLoads() == 0) return;
     auto loading = [](int32_t s) { return s > 0 && s < 4; }; // waiting, loading, not responding
     std::vector<Instrument*> insts;
     std::vector<Device*> devs;

@@ -287,6 +287,10 @@ int64_t Engine::TrackCollection::sampleRead(int64_t sampleId, float* out, int64_
     auto p = impl_.lock();
     return p ? p->runtime.tracks().sampleRead(sampleId, out, cap) : 0;
 }
+int32_t Engine::TrackCollection::samplePeaks(int64_t sampleId, float* outMinMax, int32_t maxPoints) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.tracks().samplePeaks(sampleId, outMinMax, maxPoints) : 0;
+}
 int32_t Engine::TrackCollection::createNoteExpr(const engine::ExprPointData* points, int32_t count) {
     auto p = impl_.lock();
     return p ? p->runtime.clips().createNoteExpr(points, count) : 0;

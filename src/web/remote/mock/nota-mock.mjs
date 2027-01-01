@@ -263,7 +263,7 @@ function clips(all) {
 function welcome(c, m) {
   c.paired = true;
   c.screen = m.screen ?? c.screen;
-  if (trackDefs.some((t) => t.id === m.track && t.kind !== 'group' && t.kind !== 'return')) state.you = m.track;
+  if (trackDefs.some((t) => t.id === m.track && t.kind !== 'return')) state.you = m.track;
   c.send({ t: 'welcome', token: 'mock-token-0123456789abcdef', host: 'Studio Mac', conn: 1, via: 'wifi', name: m.name ?? 'iPhone' });
   if (!look.legacy) c.send(themeMessage());
   c.send(proj());

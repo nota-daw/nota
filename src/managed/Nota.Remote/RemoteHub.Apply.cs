@@ -17,6 +17,8 @@ public sealed partial class RemoteHub
 {
     private const float VolumeMax = 1.5f;   // track / master fader travel (VFader.Max)
     private static readonly TimeSpan FaderHold = TimeSpan.FromMilliseconds(700);
+    // A pad's knob held still sends nothing, and its release can get lost: the pad is kept this long after a move.
+    private const long PadHoldMs = 5000;
 
     // Faders a phone is moving right now: another phone sees "Anna has it" on that fader.
     private readonly Dictionary<int, (int Conn, string Name, long Until)> _heldFaders = new();
@@ -41,12 +43,13 @@ public sealed partial class RemoteHub
                 {
                     c.TrackId = cmd.Id;
                     c.Follow = false;
+                    LandOnTrack(c);
                     _devicesDirty = true;
                 }
                 break;
             case "follow":
                 c.Follow = cmd.On;
-                if (cmd.On && host.SelectedTrackId > 0) c.TrackId = host.SelectedTrackId;
+                if (cmd.On && host.SelectedTrackId > 0 && host.SelectedTrackId != c.TrackId) { c.TrackId = host.SelectedTrackId; LandOnTrack(c); }
                 _devicesDirty = true;
                 break;
             case "mfollow":
@@ -62,7 +65,9 @@ public sealed partial class RemoteHub
                 // index counts only for the track it was picked on (`id`, specs/114): a sub sent as
                 // the phone learns of a new track still carries the old track's index.
                 bool opening = cmd.S != c.Screen;
-                bool sameTrack = cmd.Id <= 0 || cmd.Id == c.TrackId;
+                // A phone that was sent no page yet has picked nothing: its track opens where it should.
+                // An older client never names the track, and its first entry is a pick too.
+                bool sameTrack = cmd.Id == c.TrackId || (cmd.Id <= 0 && (cmd.I > 0 || !c.PagedMacros));
                 if (sameTrack && !(opening && c.FollowedMacro))
                 {
                     if (c.PagedMacros)
@@ -72,12 +77,14 @@ public sealed partial class RemoteHub
                     else
                     {
                         // An older client picks a page of the flat list (specs/114 keeps it).
-                        var flat = FlatMacros(MacroDevicesFor(host, c.TrackId));
+                        var flat = FlatMacros(MacroDevicesFor(host, c));
                         if (cmd.I >= 0 && cmd.I < flat.Count) { c.MacroDevice = flat[cmd.I].Device; c.MacroPage = flat[cmd.I].Page; }
-                        else if (flat.Count > 0) { c.MacroDevice = 0; c.MacroPage = 0; }
+                        else LandOnTrack(c);
                     }
                 }
                 if (cmd.S == "Macros") c.FollowedMacro = false;
+                // Away from Macros no release of its knob comes (specs/163).
+                if (cmd.S != "Macros") EndDrag(c);
                 c.Screen = cmd.S;
                 c.SentScreenState = null;
                 // Opening Macros catches up with a controller that went to another track meanwhile (specs/114).
@@ -161,6 +168,7 @@ public sealed partial class RemoteHub
                     c.DragKnob = knob;
                     c.DragParam = null;
                     c.DragDevice = "";
+                    c.DragBegun = false;
                     c.DragStale = (cmd.Id > 0 && cmd.Id != c.TrackId) || (cmd.Di >= 0 && cmd.Di != c.MacroDevice) || (cmd.Pg >= 0 && cmd.Pg != c.MacroPage);
                     if (c.DragStale) c.SentScreenState = null;
                 }
@@ -183,8 +191,8 @@ public sealed partial class RemoteHub
                 }
                 else
                 {
-                    var devs = MacroDevicesFor(host, c.TrackId);
-                    if (c.MacroDevice < devs.Count && c.MacroPage < devs[c.MacroDevice].Pages.Count
+                    var devs = ShownDevices(host, c);
+                    if (c.MacroDevice >= 0 && c.MacroPage < devs[c.MacroDevice].Pages.Count
                         && devs[c.MacroDevice].Pages[c.MacroPage].Knobs is var knobs && knob < knobs.Count)
                     {
                         p = knobs[knob];
@@ -225,7 +233,7 @@ public sealed partial class RemoteHub
 
     private const int MasterFaderId = -1;
 
-    private static void EndDrag(RemoteClient c) { c.DragKnob = -1; c.DragParam = null; c.DragDevice = ""; c.DragStale = false; }
+    private void EndDrag(RemoteClient c) { c.Pads?.Release(c); c.DragKnob = -1; c.DragParam = null; c.DragDevice = ""; c.DragStale = false; c.DragBegun = false; }
 
     /// <summary>Which device a parameter belongs to — the device itself, not its slot in the chain
     /// (specs/114), so a drag notices a device removed or moved under it.</summary>
@@ -238,6 +246,10 @@ public sealed partial class RemoteHub
         {
             case ControlParamKind.MidiParam:
                 return d >= 0 && d < devices.MidiEffectCount ? $"m{devices.GetMidiEffectKind(d)}:{devices.GetMidiEffectName(d)}:{d}" : "";
+            case ControlParamKind.TrackVolume or ControlParamKind.TrackPan or ControlParamKind.TrackSend:
+                return "t";
+            case var _ when ControlParams.OfPad(p):
+                return d < track.Rack.ChainCount ? "p" + devices.EffectRackAt(-1).GetChainId(d).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
             default:
                 if (d < 0) return "i" + devices.InstrumentId.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return d < devices.AudioEffectCount ? "a" + devices.GetAudioEffectId(d).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
@@ -249,7 +261,7 @@ public sealed partial class RemoteHub
     /// device and the lead controller's page, so the controller follows it.</summary>
     private void Navigate(IRemoteHost host, RemoteClient c, string what, int i)
     {
-        var devs = MacroDevicesFor(host, c.TrackId);
+        var devs = ShownDevices(host, c);
         switch (what)
         {
             case "track":
@@ -266,12 +278,9 @@ public sealed partial class RemoteHub
                 c.TrackId = order[to];
                 if (c.FollowController) host.SelectTrack(c.TrackId);
                 else c.Follow = false;
-                c.MacroDevice = 0;
-                c.MacroPage = 0;
-                var now = MacroDevicesFor(host, c.TrackId);
-                // Land on the track's instrument (or first device), as the controller's focus rule does.
-                int inst = now.FindIndex(d => d.Address.Section == Nota.Application.Controllers.FocusSection.Instrument);
-                if (inst >= 0) c.MacroDevice = inst;
+                // Land on the track's instrument (or the track itself), as the controller's focus rule does.
+                LandOnTrack(c);
+                ShownDevices(host, c);
                 // ...unless the controller's knobs are already on a device of that track (it was
                 // Nota's selected track, so its focus didn't move): the phone takes that device and
                 // page, so both turn the same knobs.
@@ -286,17 +295,20 @@ public sealed partial class RemoteHub
                 if (to < 0 || to >= devs.Count || to == c.MacroDevice) return;
                 c.MacroDevice = to;
                 c.MacroPage = 0;
-                if (c.FollowController) host.FocusDevice(devs[to].Address);
+                // The track itself has no card to focus: Nota keeps its device (specs/163).
+                if (c.FollowController && devs[to].Address.Section != Nota.Application.Controllers.FocusSection.Track) host.FocusDevice(devs[to].Address);
                 break;
             }
             case "page":
             case "pageAt":
             {
-                if (c.MacroDevice >= devs.Count) return;
+                if (c.MacroDevice < 0) return;
                 int to = what == "page" ? c.MacroPage + Math.Sign(i) : i;
                 if (to < 0 || to >= devs[c.MacroDevice].Pages.Count || to == c.MacroPage) return;
                 c.MacroPage = to;
-                if (c.FollowController) host.SetDevicePage(to);
+                // A page the controller has too (a Pad page and the track's own are the phone's alone).
+                if (c.FollowController && devs[c.MacroDevice] is { Address.Section: not Nota.Application.Controllers.FocusSection.Track } shown && to >= shown.ExtraPages)
+                    host.SetDevicePage(to - shown.ExtraPages);
                 break;
             }
             default: return;
@@ -337,6 +349,8 @@ public sealed partial class RemoteHub
     private void SetParam(RemoteClient c, ControlParam p, double norm, int phase)
     {
         if (FindTrack(p.TrackId) is not { } track) return;
+        if (phase == 1 || !c.DragBegun) { ControlParams.Begin(track, p); c.DragBegun = true; }
+        if (ControlParams.OfPad(p)) PadsOf(c).Hold(p.TrackId, c, PadHoldMs);   // the page keeps this pad (specs/163)
         if (ControlParams.UndoTarget(p) is { } target)
             MixTouch(c, target, phase, () => ControlParams.Set(_engine.Automation, track, p, norm));
         else ControlParams.Set(_engine.Automation, track, p, norm);

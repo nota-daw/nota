@@ -41,6 +41,7 @@ public sealed partial class ProjectService
 
         foreach (var t in doc.Tracks)
         {
+            string label = $"Track {newTracks.Count + 1}";
             Track? track = null;
             if (t.Type == 2)
             {
@@ -78,7 +79,7 @@ public sealed partial class ProjectService
                         }
                         if (t.Instrument.State is { } samplerState)
                         {
-                            var blob = ReadBlob(bundleDir, samplerState);
+                            var blob = ReadState(bundleDir, samplerState, $"{label}: the instrument", warnings);
                             if (blob.Length > 0) devices.SetPluginState(-1, blob);
                         }
                         if (track.TryGetSamplerInfo(out var nsi))
@@ -120,7 +121,7 @@ public sealed partial class ProjectService
                     }
                     else if (t.Instrument.State is { } stateRel)
                     {
-                        var blob = ReadBlob(bundleDir, stateRel);
+                        var blob = ReadState(bundleDir, stateRel, $"{label}: the instrument", warnings);
                         if (blob.Length > 0) track.Devices.SetPluginState(-1, blob);
                     }
                 }
@@ -129,7 +130,7 @@ public sealed partial class ProjectService
                     track = tracks.AddInstrument(t.Instrument.Kind == 4 ? InstrumentKind.DrumRack : InstrumentKind.InstrumentRack);
                     if (t.Instrument.State is { } rackState)
                     {
-                        var blob = ReadBlob(bundleDir, rackState);
+                        var blob = ReadState(bundleDir, rackState, $"{label}: the instrument", warnings);
                         if (blob.Length > 0) track.Devices.SetPluginState(-1, blob);
                     }
                 }
@@ -147,7 +148,7 @@ public sealed partial class ProjectService
                     }
                     if (t.Instrument?.State is { } synthState)
                     {
-                        var blob = ReadBlob(bundleDir, synthState);
+                        var blob = ReadState(bundleDir, synthState, $"{label}: the instrument", warnings);
                         if (blob.Length > 0) track.Devices.SetPluginState(-1, blob);
                     }
                     // Nota Aurora: its imported tables, from samples/ (specs/053).
@@ -272,7 +273,7 @@ public sealed partial class ProjectService
                 if (m.Kind == 4 && m.Params.Length <= 7) PresetService.VelocityLegacy(track, mi);         // pre-switch Nota Velocity
                 if (m.State is { } ms)
                 {
-                    var blob = ReadBlob(bundleDir, ms);
+                    var blob = ReadState(bundleDir, ms, $"{label}: \"{trackDevices.GetMidiEffectName(mi)}\"", warnings);
                     if (blob.Length > 0 && !trackDevices.SetMidiEffectState(mi, blob, false) && external is not null)
                         throw new InvalidDataException(ms);
                 }
@@ -287,7 +288,7 @@ public sealed partial class ProjectService
                 }
             }
 
-            ApplyDevices(track, t.Devices, bundleDir, scDeferred, warnings);
+            ApplyDevices(track, t.Devices, bundleDir, scDeferred, warnings, label);
             foreach (var (mi, cc, cs) in ccPaths)
                 if (!trackDevices.SetMidiEffectCcDestinationPath(mi, cc, cs)) warnings.Add("Couldn't reconnect an Arp's CC lane to a device in a rack.");
             foreach (var r in t.NestedCcRoutes ?? new())
@@ -369,6 +370,7 @@ public sealed partial class ProjectService
             {
                 var blob = ReadBlob(bundleDir, frozenRel);
                 if (blob.Length > 0) track.SetFreezeState(blob);
+                else warnings.Add($"{label}: its frozen audio \"{frozenRel}\" is missing — it opens unfrozen.");
             }
 
             foreach (var sl in t.SessionSlots)
@@ -427,7 +429,7 @@ public sealed partial class ProjectService
             if (md.Name is { Length: > 0 } mnm) master.Name = mnm;
             if (md.ColorIndex >= 0) master.ColorIndex = md.ColorIndex;
             mixer.SetMasterPan(md.Pan is { } mp && float.IsFinite(mp) ? mp : 0f);
-            ApplyDevices(master, md.Devices, bundleDir, scDeferred, warnings);
+            ApplyDevices(master, md.Devices, bundleDir, scDeferred, warnings, "Master");
             RestoreCvSources(master, md.Modulators ?? new(), md.CvLinks ?? new(), cvLinkDeferred, warnings);
             foreach (var n in md.NestedSidechains ?? new())
                 if (n.Source >= 0) nestedScDeferred.Add((master, n));

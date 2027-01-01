@@ -3,6 +3,7 @@
 //
 // CLAP pluginhost tests: injected mock backend without SDK coupling, editor attach/detach.
 
+#include "nota/plugins/PluginDescriptor.h"
 #include "nota/dsp/rt/TransportInfo.h"
 #include "fixtures/FakeCatalog.h"
 #include "fixtures/HostTestHelpers.h"
@@ -19,9 +20,10 @@
 #include "nota/dsp/PluginContracts.h"
 #include "nota/dsp/rt/MidiControllerTypes.h"
 #include "nota/dsp/rt/ExpressionTypes.h"
-#include "nota/pluginhost/IHostedPluginInstance.h"
-#include "nota/pluginhost/PluginHostModule.h"
-#include "nota/pluginhost/PluginHostBackendRegistry.h"
+#include "nota/plugins/IHostedPluginInstance.h"
+#include "nota/plugins/PluginHostImpl.h"
+#include "nota/plugins/PluginSystem.h"
+#include "nota/plugins/PluginHostBackendRegistry.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -80,21 +82,21 @@ TEST_CASE("Hosted note routes survive MIDI transformations and scheduled release
 
 TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     auto cat = std::make_shared<nota::test::FakeCatalog>();
-    nota::dsp::PluginDescriptor clapDesc;
+    nota::plugins::PluginDescriptor clapDesc;
     clapDesc.identifier = "CLAP-MockSynth-1";
     clapDesc.name = "MockSynth";
     clapDesc.formatName = "CLAP";
-    clapDesc.format = nota::dsp::PluginFormatKind::Clap;
+    clapDesc.format = nota::plugins::PluginFormatKind::Clap;
     clapDesc.isInstrument = true;
     cat->addEntry(clapDesc);
 
-    nota::pluginhost::PluginHostBackendRegistry registry;
+    nota::plugins::PluginHostBackendRegistry registry;
     auto backend = std::make_shared<nota::test::MockClapHostBackend>();
     registry.registerBackend(backend);
     CHECK(registry.listFormats().size() == 1);
     CHECK(registry.find("CLAP") != nullptr);
 
-    auto host = nota::pluginhost::createPluginHost(cat, &registry);
+    auto host = nota::plugins::createPluginHost(cat, &registry);
     REQUIRE(host != nullptr);
     backend->latencyChanged = true;
     CHECK(host->servicePluginLoads().latencyChanged);
@@ -427,9 +429,9 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
 
     if (nota::test::hasDesktopDisplay()) {
         nota::test::MockClapInstance::EditorCounters counters;
-        nota::pluginhost::PluginHostBackendRegistry edRegistry;
+        nota::plugins::PluginHostBackendRegistry edRegistry;
         edRegistry.registerBackend(std::make_shared<nota::test::MockClapHostBackend>(true, &counters));
-        auto edHost = nota::pluginhost::createPluginHost(cat, &edRegistry);
+        auto edHost = nota::plugins::createPluginHost(cat, &edRegistry);
         REQUIRE(edHost != nullptr);
         auto edInst = edHost->createInstrumentById(clapDesc.identifier, 48000.0, 256);
         REQUIRE(edInst != nullptr);
@@ -481,13 +483,13 @@ TEST_CASE_PERSISTENT_FIXTURE(
     ClapProbeFixture, "CLAP factory loads both products independently and preserves sample offsets") {
     INFO(loadError);
     REQUIRE(binary.isLoaded());
-    using namespace nota::pluginhost;
+    using namespace nota::plugins;
     registerBuiltinHostBackends();
     auto backend = PluginHostBackendRegistry::instance().find("CLAP");
     REQUIRE(backend);
-    nota::dsp::PluginDescriptor d;
+    nota::plugins::PluginDescriptor d;
     d.formatName = "CLAP";
-    d.format = nota::dsp::PluginFormatKind::Clap;
+    d.format = nota::plugins::PluginFormatKind::Clap;
     d.fileOrIdentifier = probePath;
     d.identifier = "CLAP:org.nota.probe.synth";
     d.isInstrument = true;
@@ -793,7 +795,7 @@ TEST_CASE_PERSISTENT_FIXTURE(
         fs::create_directories(tmp);
         const auto noStatePath = tmp / "nota-no-state.clap";
         fs::copy(fs::path(NOTA_TEST_CLAP_DIR) / "nota-clap-probe.clap", noStatePath, fs::copy_options::recursive);
-        nota::dsp::PluginDescriptor nsDesc = d;
+        nota::plugins::PluginDescriptor nsDesc = d;
         nsDesc.fileOrIdentifier = noStatePath.string();
         nsDesc.identifier = "CLAP:org.nota.probe.synth";
         nsDesc.isInstrument = true;

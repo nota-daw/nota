@@ -99,6 +99,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     bool sampleInfo(int64_t sampleId, engine::SampleInfo& out) const;
     std::shared_ptr<const media::SampleBuffer> retainSample(int64_t sampleId) const;
     int64_t sampleRead(int64_t sampleId, float* out, int64_t cap) const;
+    int32_t samplePeaks(int64_t sampleId, float* outMinMax, int32_t maxPoints) const;
     int32_t createNoteExpr(const engine::ExprPointData* points, int32_t count);
     int32_t noteExprPoints(int32_t id, engine::ExprPointData* out, int32_t maxPoints) const;
     std::optional<engine::PresetTagInfo> presetTagData(int32_t tag) const;

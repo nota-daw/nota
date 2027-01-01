@@ -24,6 +24,19 @@ public enum ControlParamKind
     RackMacro,
     /// <summary>A built-in MIDI effect's parameter, in its own min..max units (specs/114).</summary>
     MidiParam,
+
+    // The track itself (specs/163). A send's bus is its ParamIndex.
+    TrackVolume,
+    TrackPan,
+    TrackSend,
+
+    // A Drum Rack pad (specs/163): the chain is its DeviceIndex.
+    PadVolume,
+    PadPan,
+    PadTune,
+    PadDecay,
+    /// <summary>A parameter of the pad's instrument, normalized 0..1.</summary>
+    PadInstrument,
 }
 
 public static class ControlParams
@@ -65,6 +78,7 @@ public static class ControlParams
     {
         if (track is null) return 0;
         var devices = track.Devices;
+        if (OfTrack(p) || OfPad(p)) return Math.Clamp(GetMix(track, p), 0, 1);
         return p.Kind switch
         {
             ControlParamKind.DeviceParam => Normalize(Range(devices, p), devices.GetAudioEffectParameter(p.DeviceIndex, p.ParamIndex)),
@@ -90,13 +104,101 @@ public static class ControlParams
         ControlParamKind.DeviceParam => MixGestureTarget.DeviceParameter(p.TrackId, p.DeviceIndex, p.ParamIndex),
         ControlParamKind.PluginParam => MixGestureTarget.PluginParameter(p.TrackId, p.DeviceIndex, p.ParamIndex),
         ControlParamKind.MidiParam => MixGestureTarget.MidiDeviceParameter(p.TrackId, p.DeviceIndex, p.ParamIndex),
+        ControlParamKind.TrackVolume => MixGestureTarget.Volume(p.TrackId),
+        ControlParamKind.TrackPan => MixGestureTarget.Pan(p.TrackId),
+        ControlParamKind.TrackSend => MixGestureTarget.Send(p.TrackId, p.ParamIndex),
         _ => null,
+    };
+
+    /// <summary>A control is taken in the hand. What has no <see cref="UndoTarget"/> of its own but can be
+    /// undone, a pad's knobs, gets its undo step here.</summary>
+    public static void Begin(Track? track, ControlParam p)
+    {
+        if (track is not null && OfPad(p)) track.Rack.Checkpoint();
+    }
+
+    /// <summary>The track's own volume, pan or send.</summary>
+    public static bool OfTrack(ControlParam p) => p.Kind is ControlParamKind.TrackVolume or ControlParamKind.TrackPan or ControlParamKind.TrackSend;
+
+    /// <summary>A control of one Drum Rack pad.</summary>
+    public static bool OfPad(ControlParam p) => p.Kind is ControlParamKind.PadVolume or ControlParamKind.PadPan
+        or ControlParamKind.PadTune or ControlParamKind.PadDecay or ControlParamKind.PadInstrument;
+
+    // The scales of the Mixer's fader (specs/152) and of the Drum Rack's card.
+    private const double VolumeMax = 1.5;
+    private const int PadTuneRange = 48;
+    private static double PadGain(double norm) => norm <= 0 ? 0 : Math.Pow(10, (-60 + norm * 66) / 20);
+
+    /// <summary>Where a double-click puts the knobs of a track and of a pad.</summary>
+    public static double MixDefault(ControlParamKind kind) => kind switch
+    {
+        ControlParamKind.TrackVolume => Math.Cbrt(1 / VolumeMax),
+        ControlParamKind.PadVolume => 60.0 / 66,
+        ControlParamKind.TrackPan or ControlParamKind.PadPan or ControlParamKind.PadTune => 0.5,
+        ControlParamKind.PadDecay => 1,
+        ControlParamKind.TrackSend => 0,
+        _ => double.NaN,
+    };
+
+    private static double GetMix(Track track, ControlParam p)
+    {
+        int c = p.DeviceIndex;
+        switch (p.Kind)
+        {
+            case ControlParamKind.TrackVolume: return track.TryGetSnapshot(out var v) ? Math.Cbrt(Math.Max(0, v.Volume) / VolumeMax) : 0;
+            case ControlParamKind.TrackPan: return track.TryGetSnapshot(out var s) ? (s.Pan + 1) / 2 : 0.5;
+            case ControlParamKind.TrackSend: return track.GetSend(p.ParamIndex);
+            case ControlParamKind.PadVolume: return track.Rack.GetChainGain(c) is > 0.001f and var g ? (20 * Math.Log10(g) + 60) / 66 : 0;
+            case ControlParamKind.PadPan: return (track.Rack.GetChainPan(c) + 1) / 2;
+            case ControlParamKind.PadTune: return (track.Rack.GetChainTune(c) + PadTuneRange) / (2.0 * PadTuneRange);
+            case ControlParamKind.PadDecay: return track.Rack.GetChainDecay(c);
+            default: return track.Rack.GetChainInstrumentParameter(c, p.ParamIndex);
+        }
+    }
+
+    private static void SetMix(AutomationController automation, Track track, ControlParam p, double norm)
+    {
+        int c = p.DeviceIndex;
+        switch (p.Kind)
+        {
+            case ControlParamKind.TrackVolume:
+                automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, "", latch: true);
+                track.SetVolume((float)(norm * norm * norm * VolumeMax));
+                break;
+            case ControlParamKind.TrackPan:
+                automation.BeginWrite(track, AutomationTarget.Pan, -1, -1, "", latch: true);
+                track.SetPan((float)(norm * 2 - 1));
+                break;
+            case ControlParamKind.TrackSend:
+                automation.BeginWrite(track, AutomationTarget.Send, p.ParamIndex, -1, "", latch: true);
+                track.SetSend(p.ParamIndex, (float)norm);
+                break;
+            case ControlParamKind.PadVolume: track.Rack.SetChainGain(c, (float)PadGain(norm)); break;
+            case ControlParamKind.PadPan: track.Rack.SetChainPan(c, (float)(norm * 2 - 1)); break;
+            case ControlParamKind.PadTune: track.Rack.SetChainTune(c, (int)Math.Round(norm * 2 * PadTuneRange - PadTuneRange)); break;
+            case ControlParamKind.PadDecay: track.Rack.SetChainDecay(c, (float)norm); break;
+            default: track.Rack.SetChainInstrumentParameter(c, p.ParamIndex, (float)norm); break;
+        }
+    }
+
+    private static string MixText(Track track, ControlParam p, double norm) => p.Kind switch
+    {
+        ControlParamKind.TrackVolume => Units.Db(norm <= 0 ? double.NegativeInfinity : 20 * Math.Log10(norm * norm * norm * VolumeMax)),
+        ControlParamKind.TrackPan => Units.Pan(norm, 100),
+        ControlParamKind.PadVolume => Units.Db(norm <= 0 ? double.NegativeInfinity : 20 * Math.Log10(PadGain(norm))),
+        ControlParamKind.PadPan => Units.Pan(norm, 50),
+        ControlParamKind.PadTune => Units.Signed(Math.Round(norm * 2 * PadTuneRange - PadTuneRange), "0", "st"),
+        ControlParamKind.PadDecay => norm >= 0.999 ? "hold" : Units.Time(0.02 * Math.Pow(100, norm)),
+        ControlParamKind.PadInstrument => InstrumentUnits.Text(track.Rack.GetChainInstrumentKind(p.DeviceIndex),
+            track.Rack.GetChainInstrumentParameterId(p.DeviceIndex, p.ParamIndex), norm) ?? Pct(norm),
+        _ => Pct(norm),
     };
 
     /// <summary>Move a parameter as a hardware control would, latching automation while recording.</summary>
     public static void Set(AutomationController automation, Track track, ControlParam p, double norm)
     {
         norm = Math.Clamp(norm, 0, 1);
+        if (OfTrack(p) || OfPad(p)) { SetMix(automation, track, p, norm); return; }
         var devices = track.Devices;
         switch (p.Kind)
         {
@@ -129,12 +231,16 @@ public static class ControlParams
     /// <summary>Whether the parameter has an automation lane with points (the brass dot).</summary>
     public static bool Automated(Track? track, ControlParam p)
     {
-        if (track is null || p.Kind == ControlParamKind.RackMacro) return false;
+        if (track is null || p.Kind == ControlParamKind.RackMacro || OfPad(p)) return false;
         int n = track.Automation.Count;
         string pid = p.Kind == ControlParamKind.PluginParam ? track.Devices.GetPluginParameterId(p.DeviceIndex, p.ParamIndex) : "";
         for (int i = 0; i < n; i++)
         {
-            if (!track.Automation.TryGetInfo(i, out var li) || li.PointCount == 0 || li.DeviceIndex != p.DeviceIndex) continue;
+            if (!track.Automation.TryGetInfo(i, out var li) || li.PointCount == 0) continue;
+            if (p.Kind == ControlParamKind.TrackVolume && li.Target == AutomationTarget.Volume) return true;
+            if (p.Kind == ControlParamKind.TrackPan && li.Target == AutomationTarget.Pan) return true;
+            if (p.Kind == ControlParamKind.TrackSend && li.Target == AutomationTarget.Send && li.DeviceIndex == p.ParamIndex) return true;
+            if (li.DeviceIndex != p.DeviceIndex) continue;
             if (p.Kind == ControlParamKind.DeviceParam && li.Target == AutomationTarget.DeviceParameter && li.ParameterIndex == p.ParamIndex) return true;
             if (p.Kind == ControlParamKind.MidiParam && li.Target == AutomationTarget.MidiEffectParameter && li.ParameterIndex == p.ParamIndex) return true;
             if (p.Kind == ControlParamKind.PluginParam && li.Target == AutomationTarget.PluginParameter && track.Automation.GetParameterId(i) == pid) return true;
@@ -146,25 +252,21 @@ public static class ControlParams
     public static string Text(Track? track, ControlParam p, double norm)
     {
         if (track is null || p.Kind == ControlParamKind.RackMacro) return Pct(norm);
+        if (OfTrack(p) || OfPad(p)) return MixText(track, p, norm);
         if (p.Kind == ControlParamKind.PluginParam)
         {
+            // A built-in instrument in its card's units (specs/163); a plug-in prints its own.
+            if (p.DeviceIndex < 0 && InstrumentUnits.Text(track, p.ParamIndex, norm) is { } own) return own;
             string t = track.Devices.GetPluginParameterText(p.DeviceIndex, p.ParamIndex);
-            if (!string.IsNullOrWhiteSpace(t)) return t.Trim();
-            return Pct(norm);
+            return string.IsNullOrWhiteSpace(t) ? Pct(norm) : t.Trim();
         }
-        string name = p.Name.ToLowerInvariant();
+        var reading = p.Kind == ControlParamKind.MidiParam
+            ? EffectUnits.ReadMidi(track.Devices, p.DeviceIndex, p.ParamIndex, norm)
+            : EffectUnits.Read(track.Devices, p.DeviceIndex, p.ParamIndex, norm);
+        if (reading is { } r) return r.Text;
         var (min, max) = Range(track.Devices, p);
         double v = min + norm * (max - min);
-        bool unit = min >= 0 && max <= 1.0001;
-        bool isFreq = name.Contains("cutoff") || name.Contains("freq") || name.EndsWith(" hz") || name.Contains("hp") || name.Contains("lp");
-        if (isFreq)
-        {
-            // A 0..1 frequency is the engine's log sweep (Auto Filter: 30 Hz · 600^v).
-            double hz = unit ? 30 * Math.Pow(600, norm) : v;
-            return hz >= 1000 ? (hz / 1000).ToString("0.0", Inv) + " kHz" : Math.Round(hz).ToString(Inv) + " Hz";
-        }
-        if (name.Contains("db") || name.Contains("gain") && !unit) return v.ToString("0.0", Inv) + " dB";
-        if (unit) return Pct(norm);
+        if (min >= 0 && max <= 1.0001) return Pct(norm);
         if (max - min >= 20 && Math.Abs(v - Math.Round(v)) < 1e-3) return Math.Round(v).ToString(Inv);
         return v.ToString("0.00", Inv);
     }
