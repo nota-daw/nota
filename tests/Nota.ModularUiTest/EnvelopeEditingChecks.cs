@@ -84,14 +84,13 @@ internal static class EnvelopeEditingChecks
         public void Up(Point p, RawInputModifiers keys = 0, MouseButton button = MouseButton.Left) { window.MouseUp(At(p), button, keys); pump(); }
         public void Click(Point p, MouseButton button = MouseButton.Left) { Down(p, 0, button); Up(p, 0, button); }
         public void Click(Point p, RawInputModifiers keys) { Down(p, keys); Up(p, keys); }
-        // Nothing runs between the presses: on a slow machine that alone can outlast the double-click time.
         public void DoubleClick(Point p) { HoldDoubleClick(p); Up(p); }
         /// <summary>A double-click whose second press is still down.</summary>
         public void HoldDoubleClick(Point p)
         {
-            Thread.Sleep(600);
             _last = p;
             window.MouseMove(At(p), 0);
+            using var clicks = ClickClock.Hold(window);
             window.MouseDown(At(p), MouseButton.Left);
             window.MouseUp(At(p), MouseButton.Left);
             window.MouseDown(At(p), MouseButton.Left);
