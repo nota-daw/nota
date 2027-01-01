@@ -15,6 +15,8 @@
 #include "nota/engine/Transport.h"
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -134,10 +136,13 @@ class AutomationOps {
     int32_t nextAutomationLaneId() const;
     void setNextAutomationLaneId(int32_t next); // never below an id in use
     // A Send lane is bound to its return's track id. -1 also when the send would feed back into itself.
-    int32_t addSendAutomationLane(int32_t trackId, int32_t returnTrackId);
+    // `silent` (a project load): it starts overridden, so it connects nothing and may be part of a loop.
+    int32_t addSendAutomationLane(int32_t trackId, int32_t returnTrackId, bool silent = false);
     int32_t automationLaneReturn(int32_t trackId, int32_t laneIndex) const; // -1 = not a Send lane
     int32_t returnOnBus(int32_t bus) const;
-    bool sendClosesLoop(int32_t trackId, int32_t returnTrackId) const; // specs/166
+    // specs/166. `edited` holds the tracks an edit has changed and not published yet.
+    using EditedTracks = std::map<int32_t, std::shared_ptr<Track>>;
+    bool sendClosesLoop(int32_t trackId, int32_t returnTrackId, const EditedTracks* edited = nullptr) const;
     // Whether the first points on this lane would close a feedback loop: a send lane connects its
     // return once it has points, so an empty one is checked before it gets any (specs/166).
     bool firstPointsCloseLoop(int32_t trackId, const TrackLane& lane) const;
@@ -286,7 +291,9 @@ class AutomationOps {
         int32_t index = -1;
     };
     CvRouteChange applyRoutingCv(int32_t owner, uint64_t linkId, const CvRouteSpec& route, const CvRouteSpec* expected);
-    void setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress); // raw republish
+    // Raw republish. False, with no change, when a send lane that starts playing again would feed back.
+    bool setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress);
+    void endLaneWrite(const ActiveWrite& aw);
     float currentTargetValue(const Track& t, int32_t target, int32_t deviceIndex, int32_t paramIndex) const;
     void recordAutomationClick(const ActiveWrite& aw, double beat); // a discrete edit's step (specs/100)
     void beginParamTouch(

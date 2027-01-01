@@ -1,7 +1,8 @@
 # Contract: engine and C ABI
 
-One function is added: `nota_track_override_automation_lane(engine, track, lane)` overrides a lane as a hand move does,
-without one, so a project load can keep an older send lane silent (FR-012a). No struct changes. These meanings change.
+One function is added: `nota_track_add_silent_send_automation_lane(engine, track, return)` adds a send lane that starts
+overridden, so a project load can keep an older send lane silent (FR-012a). It connects nothing, so a loop does not
+refuse it. No struct changes. These meanings change.
 
 | Call | Before | After |
 |---|---|---|
@@ -9,6 +10,7 @@ without one, so a project load can keep an older send lane silent (FR-012a). No 
 | `nota_track_begin_automation_write` / `_end_` with target Send | Found or made no lane when recording | `device_index` is the bus. Records or overrides the lane of that return |
 | `nota_track_add_send_automation_lane` | Lane stored, not played | Lane plays. -1 also when it would close an audio loop |
 | Setting points on a send lane | Stored, not played | Plays. Refused, with no change, if the first points would close a loop |
+| `nota_track_reenable_automation_lane` on a send lane | Plays again | 0, and the lane stays overridden, while it would close a loop |
 | `nota_track_add_automation_lane` with target Send | -1 | Still -1: a position does not identify a return |
 
 Guarantees:

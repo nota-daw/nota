@@ -64,7 +64,7 @@ Native paths are under `src/native/nota.engine/modules/engine/src/`, app paths u
 
 - [x] T024 [P] Rewrite the specs/069 comments in `c_abi/include/nota/nota_engine.h`, `automation/AutomationOps.h` and `core/EngineRuntime.h`
 - [x] T025 [P] Update `CHANGELOG.md`, `FEATURES.md` and the manual (`../nota-docs`, EN and RU)
-- [x] T025a Keep send lanes of older projects silent: format v43, `overridden` on send lanes, `nota_track_override_automation_lane` (FR-012a)
+- [x] T025a Keep send lanes of older projects silent: format v43, `overridden` on send lanes, `nota_track_add_silent_send_automation_lane` (FR-012a)
 - [x] T026 Run `clang-format -i` on changed native files and the full `scripts/build-win.ps1`
 - [x] T027 Take screenshots beside the mockup and open the pull request
 

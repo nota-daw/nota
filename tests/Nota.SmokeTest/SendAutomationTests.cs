@@ -22,6 +22,8 @@ internal static class SendAutomationTests
         foreach (var r in Playback()) yield return r;
         foreach (var r in Returns()) yield return r;
         foreach (var r in Loops()) yield return r;
+        foreach (var r in Pasted()) yield return r;
+        foreach (var r in SilentLoops()) yield return r;
         foreach (var r in Tools()) yield return r;
     }
 
@@ -333,6 +335,79 @@ internal static class SendAutomationTests
         a.Automation.Remove(there);
         a.SetSend(1, 0);                            // the level its lane played
         yield return (b.Automation.AddSend(a.Id) >= 0, "sends: it is added once the other way is gone");
+    }
+
+    // Two tracks, each fed by the return the other one is about to send to: one envelope of the pasted
+    // block may land, both would close a loop and silence everything.
+    private static IEnumerable<(bool, string)> Pasted()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"nota-send-paste-{Guid.NewGuid():N}.wav");
+        try
+        {
+            WavWriter.WriteStereo(path, 1, 48000, _ => (.2, .2));
+            foreach (bool paste in new[] { true, false })
+            {
+                using var eng = new Nota.Engine.Engine();
+                var t = Enumerable.Range(0, 4).Select(_ => eng.Tracks.AddAudio()).ToArray();
+                var a = eng.Tracks.AddReturn()!;
+                var b = eng.Tracks.AddReturn()!;
+                t[0].Clips.AddAudio(path, 0);
+                t[1].Clips.AddAudio(path, 0);
+                t[0].Automation.SetPoints(t[0].Automation.AddSend(a.Id), [new(0, .5f), new(1, .5f)]);
+                t[1].Automation.SetPoints(t[1].Automation.AddSend(b.Id), [new(0, .5f), new(1, .5f)]);
+                bool routed = a.SetMainOutput(t[3].Id) == RoutingResult.Ok && b.SetMainOutput(t[2].Id) == RoutingResult.Ok;
+                if (paste)
+                {
+                    eng.Tracks.CopyClipBlock([new(t[0].Id, 0), new(t[1].Id, 0)]);
+                    eng.Tracks.PasteClipBlock(0, t[2].Id);
+                }
+                else eng.Tracks.CopyClipBlockAt([new(t[0].Id, 0, t[2].Id, 0), new(t[1].Id, 0, t[3].Id, 0)]);
+                int clips = new[] { t[2], t[3] }.Count(x => x.Clips.TryGetAudioClipInfo(0, out _));
+                int sends = new[] { t[2], t[3] }.Sum(x => Enumerable.Range(0, x.Automation.Count).Count(i => x.Automation.GetPoints(i).Length > 0));
+                eng.Transport.Play();
+                var buffer = new float[1024];
+                float peak = 0;
+                for (int i = 0; i < 8; i++) { eng.Diagnostics.RenderDeviceBlock(buffer, 512); peak = Math.Max(peak, buffer.Max(Math.Abs)); }
+                yield return (routed && clips == 2 && sends == 1 && peak > .1f,
+                    $"sends: a {(paste ? "pasted" : "copied")} block leaves out the envelope that would close a loop ({routed}/{clips}/{sends}/{peak:F2})");
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    // A send lane that never played in an older project must not change how its tracks are connected.
+    private static IEnumerable<(bool, string)> SilentLoops()
+    {
+        string temp = Directory.CreateTempSubdirectory("nota-send-v42-").FullName;
+        try
+        {
+            using var eng = new Nota.Engine.Engine();
+            var group = eng.Tracks.AddGroup()!;
+            var ret = eng.Tracks.AddReturn()!;
+            group.Automation.SetPoints(group.Automation.AddSend(ret.Id), [new(0, .5f)]);
+            string bundle = Path.Combine(temp, "old.nota");
+            ProjectService.Save(ProjectService.Capture(eng.Project(), new TransportState(120, 1, false, false), new List<string>()), bundle, eng.Audio);
+            string manifest = Path.Combine(bundle, ProjectService.ManifestName);
+            var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+            root["formatVersion"] = 42;
+            root["tracks"]![1]!["mainOutput"] = 0;   // the return plays into the group
+            File.WriteAllText(manifest, root.ToJsonString());
+
+            using var back = new Nota.Engine.Engine();
+            var warnings = ProjectService.Apply(ProjectService.Load(bundle), back.Project(), bundle);
+            var g = back.Tracks.At(0)!;
+            var r = back.Tracks.At(1)!;
+            var lanes = g.Automation;
+            yield return (warnings.Count == 0 && r.GetMainOutput() == g.Id && lanes.Count == 1 && lanes.IsOverridden(0) && lanes.GetPoints(0).Length == 1,
+                $"sends: an older project's silent lane leaves its routing alone ({string.Join(" ", warnings)})");
+            bool refused = !lanes.Reenable(0) && lanes.IsOverridden(0);
+            back.Automation.ReenableAll();
+            refused &= lanes.IsOverridden(0) && r.GetMainOutput() == g.Id;
+            r.RouteOutputToMaster();
+            yield return (refused && lanes.Reenable(0) && !lanes.IsOverridden(0) && r.SetMainOutput(g.Id) != RoutingResult.Ok,
+                "sends: it is re-enabled only once it no longer feeds back, and then connects");
+        }
+        finally { Directory.Delete(temp, recursive: true); }
     }
 
     // ---- MCP ------------------------------------------------------------------------------

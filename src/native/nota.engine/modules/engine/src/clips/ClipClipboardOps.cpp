@@ -94,14 +94,12 @@ bool ClipOps::tracksDeviceLayoutMatch(const Track& a, const Track& b) {
 // Device/plugin/MIDI lanes only apply when sameTrack — their indices are positional, so a cross-track
 // paste would otherwise bind them to the wrong device.
 void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<TrackLane>& snips, double placedStart,
-    double len, bool sameTrack, ClipAutomationPass pass) const {
+    double len, bool sameTrack, ClipAutomationPass pass,
+    const std::map<int32_t, std::shared_ptr<Track>>* edited) const {
     const double s = placedStart, e = placedStart + len;
     for (const auto& snip : snips) {
         if (!sameTrack && !isMixTarget(snip.target)) continue;
         if (snip.target == AutomationTarget::Send && rt_.tracks().trackReturnIndex(snip.returnId) < 0) continue;
-        if (snip.target == AutomationTarget::Send && !hasSendLane(nt, snip.returnId) &&
-            rt_.automation().sendClosesLoop(trackId, snip.returnId))
-            continue; // here it would feed back into itself (specs/166)
         // Find the matching lane on nt, or create one bound to the same target.
         int32_t laneIdx = -1;
         {
@@ -128,6 +126,14 @@ void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<
             }
         }
         if (laneIdx < 0 && pass == ClipAutomationPass::Clear) continue;
+        // The first points of a lane that plays connect its send: not where it would feed back, the
+        // other tracks of the same edit included (specs/166).
+        if (const auto& autos = nt.automation.read();
+            snip.target == AutomationTarget::Send && !snip.points.empty() &&
+            (laneIdx < 0 || (autos[static_cast<size_t>(laneIdx)].points.empty() &&
+                                !autos[static_cast<size_t>(laneIdx)].suppressRead)) &&
+            rt_.automation().sendClosesLoop(trackId, snip.returnId, edited))
+            continue;
         TrackLane* lane = nullptr;
         auto& autos = nt.automation.write();
         if (laneIdx >= 0) {
@@ -420,7 +426,8 @@ void ClipOps::placeBlock(const std::vector<BlockClip>& items, double placedStart
             nt.clips.write().push_back(a);
             newIdx = static_cast<int32_t>(nt.clips.size()) - 1;
         }
-        applyClipAutomation(nt, b.trackId, b.autom, start, lengthAt(b, start), b.sameTrack, ClipAutomationPass::Insert);
+        applyClipAutomation(
+            nt, b.trackId, b.autom, start, lengthAt(b, start), b.sameTrack, ClipAutomationPass::Insert, &clones);
         lastPlaced_.emplace_back(b.trackId, newIdx);
     }
 

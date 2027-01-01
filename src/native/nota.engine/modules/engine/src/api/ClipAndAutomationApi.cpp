@@ -532,10 +532,6 @@ bool Engine::AutomationLane::reenableLane(Engine& engine, int32_t trackId, int32
     return engine.impl_ ? engine.impl_->runtime.automation().reenableAutomationLane(trackId, laneIndex) : false;
 }
 
-bool Engine::AutomationLane::overrideLane(Engine& engine, int32_t trackId, int32_t laneIndex) {
-    return engine.impl_ ? engine.impl_->runtime.automation().overrideAutomationLane(trackId, laneIndex) : false;
-}
-
 // ---- Modulator & CvLink ----------------------------------------------------
 
 bool Engine::Modulator::isValid() const noexcept {

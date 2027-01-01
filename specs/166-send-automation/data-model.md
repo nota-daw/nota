@@ -17,8 +17,9 @@ Rules:
 
 - At most one per track and return; never on the master.
 - Deleted with its return; undo restores it.
-- With points it connects the send for routing, overridden or not. Without points it has no effect on sound or routing.
-- It may not close an audio loop.
+- With points it connects the send for routing while it plays. Without points, or overridden, it has no effect on sound
+  or routing.
+- It may not close an audio loop: refused when it is added, gets its first points, is pasted or is re-enabled.
 
 ## Compiled send target (new, in memory)
 

@@ -753,12 +753,13 @@ NOTA_API int32_t nota_engine_automation_override_count(const NotaEngine* engine)
 NOTA_API int32_t nota_engine_automation_override_at(
     const NotaEngine* engine, int32_t index, int32_t* out_track_id, int32_t* out_lane_index);
 /* Hand one overridden lane back to playback; other overrides stay. Returns 1 if the lane
- * was overridden, 0 otherwise. Removing a lane (nota_track_remove_automation_lane) also
+ * was overridden, 0 otherwise, also when a send lane would feed back into itself. Removing a lane (nota_track_remove_automation_lane) also
  * drops its override and moves the overrides of later lanes down one index. */
 NOTA_API int32_t nota_track_reenable_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
-/* Override one lane as a hand move does, without one: a project load keeps a saved send lane silent
- * (specs/166). Returns 1 when the lane is overridden, 0 when there is no such lane. */
-NOTA_API int32_t nota_track_override_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
+/* nota_track_add_send_automation_lane for a project load: the lane starts overridden, so it connects
+ * nothing and may be part of a loop (specs/166). Re-enabling it is refused while it would feed back. */
+NOTA_API int32_t nota_track_add_silent_send_automation_lane(
+    NotaEngine* engine, int32_t track_id, int32_t return_track_id);
 
 /* ---- DSP load (Phase 11) -------------------------------------------------
  * Smoothed real-time render load, 0..1 (render time / audio block budget).

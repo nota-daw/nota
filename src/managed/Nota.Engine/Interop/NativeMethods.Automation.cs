@@ -83,8 +83,8 @@ internal static partial class NativeMethods
     [LibraryImport(Library, EntryPoint = "nota_engine_automation_override_at")]
     internal static partial int AutomationOverrideAt(EngineHandle engine, int index, out int trackId, out int laneIndex);
 
-    [LibraryImport(Library, EntryPoint = "nota_track_override_automation_lane")]
-    internal static partial int OverrideAutomationLane(EngineHandle engine, int trackId, int laneIndex);
+    [LibraryImport(Library, EntryPoint = "nota_track_add_silent_send_automation_lane")]
+    internal static partial int AddSilentSendAutomationLane(EngineHandle engine, int trackId, int returnTrackId);
 
     [LibraryImport(Library, EntryPoint = "nota_track_reenable_automation_lane")]
     internal static partial int ReenableAutomationLane(EngineHandle engine, int trackId, int laneIndex);

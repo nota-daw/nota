@@ -53,7 +53,7 @@ Checked before research and again after the design, with the same result.
 |---|---|
 | 0 Issue first | Pass: #637 |
 | I Real-time safety | Pass: snapshot reads and existing atomics only |
-| II Boundaries | Pass: one new C ABI function, `nota_track_override_automation_lane` (FR-012a, research R10); one documented meaning changes ([contracts/engine.md](contracts/engine.md)). P/Invoke stays in `Nota.Engine/Interop` |
+| II Boundaries | Pass: one new C ABI function, `nota_track_add_silent_send_automation_lane` (FR-012a, research R10); one documented meaning changes ([contracts/engine.md](contracts/engine.md)). P/Invoke stays in `Nota.Engine/Interop` |
 | III Licensing | Pass: SPDX header on new files, no dependency |
 | IV Verification | The specs/069 refusal checks are replaced; see [quickstart.md](quickstart.md) |
 | V One logical change | One pull request. Undo and automation share the return-based identity and the control helper |
@@ -74,8 +74,8 @@ No violations, so no complexity table.
 | Level, `automation/EngineAutomation.cpp` | Both lane paths write the lane's value, limited to 0–1, to the send's atomic, as Volume does. Controls read it from there |
 | Smooth mixing, `render/RenderMixerAutomation` | A helper that adds a signal to a return with a per-sample lane gain. Used in the two flat mixing branches of `RenderGraphWaves.cpp` and for connections in `RenderMainAudio.cpp` |
 | Active sends, `RenderGraphExecutor.cpp`, `RenderMainAudio.cpp` | A send with a playing lane counts as active even if the block starts at 0 |
-| Routing, `routing/EngineRouting.cpp` | One "is this send connected" check (level above 0, or a lane with points) for the loop check, the decision to use the main-audio plan, and its connections. `setTrackSend` uses it too |
-| Loop guard, `automation/` | Adding a send lane, or giving one its first points, is refused if it would close a loop |
+| Routing, `routing/EngineRouting.cpp` | One "is this send connected" check (level above 0, or a lane with points that is not overridden) for the loop check, the decision to use the main-audio plan, and its connections. `setTrackSend` uses it too |
+| Loop guard, `automation/` | Adding a send lane, giving one its first points, pasting one or re-enabling one, is refused if it would close a loop |
 | Write and override, `automation/EngineAutomationWrite.cpp` | The send branch finds or creates the lane by return id. `ActiveWrite` carries the return id |
 | Undo, `core/EngineHistory.cpp` | `TrackSend` accepted. The bus becomes a return id when the gesture begins; undo and redo resolve it back and go through `setTrackSend` |
 

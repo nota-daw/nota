@@ -79,7 +79,7 @@ internal sealed class AutomationLaneState
             else if ((AutomationTarget)lane.Target == AutomationTarget.Send)
             {
                 li = lane.ReturnTrack is int r && r >= 0 && r < (loaded?.Count ?? 0) && loaded![r] is { } ret
-                    ? automation.AddSend(ret.Id) : -1;
+                    ? lane.Overridden == true ? automation.AddSilentSend(ret.Id) : automation.AddSend(ret.Id) : -1;
                 if (li < 0) { _warnings.Add("Couldn't recreate a send automation lane: its return is missing."); continue; }
             }
             else if ((AutomationTarget)lane.Target == AutomationTarget.PluginParameter)
@@ -107,7 +107,6 @@ internal sealed class AutomationLaneState
                     _warnings.Add("Left out a send automation lane: the send would feed back into itself.");
                     continue;
                 }
-            if (lane.Overridden == true) automation.Override(li);
         }
     }
 

@@ -77,16 +77,21 @@ float AutomationOps::currentTargetValue(const Track& t, int32_t target, int32_t 
     return 0.0f;
 }
 
-void AutomationOps::setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress) {
+bool AutomationOps::setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress) {
     auto old = rt_.findTrackAuthoring(trackId);
-    if (!old || laneIndex < 0 || laneIndex >= static_cast<int32_t>(old->automation.size())) return;
-    if (old->automation[static_cast<size_t>(laneIndex)].suppressRead == suppress) return;
+    if (!old || laneIndex < 0 || laneIndex >= static_cast<int32_t>(old->automation.size())) return true;
+    const TrackLane& lane = old->automation[static_cast<size_t>(laneIndex)];
+    if (lane.suppressRead == suppress) return true;
+    // A send lane connects its return only while it plays (specs/166).
+    if (!suppress && lane.target == AutomationTarget::Send && !lane.points.empty() &&
+        sendClosesLoop(trackId, lane.returnId))
+        return false;
     const bool tempo = old->automation[static_cast<size_t>(laneIndex)].target == AutomationTarget::Tempo;
     auto nt = rt_.cloneTrack(*old);
     nt->automation.write()[static_cast<size_t>(laneIndex)].suppressRead = suppress;
     if (!tempo) {
         rt_.republishWithTrackRaw(trackId, nt); // transient flag — never an undo step
-        return;
+        return true;
     }
     // specs/146: the tempo changes hands. Warped clips re-stretch in the background
     // (warpBuildPoll); a hand on the BPM field must not wait for them.
@@ -96,6 +101,7 @@ void AutomationOps::setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool
     rt_.republishWithTrackRaw(trackId, nt);
     rt_.recorder().placeTakesForTempo();
     rt_.clips().setDeferWarpBuild(deferred);
+    return true;
 }
 
 void AutomationOps::setAutomationRecord(bool on) {
@@ -256,21 +262,27 @@ void AutomationOps::endAutomationWrite(
             // poll() samples it, so it would leave the lane as it was. Record it at the playhead.
             if (!aw.sampled && rt_.autoRecord_.load(std::memory_order_relaxed) && rt_.transport_.uiIsPlaying())
                 recordAutomationClick(aw, rt_.transport_.uiPositionBeats());
-            setLaneSuppressRead(aw.trackId, aw.laneIndex, false);
+            endLaneWrite(aw);
             rt_.activeWrites_.erase(rt_.activeWrites_.begin() + static_cast<std::ptrdiff_t>(i));
             return;
         }
     }
 }
 
+// The lane plays again. One that would now feed back stays overridden instead.
+void AutomationOps::endLaneWrite(const ActiveWrite& aw) {
+    if (!setLaneSuppressRead(aw.trackId, aw.laneIndex, false)) rt_.overrides_.push_back({aw.trackId, aw.laneIndex});
+}
+
 void AutomationOps::finishAllWrites() {
-    for (auto& aw : rt_.activeWrites_) setLaneSuppressRead(aw.trackId, aw.laneIndex, false);
+    for (auto& aw : rt_.activeWrites_) endLaneWrite(aw);
     rt_.activeWrites_.clear();
 }
 
 void AutomationOps::reenableAutomation() {
-    for (auto& o : rt_.overrides_) setLaneSuppressRead(o.trackId, o.laneIndex, false);
-    rt_.overrides_.clear();
+    // A send lane that would feed back stays overridden.
+    std::erase_if(
+        rt_.overrides_, [&](const OverrideTarget& o) { return setLaneSuppressRead(o.trackId, o.laneIndex, false); });
 }
 
 bool AutomationOps::overrideAutomationLane(int32_t trackId, int32_t laneIndex) {
@@ -286,7 +298,7 @@ bool AutomationOps::overrideAutomationLane(int32_t trackId, int32_t laneIndex) {
 bool AutomationOps::reenableAutomationLane(int32_t trackId, int32_t laneIndex) {
     for (size_t i = 0; i < rt_.overrides_.size(); ++i)
         if (rt_.overrides_[i].trackId == trackId && rt_.overrides_[i].laneIndex == laneIndex) {
-            setLaneSuppressRead(trackId, laneIndex, false);
+            if (!setLaneSuppressRead(trackId, laneIndex, false)) return false;
             rt_.overrides_.erase(rt_.overrides_.begin() + static_cast<std::ptrdiff_t>(i));
             return true;
         }
@@ -737,7 +749,7 @@ bool AutomationOps::setAutomationPointsImpl(
     if (!old || laneIndex < 0 || laneIndex >= static_cast<int32_t>(old->automation.size())) return false;
     const TrackLane& was = old->automation[static_cast<size_t>(laneIndex)];
     const bool tempo = was.target == AutomationTarget::Tempo;
-    if (count > 0 && firstPointsCloseLoop(trackId, was)) return false;
+    if (count > 0 && !was.suppressRead && firstPointsCloseLoop(trackId, was)) return false;
     // The limit is on the compiled map, not the lane: a jump is two lane points on one beat,
     // so a migrated #568 map of kMaxPoints steps becomes about twice as many lane points.
     if (tempo && count > 2 * static_cast<int32_t>(TempoMap::kMaxPoints)) return false;

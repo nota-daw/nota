@@ -78,14 +78,16 @@ void AutomationOps::setNextAutomationLaneId(int32_t next) {
     rt_.nextLaneId_ = std::max(next, top + 1);
 }
 
-int32_t AutomationOps::addSendAutomationLane(int32_t trackId, int32_t returnTrackId) {
+int32_t AutomationOps::addSendAutomationLane(int32_t trackId, int32_t returnTrackId, bool silent) {
     const auto old = rt_.findTrackAuthoring(trackId);
     const auto ret = rt_.findTrackAuthoring(returnTrackId);
     if (!old || trackId == kMasterTrackId || !ret || ret->type() != TrackType::Return) return -1;
     for (size_t i = 0; i < old->automation.size(); ++i) // one lane per return
-        if (old->automation[i].target == AutomationTarget::Send && old->automation[i].returnId == returnTrackId)
+        if (old->automation[i].target == AutomationTarget::Send && old->automation[i].returnId == returnTrackId) {
+            if (silent) overrideAutomationLane(trackId, static_cast<int32_t>(i));
             return static_cast<int32_t>(i);
-    if (sendClosesLoop(trackId, returnTrackId)) return -1;
+        }
+    if (!silent && sendClosesLoop(trackId, returnTrackId)) return -1;
     auto nt = rt_.cloneTrack(*old);
     TrackLane lane;
     lane.id = rt_.nextLaneId_++;
@@ -94,15 +96,21 @@ int32_t AutomationOps::addSendAutomationLane(int32_t trackId, int32_t returnTrac
     nt->automation.write().push_back(std::move(lane));
     const int32_t index = static_cast<int32_t>(nt->automation.size()) - 1;
     rt_.republishWithTrack(trackId, std::move(nt));
+    if (silent) overrideAutomationLane(trackId, index);
     return index;
 }
 
 // Whether the return's audio already reaches the track, so that a send to it would feed back.
-bool AutomationOps::sendClosesLoop(int32_t trackId, int32_t returnTrackId) const {
+bool AutomationOps::sendClosesLoop(int32_t trackId, int32_t returnTrackId, const EditedTracks* edited) const {
+    const auto current = [&](int32_t id) {
+        if (edited)
+            if (const auto it = edited->find(id); it != edited->end()) return it->second;
+        return rt_.findTrackAuthoring(id);
+    };
     std::vector<int32_t> reached{returnTrackId};
     for (size_t at = 0; at < reached.size(); ++at) {
         if (reached[at] == trackId) return true;
-        const auto from = rt_.findTrackAuthoring(reached[at]);
+        const auto from = current(reached[at]);
         if (!from) continue;
         const auto visit = [&](int32_t id) {
             if (std::find(reached.begin(), reached.end(), id) == reached.end()) reached.push_back(id);

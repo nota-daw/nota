@@ -873,13 +873,13 @@ AudioClip* audioClipWrite(Track& t, int32_t clipIndex);
 // not rebuild the routing. returnId -1 = to any return.
 inline bool hasSendLane(const Track& t, int32_t returnId = -1) {
     for (const TrackLane& lane : t.automation)
-        if (lane.target == AutomationTarget::Send && !lane.points.empty() &&
+        if (lane.target == AutomationTarget::Send && !lane.points.empty() && !lane.suppressRead &&
             (returnId < 0 || lane.returnId == returnId))
             return true;
     return false;
 }
 
-// Whether `t` sends to `ret`, for routing: a level above 0, or a lane.
+// Whether `t` sends to `ret`, for routing: a level above 0, or a lane that plays.
 inline bool sendConnected(const Track& t, const Track& ret) {
     return ret.type() == TrackType::Return && ret.returnIndex() >= 0 &&
            (t.send(ret.returnIndex()) != 0 || hasSendLane(t, ret.id()));
