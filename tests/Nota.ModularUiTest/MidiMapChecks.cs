@@ -246,9 +246,12 @@ internal static class MidiMapChecks
             r.Window.MouseUp(to, MouseButton.Left);
             pump();
         }
-        System.Threading.Thread.Sleep(600);   // past the double-click time
-
-        void DoubleClick(Point p) { r.Window.MouseDown(p, MouseButton.Left); r.Window.MouseUp(p, MouseButton.Left); r.Window.MouseDown(p, MouseButton.Left); r.Window.MouseUp(p, MouseButton.Left); pump(); }
+        void DoubleClick(Point p)
+        {
+            using (ClickClock.Hold(r.Window))
+                for (int press = 0; press < 2; press++) { r.Window.MouseDown(p, MouseButton.Left); r.Window.MouseUp(p, MouseButton.Left); }
+            pump();
+        }
         void Type(string text) { r.Window.KeyTextInput(text); r.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); pump(); }
         DoubleClick(r.At(min));
         Type("85");
@@ -258,7 +261,6 @@ internal static class MidiMapChecks
         double high = Volume();
         Turn(1);
         check(Volume() < high, "M8 as the target does");
-        System.Threading.Thread.Sleep(600);   // past the double-click time
         DoubleClick(r.At(bar, 0.86));
         check(m.RangeMin == 0 && Near(m.RangeMax, 0.54, 0.01), $"M8 A double-click on an end resets that end alone ({m.RangeMin:0.00}, {m.RangeMax:0.00})");
 

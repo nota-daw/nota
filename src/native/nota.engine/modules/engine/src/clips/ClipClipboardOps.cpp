@@ -110,6 +110,7 @@ void ClipOps::applyClipAutomation(Track& nt, int32_t trackId, const std::vector<
                 bool match = true;
                 switch (snip.target) {
                 case AutomationTarget::DeviceParam:
+                case AutomationTarget::ModulatorParam:
                 case AutomationTarget::MidiDeviceParam:
                     match = l.deviceIndex == snip.deviceIndex && l.paramIndex == snip.paramIndex;
                     break;

@@ -4,6 +4,7 @@
 // EngineRuntime — tracks, mixer strips, send/return buses, arrangement clips (geometry + move/trim/split/duplicate/delete), MIDI clips & notes, and audio-clip/sample persistence.
 
 #include "automation/AutomationOps.h"
+#include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "clips/ClipOps.h"
 #include "tracks/TrackOps.h"
@@ -13,6 +14,7 @@
 #include "model/Graph.h"
 #include "model/MainAudioPlan.h"
 #include "nota/devices/ExternalMidi.h"
+#include "nota/devices/racks/RackCore.h"
 #include "render/RenderTypes.h"
 #include "render/SoloSpread.h"
 
@@ -25,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <vector>
 #include <utility>
 
@@ -333,6 +336,31 @@ bool TrackOps::deleteClip(int32_t trackId, int32_t clipIndex) {
     return true;
 }
 
+namespace {
+// A copied rack has chains of its own: from each source chain's uid to its copy's, racks inside
+// racks included.
+using ChainUids = std::unordered_map<uint64_t, uint64_t>;
+void mapChains(const RackCore* from, const RackCore* to, ChainUids& uids) {
+    const auto* a = from ? from->live() : nullptr;
+    const auto* b = to ? to->live() : nullptr;
+    if (!a || !b) return;
+    const auto child = [&uids](const auto& source, const auto& copy) {
+        if (source && copy) mapChains(std::as_const(*source).asRack(), std::as_const(*copy).asRack(), uids);
+    };
+    const auto children = [&child](const auto& sources, const auto& copies) {
+        for (size_t i = 0; i < std::min(sources.size(), copies.size()); ++i) child(sources[i], copies[i]);
+    };
+    for (size_t i = 0; i < std::min(a->chains.size(), b->chains.size()); ++i) {
+        const auto& source = a->chains[i];
+        const auto& copy = b->chains[i];
+        uids[source.uid] = copy.uid;
+        child(source.instrument, copy.instrument);
+        children(source.devices, copy.devices);
+        children(source.midiDevices, copy.midiDevices);
+    }
+}
+} // namespace
+
 // Fully independent copy of a track: cloned instrument/MIDI-FX/insert devices (own DSP
 // state), copied clips/automation with fresh warp stretchers, and the UI metadata.
 // withContent = false leaves out what it plays: clips, Session slots and automation.
@@ -395,6 +423,43 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
         auto copy = rt_.devices().cloneDevice(*d);
         if (!copy) return nullptr;
         nt->devices.push_back(std::move(copy));
+    }
+    // What points into a rack points into the copy's.
+    ChainUids chains;
+    if (src.instrument)
+        mapChains(std::as_const(*src.instrument).asRack(), std::as_const(*nt->instrument).asRack(), chains);
+    for (size_t i = 0; i < src.midiEffects.size(); ++i)
+        mapChains(src.midiEffects[i]->asRack(), nt->midiEffects[i]->asRack(), chains);
+    for (size_t i = 0; i < src.devices.size(); ++i)
+        mapChains(src.devices[i]->asRack(), nt->devices[i]->asRack(), chains);
+    const auto chainOf = [&chains](uint64_t uid) {
+        const auto it = chains.find(uid);
+        return it == chains.end() ? uid : it->second;
+    };
+    if (!chains.empty()) {
+        if (!nt->automation.empty())
+            for (auto& l : nt->automation.write()) l.chainUid = chainOf(l.chainUid);
+        for (const auto& m : nt->midiEffects)
+            if (const uint64_t uid = m->ccDestChainUid()) m->setCcDestNested(chainOf(uid), m->ccDestSlot());
+    }
+    // The CV nodes its lanes drive, and the cables that stay on the track (specs/164). One to another
+    // track would modulate that track twice.
+    if (!src.modulators.empty()) {
+        auto& mods = nt->modulators.write();
+        for (Modulator m : src.modulators) {
+            m.identity = nextModulationIdentity();
+            if (m.scope) m.scope = std::make_shared<ScopeHistory>();
+            mods.push_back(std::move(m));
+        }
+        nt->nextModId = src.nextModId;
+    }
+    for (CvLink l : src.cvLinks) {
+        if (l.targetTrack >= 0 && l.targetTrack != src.id()) continue;
+        l.identity = nextModulationIdentity();
+        l.targetTrack = -1;
+        for (uint64_t* uid : {&l.sourceOuterUid, &l.sourceChainUid, &l.targetOuterUid, &l.targetChainUid})
+            *uid = chainOf(*uid);
+        nt->cvLinks.write().push_back(std::move(l));
     }
     // Warped clips must not share a stretcher across tracks — rebuild per clip.
     const double spb = rt_.transport_.samplesPerBeat(), devSR = rt_.transport_.sampleRate();

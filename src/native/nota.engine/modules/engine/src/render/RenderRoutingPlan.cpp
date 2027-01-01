@@ -102,6 +102,18 @@ RenderRoutingPlan::CompiledParamEndpoint RenderRoutingPlan::compileAutomationTar
         if (ep.instrument && !ctlIsReserved(lane.paramIndex))
             ep.kind = CompiledParamEndpoint::Kind::InstrumentController;
         break;
+    case AutomationTarget::ModulatorParam:
+        for (const Modulator& m : t.modulators)
+            if (m.id == lane.deviceIndex) {
+                const auto range = modulatorFieldRange(m.kind, static_cast<ModField>(lane.paramIndex));
+                if (!range) break;
+                ep.modulator = &m;
+                ep.minVal = range->min;
+                ep.spanVal = range->max - range->min;
+                ep.kind = CompiledParamEndpoint::Kind::ModulatorField;
+                break;
+            }
+        break;
     case AutomationTarget::Send: // build() resolves the return
     case AutomationTarget::Tempo: break;
     }
@@ -312,7 +324,10 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
             plan->automatedTracks_.push_back(std::move(cat));
         }
 
-        if (!t->modulators.empty()) plan->modulatorTrackIndices_.push_back(idx);
+        if (!t->modulators.empty()) {
+            plan->modulatorTrackIndices_.push_back(idx);
+            plan->compileLfoRates(*t, graph.tempoMap.get());
+        }
 
         if (t->ccRoutes && !t->ccRoutes->empty()) {
             auto compiled = std::make_unique<std::vector<CompiledCcRouteEntry>>();
@@ -336,6 +351,7 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
     // 4. Master lanes & Pan lane.
     if (graph.masterTrack) {
         Track& master = *graph.masterTrack;
+        plan->compileLfoRates(master, graph.tempoMap.get());
         if (!master.automation.empty()) {
             plan->masterLaneTargets_.reserve(master.automation.size());
             for (const TrackLane& lane : master.automation) {

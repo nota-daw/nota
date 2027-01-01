@@ -100,7 +100,7 @@ appears in the menu's list of existing automation. The menu offers no new send t
 
 ## R10. Send lanes in older projects
 
-- **Decision**: format v43. The migration marks every saved send lane with points `overridden`; loading overrides it, and
+- **Decision**: format v44. The migration marks every saved send lane with points `overridden`; loading overrides it, and
   saving writes the state for send lanes only.
 - **Rationale**: those lanes never moved a level. Playing them would change the mix of a finished project without a word.
   The maintainer chose this earlier, and the published manual describes it (nota-docs#170).

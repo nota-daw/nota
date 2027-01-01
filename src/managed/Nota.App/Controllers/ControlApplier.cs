@@ -155,6 +155,10 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
                     () => devices.SetMidiEffectParameter(t.DeviceIndex, t.ParamIndex, (float)(min + outv * (max - min))));
                 break;
             }
+            case MidiTargetKind.ModulatorParam when ModulatorFields.TryGet(track.Modulation.GetKindById(t.DeviceIndex), t.ParamIndex, out var f):
+                MixTouch(MixGestureTarget.ModulatorParameter(t.TrackId, t.DeviceIndex, t.ParamIndex),
+                    () => track.Modulation.SetFieldById(t.DeviceIndex, t.ParamIndex, (float)(f.Min + outv * (f.Max - f.Min))));
+                break;
             case MidiTargetKind.TrackVolume:
                 MixTouch(MixGestureTarget.Volume(t.TrackId), () => track.SetVolume((float)(outv * VolumeMax)));
                 break;
@@ -233,9 +237,13 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
                 return Math.Clamp((t.DeviceIndex < 0 ? track.Rack.GetChainGain(t.ParamIndex)
                     : track.Devices.EffectRackAt(t.DeviceIndex).GetChainGain(t.ParamIndex)) / RackGainMax, 0, 1);
             default:
-                return null;
+                return ModulatorNormalized(track, t);
         }
     }
+
+    private static double? ModulatorNormalized(Track track, MidiTarget t)
+        => t.Kind == MidiTargetKind.ModulatorParam && ModulatorFields.TryGet(track.Modulation.GetKindById(t.DeviceIndex), t.ParamIndex, out var f)
+            ? Math.Clamp((track.Modulation.ReadFieldById(t.DeviceIndex, t.ParamIndex) - f.Min) / (f.Max - f.Min), 0, 1) : null;
 
     // Moving a hardware control (knob, fader, stick, trigger) is a latching automation
     // gesture: while the transport is recording it writes this parameter's lane and keeps
@@ -256,6 +264,9 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
             case MidiTargetKind.PluginParam:
                 engine.Automation.BeginWrite(track, AutomationTarget.PluginParameter, t.DeviceIndex, -1,
                     track.Devices.GetPluginParameterId(t.DeviceIndex, t.ParamIndex), latch: true);
+                break;
+            case MidiTargetKind.ModulatorParam:
+                engine.Automation.BeginWrite(track, AutomationTarget.ModulatorParameter, t.DeviceIndex, t.ParamIndex, "", latch: true);
                 break;
             case MidiTargetKind.TrackVolume:
                 engine.Automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, "", latch: true);

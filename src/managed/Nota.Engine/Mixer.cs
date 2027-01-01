@@ -217,6 +217,7 @@ public enum MixTargetKind
     PluginParameter = 5,
     PresetTag = 6,
     TrackSend = 8,
+    ModulatorParameter = 11,
 }
 public readonly record struct MixGestureTarget(MixTargetKind Kind, int TrackId, int DeviceIndex = -1, int ParameterIndex = -1)
 {
@@ -230,6 +231,9 @@ public readonly record struct MixGestureTarget(MixTargetKind Kind, int TrackId, 
         new(MixTargetKind.MidiDeviceParameter, trackId, index, parameterIndex);
     public static MixGestureTarget PluginParameter(int trackId, int deviceIndex, int parameterIndex) =>
         new(MixTargetKind.PluginParameter, trackId, deviceIndex, parameterIndex);
+    /// <summary>A CV node's field (specs/164), by the node's id.</summary>
+    public static MixGestureTarget ModulatorParameter(int trackId, int modulatorId, int field) =>
+        new(MixTargetKind.ModulatorParameter, trackId, modulatorId, field);
     public static MixGestureTarget PresetTag(int trackId, int surface, int index) =>
         new(MixTargetKind.PresetTag, trackId, index, surface);
 }

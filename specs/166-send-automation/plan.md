@@ -26,7 +26,7 @@ Three things need more than removing a refusal:
 
 **Primary Dependencies**: none added
 
-**Storage**: project format 43 (research R10): a saved send lane that is not playing says so; lanes are saved by return since 40
+**Storage**: project format 44 (research R10): a saved send lane that is not playing says so; lanes are saved by return since 40
 
 **Audio-Thread Impact**: send lanes are read on the audio thread from the immutable graph snapshot (AR-5), through lane
 targets compiled on the message thread. The level goes to the existing atomic. No allocation, lock or I/O (AR-6), no new

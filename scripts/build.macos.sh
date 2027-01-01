@@ -117,6 +117,7 @@ if [ "$part" != 1 ]; then
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --session-grid
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-timeline
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --generic-feedback
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input

@@ -353,6 +353,11 @@ own window — see
   header opens the group's effect chain (Tracks in → effects → out), patched like any
   track's. **Show in Modular** in the arrangement's and Session's track menus opens a track
   here.
+  Under the graph, the **Timeline** shows the track's ruler, its clips and a lane for every
+  automated parameter, several at once, edited as in the Arrangement with a zoom of its own.
+  The plus button or a right-click on a node's control adds a lane; **Node** shows only the
+  selected node's. Every control that shapes a CV node's signal takes automation: LFO
+  waveform, rate, phase and depth, the envelope times, a Macro, a Math operation.
 
 ---
 
@@ -1057,7 +1062,7 @@ own window — see
   its header; a click shows or hides that track's lane alone, the other rows keep their clips
   editable. The toolbar toggle still means every track. Saved with the project.
 - **Automation from any control** — right-click an automatable knob, fader, slider or switch
-  (devices, mixer volume and pan) for **Show automation** (opens its lane in the Arrangement),
+  (devices, mixer volume and pan) for **Show automation** (opens its lane in the Arrangement, or in Modular's timeline),
   **Re-enable automation** (while overridden), **Reset to default** and **Delete automation**,
   above the Controller submenu. An automated control wears a small orange dot, an overridden
   one a hollow grey ring.

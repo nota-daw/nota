@@ -4,6 +4,7 @@
 // AutomationOps — parameter automation read/apply, plugin param surface, and nested paths.
 
 #include "automation/AutomationOps.h"
+#include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "model/ParamPath.h"
@@ -42,6 +43,10 @@ static void applyLaneEndpoint(
     case Kind::Volume: t.setVolume(v); return;
     case Kind::Pan: t.setPan(v); return;
     case Kind::Send: t.setSend(ep.paramIndex, std::clamp(v, 0.0f, 1.0f)); return;
+    case Kind::ModulatorField:
+        if (ep.modulator)
+            ep.modulator->set(static_cast<ModField>(ep.paramIndex), std::clamp(v, ep.minVal, ep.minVal + ep.spanVal));
+        return;
     case Kind::DeviceGeneric:
         if (ep.device) ep.device->setLiveParam(ep.paramIndex, v);
         return;
@@ -132,6 +137,7 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
         case AutomationTarget::Pan: t.setPan(v); break;
         case AutomationTarget::Send: break;           // needs the graph's returns: played with a routing plan only
         case AutomationTarget::MidiController: break; // plays through the track's MIDI wire (specs/020)
+        case AutomationTarget::ModulatorParam: break; // needs the compiled plan (specs/164)
         case AutomationTarget::DeviceParam:
             if (lane.deviceIndex >= 0 && lane.deviceIndex < static_cast<int32_t>(t.devices.size()))
                 if (auto* d = t.devices[static_cast<size_t>(lane.deviceIndex)].get())

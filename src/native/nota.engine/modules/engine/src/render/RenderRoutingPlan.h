@@ -22,6 +22,8 @@
 namespace nota::detail {
 
 struct Graph;
+class LfoRateCurve;
+class TempoMap;
 class Track;
 
 struct MasterMidiSlice {
@@ -99,7 +101,8 @@ class RenderRoutingPlan {
             NestedRackMidiGeneric,
             NestedRackDevicePlugin,
             NestedRackInstrumentPlugin,
-            InstrumentController // a MIDI controller lane (specs/020): paramIndex = the controller
+            InstrumentController, // a MIDI controller lane (specs/020): paramIndex = the controller
+            ModulatorField        // a CV node (specs/164): paramIndex = the ModField
         };
 
         Kind kind = Kind::Invalid;
@@ -107,6 +110,7 @@ class RenderRoutingPlan {
         Device* device = nullptr;
         MidiDevice* midi = nullptr;
         Instrument* instrument = nullptr;
+        const Modulator* modulator = nullptr;
         const RackCore* rack = nullptr;
         uint64_t expectedRackGen = 0;
         uint64_t chainUid = 0;
@@ -140,6 +144,13 @@ class RenderRoutingPlan {
         int32_t targetSlot = -1;
         Track* targetTrack = nullptr;
         int32_t masterWrite = -1;
+    };
+
+    // Every LFO, with the cycles of its rate lanes: the one in Hz and the one in beats (specs/164).
+    // Which is in force follows its Sync switch, which moves without a new plan.
+    struct CompiledLfoRate {
+        const Modulator* modulator = nullptr;
+        std::shared_ptr<const LfoRateCurve> free, synced;
     };
 
     struct CompiledCcRouteEntry {
@@ -179,6 +190,7 @@ class RenderRoutingPlan {
     const std::vector<CompiledParamEndpoint>& masterLaneTargets() const noexcept { return masterLaneTargets_; }
     const TrackLane* masterPanLane() const noexcept { return masterPanLane_; }
     const std::vector<int32_t>& modulatorTrackIndices() const noexcept { return modulatorTrackIndices_; }
+    const std::vector<CompiledLfoRate>& lfoRates() const noexcept { return lfoRates_; }
     const std::vector<CompiledCvLinkEntry>& cvLinks() const noexcept { return cvLinks_; }
     const std::vector<size_t>& masterCvLinks() const noexcept { return masterCvLinks_; }
     MasterTimeline* masterTimeline() const noexcept { return masterTimeline_.get(); }
@@ -189,6 +201,7 @@ class RenderRoutingPlan {
 
   private:
     static CompiledParamEndpoint compileAutomationTarget(Track& t, const TrackLane& lane);
+    void compileLfoRates(Track& track, const TempoMap* tempo);
     static CompiledParamEndpoint compileCvSourceParam(Track& t, const CvLink& link);
     static CompiledParamEndpoint compileCvTargetParam(Track& tgt, const CvLink& link);
 
@@ -206,6 +219,7 @@ class RenderRoutingPlan {
     std::vector<CompiledParamEndpoint> masterLaneTargets_;
     const TrackLane* masterPanLane_ = nullptr;
     std::vector<int32_t> modulatorTrackIndices_;
+    std::vector<CompiledLfoRate> lfoRates_;
     std::vector<CompiledCvLinkEntry> cvLinks_;
     std::vector<size_t> masterCvLinks_;
     std::shared_ptr<MasterTimeline> masterTimeline_; // reused across plans; only render writes samples

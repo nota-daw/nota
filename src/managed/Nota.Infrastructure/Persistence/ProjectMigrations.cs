@@ -154,9 +154,11 @@ public static class ProjectMigrations
         new Migration(40, _ => { }),
         // v41 -> v42 (specs/155): audio clips and takes gain AraVersion. Absent = no ARA edits — no-op.
         new Migration(41, _ => { }),
-        // v42 -> v43 (specs/166): send lanes play. Saved ones never did, so they stay silent until the
+        // v42 -> v43 (specs/164): a new automation target, CV nodes. Older projects have none — no-op.
+        new Migration(42, _ => { }),
+        // v43 -> v44 (specs/166): send lanes play. Saved ones never did, so they stay silent until the
         // user re-enables them, and the project sounds as it was.
-        new Migration(42, SilenceSendLanes),
+        new Migration(43, SilenceSendLanes),
     };
 
     private static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue(out int x) ? x : -1;

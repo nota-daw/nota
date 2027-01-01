@@ -60,7 +60,7 @@ Two changes match when track and return match. A recorded gesture stores this in
 - Overridden → Playing: re-enabled from the control, the lane's menu, or for everything.
 - Any → No points: automation deleted. The level stays where it is.
 
-## Project file (format v43)
+## Project file (format v44)
 
-`AutomationLaneDto.overridden`: true on a send lane that is not playing, absent otherwise. v42 to v43 sets it on every
+`AutomationLaneDto.overridden`: true on a send lane that is not playing, absent otherwise. v43 to v44 sets it on every
 send lane with points (FR-012a).

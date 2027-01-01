@@ -15,6 +15,7 @@
 #include "nota/engine/Transport.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <span>
@@ -114,6 +115,7 @@ class AutomationOps {
     void setCvLinkBase(int32_t trackId, int32_t index, float base);
     bool deviceParamModulated(int32_t trackId, int32_t device, int32_t param) const;
     bool modulationSelfTest();
+    bool modulatorAutomationSelfTest(); // lanes on CV nodes (specs/164)
     // Lane CRUD — structural (snapshot + undo). addAutomationLane returns the lane
     // index, reusing an existing lane on the same target. get/set use the ABI point
     // struct; getAutomationPoints(out=null) returns the count.
@@ -253,6 +255,8 @@ class AutomationOps {
     // Drops the lanes aimed at the track's instrument (its plugin params and anything inside an
     // Instrument Rack) in place; track-level, effect and MIDI-effect lanes stay.
     void dropInstrumentLanes(Track& nt);
+    void dropModulatorLanes(Track& nt, int32_t modId); // a CV node goes with its lanes (specs/164)
+    static bool modulatorFieldAutomatable(const Track& track, int32_t modId, int32_t field);
     void sampleAutomationWritesAt(double beat); // grow active lanes to (beat, control-value)
     void finishAllWrites();                     // clear active writes + suppressRead
     std::vector<TrackLane> deviceLanes(const Track& t, int32_t family, int32_t index) const;
@@ -272,6 +276,9 @@ class AutomationOps {
     uint64_t tempoMappingHandle_ = 0;
     bool tempoMappingFinished_ = false;
 
+    void dropLanes(Track& nt, const std::function<bool(const TrackLane&)>& gone);
+    // The cycles of every LFO whose rate is automated, at this control step (audio thread).
+    void applyLfoRates(const Graph& graph, double beat, double seconds);
     float modOutput(Track& t, int32_t modId, double beat, double timeSec);
     void restoreLinkTarget(int32_t ownerTrack, const CvLink& l); // drive target param back to base
     struct CvLinkSettings {

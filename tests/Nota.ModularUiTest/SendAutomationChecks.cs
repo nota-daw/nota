@@ -133,7 +133,7 @@ internal static class SendAutomationChecks
         check(DotShows(window, () => SendControlOf(keys.Id, reverb.Id, lanes)), "the overridden dot is drawn over the value bar");
         knob = SendControlOf(keys.Id, reverb.Id, lanes);
         RightClick(window, knob);
-        check(Opened(window) is ["Show automation", "Re-enable automation", "Reset to default", "Delete automation"],
+        check(Opened(window) is ["Show automation", "Re-enable automation", "Type value…", "Reset to default", "Delete automation"],
             $"a right click on a send opens its automation menu alone ({string.Join(", ", Opened(window))})");
         Shot(window, "lane-overridden");
         window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);

@@ -10,7 +10,7 @@ namespace Nota.Mcp.Tools;
 
 internal readonly record struct LaneAddress(int? Id, string? Target, int? DeviceIndex, int? ParamIndex, string? ParamId, string? Ctl, int? ReturnTrackId, int? Index)
 {
-    private const string Targets = "volume, pan, send, device_param, midi_param, plugin_param, tempo or midi_cc";
+    private const string Targets = "volume, pan, send, device_param, midi_param, plugin_param, cv_param, tempo or midi_cc";
 
     public (AutomationLanes Lanes, int Index) Resolve(TrackCollection tracks, int trackId)
     {
@@ -41,6 +41,7 @@ internal readonly record struct LaneAddress(int? Id, string? Target, int? Device
             "tempo" => (AutomationTarget.Tempo, -1, -1, ""),
             "device_param" => (AutomationTarget.DeviceParameter, Need(DeviceIndex, "deviceIndex"), Need(ParamIndex, "paramIndex"), ""),
             "midi_param" => (AutomationTarget.MidiEffectParameter, Need(DeviceIndex, "deviceIndex"), Need(ParamIndex, "paramIndex"), ""),
+            "cv_param" => (AutomationTarget.ModulatorParameter, Need(DeviceIndex, "deviceIndex (the node's id)"), Need(ParamIndex, "paramIndex"), ""),
             "plugin_param" => (AutomationTarget.PluginParameter, Need(DeviceIndex, "deviceIndex (-1 = the instrument)"), -1,
                 ParamId is { Length: > 0 } p ? p : throw Missing("paramId")),
             "midi_cc" => (AutomationTarget.MidiController, -1, Controller(), ""),
@@ -55,7 +56,7 @@ internal readonly record struct LaneAddress(int? Id, string? Target, int? Device
             bool match = target switch
             {
                 AutomationTarget.PluginParameter => info.DeviceIndex == device && lanes.GetParameterId(i) == paramId,
-                AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter => info.DeviceIndex == device && info.ParameterIndex == param,
+                AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.ModulatorParameter => info.DeviceIndex == device && info.ParameterIndex == param,
                 AutomationTarget.MidiController => info.ParameterIndex == param,
                 AutomationTarget.Send => lanes.GetReturnId(i) == device,
                 _ => true,
