@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
+
+#include "automation/LfoRateCurve.h"
+
+#include "core/TempoMap.h"
+#include "nota/dsp/rt/AutomationTypes.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <iterator>
+#include <memory>
+#include <vector>
+
+namespace nota::detail {
+
+namespace {
+// A value that runs from `v0` to `v1` between two beats, shaped as lanes and tempo segments are.
+struct Ramp {
+    double from = 0.0, to = 0.0, v0 = 0.0, v1 = 0.0;
+    float curve = 0.0f;
+    double at(double beat) const {
+        if (v0 == v1 || to <= from) return v1;
+        return v0 + (v1 - v0) * dsp::AutomationLane::shape(std::clamp((beat - from) / (to - from), 0.0, 1.0), curve);
+    }
+};
+
+// The tempo from `beat` on: its ramp, up to the next tempo point.
+Ramp tempoRamp(const TempoMap& tempo, double beat) {
+    const auto& p = tempo.points;
+    const auto next = std::upper_bound(
+        p.begin(), p.end(), beat, [](double b, const TempoMap::Point& point) { return b < point.beat; });
+    if (next == p.begin()) return {beat, next->beat, next->bpm, next->bpm, 0.0f};
+    const auto& a = *std::prev(next);
+    if (next == p.end()) return {a.beat, HUGE_VAL, a.bpm, a.bpm, 0.0f};
+    return {a.beat, next->beat, a.bpm, next->incomingBpm, a.curve};
+}
+
+bool nearly(double a, double b) {
+    return std::max(a, b) <= 1.25 * std::min(a, b);
+}
+} // namespace
+
+std::shared_ptr<const LfoRateCurve> LfoRateCurve::build(
+    const std::vector<dsp::AutomationPoint>& points, bool synced, float lo, float hi, const TempoMap* tempo) {
+    if (points.empty()) return nullptr;
+    auto curve = std::make_shared<LfoRateCurve>();
+    curve->perSecond_ = !synced && !tempo;
+    if (synced) tempo = nullptr; // beats per cycle: the tempo plays no part
+    auto& pieces = curve->pieces_;
+    double cycles = 0.0;
+
+    // Cycles per beat.
+    auto slope = [&](double rate, double bpm) { return synced ? 1.0 / rate : tempo ? rate * 60.0 / bpm : rate; };
+    // Split until the rate is nearly even across a piece: the cubic then follows it closely.
+    auto add = [&](auto&& self, double a, double b, const Ramp& rate, const Ramp& bpm, int depth) -> void {
+        const double r0 = rate.at(a), r1 = rate.at(b);
+        const double t0 = tempo ? bpm.at(a) : 1.0, t1 = tempo ? bpm.at(b) : 1.0;
+        const bool exact = curve->perSecond_ && rate.curve == 0.0f; // a parabola: one cubic is exact
+        if (!exact && depth < 16 && (!nearly(r0, r1) || !nearly(t0, t1))) {
+            const double mid = 0.5 * (a + b);
+            self(self, a, mid, rate, bpm, depth + 1);
+            self(self, mid, b, rate, bpm, depth + 1);
+            return;
+        }
+        // Gauss–Legendre, five points.
+        static constexpr double kX[] = {0.0, 0.5384693101056831, 0.9061798459386640};
+        static constexpr double kW[] = {0.5688888888888889, 0.4786286704993665, 0.2369268850561891};
+        const double half = 0.5 * (b - a), centre = 0.5 * (a + b);
+        auto at = [&](double beat) { return slope(rate.at(beat), tempo ? bpm.at(beat) : 1.0); };
+        double sum = kW[0] * at(centre);
+        for (int i = 1; i < 3; ++i) sum += kW[i] * (at(centre - half * kX[i]) + at(centre + half * kX[i]));
+        const double gain = sum * half;
+        pieces.push_back({a, b - a, cycles, gain, slope(r0, t0), slope(r1, t1)});
+        cycles += gain;
+    };
+    auto span = [&](const Ramp& rate) {
+        for (double a = rate.from; a < rate.to;) {
+            const Ramp bpm = tempo ? tempoRamp(*tempo, a) : Ramp{};
+            const double b = tempo ? std::min(rate.to, bpm.to) : rate.to;
+            add(add, a, b, rate, bpm, 0);
+            a = b;
+        }
+    };
+
+    auto value = [&](const dsp::AutomationPoint& p) {
+        return std::clamp(static_cast<double>(p.value), static_cast<double>(lo), static_cast<double>(hi));
+    };
+    const double first = value(points.front()), last = value(points.back());
+    if (points.front().beat > 0.0) span({0.0, points.front().beat, first, first, 0.0f});
+    for (std::size_t i = 1; i < points.size(); ++i)
+        span({points[i - 1].beat, points[i].beat, value(points[i - 1]), value(points[i]), points[i - 1].curve});
+    double end = std::max(0.0, points.back().beat);
+    if (tempo && tempo->points.back().beat > end) {
+        span({end, tempo->points.back().beat, last, last, 0.0f});
+        end = tempo->points.back().beat;
+    } else if (points.back().beat < 0.0) {
+        span({points.back().beat, 0.0, last, last, 0.0f});
+    }
+    curve->endBeat_ = end;
+    curve->endCycles_ = cycles;
+    curve->endSlope_ = slope(last, tempo ? tempo->points.back().bpm : 1.0);
+    curve->origin_ = curve->rawCyclesAt(0.0);
+    return curve;
+}
+
+double LfoRateCurve::rawCyclesAt(double beat) const {
+    if (pieces_.empty() || beat >= endBeat_) return endCycles_ + (beat - endBeat_) * endSlope_;
+    const auto next = std::upper_bound(
+        pieces_.begin(), pieces_.end(), beat, [](double b, const Piece& piece) { return b < piece.beat; });
+    if (next == pieces_.begin()) return next->cycles + (beat - next->beat) * next->slope0; // before the start
+    const Piece& p = *std::prev(next);
+    const double t = (beat - p.beat) / p.length, t2 = t * t, t3 = t2 * t;
+    return p.cycles + p.gain * (3.0 * t2 - 2.0 * t3) +
+           p.length * (p.slope0 * (t3 - 2.0 * t2 + t) + p.slope1 * (t3 - t2));
+}
+
+double LfoRateCurve::cyclesAt(double beat, double seconds) const {
+    const double cycles = rawCyclesAt(beat) - origin_;
+    if (!perSecond_) return cycles;
+    return std::fabs(beat) > 1e-12 ? cycles * (seconds / beat) : 0.0;
+}
+
+} // namespace nota::detail

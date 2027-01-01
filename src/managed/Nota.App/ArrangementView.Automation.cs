@@ -38,6 +38,7 @@ public sealed partial class ArrangementView
             ? Short(devices.GetPluginParameterName(t.AutoDeviceIndex, ResolvePluginParamIndex(t))) : Loc.T("arrangement.automation.param"),
         AutomationTarget.MidiEffectParameter => AutomationDevices(t) is { } devices
             ? Short(devices.GetMidiEffectParameterName(t.AutoDeviceIndex, t.AutoParamIndex)) : Loc.T("arrangement.automation.param"),
+        AutomationTarget.ModulatorParameter => Short(ModulatorText.Field(ModulatorKindOf(t), t.AutoParamIndex)),
         _ => AutomationDevices(t) is { } devices ? Short(devices.GetAudioEffectParameterName(t.AutoDeviceIndex, t.AutoParamIndex)) : Loc.T("arrangement.automation.param"),
     };
     private static string Short(string s) => s.Length <= 10 ? s : s.Substring(0, 10);
@@ -59,6 +60,7 @@ public sealed partial class ArrangementView
             AutomationTarget.Send => (0f, 1f),
             AutomationTarget.MidiController => MidiController.Range(t.AutoParamIndex),   // the wheel −1..1, others 0..1
             AutomationTarget.PluginParameter => (0f, 1f),   // normalized
+            AutomationTarget.ModulatorParameter => ModulatorFields.TryGet(ModulatorKindOf(t), t.AutoParamIndex, out var f) ? (f.Min, f.Max) : (0f, 1f),
             AutomationTarget.MidiEffectParameter => AutomationDevices(t) is { } devices
                 ? (devices.GetMidiEffectParameterMin(t.AutoDeviceIndex, t.AutoParamIndex),
                    devices.GetMidiEffectParameterMax(t.AutoDeviceIndex, t.AutoParamIndex))
@@ -77,11 +79,13 @@ public sealed partial class ArrangementView
     {
         AutomationTarget.PluginParameter when AutomationDevices(t) is { } devices => devices.GetPluginParameterSteps(t.AutoDeviceIndex, ResolvePluginParamIndex(t)),
         AutomationTarget.MidiController when MidiController.IsSwitch(t.AutoParamIndex) => 2,
+        AutomationTarget.ModulatorParameter when ModulatorFields.TryGet(ModulatorKindOf(t), t.AutoParamIndex, out var f) => f.Levels,
         _ => 0,
     };
     /// <summary>The name of a stepped target's level <paramref name="k"/> ("A"), or "".</summary>
     internal string AutoStepText(TrackVM t, int k) => t.AutoTarget == AutomationTarget.MidiController
         ? (k == 0 ? Loc.T("common.off") : Loc.T("common.on"))
+        : t.AutoTarget == AutomationTarget.ModulatorParameter ? ModulatorText.Level(ModulatorKindOf(t), k)
         : AutomationDevices(t) is { } devices ? devices.GetPluginParameterStepText(t.AutoDeviceIndex, ResolvePluginParamIndex(t), k) : "";
 
     /// <summary>Current live value of the target (baseline when the lane has no points).</summary>
@@ -94,9 +98,23 @@ public sealed partial class ArrangementView
         AutomationTarget.MidiController => _engine is { } ec && ec.Midi.GetDeliveredController(t.Id, t.AutoParamIndex) is var dv
             && !float.IsNaN(dv) ? dv : 0f,   // what the instrument has; rest until anything was sent
         AutomationTarget.PluginParameter => AutomationDevices(t) is { } devices ? devices.GetPluginParameter(t.AutoDeviceIndex, ResolvePluginParamIndex(t)) : 0f,
+        AutomationTarget.ModulatorParameter => _engine?.Tracks.FindById(t.Id)?.Modulation.ReadFieldById(t.AutoDeviceIndex, t.AutoParamIndex) ?? 0f,
         AutomationTarget.MidiEffectParameter => AutomationDevices(t) is { } devices ? devices.GetMidiEffectParameter(t.AutoDeviceIndex, t.AutoParamIndex) : 0f,
         _ => AutomationDevices(t) is { } devices ? devices.GetAudioEffectParameter(t.AutoDeviceIndex, t.AutoParamIndex) : 0f,
     };
+
+    private ModulatorKind ModulatorKindOf(TrackVM t) => _engine?.Tracks.FindById(t.Id)?.Modulation.GetKindById(t.AutoDeviceIndex) ?? (ModulatorKind)(-1);
+
+    /// <summary>The row draws an automation lane: its track shows one, or it is a lane of Modular's.</summary>
+    private bool ShowsLane(TrackVM t) => t.OwnLane || AutoShown.Shows(t.Id);
+
+    // The node a row's lane drove was deleted: the row goes back to Volume, as for a removed device.
+    private void ResyncModulatorTarget(TrackVM t)
+    {
+        if (ModulatorFields.TryGet(ModulatorKindOf(t), t.AutoParamIndex, out _)) return;
+        (t.AutoTarget, t.AutoDeviceIndex, t.AutoParamIndex) = (AutomationTarget.Volume, -1, -1);
+        _autoTargets[t.Id] = (AutomationTarget.Volume, -1, -1, "", -1, -1, -1);
+    }
 
     // Plugin params are addressed by stable id; resolve the current index on demand.
     private int ResolvePluginParamIndex(TrackVM t)
@@ -123,7 +141,7 @@ public sealed partial class ArrangementView
             }
             bool match = t.AutoTarget switch
             {
-                AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter =>
+                AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.ModulatorParameter =>
                     info.DeviceIndex == t.AutoDeviceIndex && info.ParameterIndex == t.AutoParamIndex,
                 AutomationTarget.PluginParameter => info.DeviceIndex == t.AutoDeviceIndex
                                                 && lanes.GetParameterId(i) == t.AutoParamId,
@@ -162,7 +180,7 @@ public sealed partial class ArrangementView
         // Already showing this exact target? leave it be (don't reload/redraw mid-gesture).
         bool same = t.AutoTarget == target && target switch
         {
-            AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter => t.AutoDeviceIndex == dev && t.AutoParamIndex == param,
+            AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.ModulatorParameter => t.AutoDeviceIndex == dev && t.AutoParamIndex == param,
             AutomationTarget.PluginParameter => t.AutoDeviceIndex == dev && t.AutoParamId == (paramId ?? ""),
             AutomationTarget.Send => t.AutoDeviceIndex == dev,
             AutomationTarget.MidiController => t.AutoParamIndex == param,
@@ -179,9 +197,10 @@ public sealed partial class ArrangementView
 
     internal void SetAutoTarget(TrackVM t, AutomationTarget target, int dev, int param)
     {
+        if (t.Picked is { } picked) { picked(new(t.Id, target, dev, param, "")); return; }
         t.AutoTarget = target;
-        t.AutoDeviceIndex = target is AutomationTarget.DeviceParameter or AutomationTarget.PluginParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.Send ? dev : -1;
-        t.AutoParamIndex = target is AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.MidiController ? param : -1;
+        t.AutoDeviceIndex = target is AutomationTarget.DeviceParameter or AutomationTarget.PluginParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.ModulatorParameter or AutomationTarget.Send ? dev : -1;
+        t.AutoParamIndex = target is AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.ModulatorParameter or AutomationTarget.MidiController ? param : -1;
         t.AutoParamId = "";
         t.AutoChain = t.AutoSlot = t.AutoLane = -1;
         _autoTargets[t.Id] = (t.AutoTarget, t.AutoDeviceIndex, t.AutoParamIndex, t.AutoParamId, -1, -1, -1);
@@ -222,6 +241,7 @@ public sealed partial class ArrangementView
     /// the same way). map: old chain index → new, -1 when the device is gone (→ Volume).</summary>
     internal void RemapAutoTargets(int trackId, bool midi, Func<int, int> map)
     {
+        ModularLanes?.Remap(trackId, midi, map);
         if (!_autoTargets.TryGetValue(trackId, out var sel)) return;
         if (sel.chain >= 0)   // a lane into a rack follows the rack (specs/044)
         {
@@ -243,6 +263,7 @@ public sealed partial class ArrangementView
     /// <summary>Select a hosted-plugin parameter (by stable id) as the lane target (M9-B3).</summary>
     internal void SetAutoPluginTarget(TrackVM t, int deviceIndex, string paramId)
     {
+        if (t.Picked is { } picked) { picked(new(t.Id, AutomationTarget.PluginParameter, deviceIndex, -1, paramId)); return; }
         t.AutoTarget = AutomationTarget.PluginParameter;
         t.AutoDeviceIndex = deviceIndex;
         t.AutoParamIndex = -1;
@@ -263,7 +284,7 @@ public sealed partial class ArrangementView
     internal double _autoSelStart, _autoSelEnd;   // beats, kept normalized (start <= end)
     private readonly List<AutoPt> _autoClip = new();
     private double _autoClipLen;
-    internal bool HasAutoSelection => _autoSelTrack is not null && AutoShown.Shows(_autoSelTrack.Id) && _autoSelEnd - _autoSelStart > 1e-6;
+    internal bool HasAutoSelection => _autoSelTrack is not null && ShowsLane(_autoSelTrack) && _autoSelEnd - _autoSelStart > 1e-6;
     internal bool HasAutoClip => _autoClip.Count > 0 && _autoClipLen > 1e-6;
 
     /// <summary>Marks (or extends) the time-range selection on a track's lane.</summary>
@@ -351,7 +372,7 @@ public sealed partial class ArrangementView
     /// <summary>Keyboard paste: onto the selected track's lane (fallback: first visible automation lane) at the edit cursor or playhead.</summary>
     public bool PasteAuto()
     {
-        var t = HasAutoSelection ? _autoSelTrack : _tracks.FirstOrDefault(row => AutoShown.Shows(row.Id));
+        var t = HasAutoSelection ? _autoSelTrack : ModularLanes?.PasteRow ?? _tracks.FirstOrDefault(row => AutoShown.Shows(row.Id));
         return ClipTransfer.AutomationLast && t is not null && PasteAutoAt(t, EditCursor.Beat ?? Snap(EditCursor.At));
     }
 
@@ -382,7 +403,7 @@ public sealed partial class ArrangementView
     // (M9 follow-up); every other target is a lane on the master track. Tempo drives the
     // project's tempo map: its lane shows BPM between a range the user sets (view state).
     internal readonly TrackVM _masterVm = new();
-    internal bool IsMaster(TrackVM t) => ReferenceEquals(t, _masterVm);
+    internal bool IsMaster(TrackVM t) => ReferenceEquals(t, _masterVm) || t.OwnLane && t.Id == _engine?.MasterTrackId;
     private bool IsMasterVolume(TrackVM t) => IsMaster(t) && t.AutoTarget == AutomationTarget.Volume;
     internal const double TempoMin = 20, TempoMax = 300;
     private double _tempoLaneMin = double.NaN, _tempoLaneMax = double.NaN;
@@ -473,12 +494,24 @@ public sealed partial class ArrangementView
     private double TotalBeatsForAxis() => _totalBeats;
 
     /// <summary>Push a track's edited envelope back to the engine (creates/reuses the lane).</summary>
-    internal void CommitAuto(TrackVM t) => CommitAutoImpl(t, live: false);
+    internal void CommitAuto(TrackVM t) { CommitAutoImpl(t, live: false); SyncLane(t); }
 
     /// <summary>Live commit while dragging a point (no undo checkpoint): the engine lane — and
     /// thus the device, via read-mode automation at the playhead — follows in real time. The
     /// drag checkpoints once at its start via CommitAuto; the release does a final live commit.</summary>
-    internal void CommitAutoLive(TrackVM t) => CommitAutoImpl(t, live: true);
+    internal void CommitAutoLive(TrackVM t) { CommitAutoImpl(t, live: true); SyncLane(t); }
+
+    // The same lane can be on screen twice, in the Arrangement and in Modular's timeline
+    // (specs/164): an edit in one is read back by the other.
+    private void SyncLane(TrackVM edited)
+    {
+        if (ModularLanes is not { } modular) return;
+        if (!edited.OwnLane) { modular.LaneEdited(edited.AutoAddress); return; }
+        if (AutomationRow(edited.Id) is not { } row || !AutoShown.Shows(row.Id) || LaneKey(row.AutoAddress) != LaneKey(edited.AutoAddress)) return;
+        LoadAutoPoints(row);
+        _lanes.InvalidateVisual();
+        _footerLanes.InvalidateVisual();
+    }
 
     private void CommitAutoImpl(TrackVM t, bool live)
     {
@@ -565,6 +598,9 @@ public sealed partial class ArrangementView
                     case AutomationTarget.MidiEffectParameter:
                     { int dv = info.DeviceIndex, pr = info.ParameterIndex;
                       key = $"M:{dv}:{pr}"; apply = () => SetAutoTarget(t, AutomationTarget.MidiEffectParameter, dv, pr); break; }
+                    case AutomationTarget.ModulatorParameter:
+                    { int node = info.DeviceIndex, field = info.ParameterIndex;
+                      key = $"CV:{node}:{field}"; apply = () => SetAutoTarget(t, AutomationTarget.ModulatorParameter, node, field); break; }
                     default:   // DeviceParam
                     { int dv = info.DeviceIndex, pr = info.ParameterIndex;
                       key = $"D:{dv}:{pr}"; apply = () => SetAutoTarget(t, AutomationTarget.DeviceParameter, dv, pr); break; }
@@ -572,6 +608,7 @@ public sealed partial class ArrangementView
                 if (!automated.Add(key)) continue;   // one quick-access entry per param
                 string label = path.Chain >= 0
                     ? NestedLaneLabel(owner, info, path.Chain, path.Slot)
+                    : info.Target == AutomationTarget.ModulatorParameter ? ModulatorLaneLabel(owner, info)
                     : AutoLaneLabelTop(owner.Devices, info, lanes, i);
                 top.Add((label, apply));
             }
@@ -797,7 +834,33 @@ public sealed partial class ArrangementView
                 flyout.Items.Add(mMenu);
             }
         }
+        AddModulatorTargets(flyout.Items, t, automated);
         flyout.ShowAt(anchor, showAtPointer: true);
+    }
+
+    // The track's CV nodes, a submenu of fields each (specs/164).
+    private void AddModulatorTargets(ItemCollection items, TrackVM t, HashSet<string> automated)
+    {
+        if (_engine?.Tracks.FindById(t.Id)?.Modulation is not { } nodes) return;
+        bool first = true;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            int id = nodes.GetIdAt(i);
+            var kind = nodes.GetKindById(id);
+            if (ModulatorFields.Of(kind) is not { Count: > 0 } fields) continue;
+            if (first) { items.Add(new Separator()); first = false; }
+            var menu = new MenuItem { Header = ModulatorText.Node(kind, id) };
+            foreach (var f in fields)
+                menu.Items.Add(Leaf(ModulatorText.Field(kind, f.Id), $"CV:{id}:{f.Id}",
+                    () => SetAutoTarget(t, AutomationTarget.ModulatorParameter, id, f.Id), automated));
+            items.Add(menu);
+        }
+    }
+
+    private static string ModulatorLaneLabel(Track track, AutomationLaneInfo info)
+    {
+        var kind = track.Modulation.GetKindById(info.DeviceIndex);
+        return $"{ModulatorText.Node(kind, info.DeviceIndex)} · {ModulatorText.Field(kind, info.ParameterIndex)}";
     }
 
     // A small dot dropped into a MenuItem.Icon slot to flag an already-automated param. Not the
@@ -909,6 +972,7 @@ public sealed partial class ArrangementView
 
     internal void SetAutoNestedTarget(TrackVM t, AutomationTarget target, int host, int chain, int slot, int param, string paramId, int lane)
     {
+        if (t.Picked is { } picked) { picked(new(t.Id, target, host, param, paramId, chain, slot)); return; }
         t.AutoTarget = target;
         t.AutoDeviceIndex = host;
         t.AutoParamIndex = param;

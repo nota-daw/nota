@@ -137,6 +137,13 @@ internal sealed class ArrangementEditCursor(ArrangementView view, Func<bool> pla
         ctx.DrawLine(Dashed, new Point(x, 0), new Point(x, height));
     }
 
+    /// <summary>The line on an axis of its own (Modular's timeline).</summary>
+    public void DrawLine(DrawingContext ctx, Func<double, double> toX, double width, double height)
+    {
+        if (Beat is not { } beat || toX(beat) is not (>= 0 and var x) || x > width) return;
+        ctx.DrawLine(Dashed, new Point(x, 0), new Point(x, height));
+    }
+
     private static void Triangle(DrawingContext ctx, Point a, Point b, Point c)
     {
         var shape = new StreamGeometry();

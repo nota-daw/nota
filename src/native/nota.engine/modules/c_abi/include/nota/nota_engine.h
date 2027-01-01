@@ -441,6 +441,8 @@ NOTA_API int32_t nota_engine_articulation_selftest(NotaEngine* engine);
 /* Plugin-parameter automation (M9-B, target 3). Device-free structural self-test;
  * the plugin-param introspection + lane-add C ABI arrives in B2. */
 NOTA_API int32_t nota_engine_plugin_automation_selftest(NotaEngine* engine);
+/* Target 8 is a field of a CV node (specs/164): device_index is the modulator's id, param_index the field
+ * number nota_track_modulator_set takes. -1 for a field that is not automatable. */
 NOTA_API int32_t nota_track_add_automation_lane(
     NotaEngine* engine, int32_t track_id, int32_t target, int32_t device_index, int32_t param_index);
 NOTA_API int32_t nota_track_automation_lane_count(const NotaEngine* engine, int32_t track_id);

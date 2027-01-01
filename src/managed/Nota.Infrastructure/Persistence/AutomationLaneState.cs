@@ -15,6 +15,7 @@ internal sealed class AutomationLaneState
     private readonly TrackCollection _tracks;
     private readonly List<string> _warnings;
     private readonly int _next;
+    private readonly Dictionary<int, Dictionary<int, int>> _modulators = [];   // track id -> saved node id -> its id now
 
     /// <summary>Starts a load. New lanes take ids past every saved one, so none is in the way when a
     /// lane gets its own back.</summary>
@@ -29,6 +30,9 @@ internal sealed class AutomationLaneState
 
     /// <summary>Every lane is back: the next new one takes the id it would have taken before the save.</summary>
     public void Finish() => _tracks.NextAutomationLaneId = _next;
+
+    /// <summary>CV nodes get new ids on load: their lanes follow them (specs/164).</summary>
+    public void UseModulators(Track track, Dictionary<int, int> savedToNew) => _modulators[track.Id] = savedToNew;
 
     /// <param name="track">The track, or the master.</param>
     /// <param name="idToIndex">Live track id to document index.</param>
@@ -89,6 +93,12 @@ internal sealed class AutomationLaneState
                 // (plugin updated/replaced): the envelope stays saved, just inert.
                 if (!PluginParamExists(devices, lane.DeviceIndex, pid))
                     _warnings.Add($"Plugin parameter \"{pid}\" not found — its automation was kept but is inactive.");
+            }
+            else if ((AutomationTarget)lane.Target == AutomationTarget.ModulatorParameter)
+            {
+                li = _modulators.GetValueOrDefault(track.Id)?.TryGetValue(lane.DeviceIndex, out int node) == true
+                    ? automation.Add(AutomationTarget.ModulatorParameter, node, lane.ParamIndex) : -1;
+                if (li < 0) { _warnings.Add("Couldn't recreate an automation lane on a CV node."); continue; }
             }
             else
             {

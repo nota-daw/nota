@@ -133,8 +133,10 @@ enum class MixKind : int32_t {
     TrackSend = 8,   // rejected (specs/069): a send level is not an undo step. deviceIndex would be the bus.
     InstrumentEdit =
         9, // a track instrument's edit state (Instrument::editState): the value indexes EngineRuntime::noteStates_
-    InstrumentState = 10 // a rack chain instrument's whole state (params too, which have no undo target of their
-    // own there): the value indexes EngineRuntime::noteStates_; deviceIndex the rack, paramIndex the chain
+    // A rack chain instrument's whole state (params too, which have no undo target of their own
+    // there): the value indexes EngineRuntime::noteStates_; deviceIndex the rack, paramIndex the chain.
+    InstrumentState = 10,
+    ModulatorParam = 11, // a CV node's field (specs/164): deviceIndex = the modulator's id, paramIndex = the ModField
 };
 struct MixTarget {
     MixKind kind;

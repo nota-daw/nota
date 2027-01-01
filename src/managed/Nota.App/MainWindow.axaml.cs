@@ -623,6 +623,7 @@ public partial class MainWindow : Window
         _modular.GlobalChanged += _ => FitModularBesideHeaders();   // Global hides the column
         Timeline.ShowInModularRequested += ShowInModular;
         MainContent.Children.Add(_modular);
+        WireModularTimeline();
         WireMixerGroups();   // fold state, selection and compact strips (specs/070)
 
         vm.AutosaveRequested += OnAutosaveTick;

@@ -3,6 +3,7 @@
 //
 // EngineRuntime — tracks, mixer strips, send/return buses, arrangement clips (geometry + move/trim/split/duplicate/delete), MIDI clips & notes, and audio-clip/sample persistence.
 
+#include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "clips/ClipOps.h"
 #include "tracks/TrackOps.h"
@@ -392,6 +393,23 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
         auto copy = rt_.devices().cloneDevice(*d);
         if (!copy) return nullptr;
         nt->devices.push_back(std::move(copy));
+    }
+    // The CV nodes its lanes drive, and the cables that stay on the track (specs/164). One to another
+    // track would modulate that track twice.
+    if (!src.modulators.empty()) {
+        auto& mods = nt->modulators.write();
+        for (Modulator m : src.modulators) {
+            m.identity = nextModulationIdentity();
+            if (m.scope) m.scope = std::make_shared<ScopeHistory>();
+            mods.push_back(std::move(m));
+        }
+        nt->nextModId = src.nextModId;
+    }
+    for (CvLink l : src.cvLinks) {
+        if (l.targetTrack >= 0 && l.targetTrack != src.id()) continue;
+        l.identity = nextModulationIdentity();
+        l.targetTrack = -1;
+        nt->cvLinks.write().push_back(std::move(l));
     }
     // Warped clips must not share a stretcher across tracks — rebuild per clip.
     const double spb = rt_.transport_.samplesPerBeat(), devSR = rt_.transport_.sampleRate();

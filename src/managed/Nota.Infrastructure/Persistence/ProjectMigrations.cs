@@ -154,6 +154,8 @@ public static class ProjectMigrations
         new Migration(40, _ => { }),
         // v41 -> v42 (specs/155): audio clips and takes gain AraVersion. Absent = no ARA edits — no-op.
         new Migration(41, _ => { }),
+        // v42 -> v43 (specs/164): a new automation target, CV nodes. Older projects have none — no-op.
+        new Migration(42, _ => { }),
     };
 
     private static void MigrateSendLanes(JsonObject root)

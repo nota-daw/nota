@@ -463,7 +463,7 @@ public sealed class MidiLearnService
             {
                 TrackIndex = IndexOfTrackId(t.TrackId),
                 Kind = (int)t.Kind,
-                DeviceIndex = t.DeviceIndex,
+                DeviceIndex = t.Kind == MidiTargetKind.ModulatorParam ? ModulatorPosition(t) : t.DeviceIndex,
                 ParamIndex = t.ParamIndex,
                 Sub = t.Sub >= 0 ? t.Sub : null,
                 ParamId = t.Kind == MidiTargetKind.PluginParam ? _tracks.FindById(t.TrackId)?.Devices.GetPluginParameterId(t.DeviceIndex, t.ParamIndex) : null,
@@ -500,9 +500,15 @@ public sealed class MidiLearnService
                     if (TrackScoped(kind) && trackId < 0) continue;   // track since deleted
                     int scope = d.ScopeTrackIndex >= 0 ? TrackIdAtIndex(d.ScopeTrackIndex) : 0;
                     if (scope < 0) continue;                          // its phone's track since deleted
+                    int device = d.DeviceIndex;
+                    if (kind == MidiTargetKind.ModulatorParam)
+                    {
+                        device = device >= 0 && _tracks.FindById(trackId)?.Modulation is { } nodes && device < nodes.Count ? nodes.GetIdAt(device) : -1;
+                        if (device < 0) continue;                     // its node since deleted
+                    }
                     _mappings.Add(new MidiMapping
                     {
-                        Target = new MidiTarget(kind, trackId, d.DeviceIndex,
+                        Target = new MidiTarget(kind, trackId, device,
                             kind == MidiTargetKind.PluginParam ? PluginParamIndex(trackId, d) : d.ParamIndex, d.Sub ?? -1, d.Key),
                         DisplayName = d.DisplayName,
                         SourceKind = (MidiSourceKind)d.SourceKind,
@@ -533,12 +539,20 @@ public sealed class MidiLearnService
         return d.ParamIndex;
     }
 
+    private int ModulatorPosition(MidiTarget t)
+    {
+        if (_tracks.FindById(t.TrackId)?.Modulation is not { } nodes) return -1;
+        for (int i = 0; i < nodes.Count; i++)
+            if (nodes.GetIdAt(i) == t.DeviceIndex) return i;
+        return -1;
+    }
+
     private static bool ChainParameter(MidiTargetKind k) => k is
         MidiTargetKind.RackChainDeviceParam or MidiTargetKind.RackChainInstrumentParam
         or MidiTargetKind.NestedRackDeviceParam or MidiTargetKind.RhythmVoiceDeviceParam or MidiTargetKind.NestedRackInstrumentParam;
 
     private static bool TrackScoped(MidiTargetKind k) => ChainParameter(k) || k
-        is MidiTargetKind.DeviceParam or MidiTargetKind.PluginParam or MidiTargetKind.MidiDeviceParam
+        is MidiTargetKind.DeviceParam or MidiTargetKind.PluginParam or MidiTargetKind.MidiDeviceParam or MidiTargetKind.ModulatorParam
         or MidiTargetKind.TrackVolume or MidiTargetKind.TrackPan or MidiTargetKind.TrackMute or MidiTargetKind.TrackSolo
         or MidiTargetKind.TrackCue
         or MidiTargetKind.RackVolume or MidiTargetKind.RackChainGain

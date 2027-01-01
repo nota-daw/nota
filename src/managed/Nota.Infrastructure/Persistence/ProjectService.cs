@@ -68,7 +68,8 @@ public sealed class ProjectService
     /// v41 (specs/153) adds Active on tracks: an older build would play the ones that are off.
     /// v42 (specs/155) adds AraVersion on audio clips and takes, and ARA edits in a plug-in's state,
     /// which an older build would hand to the plug-in as they are.
-    public const int CurrentFormatVersion = 42;
+    /// v43 (specs/164) adds automation lanes on CV nodes, which an older build cannot place.
+    public const int CurrentFormatVersion = 43;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -509,7 +510,7 @@ public sealed class ProjectService
 
     // CV sources are owned identically by ordinary tracks and the Master.
     private static void RestoreCvSources(Track owner, List<ModulatorDto> modulators,
-        List<CvLinkDto> links, List<(Track owner, CvLinkDto dto, int modId)> cvLinkDeferred, List<string> warnings)
+        List<CvLinkDto> links, List<(Track owner, CvLinkDto dto, int modId)> cvLinkDeferred, AutomationLaneState lanes, List<string> warnings)
     {
         var mod = owner.Modulation;
         var modIdMap = new Dictionary<int, int>();
@@ -522,6 +523,7 @@ public sealed class ProjectService
             if (newId < 0) { warnings.Add("Couldn't recreate a modulator."); continue; }
             modIdMap[m.Id] = newId;
         }
+        lanes.UseModulators(owner, modIdMap);
         // Math/Scope inputs reference other modulators by id → remap after all exist.
         foreach (var m in modulators)
         {
@@ -1238,7 +1240,7 @@ public sealed class ProjectService
                             new SlotLandingRuleInfo((TakeLandingAction)lr.Action, lr.TargetScene, lr.QuantBeats)))
                         warnings.Add($"Scene {lr.Scene + 1}: a Session slot's landing rule couldn't be restored.");
 
-            RestoreCvSources(track, t.Modulators, t.CvLinks, cvLinkDeferred, warnings);
+            RestoreCvSources(track, t.Modulators, t.CvLinks, cvLinkDeferred, laneState, warnings);
         }
 
         // Automation lanes (M9-A4), now that every device is rebuilt and every return a send lane
@@ -1254,7 +1256,7 @@ public sealed class ProjectService
             if (md.ColorIndex >= 0) master.ColorIndex = md.ColorIndex;
             mixer.SetMasterPan(md.Pan is { } mp && float.IsFinite(mp) ? mp : 0f);
             ApplyDevices(master, md.Devices, bundleDir, scDeferred, warnings, "Master");
-            RestoreCvSources(master, md.Modulators ?? new(), md.CvLinks ?? new(), cvLinkDeferred, warnings);
+            RestoreCvSources(master, md.Modulators ?? new(), md.CvLinks ?? new(), cvLinkDeferred, laneState, warnings);
             foreach (var n in md.NestedSidechains ?? new())
                 if (n.Source >= 0) nestedScDeferred.Add((master, n));
             // Master lanes other than Tempo (applied first, above), now that its devices exist.

@@ -223,8 +223,8 @@ public sealed partial class ModularView : UserControl
         // column, laid out by the host (specs/095).
         var root = new Grid
         {
-            RowDefinitions = new RowDefinitions("34,*,22"),
-            Children = { Toolbar(), Row(_viewport, 1), StatusBar() },
+            RowDefinitions = new RowDefinitions("34,*,Auto,22"),
+            Children = { Toolbar(), Row(_viewport, 1), Row(_timelineDock, 2), StatusBar() },
         };
 
         // A docked panel like the browser and the arrangement: square, no frame of its own.
@@ -430,6 +430,7 @@ public sealed partial class ModularView : UserControl
     private void Rebuild()
     {
         CancelCable();
+        SyncTimeline();
         _globalRouteInspector?.Hide();
         // Positions are persisted on drag-end (NodeDrag.End), so no pre-save is needed here.
         if (_globalTools is not null) _globalTools.IsVisible = _global;
@@ -1139,18 +1140,18 @@ public sealed partial class ModularView : UserControl
         var combo = new ComboBox { FontSize = NotaType.KnobValue, HorizontalAlignment = HorizontalAlignment.Stretch, Height = 22 };
         foreach (var s in MathOpNames) combo.Items.Add(s);
         combo.SelectedIndex = Math.Clamp((int)Math.Round(mods?.ReadFieldById(modId, 0) ?? 0f), 0, MathOpNames.Length - 1);
-        combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0 && mods is not null) { mods.SetFieldById(modId, 0, combo.SelectedIndex); Rebuild(); } };
+        int Current() => Math.Clamp((int)Math.Round(mods?.ReadFieldById(modId, 0) ?? 0f), 0, MathOpNames.Length - 1);
+        combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0 && combo.SelectedIndex != Current()) SetChoice(modId, combo.SelectedIndex); };
+        _liveKnobs.Add(() => { if (!combo.IsDropDownOpen && combo.SelectedIndex != Current()) combo.SelectedIndex = Current(); });
+        MidiLearn.Bind(combo, MidiTarget.ModulatorParam(_trackId, modId, ModulatorFields.Choice), Loc.T("modular.operation"));
         return combo;
     }
 
-    private static readonly string[] MidiSourceNames = { Loc.T("modular.vel"), Loc.T("common.gate"), Loc.T("modular.note") };
+    private static readonly string[] MidiSourceNames = ModulatorText.MidiSources;
 
     private Control MidiSourceRow(int modId)
     {
-        var mods = CurrentTrack?.Modulation;
-        var seg = DeviceCardKit.Segments(MidiSourceNames, () => (int)Math.Round(mods?.ReadFieldById(modId, 0) ?? 0f),   // field 0 = source select
-            i => { mods?.SetFieldById(modId, 0, i); Rebuild(); }, out _, fill: true);
-        return SelectRow(seg);
+        return ChoiceRow(modId, MidiSourceNames, Loc.T("modular.source"), padX: 6);   // field 0 = source select
     }
 
     // A modulator's select row (waveform / MIDI source) between the ports and the value rows.
@@ -1167,15 +1168,12 @@ public sealed partial class ModularView : UserControl
         return stack;
     }
 
-    private static readonly string[] WaveNames = { Loc.T("modular.sine"), Loc.T("modular.tri"), Loc.T("modular.saw"), Loc.T("modular.sqr"), Loc.T("modular.rnd") };
+    private static readonly string[] WaveNames = ModulatorText.Waves;
 
     // LFO waveform selector. The Sync/Free toggle sits on the Rate row (ModRateCell).
     private Control WaveSyncRow(int modId)
     {
-        var mods = CurrentTrack?.Modulation;
-        var seg = DeviceCardKit.Segments(WaveNames, () => (int)Math.Round(mods?.ReadFieldById(modId, 0) ?? 0f),
-            i => { mods?.SetFieldById(modId, 0, i); Rebuild(); }, out _, fill: true, padX: 3);
-        return SelectRow(seg);
+        return ChoiceRow(modId, WaveNames, Loc.T("modular.waveform"), padX: 3);
     }
 
     // A compact Sync/Free toggle beside the Rate row's name.
@@ -1202,9 +1200,11 @@ public sealed partial class ModularView : UserControl
         var mods = CurrentTrack?.Modulation;
         double span = Math.Max(1e-6, max - min);
         float v0 = mods?.ReadFieldById(modId, field) ?? min;
-        return ParamRow(label, (v0 - min) / span, null, frac => fmt((float)(min + frac * span)),
-            frac => mods?.SetFieldById(modId, field, (float)(min + frac * span)), null, null,
-            () => ((mods?.ReadFieldById(modId, field) ?? min) - min) / span, out _);
+        var row = ParamRow(label, (v0 - min) / span, null, frac => fmt((float)(min + frac * span)),
+            frac => mods?.SetFieldById(modId, field, (float)(min + frac * span)), () => BeginField(modId, field), () => EndField(modId, field),
+            () => ((mods?.ReadFieldById(modId, field) ?? min) - min) / span, out var track);
+        MidiLearn.Bind(track, MidiTarget.ModulatorParam(_trackId, modId, field), label);
+        return row;
     }
 
     // Rate row: musical divisions when synced, Hz when free. The Sync/Free toggle sits beside its name.
@@ -1222,9 +1222,11 @@ public sealed partial class ModularView : UserControl
             Orientation = Orientation.Horizontal, Spacing = 4,
             Children = { new TextBlock { Text = Loc.T("modular.rate"), FontSize = NotaType.RowLabel, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center }, SyncToggle(modId, synced) },
         };
-        return ParamRow(Loc.T("modular.rate"), (v0 - min) / span, null, frac => fmt((float)(min + frac * span)),
-            frac => mods?.SetFieldById(modId, field, (float)(min + frac * span)), null, null,
-            () => ((mods?.ReadFieldById(modId, field) ?? min) - min) / span, out _, labelControl: label);
+        var row = ParamRow(Loc.T("modular.rate"), (v0 - min) / span, null, frac => fmt((float)(min + frac * span)),
+            frac => mods?.SetFieldById(modId, field, (float)(min + frac * span)), () => BeginField(modId, field), () => EndField(modId, field),
+            () => ((mods?.ReadFieldById(modId, field) ?? min) - min) / span, out var track, labelControl: label);
+        MidiLearn.Bind(track, MidiTarget.ModulatorParam(_trackId, modId, field), Loc.T("modular.rate"));
+        return row;
     }
 
     private static string DivisionLabel(double beats)
@@ -1251,11 +1253,14 @@ public sealed partial class ModularView : UserControl
         flyout.ShowAt(anchor, showAtPointer: true);
     }
 
-    private void PopulateModulateItems(ItemCollection items, Action hideFlyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv)
+    private void PopulateModulateItems(ItemCollection items, Action hideFlyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv, bool lanes = true)
     {
         // Already modulated? Offer edit + remove (the link may be owned by another track);
         // Remove goes last, in the destructive group.
         MenuItem? remove = null;
+        var (automation, deleteLane) = lanes ? AutomationMenuItems(anchor, t, target) : ([], null);
+        foreach (var item in automation) items.Add(item);
+        if (automation.Count > 0) items.Add(new Separator());
         var capabilities = _tracks.ReadCvParameterPort(LocalCvPort(t, target));
         var link = cv.Links.FirstOrDefault(l => l.Target.Track == t && l.Target.Chain < 0
             && CvTargetKind(l.Target.Kind) == target.Kind && l.Target.Slot == target.Device && l.Target.Parameter == target.Param);
@@ -1285,11 +1290,9 @@ public sealed partial class ModularView : UserControl
             items.Add(ex);
         }
 
-        if (remove is not null)
-        {
-            items.Add(new Separator());
-            items.Add(remove);
-        }
+        if (remove is not null || deleteLane is not null) items.Add(new Separator());
+        if (remove is not null) items.Add(remove);
+        if (deleteLane is not null) items.Add(deleteLane);
     }
 
     private void AddCvSourceMenuItems(ItemCollection items, Action hideFlyout, Control anchor, int t, TargetRef target, string paramName, CvTopology cv)
@@ -1900,7 +1903,8 @@ public sealed partial class ModularView : UserControl
             n.Selected = n == sel;
             PaintOutline(n);
         }
-        if (_global) ApplyGlobalFilters();
+        if (_global) ApplyGlobalFilters(); else _timeline?.SetNode(sel.Id);
+        HighlightLane();
     }
 
     // ---- node operations (Phase 2) -------------------------------------
@@ -2098,11 +2102,13 @@ public sealed partial class ModularView : UserControl
             n.Selected = false;
             PaintOutline(n);
         }
+        _timeline?.SetNode(null);
+        HighlightLane();
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (Keys.Capturing) return;
+        if (Keys.Capturing || _timeline is { HasKeys: true }) return;   // the lanes have the keys
         var sel = Selected();
         bool delete = Keys.Owns(e, "edit.delete");
         // Space held pans the canvas — a fixed key, like a mouse gesture (specs/096 FR-011).
@@ -2161,6 +2167,7 @@ public sealed partial class ModularView : UserControl
             Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { zoomOut, zoomIn } },
         };
         var fit = Chip(Loc.T("modular.fit")); fit.Click += (_, _) => FitNow();
+        right.Children.Add(TimelineChip());
         right.Children.Add(zoomSeg);
         right.Children.Add(fit);
         right.Children.Add(_zoomLabel);
@@ -2191,7 +2198,7 @@ public sealed partial class ModularView : UserControl
         lb.Height = 22; rb.Height = 22;
         Grid.SetColumn(rb, 1);
         bar.Children.Add(lb); bar.Children.Add(rb);
-        return Row(bar, 2);
+        return Row(bar, 3);
     }
 
     private static ToggleButton Seg(string text, bool on) => new()

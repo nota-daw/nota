@@ -42,6 +42,7 @@ public sealed partial class ArrangementView : UserControl
 {
     // --- coordinate model / shared state ---
     private readonly TimelineViewport _viewport;
+    private readonly LaneAxis _axis;
     private double _playheadBeats;
     internal ArrangementEditCursor EditCursor { get; }
     private double _displayPlayheadBeats; // paint/follow only; edits keep using _playheadBeats
@@ -315,6 +316,7 @@ public sealed partial class ArrangementView : UserControl
     public ArrangementView()
     {
         _viewport = new TimelineViewport(new Axis(this));
+        _axis = new LaneAxis(this, _viewport);
         _playheadViewport = new PlayheadViewport(this);
         _footerRows.Rebuild(1, static _ => DefaultFooterRowHeight);   // the master row, before a project is attached
         EditorGrids.Shared.WhileShown(this, EditorKind.Arrangement, Redraw);
@@ -574,7 +576,8 @@ public sealed partial class ArrangementView : UserControl
     /// every clip edit snaps to and the finest line drawn. Resolved on demand — it is a few
     /// comparisons and allocates nothing — so zoom, time signature and setting changes can
     /// never leave a stale cache behind. Snap off (the transport magnet, ⌘4) keeps the lines.</summary>
-    internal ResolvedGrid SnapGridState => SnapGrid.Resolve(EditorGrids.Shared.Get(EditorKind.Arrangement), _viewport.PixelsPerBeat, GridBarLength);
+    internal ResolvedGrid SnapGridState => GridAt(_viewport.PixelsPerBeat);
+    private ResolvedGrid GridAt(double pixelsPerBeat) => SnapGrid.Resolve(EditorGrids.Shared.Get(EditorKind.Arrangement), pixelsPerBeat, GridBarLength);
 
     /// <summary>The step in effect changed (zoom, time signature or the grid setting) — the
     /// toolbar's snap chip relabels.</summary>
@@ -651,8 +654,9 @@ public sealed partial class ArrangementView : UserControl
     {
         // Only reload while actually recording: automation record on + playing + no
         // hand-drag in progress. Otherwise this would clobber manual envelope editing.
-        if (!AutoShown.Any) return;
         if (_engine is not { } engine || !engine.Transport.IsPlaying || !engine.Automation.IsRecording) return;
+        ModularLanes?.Reload();
+        if (!AutoShown.Any) return;
         if (_lanes.IsEditingPoint || _footerLanes.IsEditingPoint) return;
         foreach (var t in _tracks) LoadAutoPoints(t);
         foreach (var t in _returns) LoadAutoPoints(t);
@@ -759,6 +763,7 @@ public sealed partial class ArrangementView : UserControl
         // follow a knob turned in the device. Redraw the lanes only when a visible empty lane's
         // baseline actually changed (params with points are automation-driven — no baseline).
         if (AutoShown.Any) RefreshAutoBaselines();
+        ModularLanes?.Tick();
         UpdatePlayheadDisplay(preserveDisplay && playing ? _displayPlayheadBeats : beats, playing, loopChanged);
     }
 
@@ -781,6 +786,8 @@ public sealed partial class ArrangementView : UserControl
         // Stopped with nothing moving: the playhead chrome is already right — repainting it
         // every tick kept the whole window redrawing ~30×/s while idle (#55).
         if (!moved && !scrolled && !loopChanged) return;
+        ModularLanes?.PlayheadMoved(playing);
+        if (loopChanged) ModularLanes?.Redraw();
         // Only the overlay (playhead + loop band) moves each tick — the lane surface
         // beneath is unchanged, so leave it be to avoid a full clip/waveform repaint.
         _ruler.InvalidateVisual();
@@ -1053,6 +1060,7 @@ public sealed partial class ArrangementView : UserControl
         _lanes.InvalidateVisual();
         _overlay.InvalidateVisual();   // playhead/loop band track scroll+zoom+loop edits
         _footerLanes.InvalidateVisual();
+        ModularLanes?.Redraw();
         _overview.InvalidateVisual();  // the viewport window follows scroll+zoom
         UpdateOverviewRange();
         var g = SnapGridState;
@@ -1158,6 +1166,7 @@ public sealed partial class ArrangementView : UserControl
                     {
                         (tvm.AutoTarget, tvm.AutoDeviceIndex, tvm.AutoParamIndex, tvm.AutoParamId, tvm.AutoChain, tvm.AutoSlot, tvm.AutoLane) = sel;
                         if (tvm.AutoChain >= 0) ResyncNestedTarget(tvm);   // a rack edit may have moved its device
+                        if (tvm.AutoTarget == AutomationTarget.ModulatorParameter) ResyncModulatorTarget(tvm);   // its node may be gone (specs/164)
                         if (tvm.AutoTarget == AutomationTarget.Send) ResyncSendTarget(tvm);   // a return delete may have moved its bus
                     }
                     tvm.AutoLabel = AutoLabelFor(tvm);
@@ -1256,6 +1265,7 @@ public sealed partial class ArrangementView : UserControl
         _overlay.Height = _lanes.Height = Math.Max(DefaultRowHeight, RowsHeight);
         ApplyFooterHeight();
         SyncScroll(_lanes.Bounds.Width);
+        ModularLanes?.Reload();
         Redraw();
         ClipContentChanged?.Invoke();
     }
@@ -1563,9 +1573,10 @@ public sealed partial class ArrangementView : UserControl
         return scene;
     }
 
-    internal double Snap(double beat)
+    internal double Snap(double beat) => Snap(beat, SnapGridState);
+
+    private double Snap(double beat, ResolvedGrid g)
     {
-        var g = SnapGridState;
         if (!g.SnapOn) return beat;
         return _meterGrid?.Snap(beat, g.Snap) ?? SnapGrid.SnapBeat(beat, g.Snap.Beats(GridBarLength), GridBarLength);
     }
@@ -1837,11 +1848,11 @@ public sealed partial class ArrangementView : UserControl
     /// <summary>Esc: cancel an in-progress lane gesture if one is active (no model change),
     /// otherwise clear any selection and the edit cursor (req 1.2.6 / 2.11). Returns true if it did something.</summary>
     /// <summary>Abort any in-progress lane gesture with no model change (window focus loss).</summary>
-    public void CancelActiveGesture() { _lanes.CancelGesture(); _footerLanes.CancelGesture(); CancelSectionsGesture(); CancelMeterDrag(); }
+    public void CancelActiveGesture() { _lanes.CancelGesture(); _footerLanes.CancelGesture(); CancelSectionsGesture(); CancelMeterDrag(); ModularLanes?.CancelGesture(); }
 
     internal bool EscapePressed()
     {
-        if (_lanes.CancelGesture() | _footerLanes.CancelGesture() | CancelSectionsGesture() | CancelMeterDrag()) return true;
+        if (_lanes.CancelGesture() | _footerLanes.CancelGesture() | CancelSectionsGesture() | CancelMeterDrag() | ModularLanes?.CancelGesture() == true) return true;
         bool had = _sel.Count > 0 || SelTrackId > 0 || HasAutoSelection || HasTimeSelection;
         had |= EditCursor.Clear();
         if (HasAutoSelection) ClearAutoSelection();
@@ -3780,18 +3791,20 @@ public sealed partial class ArrangementView : UserControl
     /// drawn step (SnapGrid.GridLines, the same set Snap() lands on), weighted phrase › bar ›
     /// beat › sub-beat. A phrase line is always one of those lines (every bar step divides a
     /// phrase), so it only changes the pen. Shared by the lanes and the footer rows.</summary>
-    private void DrawGrid(DrawingContext ctx, double w, double h)
+    private void DrawGrid(DrawingContext ctx, double w, double h) => DrawGrid(ctx, _axis, w, h);
+
+    private void DrawGrid(DrawingContext ctx, LaneAxis axis, double w, double h)
     {
-        if (_viewport.PixelsPerBeat <= 0) return;
-        var draw = SnapGridState.Draw;
+        if (axis.Viewport.PixelsPerBeat <= 0) return;
+        var draw = axis.Grid.Draw;
         double step = draw.Beats(GridBarLength);
         double bar = TempoAxis ? TempoBarLength : _beatsPerBar > 0 ? _beatsPerBar : 4;
-        double first = XToBeat(0), last = XToBeat(w);
+        double first = axis.XToBeat(0), last = axis.XToBeat(w);
         var lines = _meterGrid?.Lines(first, last, region => draw.Beats(region.BarLength))
             ?? SnapGrid.GridLines(first, last, step, GridBarLength);
         foreach (double b in lines)
         {
-            double x = BeatToX(b);
+            double x = axis.BeatToX(b);
             IPen pen;
             if (_meterGrid is { } meter)
             {
@@ -3808,9 +3821,9 @@ public sealed partial class ArrangementView : UserControl
         }
 
         if (_meterGrid is { } accents)
-            foreach (double beat in accents.AccentLines(first, last, _viewport.PixelsPerBeat))
+            foreach (double beat in accents.AccentLines(first, last, axis.Viewport.PixelsPerBeat))
             {
-                double x = BeatToX(beat);
+                double x = axis.BeatToX(beat);
                 ctx.DrawLine(GridAccentPen, new Point(x, 0), new Point(x, h));
             }
 

@@ -20,6 +20,11 @@ the GitHub release and the news posts — comes from the curated, summarised
 
 Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
+### Fixed
+
+- **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
+  Modular's CV items are back on device parameters there.
+
 ## [Unreleased]
 
 ### Added
@@ -31,6 +36,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turning stays for two seconds after you let go. A pad with a synth or an effect chain shows its sound as it plays.
 - **Tracks and groups on the LED display** (#1597). Every track has an entry of its own before its devices, with volume, pan and
   sends on the knobs. An audio track shows the wave of the clip that plays, a group the sound of its tracks.
+- **Automation in Modular** (#1607). The **Timeline** under the graph shows the selected track's clips and a lane for every
+  automated parameter. Edit them there as in the Arrangement, or right-click a control on a node for **Show automation**.
+- **Automate CV nodes** (#1607). LFO, envelope follower, MIDI→CV, ADSR, Macro and Math take automation on every control that
+  shapes their signal, in Modular and in the Arrangement. These controls also take MIDI Learn.
+  - A duplicated track now keeps its CV nodes and the links inside the track.
 
 ### Changed
 

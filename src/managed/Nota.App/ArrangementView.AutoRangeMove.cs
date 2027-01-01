@@ -89,7 +89,7 @@ public sealed partial class ArrangementView
             if (click)
             {
                 o.ClearAutoSelection();
-                o.EditCursor.Click(o.XToBeat(_press.X), e.KeyModifiers);
+                o.EditCursor.Click(rows.Axis.XToBeat(_press.X), e.KeyModifiers);
             }
             rows.Owner.InvalidateVisual();
             return true;
@@ -137,7 +137,7 @@ public sealed partial class ArrangementView
         // Shift starts a new range and Alt on a segment bends it, inside a range too.
         private bool Movable(TrackVM t, int row, Point p, KeyModifiers keys)
         {
-            if (!HasRange(t) || p.X < o.BeatToX(o._autoSelStart) || p.X > o.BeatToX(o._autoSelEnd)) return false;
+            if (!HasRange(t) || p.X < rows.Axis.BeatToX(o._autoSelStart) || p.X > rows.Axis.BeatToX(o._autoSelEnd)) return false;
             if (keys.HasFlag(KeyModifiers.Shift)) return false;
             return !keys.HasFlag(KeyModifiers.Alt) || lane.HitSegment(t, row, p) is null;
         }
@@ -170,7 +170,7 @@ public sealed partial class ArrangementView
         internal void Draw(DrawingContext ctx, TrackVM t, int row, double w)
         {
             if (!HasRange(t)) return;
-            double x0 = o.BeatToX(o._autoSelStart), x1 = o.BeatToX(o._autoSelEnd), y = rows.Top(row), h = rows.Height(row);
+            double x0 = rows.Axis.BeatToX(o._autoSelStart), x1 = rows.Axis.BeatToX(o._autoSelEnd), y = rows.Top(row), h = rows.Height(row);
             if (Math.Min(w, x1) <= Math.Max(0, x0)) return;
             var band = new Rect(new Point(Math.Max(0, x0), y), new Point(Math.Min(w, x1), y + h));
             bool moving = _dragged && ReferenceEquals(_track, t);
