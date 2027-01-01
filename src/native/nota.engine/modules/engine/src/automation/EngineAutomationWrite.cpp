@@ -4,6 +4,7 @@
 // AutomationOps — write/record, lane CRUD, device index remapping, and self-tests.
 
 #include "automation/AutomationOps.h"
+#include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "tracks/TrackOps.h"
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -36,6 +38,7 @@ bool sameTarget(int32_t t0, int32_t d0, int32_t p0, const std::string& id0, int3
     if (t0 != t1) return false;
     switch (static_cast<AutomationTarget>(t0)) {
     case AutomationTarget::DeviceParam:
+    case AutomationTarget::ModulatorParam:
     case AutomationTarget::MidiDeviceParam: return d0 == d1 && p0 == p1;
     case AutomationTarget::PluginParam: return d0 == d1 && id0 == id1;
     case AutomationTarget::Send: return d0 == d1;           // the bus
@@ -59,6 +62,10 @@ float AutomationOps::currentTargetValue(const Track& t, int32_t target, int32_t 
         const float v =
             t.instrument ? t.instrument->deliveredCtl[paramIndex].load(std::memory_order_relaxed) : kCtlRest;
         return std::isnan(v) ? kCtlRest : v;
+    }
+    case AutomationTarget::ModulatorParam: {
+        const auto* mod = modulatorPtr(t, deviceIndex);
+        return mod ? mod->get(static_cast<ModField>(paramIndex)) : 0.0f;
     }
     case AutomationTarget::DeviceParam:
         if (deviceIndex >= 0 && deviceIndex < static_cast<int32_t>(t.devices.size()))
@@ -113,6 +120,7 @@ static int32_t findLaneFor(const Track& t, int32_t target, int32_t deviceIndex, 
         if (l.nested() || l.target != static_cast<AutomationTarget>(target)) continue; // specs/044
         switch (l.target) {
         case AutomationTarget::DeviceParam:
+        case AutomationTarget::ModulatorParam:
         case AutomationTarget::MidiDeviceParam:
             if (l.deviceIndex != deviceIndex || l.paramIndex != paramIndex) continue;
             break;
@@ -142,6 +150,7 @@ void AutomationOps::beginParamTouch(
     switch (static_cast<AutomationTarget>(target)) {
     case AutomationTarget::DeviceParam: kind = MixKind::DeviceParam; break;
     case AutomationTarget::MidiDeviceParam: kind = MixKind::MidiDeviceParam; break;
+    case AutomationTarget::ModulatorParam: kind = MixKind::ModulatorParam; break;
     case AutomationTarget::PluginParam:
         kind = MixKind::PluginParam;
         paramIndex = pluginParamIndexOfId(trackId, deviceIndex, id);
@@ -470,7 +479,8 @@ int32_t AutomationOps::addAutomationLane(int32_t trackId, int32_t target, int32_
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return -1;
     const auto tgt = static_cast<AutomationTarget>(target);
-    if (target < 0 || target > static_cast<int32_t>(AutomationTarget::MidiController)) return -1;
+    if (target < 0 || target > static_cast<int32_t>(AutomationTarget::ModulatorParam)) return -1;
+    if (tgt == AutomationTarget::ModulatorParam && !modulatorFieldAutomatable(*old, deviceIndex, paramIndex)) return -1;
     // specs/020: a MIDI controller lane is on an instrument track, for a controller a clip can hold.
     if (tgt == AutomationTarget::MidiController &&
         (old->type() != TrackType::Instrument || trackId == kMasterTrackId || ctlIsReserved(paramIndex)))
@@ -484,7 +494,8 @@ int32_t AutomationOps::addAutomationLane(int32_t trackId, int32_t target, int32_
         const auto* device = rt_.devices().deviceAt(trackId, deviceIndex);
         if (device && device->isLatencyConfigurationParam(paramIndex)) return -1;
     }
-    const bool usesDev = tgt == AutomationTarget::DeviceParam || tgt == AutomationTarget::MidiDeviceParam;
+    const bool usesDev = tgt == AutomationTarget::DeviceParam || tgt == AutomationTarget::MidiDeviceParam ||
+                         tgt == AutomationTarget::ModulatorParam;
     const bool usesParam = usesDev || tgt == AutomationTarget::MidiController;
     // Reuse an existing lane on the same target (no snapshot) — one lane per target.
     for (size_t i = 0; i < old->automation.size(); ++i) {
@@ -578,6 +589,10 @@ void AutomationOps::dropInstrumentLanes(Track& nt) {
     auto onInstrument = [](const TrackLane& l) {
         return l.nested() ? l.deviceIndex == -1 : l.target == AutomationTarget::PluginParam && l.deviceIndex < 0;
     };
+    dropLanes(nt, onInstrument);
+}
+
+void AutomationOps::dropLanes(Track& nt, const std::function<bool(const TrackLane&)>& gone) {
     std::vector<int32_t> laneMap(nt.automation.size());
     std::vector<TrackLane> kept;
     kept.reserve(nt.automation.size());
@@ -585,7 +600,7 @@ void AutomationOps::dropInstrumentLanes(Track& nt) {
         auto& autos = nt.automation.write();
         for (size_t i = 0; i < autos.size(); ++i) {
             TrackLane& l = autos[i];
-            if (onInstrument(l)) {
+            if (gone(l)) {
                 laneMap[i] = -1;
                 continue;
             }

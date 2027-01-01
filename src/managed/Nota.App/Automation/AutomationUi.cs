@@ -7,6 +7,7 @@
 // window and ticks it.
 
 using System;
+using System.Collections.Generic;
 using Avalonia.Controls;
 using Nota.Application.Localization;
 using Nota.Engine;
@@ -41,6 +42,15 @@ internal sealed class AutomationUi
     /// <summary>Listen for right-clicks on automatable controls in <paramref name="root"/> (a
     /// window). Attach before the Controller menu so these items come first.</summary>
     public void Attach(Control root) => _menu.Attach(root);
+
+    /// <summary>See <see cref="AutomationContextMenu.ShowNearby"/>.</summary>
+    public Func<Control, AutomationAddress, bool> ShowNearby { set => _menu.ShowNearby = value; }
+
+    /// <summary>See <see cref="AutomationContextMenu.ExtendMenu"/>.</summary>
+    public Action<Control, MenuFlyout> ExtendMenu { set => _menu.ExtendMenu = value; }
+
+    /// <summary>The automation items for a control whose view opens a menu of its own.</summary>
+    public List<Control> Items(Control bound, MidiTarget target) => _menu.Items(bound, target);
 
     /// <summary>The Re-enable chip shows while any lane is overridden; markers follow. From the
     /// ~30 Hz tick (the markers themselves recompute a few times a second).</summary>

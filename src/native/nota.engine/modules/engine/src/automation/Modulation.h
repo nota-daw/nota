@@ -15,7 +15,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <optional>
 
 namespace nota::engine {
 struct ModulatorSettings;
@@ -72,6 +74,13 @@ enum class ModField : int32_t {
     ScopeHeight = 18,      // trace height in the node, 76..320 px
 };
 
+// What an automation lane may drive on a node, over the range of the node's own control (specs/164).
+// Empty for a field that only shows, wires or picks the clock.
+struct ModFieldRange {
+    float min = 0.0f, max = 1.0f;
+};
+std::optional<ModFieldRange> modulatorFieldRange(ModulatorKind kind, ModField field);
+
 // Process-local identities survive structural copies/undo. The owning track's
 // boundary identity distinguishes duplication/reset; never serialize these ids.
 inline uint64_t nextModulationIdentity() {
@@ -98,8 +107,10 @@ struct Modulator {
     mutable std::atomic<int32_t> prevGate{0};       // runtime: last gate (edge detection)
     mutable std::atomic<int32_t> inputA{-1};        // Math: source modulator ids
     mutable std::atomic<int32_t> inputB{-1};
-    mutable std::atomic<float> mathOffset{0.0f};       // Math: Scale offset
-    mutable std::atomic<float> outValue{0.0f};         // runtime: this block's output (read by links + Math)
+    mutable std::atomic<float> mathOffset{0.0f}; // Math: Scale offset
+    mutable std::atomic<float> outValue{0.0f};   // runtime: this block's output (read by links + Math)
+    // runtime: an LFO's cycles at this block when its rate is automated (specs/164); NaN = its own clock
+    mutable std::atomic<double> cycles{std::numeric_limits<double>::quiet_NaN()};
     mutable std::atomic<float> scopeWindowMs{1000.0f}; // Scope view settings (UI-only, saved)
     mutable std::atomic<int32_t> scopeSync{0};
     mutable std::atomic<float> scopeWindowBeats{4.0f};
