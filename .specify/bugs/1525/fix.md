@@ -50,6 +50,6 @@ audio buffers on the message thread.
 
 ## Follow-ups
 
-Changing a delay while playing can produce a brief discontinuity. Smoothing
-the switch and managing the internal history of third-party plug-ins are
-outside this fix.
+Changing a delay while playing can produce a brief discontinuity. The
+reset covers the compressor look-ahead and rack compensation buffers.
+Other built-in devices and third-party plug-ins keep their own history.
