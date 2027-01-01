@@ -212,6 +212,13 @@ if (args.Contains("--device-interface"))
     return failures == 0 ? 0 : 1;
 }
 
+// The sample nudge (specs/165) alone: `--sample-nudge`. Also part of the full run.
+if (args.Contains("--sample-nudge"))
+{
+    foreach (var (ok, label) in SampleNudgeTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 // The factory catalog (specs/160) alone: `--factory-presets`. Also part of the full run.
 if (args.Contains("--factory-presets"))
 {
@@ -275,6 +282,11 @@ if (args.Contains("--utility-true-peak"))
 if (args.Contains("--issue-1325"))
 {
     foreach (var (ok, label) in TrackInputRecordTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+if (args.Contains("--disk-streaming"))   // #1050, #1566
+{
+    foreach (var (ok, label) in DiskStreamingAndHybridBufferTests.Run()) Check(ok, label);
     return failures == 0 ? 0 : 1;
 }
 if (args.Contains("--session-take-safety"))   // #1024, #1026, #1052
@@ -857,6 +869,14 @@ if (args.Length >= 1 && args[0] == "--bundle")
     Console.WriteLine("-- project: content-addressed bundle --");
     foreach (var (ok, label) in BundleContentTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "BUNDLE PASSED" : $"BUNDLE FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+
+// Missing audio files and plug-in instruments alone: `--missing-files`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--missing-files")
+{
+    foreach (var (ok, label) in MissingFilesTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "MISSING FILES PASSED" : $"MISSING FILES FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 
@@ -17439,6 +17459,7 @@ foreach (var (ok, label) in EditToolTests.Run()) Check(ok, label);
 // --- project: content-addressed bundle (samples / plugin states named by hash) ---
 Console.WriteLine("-- project: content-addressed bundle --");
 foreach (var (ok, label) in BundleContentTests.Run()) Check(ok, label);
+foreach (var (ok, label) in MissingFilesTests.Run()) Check(ok, label);
 
 // --- scripting: scripts and user tools (specs/127) ---
 Console.WriteLine("-- scripting: scripts and user tools --");
@@ -17778,6 +17799,7 @@ foreach (var (ok, label) in RecentInstrumentsTests.Run()) Check(ok, label);
 Console.WriteLine("-- get plug-ins: registry store --");
 foreach (var (ok, label) in PluginStoreTests.Run()) Check(ok, label);
 foreach (var (ok, label) in PluginAvailabilityTests.Run()) Check(ok, label);
+foreach (var (ok, label) in SampleNudgeTests.Run()) Check(ok, label);
 
 // --- get samples: sample registry index, pack install/uninstall from local archives ---
 Console.WriteLine("-- get samples: sample registry store --");

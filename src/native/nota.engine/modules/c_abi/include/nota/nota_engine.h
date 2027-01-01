@@ -2600,6 +2600,10 @@ NOTA_API void nota_track_freeze_set_state(NotaEngine* engine, int32_t track_id, 
  * `catalog_index`. Returns the track id (>0), or 0 on failure (bad index, not an
  * instrument, or instantiation failed). Call from the UI/main thread. */
 NOTA_API int32_t nota_engine_add_plugin_instrument_track(NotaEngine* engine, int32_t catalog_index);
+/* The same for an instrument of a project that the catalog doesn't have (#1572): a silent device
+ * that couldn't load and keeps the state it is given. Try again looks it up. */
+NOTA_API int32_t nota_engine_add_missing_plugin_instrument_track(
+    NotaEngine* engine, const char* identifier, const char* name);
 
 /* Replace the instrument on an existing instrument track with a hosted plugin. */
 NOTA_API NotaResult nota_track_set_instrument_plugin(NotaEngine* engine, int32_t track_id, int32_t catalog_index);
@@ -2674,7 +2678,8 @@ NOTA_API int32_t nota_track_device_count(const NotaEngine* engine, int32_t track
 
 /* Offline analysis (audio→MIDI): copy an audio clip's played region down-mixed to mono.
  * out == NULL returns the frame count; otherwise writes up to max_frames and returns the count
- * written. out_sr (optional) receives the sample's source sample rate. */
+ * written, or 0 when the source file can no longer be read whole. out_sr (optional) receives the
+ * sample's source sample rate. */
 NOTA_API int32_t nota_clip_audio_mono(
     const NotaEngine* engine, int32_t track_id, int32_t clip_index, float* out, int32_t max_frames, double* out_sr);
 

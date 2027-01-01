@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+using System.Collections.Concurrent;
 using Nota.Engine.Interop;
 
 namespace Nota.Engine;
@@ -13,7 +14,15 @@ public sealed class SampleStreaming
     private readonly HashSet<string> _retainedTempFiles = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
+    private readonly ConcurrentDictionary<long, byte> _missing = new();
+
     internal SampleStreaming(Engine engine) => _engine = engine;
+
+    /// <summary>Marks a silent sample that stands in for a file that isn't there (#1573).</summary>
+    public void MarkMissing(long sampleId) => _missing[sampleId] = 0;
+
+    /// <summary>True for a silent sample that stands in for a file that isn't there.</summary>
+    public bool IsMissing(long sampleId) => _missing.ContainsKey(sampleId);
 
     public long ThresholdBytes
     {

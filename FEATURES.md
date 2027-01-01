@@ -180,7 +180,8 @@ own window — see
   recording into the arrangement (audio and MIDI); split at the cursor or across a
   selection (Cmd/Ctrl+E cuts every track in the selection); clip scrubbing on the ruler.
   ⌘A selects every clip; moving several selected clips is one undo step. ← / → nudge the
-  selected clips by the grid step (⌥← / ⌥→ by a 64th), ⌥↑ / ⌥↓ move them to the next track
+  selected clips by the grid step (⌥← / ⌥→ by a 64th, ⌘⌥← / ⌘⌥→ by 10 samples, with ⇧ by
+  1 sample), ⌥↑ / ⌥↓ move them to the next track
   that takes them; clips dropped below the last track make a **New track** per source track,
   with the same instrument, devices and mix.
   Command-drag (Ctrl-drag on Windows and Linux) on a clip body previews independent copies
@@ -1775,7 +1776,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   supported processors), download sizes, and plugins this computer can't install listed
   last with the reason. A progress bar with **Cancel** stays at the bottom of Settings while
   an install runs. A project that needs a missing registry plugin offers to install it and
-  reopens with its saved settings. Plugins are found even when installed in a different
+  reopens with its saved settings. Until then a missing plugin, also in a rack, stays as a
+  card with its settings kept (an instrument is silent). Plugins are found even when installed in a different
   folder than on the computer that saved the project.
 - **AI Models** (Settings → Downloads, third side): **htdemucs** (Separate Stems, MIT) and
   **basic-pitch** (Convert to MIDI, Apache-2.0), plus the **ONNX Runtime** 1.23.2 library they
@@ -1791,7 +1793,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   Removing a downloaded device skill brings back the built-in one.
 - **Plugin device card** in two sizes: the small card shows vendor, format, parameter count
   and latency with Open editor (a toggle: Close editor while the window is open; a window
-  that fails to open is reported in the status bar) and Save preset; the full card adds every parameter as a knob
+  that fails to open is reported in the status bar), Save preset and, where the plugin has
+  a sidechain, its source; the full card adds every parameter as a knob
   (with filter and pages, the plugin's own value text, double-click for its default) and a
   sidechain source where the plugin has one. Once the plugin's window has been open, the
   card stands on a picture of it (the whole small card, the info column of the full one),

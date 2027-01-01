@@ -3,7 +3,8 @@
 //
 // Format-agnostic pluginhost tests: host construction and catalog wiring.
 
-#include "nota/dsp/Device.h" // IWYU pragma: keep (complete returned device)
+#include "nota/dsp/Device.h"     // IWYU pragma: keep (complete returned device)
+#include "nota/dsp/Instrument.h" // IWYU pragma: keep (complete returned instrument)
 #include "nota/plugins/PluginDescriptor.h"
 #include "fixtures/FakeCatalog.h"
 
@@ -106,6 +107,24 @@ TEST_CASE("Pluginhost: Host with null and fake catalog") {
         for (const auto& d : {gone, copy}) {
             CHECK(d->pluginLoadState() == 4);
             CHECK(d->pluginIdentifier() == "VST3-Gone-0-1");
+            CHECK(d->getState() == std::vector<uint8_t>{1, 2, 3});
+        }
+    }
+
+    SECTION("An instrument that isn't installed keeps its place and state (#1572)") {
+        auto host = nota::plugins::createPluginHost(std::make_shared<nota::test::FakeCatalog>());
+        REQUIRE(host != nullptr);
+        CHECK(host->createMissingInstrument("", "Gone", 48000.0, 512) == nullptr);
+        const auto gone = host->createMissingInstrument("VST3-Gone-Synth-0-1", "", 48000.0, 512);
+        REQUIRE(gone != nullptr);
+        CHECK(std::string(gone->displayName()) == "Gone-Synth");
+        const uint8_t state[] = {1, 2, 3};
+        gone->setState(state, 3);
+        const auto copy = gone->clone();
+        REQUIRE(copy != nullptr);
+        for (const auto& d : {gone, copy}) {
+            CHECK(d->pluginLoadState() == 4);
+            CHECK(d->pluginIdentifier() == "VST3-Gone-Synth-0-1");
             CHECK(d->getState() == std::vector<uint8_t>{1, 2, 3});
         }
     }

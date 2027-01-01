@@ -98,6 +98,7 @@ class DeviceOps {
     bool setTrackSamplerRoot(int32_t trackId, int32_t rootNote);
     float samplerPlayPosition(int32_t trackId) const;       // 0..1 of the sample, -1 = silent
     int32_t addPluginInstrumentTrack(int32_t catalogIndex); // new track, plugin as instrument
+    int32_t addMissingInstrumentTrack(const std::string& identifier, const std::string& name);
     bool setTrackInstrumentPlugin(int32_t trackId, int32_t catalogIndex);
     bool setTrackBuiltinInstrument(int32_t trackId, int32_t kind); // replace with a built-in synth
     bool clearTrackInstrument(int32_t trackId); // leave an instrument track without an instrument (#451)
@@ -265,6 +266,7 @@ class DeviceOps {
 
   private:
     int32_t appendTrackEffect(int32_t trackId, std::shared_ptr<dsp::Device> dev);
+    int32_t addHostedInstrumentTrack(std::shared_ptr<dsp::Instrument> inst);
     const Device* lfoPreviewEffect(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, bool rhythm) const;
     std::shared_ptr<Instrument> cloneInstrumentBody(const Instrument& src) const;
     bool presetSurfaceValues(int32_t trackId, int32_t surface, int32_t index, std::vector<float>& out) const;

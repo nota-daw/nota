@@ -408,6 +408,7 @@ public sealed partial class DeviceChainView
         GroupRefusal.RackInRun => Loc.T("device_chain.clipboard.a_rack_cant_go_inside"),
         GroupRefusal.CantHost => Loc.T("device_chain.clipboard.a_plug_in_cant_go"),
         GroupRefusal.InstrumentCantNest => Loc.T("device_chain.clipboard.an_instrument_rack_cant_go"),
+        GroupRefusal.MissingSample => Loc.T("device_chain.clipboard.the_audio_file_is_missing"),
         GroupRefusal.NotInstrumentTrack => Loc.T("device_chain.clipboard.only_an_instrument_track_takes"),
         _ => Loc.T("device_chain.clipboard.these_devices_cant_be_grouped"),
     };
@@ -425,8 +426,7 @@ public sealed partial class DeviceChainView
         int n = _sel.Count;
         string first = n == 1 && SingleSelection is { } one ? CardName(KindOf(one.Section), one.Index) : "";
         int r = CurrentDevices?.GroupDevices(shape.MidiFirst, shape.MidiCount, shape.WithInstrument, shape.FxFirst, shape.FxCount) ?? -1;
-        bool ok = shape.WithInstrument ? r == -1 : r >= 0 || r <= -1000;
-        if (!ok) { StatusMessage?.Invoke(GroupRefusalText(r)); return; }
+        if (!(shape.WithInstrument ? r == -1 : r >= 0 || r <= -1000)) { StatusMessage?.Invoke(GroupRefusalText(r)); return; }
         ChainKind rackKind; int rackIdx; string rackName;
         switch (shape.Kind)
         {

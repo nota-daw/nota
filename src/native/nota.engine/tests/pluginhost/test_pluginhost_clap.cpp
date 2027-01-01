@@ -421,6 +421,16 @@ TEST_CASE("Pluginhost: Injected custom backend without SDK coupling") {
     REQUIRE(waitLoaded(*host, [&] { return missing->pluginLoadState(); }));
     CHECK(backend->preparations == 4);
 
+    const auto missingInst = host->createMissingInstrument("CLAP-Rescanned-Inst", "Rescanned", 48000.0, 256);
+    REQUIRE(missingInst);
+    CHECK(missingInst->pluginLoadState() == static_cast<int32_t>(nota::dsp::PluginLoadState::Failed));
+    auto rescannedInst = clapDesc;
+    rescannedInst.identifier = "CLAP-Rescanned-Inst";
+    cat->addEntry(rescannedInst);
+    missingInst->pluginLoadAction(static_cast<int32_t>(nota::dsp::PluginLoadAction::Retry));
+    REQUIRE(waitLoaded(*host, [&] { return missingInst->pluginLoadState(); }));
+    CHECK(backend->preparations == 5);
+
     fx->pluginParamSet(0, 0.25f);
     std::vector<float> fxBuf(2 * 128, 0.8f);
     fx->process(fxBuf.data(), 128);
