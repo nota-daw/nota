@@ -42,6 +42,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Slice to New MIDI Track** and **Convert Drums** now assign the generated notes to the Drum Rack pads
+  so the new track plays immediately and after reopening the project (#1078).
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
 

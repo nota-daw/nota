@@ -279,13 +279,13 @@ public partial class MainWindow
         int len = Math.Max(1, end - start);
         var buf = new float[len];
         Array.Copy(mono, start, buf, 0, Math.Min(len, mono.Length - start));
-        string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nota-slices")).FullName;
+        string dir = Path.Combine(Path.GetTempPath(), "nota-slices");
+        Directory.CreateDirectory(dir);
         string path = Path.Combine(dir, "slice_" + Guid.NewGuid().ToString("N") + ".wav");
         try
         {
             using (var w = new WavWriter(path, (int)Math.Round(sr), 1, WavBitDepth.Float32)) w.WriteFrames(buf, len);
-            var rack = Engine.Tracks.FindById(drumTrack)?.Rack;
-            return rack is null ? -1 : SamplerDrumRackExport.AddPad(rack, path, note);
+            return Engine.Tracks.FindById(drumTrack)?.Rack.AddSamplerPad(path, note) ?? -1;
         }
         finally { try { File.Delete(path); } catch { /* best-effort */ } }
     }

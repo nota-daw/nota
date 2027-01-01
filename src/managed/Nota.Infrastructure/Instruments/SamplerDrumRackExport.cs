@@ -14,14 +14,6 @@ namespace Nota.Infrastructure;
 /// one pad per slice sharing the original sample buffer and an ordered MIDI clip.</summary>
 public static class SamplerDrumRackExport
 {
-    /// <summary>Load a one-shot at its original pitch and route the matching MIDI note to it.</summary>
-    public static int AddPad(InstrumentRack rack, string path, int note)
-    {
-        int chain = rack.AddSamplerChain(path, note, loop: false);
-        if (chain >= 0) rack.SetChainTriggerNote(chain, note);
-        return chain;
-    }
-
     public static int Create(TrackCollection tracks, Track source, AudioIo audio, Transport transport,
         EditHistory history, SampleProvenance samples, SamplerSlice[] slices,
         SamplerSliceProgram program, double position, string clipName)
@@ -80,7 +72,7 @@ public static class SamplerDrumRackExport
             for (int i = 0; i < slices.Length; i++)
             {
                 var slice = slices[i];
-                int chain = AddPad(rack, loadPath, slice.Note);
+                int chain = rack.AddSamplerPad(loadPath, slice.Note);
                 if (chain < 0) continue;
 
                 rack.SetChainName(chain, $"{baseName} {i + 1}");

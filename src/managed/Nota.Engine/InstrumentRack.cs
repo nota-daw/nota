@@ -44,6 +44,20 @@ public sealed class InstrumentRack
     public EffectRack? GetNestedDrumRack(int chain) => GetChainInstrumentTarget(chain)?.Instrument?.DrumRack;
     public int AddSamplerChain(string path, int rootNote, bool loop) =>
         NativeMethods.RackAddSamplerChain(Handle, _track.Id, path, rootNote, loop ? 1 : 0);
+
+    /// <summary>Add a Drum Rack pad at its original pitch. Undo removes the sample and its trigger together.</summary>
+    public int AddSamplerPad(string path, int note)
+    {
+        _engine.History.BeginGroup();
+        try
+        {
+            int chain = AddSamplerChain(path, note, loop: false);
+            if (chain >= 0) SetChainTriggerNote(chain, note);
+            return chain;
+        }
+        finally { _engine.History.EndGroup(); }
+    }
+
     public int AddPluginInstrumentChain(int catalogIndex) =>
         NativeMethods.RackAddPluginInstrumentChain(Handle, _track.Id, catalogIndex);
     public int AddPluginChainDevice(int chain, int catalogIndex) =>

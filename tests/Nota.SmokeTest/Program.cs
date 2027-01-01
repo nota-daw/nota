@@ -11957,9 +11957,11 @@ Console.WriteLine("-- Drum Rack: engine + C ABI + persistence --");
 
     int p0 = t.Rack.AddChain(0); t.Rack.SetChainTriggerNote(p0, 36);   // pad C1
     int p1 = t.Rack.AddChain(2); t.Rack.SetChainTriggerNote(p1, 38);   // pad D1 (Physical)
-    int p2 = SamplerDrumRackExport.AddPad(t.Rack, wav, 40); // pad E1 (Sampler from wav)
+    int p2 = t.Rack.AddSamplerPad(wav, 40); // pad E1 (Sampler from wav)
     Check(p2 >= 0 && t.Rack.GetChainTriggerNote(p2) == 40, "a converted sample responds to its MIDI note");
-    Check(SamplerDrumRackExport.AddPad(t.Rack, wav + ".missing", 42) < 0, "a failed sample load returns no pad");
+    Check(t.Rack.AddSamplerPad(wav + ".missing", 42) < 0, "a failed sample load returns no pad");
+    Check(re.History.Undo() && t.Rack.ChainCount == 2, "one undo removes the sampler pad and its trigger");
+    Check(re.History.Redo() && t.Rack.GetChainTriggerNote(p2) == 40, "redo restores the pad with its trigger");
     Check(t.Rack.ChainCount == 3, "three pads added");
     Check(t.Rack.GetChainTriggerNote(p0) == 36 && t.Rack.GetChainTriggerNote(p1) == 38, "pad trigger notes round-trip");
     Check(t.Rack.GetChainInstrumentKind(p1) == 2, "pad 1 hosts Nota Physical");
