@@ -51,9 +51,9 @@ Paths: `E/` is `src/native/nota.engine/modules/engine/src/`, `M/` is `src/manage
 ## Phase 5: Finish
 
 - [x] T031 `clang-format` on every changed native file; full build and tests
-- [ ] T032 Benchmark before and after
+- [x] T032 Benchmark before and after
 - [x] T033 `CHANGELOG.md`, `FEATURES.md`, the manual
-- [ ] T034 Converge, screenshots, pull request
+- [x] T034 Converge, screenshots, pull request
 
 ## Phase 6: Convergence
 
