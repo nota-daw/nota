@@ -19,7 +19,6 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -71,7 +70,17 @@ class HybridBufferController {
     void ensureCapacity(size_t trackCount);
     void onGraphChanged(const std::shared_ptr<Graph>& g);
     void invalidate(bool fenceWorkers = false);
-    void editWhileFenced(const std::function<void()>& edit);
+    // Hold off new handoffs through PDC publication, which can itself call onGraphChanged.
+    class DeviceEdit {
+      public:
+        explicit DeviceEdit(HybridBufferController* controller);
+        ~DeviceEdit();
+        DeviceEdit(const DeviceEdit&) = delete;
+        DeviceEdit& operator=(const DeviceEdit&) = delete;
+
+      private:
+        HybridBufferController* controller_;
+    };
     void onPlayRequested();
     void setStopped();
 
@@ -128,7 +137,7 @@ class HybridBufferController {
     void preRenderSlot(const std::shared_ptr<Graph>& g, size_t slotIdx, uint64_t epoch, int64_t chunkStart,
         int32_t chunkFrames, double spb, double sr);
     bool writeRingChunk(TrackSlot& sl, uint64_t epoch, int64_t chunkStart, int32_t frames, const float* src) noexcept;
-    void fenceWorkersLocked(const std::function<void()>& edit = {});
+    void fenceWorkersLocked();
     // Wakes a worker parked in parkUntilWoken(). wakeWorkerRt is the audio-thread form: a
     // non-blocking futex notify, skipped while the worker is not parked (AR-6), as AudioThreadPool.
     void wakeWorkerRt() noexcept;
@@ -142,6 +151,8 @@ class HybridBufferController {
     EngineRuntime& eng_;
     std::atomic<int32_t> mode_{static_cast<int32_t>(HybridBufferMode::Off)};
     std::atomic<uint64_t> epoch_{1};
+    std::atomic<bool> editingDevices_{false};
+    uint64_t rtBlockEpoch_ = 0;
 
     // Snapshot published on control/message thread (protected by mu_ for writes; atomic via atomic<shared_ptr> or mu_).
     std::mutex mu_;

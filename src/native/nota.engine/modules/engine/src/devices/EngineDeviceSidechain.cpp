@@ -320,10 +320,8 @@ void DeviceOps::setTrackDeviceBypassed(int32_t trackId, int32_t deviceIndex, boo
     if (!t) return;
     auto setBypass = [&](const auto& device) {
         if (!device || device->bypassed() == bypassed) return;
-        auto edit = [&]() noexcept { device->setBypassed(bypassed); };
-        if (rt_.hybrid_) rt_.hybrid_->editWhileFenced(edit);
-        else
-            edit();
+        HybridBufferController::DeviceEdit edit(rt_.hybrid_.get());
+        device->setBypassed(bypassed);
         // A disabled delay stops collecting samples. Do not replay its old history on re-enable.
         if (device->latencySamples() > 0) recomputePdc(true);
     };

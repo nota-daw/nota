@@ -110,7 +110,7 @@ void HybridBufferController::ensureCapacity(size_t trackCount) {
     }
 }
 
-void HybridBufferController::fenceWorkersLocked(const std::function<void()>& edit) {
+void HybridBufferController::fenceWorkersLocked() {
     epoch_.fetch_add(1, std::memory_order_acq_rel);
     invalidations_.fetch_add(1, std::memory_order_relaxed);
     fenceRequested_.store(true, std::memory_order_seq_cst);
@@ -123,8 +123,6 @@ void HybridBufferController::fenceWorkersLocked(const std::function<void()>& edi
         s->writeEndSample.store(0, std::memory_order_relaxed);
         s->blockServed.store(false, std::memory_order_relaxed);
     }
-    // Let no in-flight read-ahead block consume a device's resume request.
-    if (edit) edit();
     fenceRequested_.store(false, std::memory_order_release);
 }
 
@@ -182,16 +180,25 @@ void HybridBufferController::onGraphChanged(const std::shared_ptr<Graph>& g) {
     wakeWorker();
 }
 
-void HybridBufferController::editWhileFenced(const std::function<void()>& edit) {
-    std::lock_guard<std::mutex> lk(mu_);
-    fenceWorkersLocked(edit);
-    wakeDirty_ = true;
-    cv_.notify_one();
-    wakeWorker();
+HybridBufferController::DeviceEdit::DeviceEdit(HybridBufferController* controller) : controller_(controller) {
+    if (!controller_) return;
+    controller_->editingDevices_.store(true, std::memory_order_release);
+    controller_->invalidate(true);
+}
+
+HybridBufferController::DeviceEdit::~DeviceEdit() {
+    if (controller_) controller_->editingDevices_.store(false, std::memory_order_release);
 }
 
 void HybridBufferController::invalidate(bool fenceWorkers) {
-    if (fenceWorkers) return editWhileFenced({});
+    if (fenceWorkers) {
+        std::lock_guard<std::mutex> lk(mu_);
+        fenceWorkersLocked();
+        wakeDirty_ = true;
+        cv_.notify_one();
+        wakeWorker();
+        return;
+    }
     epoch_.fetch_add(1, std::memory_order_acq_rel);
     invalidations_.fetch_add(1, std::memory_order_relaxed);
     // Notify only if off-RT callers call invalidate(false) or rely on periodic playing check;
@@ -337,6 +344,8 @@ bool HybridBufferController::beginRtBlock(const Graph* g, double blockStart, int
     rtWasActive_ = true;
 
     const uint64_t curEpoch = epoch_.load(std::memory_order_acquire);
+    // A block classified before or during a bypass edit must not prime a new delay line.
+    rtBlockEpoch_ = editingDevices_.load(std::memory_order_acquire) ? 0 : curEpoch;
     const int64_t segStart = static_cast<int64_t>(std::llround(blockStart));
     const int64_t segEnd = segStart + frames;
     const size_t nt = std::min(g->tracks.size(), slots_.size());
@@ -447,6 +456,7 @@ void HybridBufferController::handoffToWorkerAfterRtBlock(size_t li, int32_t trac
     }
     if (sl.workerBusy.load(std::memory_order_acquire)) return;
     const uint64_t curEpoch = epoch_.load(std::memory_order_acquire);
+    if (curEpoch != rtBlockEpoch_) return;
     const int64_t nextF = static_cast<int64_t>(std::llround(nextSample));
     sl.epoch.store(curEpoch, std::memory_order_relaxed);
     sl.nextWorkerSample.store(nextF, std::memory_order_relaxed);

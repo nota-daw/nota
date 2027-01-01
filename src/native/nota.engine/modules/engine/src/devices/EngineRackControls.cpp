@@ -88,10 +88,8 @@ void RackOps::setChainDeviceBypassed(int32_t t, int32_t di, int32_t c, int32_t d
     auto* r = coreAt(t, di);
     Device* dev = r ? r->chainDeviceAt(c, d) : nullptr;
     if (dev && dev->bypassed() != b) {
-        auto edit = [&]() noexcept { dev->setBypassed(b); };
-        if (rt_.hybrid_) rt_.hybrid_->editWhileFenced(edit);
-        else
-            edit();
+        HybridBufferController::DeviceEdit edit(rt_.hybrid_.get());
+        dev->setBypassed(b);
         rt_.devices().recomputePdc(true);
     }
 }
