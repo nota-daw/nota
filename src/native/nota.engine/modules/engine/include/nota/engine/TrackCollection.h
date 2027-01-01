@@ -43,6 +43,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     Track addInstrumentRack();
     Track addDrumRack();
     Track addPluginInstrument(int32_t catalogIndex);
+    Track addMissingPluginInstrument(const std::string& identifier, const std::string& name);
 
     int32_t duplicate(int32_t trackId);
     int32_t duplicateMany(const int32_t* ids, int32_t count, int32_t* outIds, int32_t cap);

@@ -3987,6 +3987,7 @@
     "main.convert.sliced_into_pads": "Sliced into {0} pads",
     "main.convert.slicing_pads": "Slicing pads… {0}",
     "main.convert.that_converter_isnt_available_yet": "That converter isn't available yet.",
+    "main.convert.audio_file_cant_be_read": "This clip's audio file can't be read.",
     "main.convert.this_clip_has_no_audio": "This clip has no audio to convert.",
     "main.convert_melody_and_convert_harmony": "Convert Melody and Convert Harmony now use the AI model.",
     "main.convert_to_midi": "Convert to MIDI",

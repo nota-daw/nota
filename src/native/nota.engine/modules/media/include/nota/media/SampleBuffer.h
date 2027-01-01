@@ -42,9 +42,9 @@ struct NOTA_MEDIA_API SampleBuffer {
 
     static void computeBlockPeakAndMeanSq(const float* interleaved, int32_t channels, int64_t frameCount, float& outMin,
         float& outMax, float& outMeanSq) noexcept;
-    static void computeBlockChannelLevels(const float* interleaved, int32_t channels, int64_t frameCount,
-        float& outMin, float& outMax, float& outMeanSq, float* outMinL, float* outMaxL, float* outMeanSqL,
-        float* outMinR, float* outMaxR, float* outMeanSqR) noexcept;
+    static void computeBlockChannelLevels(const float* interleaved, int32_t channels, int64_t frameCount, float& outMin,
+        float& outMax, float& outMeanSq, float* outMinL, float* outMaxL, float* outMeanSqL, float* outMinR,
+        float* outMaxR, float* outMeanSqR) noexcept;
 
     float at(int64_t frame, int32_t ch) const {
         if (frame < 0 || frame >= frames || ch < 0 || ch >= channels) return 0.0f;
@@ -94,6 +94,8 @@ struct NOTA_MEDIA_API SampleBuffer {
     }
 
     int64_t readAllInterleaved(float* out, int64_t capFloats) const;
+    /// See AudioSource::readMono. Works for in-memory and disk-streamed buffers.
+    int64_t readMono(int64_t first, int64_t count, float* out) const;
 
     static constexpr int64_t kPeakBlock = 512;
     std::vector<float> peakTable;

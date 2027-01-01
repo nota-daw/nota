@@ -234,10 +234,13 @@ void RackCore::deserialize(const uint8_t* data, int32_t size) {
         if (ik == -1 && ver >= 4) instPluginId = getString(cur); // v4 plugin/none id
         const uint32_t isLen = getU32(cur);
         const uint8_t* isPtr = cur.take(isLen);
-        if (ik == -1) // hosted plugin (via factory) or no instrument (empty id)
-            c.instrument =
-                !host || instPluginId.empty() ? nullptr : host->createInstrumentById(instPluginId, 44100.0, kMaxBlock);
-        else if (!isRackKind(ik) || tlReadDepth == 1)
+        if (ik == -1) { // hosted plugin (via factory) or no instrument (empty id)
+            if (host && !instPluginId.empty()) {
+                c.instrument = host->createInstrumentById(instPluginId, 44100.0, kMaxBlock);
+                // Not installed: a silent stand-in keeps its id and state for the next save (#1572).
+                if (!c.instrument) c.instrument = host->createMissingInstrument(instPluginId, {}, 44100.0, kMaxBlock);
+            }
+        } else if (!isRackKind(ik) || tlReadDepth == 1)
             c.instrument = makeInstrument(ik);
         if (c.instrument) {
             if (auto* nested = c.instrument->asRack()) nested->setRestoreHost(restoreHost_);
@@ -276,10 +279,12 @@ void RackCore::deserialize(const uint8_t* data, int32_t size) {
                 dsPtr = cur.take(dsLen);
             }
             const uint32_t pc = getU32(cur);
-            auto dev =
-                (dk == -1)
-                    ? (!host || devPluginId.empty() ? nullptr : host->createEffectById(devPluginId, 44100.0, kMaxBlock))
-                    : makeDevice(dk);
+            std::shared_ptr<Device> dev;
+            if (dk != -1) dev = makeDevice(dk);
+            else if (host && !devPluginId.empty()) {
+                dev = host->createEffectById(devPluginId, 44100.0, kMaxBlock);
+                if (!dev) dev = host->createMissingEffect(devPluginId, {}, 44100.0, kMaxBlock);
+            }
             if (auto* nested = dynamic_cast<RackCore*>(dev.get())) nested->setRestoreHost(restoreHost_);
             if (dev) dev->setSampleRate(sampleRate_, maxBlock_);
             for (uint32_t p = 0; p < pc && cur.ok(); ++p) {

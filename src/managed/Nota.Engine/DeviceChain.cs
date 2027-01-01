@@ -66,9 +66,7 @@ public sealed partial class DeviceChain
     /// it is given, and its Try again looks for it anew (specs/155).</summary>
     public int AddMissingAudioPluginIndex(string pluginId)
     {
-        // An id is format-name-file hash-unique id; the name may hold dashes itself.
-        var parts = pluginId.Split('-');
-        return NativeMethods.AddMissingTrackEffectPlugin(Handle, _track.Id, pluginId, parts.Length > 3 ? string.Join('-', parts[1..^2]) : pluginId);
+        return NativeMethods.AddMissingTrackEffectPlugin(Handle, _track.Id, pluginId, "");   // the engine reads the name from the id
     }
 
     public void MoveAudioEffect(int fromIndex, int toIndex) => EngineException.Check(
