@@ -96,6 +96,7 @@ class NOTA_MEDIA_API StreamingAudioSource final : public AudioSource,
     void preparePlaybackWindow(
         int64_t minFrame, int64_t maxFrame, bool reverse, bool allowSyncFill) const noexcept override;
     void primeAround(int64_t frame, bool reverse = false) const override;
+    std::unique_ptr<IAudioDecoder> openCopyDecoder() const;
     int64_t readFramesAt(int64_t start, float* out, int64_t frames) const;
     int64_t readAllInterleaved(float* out, int64_t capFloats) const override;
     int64_t readMono(int64_t first, int64_t count, float* out) const override;
@@ -129,6 +130,7 @@ class NOTA_MEDIA_API StreamingAudioSource final : public AudioSource,
     void requestPage(int64_t page) const noexcept;
 
     std::string path_;
+    std::array<uint64_t, 2> fileId_{};
     int32_t channels_ = 0;
     int64_t frames_ = 0;
     double sampleRate_ = 0.0;

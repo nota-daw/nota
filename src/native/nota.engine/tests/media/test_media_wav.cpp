@@ -6,6 +6,7 @@
 #include "nota/media/AudioCodecRegistry.h"
 #include "nota/media/AudioCodecTypes.h"
 #include "nota/media/AudioFile.h"
+#include "nota/media/IAudioDecoder.h"
 #include "nota/media/SampleAnalysis.h"
 #include "nota/media/StreamingAudioSource.h"
 #include "nota/media/Warp.h"
@@ -68,8 +69,20 @@ TEST_CASE("Media: WAV codec round-trip, streaming, analysis and warp") {
         REQUIRE(buffer != nullptr);
         auto* stream = dynamic_cast<nota::media::StreamingAudioSource*>(buffer->source.get());
         REQUIRE(stream != nullptr);
+        REQUIRE(stream->openCopyDecoder() != nullptr);
 #ifndef _WIN32
         REQUIRE(fs::remove(wavPath));
+        REQUIRE(stream->openCopyDecoder() == nullptr);
+        nota::media::AudioEncodeConfig cfg;
+        cfg.channels = 2;
+        cfg.sampleRate = kSr;
+        cfg.bitsPerSample = 24;
+        auto replacement = reg.openEncoder("wav", wavPath.string(), cfg);
+        REQUIRE(replacement);
+        const std::vector<float> silent(stereo.size(), 0.0f);
+        REQUIRE(replacement->writeFrames(silent.data(), totalFrames));
+        REQUIRE(replacement->close());
+        REQUIRE(stream->openCopyDecoder() == nullptr);
 #endif
         float chunk[8]{};
         REQUIRE(stream->readFramesAt(kSr + 17, chunk, 4) == 4);
