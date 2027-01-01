@@ -104,6 +104,6 @@ public sealed partial class ModulatorCollection
     }
 }
 
-public enum ModulatorKind { Lfo = 0, EnvelopeFollower = 1, MidiToCv = 2, Adsr = 3, Macro = 4, Math = 5, Scope = 6 }
+public enum ModulatorKind { Lfo = 0, EnvelopeFollower = 1, MidiToCv = 2, Adsr = 3, Macro = 4, Math = 5, Scope = 6, Random = 7, Steps = 8 }
 
 public readonly record struct ScopeTraceInfo(int Count, double WindowSeconds, int Zoom, bool Triggered);

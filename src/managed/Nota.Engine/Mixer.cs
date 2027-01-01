@@ -217,6 +217,10 @@ public enum MixTargetKind
     PluginParameter = 5,
     PresetTag = 6,
     TrackSend = 8,
+    /// <summary>A modulator's field: the device index is its id.</summary>
+    ModulatorParameter = 11,
+    /// <summary>A cable's depth: the device index is its number.</summary>
+    CableDepth = 12,
 }
 public readonly record struct MixGestureTarget(MixTargetKind Kind, int TrackId, int DeviceIndex = -1, int ParameterIndex = -1)
 {
@@ -230,6 +234,9 @@ public readonly record struct MixGestureTarget(MixTargetKind Kind, int TrackId, 
         new(MixTargetKind.MidiDeviceParameter, trackId, index, parameterIndex);
     public static MixGestureTarget PluginParameter(int trackId, int deviceIndex, int parameterIndex) =>
         new(MixTargetKind.PluginParameter, trackId, deviceIndex, parameterIndex);
+    public static MixGestureTarget ModulatorParameter(int trackId, int modulatorId, int field) =>
+        new(MixTargetKind.ModulatorParameter, trackId, modulatorId, field);
+    public static MixGestureTarget CableDepth(int trackId, int number) => new(MixTargetKind.CableDepth, trackId, number, 0);
     public static MixGestureTarget PresetTag(int trackId, int surface, int index) =>
         new(MixTargetKind.PresetTag, trackId, index, surface);
 }

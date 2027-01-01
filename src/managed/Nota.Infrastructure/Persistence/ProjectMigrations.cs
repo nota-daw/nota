@@ -154,7 +154,44 @@ public static class ProjectMigrations
         new Migration(40, _ => { }),
         // v41 -> v42 (specs/155): audio clips and takes gain AraVersion. Absent = no ARA edits — no-op.
         new Migration(41, _ => { }),
+        // v42 -> v43 (specs/170): several cables into one parameter add up; until now the last one won.
+        // The ones nobody heard go to 0 % and share the last one's base. New modulator and cable
+        // fields read their defaults.
+        new Migration(42, MigrateSharedCvTargets),
     };
+
+    private static void MigrateSharedCvTargets(JsonObject root)
+    {
+        static int Int(JsonObject o, string key, int fallback) => o[key] is JsonValue v && v.TryGetValue(out int x) ? x : fallback;
+        const int masterIndex = -2;
+        var owners = (root["tracks"] as JsonArray ?? []).Select((node, i) => (Node: node as JsonObject, Index: i))
+            .Append((Node: root["master"] as JsonObject, Index: masterIndex));
+        var targets = new Dictionary<(int, int, int, int, int, int), List<(JsonObject Cable, bool Heard)>>();
+        foreach (var (owner, index) in owners)
+        {
+            if (owner?["cvLinks"] is not JsonArray cables) continue;
+            // A switched-off track's cables were silent, so they never took the parameter over.
+            bool heard = !(owner["active"] is JsonValue active && active.TryGetValue(out bool on) && !on);
+            foreach (var cable in cables.OfType<JsonObject>())
+            {
+                int track = Int(cable, "targetTrack", -1), kind = Int(cable, "targetKind", 0);
+                var key = (track == -1 ? index : track, kind, kind == 1 ? -1 : Int(cable, "device", -1), Int(cable, "param", -1),
+                    Int(cable, "targetChain", -1), Int(cable, "targetSlot", -1));
+                if (!targets.TryGetValue(key, out var into)) targets[key] = into = new();
+                into.Add((cable, heard));
+            }
+        }
+        foreach (var into in targets.Values.Where(c => c.Count > 1))
+        {
+            var wins = into.Any(c => c.Heard) ? into.Last(c => c.Heard).Cable : into[^1].Cable;
+            float value = wins["base"] is JsonValue b && b.TryGetValue(out float x) ? x : 0f;
+            foreach (var (cable, _) in into)
+            {
+                cable["base"] = value;
+                if (cable != wins) cable["depth"] = 0f;
+            }
+        }
+    }
 
     private static void MigrateSendLanes(JsonObject root)
     {

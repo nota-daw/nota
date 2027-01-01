@@ -74,7 +74,10 @@ internal static partial class NativeMethods
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct NativeModulatorSettings(int Waveform, int TempoSync, float RateHz, float RateSyncBeats,
         float Depth, float Phase, float Attack, float Release, float Decay, float Sustain, float MathOffset,
-        float ScopeWindowMs, int ScopeSync, float ScopeWindowBeats, int ScopeZoom, int ScopeTrigger, float ScopeHeight);
+        float ScopeWindowMs, int ScopeSync, float ScopeWindowBeats, int ScopeZoom, int ScopeTrigger, float ScopeHeight,
+        int RateUnit, int PhaseUnit, float PhaseBeats, float PhaseMs, int Retrigger, float Min, float Max,
+        float SlideAfter, int SlideAfterUnit, float SlideBefore, int SlideBeforeUnit, int StepCount, int StepMode,
+        float GateLength, float WavePosition, int Seed);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct NativeModulatorState(int Id, int Kind, NativeModulatorSettings Settings, int InputA, int InputB);
@@ -204,7 +207,7 @@ internal static partial class NativeMethods
     internal readonly record struct NativeCvEndpointIdentity(ulong Track, ulong Object);
 
     [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct NativeCvRouteInfo(ulong Identity, NativeCvRoute Route, float Base);
+    internal readonly record struct NativeCvRouteInfo(ulong Identity, NativeCvRoute Route, float Base, int Number);
 
     [LibraryImport(Library, EntryPoint = "nota_routing_edit_cv")]
     internal static unsafe partial int EditRoutingCv(EngineHandle engine, int owner, ulong id, in NativeCvRoute route,
