@@ -57,6 +57,10 @@ class NOTA_MEDIA_API AudioSource {
 
     virtual int64_t readAllInterleaved(float* out, int64_t capFloats) const = 0;
 
+    /// Offline read of frames [first, first + count) mixed down to mono. Returns the frames read;
+    /// fewer than count means the source could not deliver them. Not for the audio thread.
+    virtual int64_t readMono(int64_t first, int64_t count, float* out) const = 0;
+
     virtual StreamRuntimeStats runtimeStats() const noexcept { return {}; }
     virtual void setPlaybackActive(bool /*active*/) const noexcept {}
 };
@@ -98,6 +102,17 @@ class NOTA_MEDIA_API MemoryAudioSource final : public AudioSource {
             std::copy_n(samples_.data(), n, out);
         }
         return total;
+    }
+
+    int64_t readMono(int64_t first, int64_t count, float* out) const override {
+        if (!out || first < 0 || first >= frames_ || channels_ <= 0 || samples_.empty()) return 0;
+        const int64_t n = std::min(count, frames_ - first);
+        for (int64_t i = 0; i < n; ++i) {
+            float acc = 0.0f;
+            for (int32_t ch = 0; ch < channels_; ++ch) acc += at(first + i, ch);
+            out[i] = acc / static_cast<float>(channels_);
+        }
+        return n;
     }
 
     const std::vector<float>& samples() const noexcept { return samples_; }

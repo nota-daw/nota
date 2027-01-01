@@ -152,28 +152,10 @@ public sealed class SampleStore : ISampleStore
     {
         long need = pack.Asset.UnpackedSize + pack.Asset.UnpackedSize / 20;
         long needTemp = pack.Asset.Size + need;
-        if (FreeBytes(installDir) is { } free && free < need)
+        if (DiskSpace.FreeBytes(installDir) is { } free && free < need)
             throw new StoreException(Loc.F("sample_store.needs_of_free_space_in", pack.Name, Mb(need), Mb(free)));
-        if (FreeBytes(work) is { } freeTemp && freeTemp < needTemp)
+        if (DiskSpace.FreeBytes(work) is { } freeTemp && freeTemp < needTemp)
             throw new StoreException(Loc.F("sample_store.unpacking_needs_of_free_space", pack.Name, Mb(needTemp), Mb(freeTemp)));
-    }
-
-    // Free space on the volume holding path: the drive whose root is the longest prefix of it
-    // (on macOS/Linux every mount point is a "drive"). Null when it can't be told.
-    private static long? FreeBytes(string path)
-    {
-        try
-        {
-            var full = Path.GetFullPath(path);
-            var drive = DriveInfo.GetDrives()
-                .Where(d => d.IsReady && full.StartsWith(d.RootDirectory.FullName, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-                .MaxBy(d => d.RootDirectory.FullName.Length);
-            return drive?.AvailableFreeSpace;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            return null;
-        }
     }
 
     private static string Mb(long bytes) => bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.0} GB" : $"{bytes / (double)(1 << 20):0} MB";

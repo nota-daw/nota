@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+using System.Globalization;
 using Nota.Presentation.Devices;
 using Xunit;
 
@@ -10,7 +11,7 @@ namespace Nota.UnitTests.Areas;
 public sealed class MetersTests
 {
     private static string Shown(RecentReadings<int> readings, double now)
-        => string.Join(' ', readings.At(now).Select(r => $"{(r.Apart ? "|" : "")}{r.Value}@{r.X:0.##}"));
+        => string.Join(' ', readings.At(now).Select(r => $"{(r.Apart ? "|" : "")}{r.Value}@{r.X.ToString("0.##", CultureInfo.InvariantCulture)}"));
 
     [Theory]
     [InlineData(0.033)]

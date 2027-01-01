@@ -46,6 +46,17 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
 - Saving a project no longer stores zeros or extra bytes when a plug-in's state
   changes size while Nota reads it (#1608).
+- **A project with missing audio keeps its clips and its recordings** (#1573). When a file isn't there, for example
+  because iCloud or Dropbox hasn't downloaded it, what plays it is silent and a message names the file. Saving keeps
+  the clip, take, Session clip or sample, and no longer deletes the file when it arrives. Open the project again to
+  hear it. Before, such clips were removed and the next save could delete the recording.
+- **A missing plug-in instrument keeps its sound** (#1572). The track stays silent and its card says that the plug-in isn't
+  installed, in place of an empty Volt. Saving keeps its settings, so the sound is back once the plug-in is installed.
+  Plug-ins inside racks keep their place in the same way.
+- Convert and the AI tools no longer crash Nota on a long audio clip, one that plays from disk (#1566).
+- Notes copied with Ctrl-drag in the Piano Roll no longer disappear when you release the mouse (#1474).
+- Downloading a model or a sample pack no longer stops with "0 MB available" when there is free space (#1478).
+- The BPM filter panel in the browser stays open while you set the range (#1485).
 
 ## [0.65.1] — 2026-12-31
 

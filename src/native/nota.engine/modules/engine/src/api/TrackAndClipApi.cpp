@@ -110,6 +110,14 @@ Engine::Track Engine::TrackCollection::addPluginInstrument(int32_t catalogIndex)
     const int32_t id = p->runtime.devices().addPluginInstrumentTrack(catalogIndex);
     return id > 0 ? Track(impl_, id) : Track{};
 }
+
+Engine::Track Engine::TrackCollection::addMissingPluginInstrument(
+    const std::string& identifier, const std::string& name) {
+    auto p = impl_.lock();
+    if (!p) return {};
+    const int32_t id = p->runtime.devices().addMissingInstrumentTrack(identifier, name);
+    return id > 0 ? Track(impl_, id) : Track{};
+}
 int32_t Engine::TrackCollection::duplicate(int32_t trackId) {
     auto p = impl_.lock();
     return p ? p->runtime.tracks().duplicateTrack(trackId) : -1;
