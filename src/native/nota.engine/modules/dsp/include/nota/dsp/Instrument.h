@@ -111,8 +111,12 @@ class NOTA_DSP_API Instrument {
     virtual void renderWithAutomation(
         float* out, int32_t frames, const AutomationRenderContext& automation, int32_t offset);
 
-    bool bypassed() const noexcept { return bypassed_.load(std::memory_order_relaxed); }
-    void setBypassed(bool b) noexcept { bypassed_.store(b, std::memory_order_relaxed); }
+    virtual void requestLatencyReset() noexcept {}
+    bool bypassed() const noexcept { return bypassed_.load(std::memory_order_acquire); }
+    void setBypassed(bool b) noexcept {
+        if (!b && bypassed()) requestLatencyReset();
+        bypassed_.store(b, std::memory_order_release);
+    }
     std::atomic<bool> offSettled{false};
 
     static constexpr int32_t kTapLen = 4096;

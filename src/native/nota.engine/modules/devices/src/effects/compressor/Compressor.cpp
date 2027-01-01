@@ -64,11 +64,6 @@ void Compressor::setSampleRate(double sr, int32_t /*maxBlock*/) {
     srA_.store(static_cast<float>(sr_), std::memory_order_relaxed);
 }
 
-void Compressor::setBypassed(bool bypass) noexcept {
-    if (!bypass && bypassed()) resumeGeneration_.fetch_add(1, std::memory_order_release);
-    Device::setBypassed(bypass);
-}
-
 void Compressor::setTransport(double, double samplesPerBeat, bool) {
     if (samplesPerBeat > 0.0) spb_ = samplesPerBeat;
 }

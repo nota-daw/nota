@@ -93,6 +93,7 @@ class NOTA_DEVICES_API RackInstrument : public dsp::Instrument, public RackCore 
     }
 
     int32_t latencySamples() const override { return maxChainLatency(); }
+    void requestLatencyReset() noexcept override { requestChainLatencyReset(); }
 
     int32_t partCount() const override;
     uint64_t partId(int32_t index) const override { return chainBaseUid(index); }

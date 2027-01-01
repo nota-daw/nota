@@ -535,7 +535,7 @@ internal static class GlobalRoutingTests
                 $"bypassing the last compressor leaves only the first delay ({bypassPdc.Latency} samples, null peak {bypassPdc.Peak:G3})");
             // First check the dry delay alone. Then cancel it against the compressor
             // to catch old samples coming from the look-ahead line itself.
-            foreach (bool cancel in new[] { false, true })
+            foreach (var (cancel, rack) in new[] { (false, false), (true, false), (true, true) })
             {
                 using var e = new Nota.Engine.Engine();
                 var dry = e.Tracks.AddAudio();
@@ -543,7 +543,23 @@ internal static class GlobalRoutingTests
                 dry.SetPan(-1); wet.SetPan(-1);
                 dry.Clips.AddAudio(wav, 0);
                 if (cancel) wet.Clips.AddAudio(inverse, 0);
-                int fx = UnityDelay(wet);
+                int fx;
+                if (rack)
+                {
+                    fx = wet.Devices.AddAudioEffectIndex(5);
+                    var effectRack = wet.Devices.EffectRackAt(fx);
+                    while (effectRack.ChainCount > 0) effectRack.RemoveChain(0);
+                    int rackChain = effectRack.AddChain(-1);
+                    int comp = effectRack.AddAudioEffect(rackChain, 1);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 0, 0);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 1, 1);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 4, 0);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 10, 0);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 7, 5);
+                    effectRack.PdcEnabled = true;
+                    effectRack.DryWet = 0.5f; // Both the rack's dry line and the compressor must refill.
+                }
+                else fx = UnityDelay(wet);
                 var block = new float[1024 * 2];
                 e.RenderOffline(block, 1024, 48000);
                 e.Transport.Play();
@@ -554,8 +570,8 @@ internal static class GlobalRoutingTests
                 e.RenderOffline(block, 1024, sampleRate: null);
                 double stale = block.Take(240 * 2).Max(x => Math.Abs((double)x));
                 double rest = block.Skip(240 * 2).Max(x => Math.Abs((double)x));
-                yield return (stale < 1e-6 && (cancel ? rest < 1e-6 : rest > 0.01),
-                    $"no stale audio on re-enable (inverse {cancel}, first 240 frames {stale:G3}, rest {rest:G3})");
+                yield return (wet.Devices.LatencySamples == 240 && stale < 1e-6 && (cancel ? rest < 1e-6 : rest > 0.01),
+                    $"no stale audio on re-enable (inverse {cancel}, rack {rack}, first 240 frames {stale:G3}, rest {rest:G3})");
             }
             var retainedPdc = Pdc(false, false, true);
             yield return (retainedPdc.Peak < 1e-6,

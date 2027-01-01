@@ -80,7 +80,7 @@ class Compressor : public Device {
 
     Compressor();
     void setSampleRate(double sr, int32_t maxBlock) override;
-    void setBypassed(bool bypassed) noexcept override;
+    void requestLatencyReset() noexcept override { resumeGeneration_.fetch_add(1, std::memory_order_release); }
     void setTransport(double beatStart, double samplesPerBeat, bool playing) override;
     void process(float* buf, int32_t frames) override;
 

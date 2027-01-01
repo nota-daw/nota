@@ -31,9 +31,12 @@ class RackCompensation {
     static constexpr int kCapacity = 65536;
     RackCompensation() : ring_(kCapacity * 2, 0.0f) {}
     void invalidate() { valid_ = 0; }
+    void requestReset() noexcept { generation_.fetch_add(1, std::memory_order_release); }
     void process(float* buf, int frames, int delay) {
         delay = std::clamp(delay, 0, kCapacity - 1);
-        if (delay != delay_) {
+        const auto generation = generation_.load(std::memory_order_acquire);
+        if (delay != delay_ || generation != renderedGeneration_) {
+            renderedGeneration_ = generation;
             delay_ = delay;
             valid_ = 0;
         }
@@ -55,8 +58,22 @@ class RackCompensation {
 
   private:
     std::vector<float> ring_;
+    std::atomic<uint32_t> generation_{0};
+    uint32_t renderedGeneration_ = 0;
     int pos_ = 0, valid_ = 0, delay_ = 0;
 };
+
+void RackCore::requestChainLatencyReset() noexcept {
+    auto* st = live();
+    if (!st) return;
+    if (st->dryCompensation) st->dryCompensation->requestReset();
+    for (const auto& chain : st->chains) {
+        if (chain.compensation) chain.compensation->requestReset();
+        if (chain.instrument) chain.instrument->requestLatencyReset();
+        for (const auto& device : chain.devices)
+            if (device) device->requestLatencyReset();
+    }
+}
 
 namespace {
 

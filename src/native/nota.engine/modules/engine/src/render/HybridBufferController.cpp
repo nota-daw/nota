@@ -110,7 +110,7 @@ void HybridBufferController::ensureCapacity(size_t trackCount) {
     }
 }
 
-void HybridBufferController::fenceWorkersLocked() {
+void HybridBufferController::fenceWorkersLocked(const std::function<void()>& edit) {
     epoch_.fetch_add(1, std::memory_order_acq_rel);
     invalidations_.fetch_add(1, std::memory_order_relaxed);
     fenceRequested_.store(true, std::memory_order_seq_cst);
@@ -123,6 +123,8 @@ void HybridBufferController::fenceWorkersLocked() {
         s->writeEndSample.store(0, std::memory_order_relaxed);
         s->blockServed.store(false, std::memory_order_relaxed);
     }
+    // Let no in-flight read-ahead block consume a device's resume request.
+    if (edit) edit();
     fenceRequested_.store(false, std::memory_order_release);
 }
 
@@ -180,15 +182,16 @@ void HybridBufferController::onGraphChanged(const std::shared_ptr<Graph>& g) {
     wakeWorker();
 }
 
+void HybridBufferController::editWhileFenced(const std::function<void()>& edit) {
+    std::lock_guard<std::mutex> lk(mu_);
+    fenceWorkersLocked(edit);
+    wakeDirty_ = true;
+    cv_.notify_one();
+    wakeWorker();
+}
+
 void HybridBufferController::invalidate(bool fenceWorkers) {
-    if (fenceWorkers) {
-        std::lock_guard<std::mutex> lk(mu_);
-        fenceWorkersLocked();
-        wakeDirty_ = true;
-        cv_.notify_one();
-        wakeWorker();
-        return;
-    }
+    if (fenceWorkers) return editWhileFenced({});
     epoch_.fetch_add(1, std::memory_order_acq_rel);
     invalidations_.fetch_add(1, std::memory_order_relaxed);
     // Notify only if off-RT callers call invalidate(false) or rely on periodic playing check;

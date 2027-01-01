@@ -19,6 +19,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -70,6 +71,7 @@ class HybridBufferController {
     void ensureCapacity(size_t trackCount);
     void onGraphChanged(const std::shared_ptr<Graph>& g);
     void invalidate(bool fenceWorkers = false);
+    void editWhileFenced(const std::function<void()>& edit);
     void onPlayRequested();
     void setStopped();
 
@@ -126,7 +128,7 @@ class HybridBufferController {
     void preRenderSlot(const std::shared_ptr<Graph>& g, size_t slotIdx, uint64_t epoch, int64_t chunkStart,
         int32_t chunkFrames, double spb, double sr);
     bool writeRingChunk(TrackSlot& sl, uint64_t epoch, int64_t chunkStart, int32_t frames, const float* src) noexcept;
-    void fenceWorkersLocked();
+    void fenceWorkersLocked(const std::function<void()>& edit = {});
     // Wakes a worker parked in parkUntilWoken(). wakeWorkerRt is the audio-thread form: a
     // non-blocking futex notify, skipped while the worker is not parked (AR-6), as AudioThreadPool.
     void wakeWorkerRt() noexcept;

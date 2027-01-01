@@ -246,8 +246,13 @@ class NOTA_DSP_API Device {
     virtual void setTransport(double /*beatStart*/, double /*samplesPerBeat*/, bool /*playing*/) {}
     virtual void setTransportInfo(const TransportInfo&) {}
 
-    bool bypassed() const noexcept { return bypassed_.load(std::memory_order_relaxed); }
-    virtual void setBypassed(bool b) noexcept { bypassed_.store(b, std::memory_order_relaxed); }
+    // Message thread. A parent rack can resume without changing this device's own bypass flag.
+    virtual void requestLatencyReset() noexcept {}
+    bool bypassed() const noexcept { return bypassed_.load(std::memory_order_acquire); }
+    void setBypassed(bool b) noexcept {
+        if (!b && bypassed()) requestLatencyReset();
+        bypassed_.store(b, std::memory_order_release);
+    }
 
     bool folded() const noexcept { return folded_; }
     void setFolded(bool f) noexcept { folded_ = f; }

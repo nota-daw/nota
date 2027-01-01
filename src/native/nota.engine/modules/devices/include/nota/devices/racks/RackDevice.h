@@ -75,6 +75,7 @@ class NOTA_DEVICES_API RackDevice final : public dsp::Device, public RackCore {
     }
 
     int32_t latencySamples() const override;
+    void requestLatencyReset() noexcept override { requestChainLatencyReset(); }
 
     int32_t pluginParamCount() const override { return kNumMacros; }
     std::string pluginParamId(int32_t i) const override { return macroParamId(i); }
