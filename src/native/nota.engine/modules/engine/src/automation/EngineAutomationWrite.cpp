@@ -224,6 +224,7 @@ void AutomationOps::beginAutomationWrite(
     EngineRuntime::TakePushScope takePush(rt_);
 
     // Resolve (or create) the target's lane. PluginParam resolves paramIndex by id.
+    const auto pushes = rt_.undoPushCount_;
     int32_t laneIndex, resolvedParam = paramIndex;
     if (static_cast<AutomationTarget>(target) == AutomationTarget::PluginParam) {
         laneIndex = addPluginAutomationLane(trackId, deviceIndex, id.c_str());
@@ -244,8 +245,8 @@ void AutomationOps::beginAutomationWrite(
             break;
         }
     // Checkpoint the clean pre-write state once per write session (concurrent
-    // targets share one undo step); subsequent grows are raw.
-    if (rt_.activeWrites_.empty()) rt_.pushUndo();
+    // targets share one undo step); subsequent grows are raw. A lane added above already did.
+    if (rt_.activeWrites_.empty() && rt_.undoPushCount_ == pushes) rt_.pushUndo();
     setLaneSuppressRead(trackId, laneIndex, true);
     const double beat = rt_.transport_.uiPositionBeats();
     ActiveWrite aw{trackId, target, deviceIndex, resolvedParam, id, laneIndex, beat, latch};

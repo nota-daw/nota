@@ -518,10 +518,10 @@ void EngineRuntime::recordMixGesture(OpenMixGesture& g) {
         c.after = v;
         changes.push_back(c);
     }
+    if (changes.empty()) return;
     // Checkpoints pushed during the gesture (automation recording: the lane's creation and
     // the pre-write state) and this value change are one user action: collapse everything
     // the gesture stacked into its first entry, as an undo group would, and add the values.
-    // A recorded move that ends at its first value has no value to add, and is one step too.
     if (undoPushCount_ != g.pushCountAtBegin && !undoStack_.empty()) {
         const size_t base = std::min(g.stackSizeAtBegin, undoStack_.size() - 1);
         auto first = undoStack_.begin() + static_cast<std::ptrdiff_t>(base);
@@ -543,7 +543,6 @@ void EngineRuntime::recordMixGesture(OpenMixGesture& g) {
         mergeMix(first->mix, changes);
         return;
     }
-    if (changes.empty()) return;
     undoStack_.push_back({nullptr, std::move(changes)});
     redoStack_.clear();
 }

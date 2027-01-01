@@ -164,6 +164,17 @@ internal static class SendAutomationTests
             yield return (together, $"sends: one undo takes back a {move}, envelope and level ({track.Automation.Count}/{track.GetSend(1)})");
         }
 
+        // A touch that changes nothing leaves the steps made during it alone.
+        string named = track.Name;
+        eng.History.Clear();
+        var touch = new MixGesture(eng.Mixer, Nota.Engine.MixGestureTarget.Send(track.Id, 1));
+        touch.Begin();
+        track.Name = "One";
+        track.Name = "Two";
+        touch.End();
+        bool apart = eng.History.Undo() && track.Name == "One" && eng.History.Undo() && track.Name == named && !eng.History.CanUndo;
+        yield return (apart, "sends: other edits during an unchanged touch stay steps of their own");
+
         // Not recording: the hand takes the send over until it is re-enabled.
         int lane = track.Automation.AddSend(first.Id);
         track.Automation.SetPoints(lane, [new(0, 0.5f), new(64, 0.5f)]);
