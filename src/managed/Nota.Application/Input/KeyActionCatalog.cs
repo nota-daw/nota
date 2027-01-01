@@ -79,6 +79,10 @@ public static class KeyActionCatalog
         Add("arr.nudgeRight", Loc.T("keys.arr_nudge_right"), arr, KeyScope.Arrangement, Shortcut.None("→"));
         Add("arr.nudgeFineLeft", Loc.T("keys.arr_nudge_fine_left"), arr, KeyScope.Arrangement, new(A, "←"));
         Add("arr.nudgeFineRight", Loc.T("keys.arr_nudge_fine_right"), arr, KeyScope.Arrangement, new(A, "→"));
+        Add("arr.nudge10SamplesLeft", Loc.T("keys.arr_nudge_10_samples_left"), arr, KeyScope.Arrangement, new(P | A, "←"));
+        Add("arr.nudge10SamplesRight", Loc.T("keys.arr_nudge_10_samples_right"), arr, KeyScope.Arrangement, new(P | A, "→"));
+        Add("arr.nudgeSampleLeft", Loc.T("keys.arr_nudge_sample_left"), arr, KeyScope.Arrangement, new(P | A | S, "←"));
+        Add("arr.nudgeSampleRight", Loc.T("keys.arr_nudge_sample_right"), arr, KeyScope.Arrangement, new(P | A | S, "→"));
         Add("arr.moveToTrackUp", Loc.T("keys.arr_move_to_track_up"), arr, KeyScope.Arrangement, new(A, "↑"));
         Add("arr.moveToTrackDown", Loc.T("keys.arr_move_to_track_down"), arr, KeyScope.Arrangement, new(A, "↓"));
 

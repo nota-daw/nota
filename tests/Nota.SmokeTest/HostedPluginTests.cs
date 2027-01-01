@@ -384,6 +384,7 @@ internal static class HostedPluginTests
             yield return (catalog.IndexOfId(oldId) == idx && plugins.EnabledIndex(oldId) < 0,
                 "a relocated plug-in cannot bypass availability through an old ID");
 
+            plugins.SetFormatEnabled("VST2", false);   // its whole format too (#306)
             using var restored = new Nota.Engine.Engine();
             ProjectService.Apply(ProjectService.Load(bundle), restored.Project(), bundle);
             restored.WaitForPluginLoads(30000);

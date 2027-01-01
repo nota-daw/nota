@@ -19,6 +19,7 @@ src/managed/Nota.App/Languages/NotaLanguages.cs	NotaLanguages	024-localization	s
 src/managed/Nota.App/MacSystemLanguage.cs	MacSystemLanguage	024-localization	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/MainWindow.Downloads.cs	MainWindow	023-downloads	seed	retained	MainWindow	-	specs/128-avalonia-ui-refactor/evidence/downloads.md	retained
 src/managed/Nota.App/ManualLanguage.cs	ManualLanguage	024-localization	seed	unreviewed	-	-	-	-
+src/managed/Nota.App/PluginFormatTable.cs	PluginFormatTable	023-downloads	added	unreviewed	-	-	-	-
 src/managed/Nota.App/PluginScan.cs	PluginScan	023-downloads	seed	verified	PluginRescan	ScanPublishesOnceOnlyOnSuccess	specs/128-avalonia-ui-refactor/evidence/downloads.md	extracted
 src/managed/Nota.App/PreferencesWindow.Accent.cs	PreferencesWindow	025-display	seed	unreviewed	-	-	-	-
 src/managed/Nota.App/PreferencesWindow.Assistant.cs	PreferencesWindow	022-connections	seed	retained	PreferencesWindow	-	specs/128-avalonia-ui-refactor/evidence/connections.md	retained
