@@ -34,7 +34,6 @@ public sealed partial class ArrangementView
         double Height(int i);
         bool Editable(int i);               // false for a row with no room for an envelope
         (int lo, int hi) VisibleRange { get; }
-        LaneAxis Axis { get; }
     }
 
     private sealed class AutoEditor
@@ -44,7 +43,8 @@ public sealed partial class ArrangementView
         private readonly Control _owner;
         private readonly LaneAxis _axis;
         private readonly AutoRangeMove _range;   // a selected range moving up or down (#264)
-        public AutoEditor(ArrangementView o, IAutoRows rows) { _o = o; _rows = rows; _owner = rows.Owner; _axis = rows.Axis; _range = new AutoRangeMove(o, rows, this); }
+        internal LaneAxis Axis => _axis;
+        public AutoEditor(ArrangementView o, IAutoRows rows, LaneAxis? axis = null) { _o = o; _rows = rows; _owner = rows.Owner; _axis = axis ?? o._axis; _range = new AutoRangeMove(o, rows, this); }
 
         /// <summary>A point drag, curve bend or range selection is live.</summary>
         private bool _timeMapping;

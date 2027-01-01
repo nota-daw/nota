@@ -343,7 +343,6 @@ public sealed partial class ArrangementView
         double IAutoRows.Height(int i) => _o.FooterRowHeight(i);
         bool IAutoRows.Editable(int i) => _o.AutoShown.Shows(((IAutoRows)this).TrackAt(i).Id);
         (int lo, int hi) IAutoRows.VisibleRange => (0, _o._returns.Count);
-        LaneAxis IAutoRows.Axis => _o._axis;
 
         public bool IsEditingPoint => _auto.IsEditingPoint;
 

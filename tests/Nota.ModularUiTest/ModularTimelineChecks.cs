@@ -33,16 +33,16 @@ internal static class ModularTimelineChecks
         var timeline = arrangement.CreateModularTimeline();
         var modular = new ModularView(engine.Tracks, engine.Audio, engine.Midi, engine.Mixer, engine.Transport, engine.History, servicePluginLoads: () => _ = engine.ServicePluginLoads());
         (bool Shown, double Height) saved = (true, 0);
-        modular.AttachTimeline(timeline, true, 0, (shown, height) => saved = (shown, height));
+        modular.Lanes.Attach(timeline, true, 0, (shown, height) => saved = (shown, height));
         var hidden = new Window { Width = 900, Height = 500, Content = arrangement };
         var window = new Window { Width = 1240, Height = 820, Content = modular };
         hidden.Show();
         window.Show();
         var navigated = new List<AutomationAddress>();
-        var menu = new AutomationContextMenu(engine.Tracks, new Host(a => navigated.Add(a), () => arrangement.Refresh()), engine.Mixer) { ShowNearby = modular.ShowAutomation };
+        var menu = new AutomationContextMenu(engine.Tracks, new Host(a => navigated.Add(a), () => arrangement.Refresh()), engine.Mixer) { ShowNearby = modular.Lanes.ShowAutomation };
         arrangement.AutomationMenu = menu;
-        modular.AutomationItems = menu.Items;
-        menu.ExtendMenu = modular.AddModulateItems;
+        modular.Lanes.AutomationItems = menu.Items;
+        menu.ExtendMenu = modular.Lanes.AddModulateItems;
         menu.Attach(window);
         arrangement.Refresh();
         modular.Show(track.Id);
@@ -181,13 +181,13 @@ internal static class ModularTimelineChecks
         check(timeline.Shown.Count == 0, "another track has its own lanes");
         Shot("empty");
         modular.Show(track.Id); pump();
-        modular.ShowTimeline(false); pump();
+        modular.Lanes.Show(false); pump();
         check(!timeline.IsVisible && !saved.Shown, "the key puts the timeline away, and that is kept");
-        modular.ShowTimeline(true); pump();
+        modular.Lanes.Show(true); pump();
         check(timeline.IsVisible && timeline.Shown.Count == 2, "and brings it back, with the lanes that have points");
         Shot("typical");
         modular.ShowGlobal(); pump();
-        check(!timeline.IsVisible && !modular.TimelineKey.IsEnabled, "Global has no timeline");
+        check(!timeline.IsVisible && !modular.Lanes.Key.IsEnabled, "Global has no timeline");
         window.Close();
         hidden.Close();
     }

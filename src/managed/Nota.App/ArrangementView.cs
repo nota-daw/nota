@@ -43,6 +43,7 @@ public sealed partial class ArrangementView : UserControl
     // --- coordinate model / shared state ---
     private readonly TimelineViewport _viewport;
     private readonly LaneAxis _axis;
+    private readonly ModulatorLanes _cvLanes;
     private double _playheadBeats;
     internal ArrangementEditCursor EditCursor { get; }
     private double _displayPlayheadBeats; // paint/follow only; edits keep using _playheadBeats
@@ -316,7 +317,7 @@ public sealed partial class ArrangementView : UserControl
     public ArrangementView()
     {
         _viewport = new TimelineViewport(new Axis(this));
-        _axis = new LaneAxis(this, _viewport);
+        (_axis, _cvLanes) = (new(this, _viewport), new(this));
         _playheadViewport = new PlayheadViewport(this);
         _footerRows.Rebuild(1, static _ => DefaultFooterRowHeight);   // the master row, before a project is attached
         EditorGrids.Shared.WhileShown(this, EditorKind.Arrangement, Redraw);
@@ -576,8 +577,7 @@ public sealed partial class ArrangementView : UserControl
     /// every clip edit snaps to and the finest line drawn. Resolved on demand — it is a few
     /// comparisons and allocates nothing — so zoom, time signature and setting changes can
     /// never leave a stale cache behind. Snap off (the transport magnet, ⌘4) keeps the lines.</summary>
-    internal ResolvedGrid SnapGridState => GridAt(_viewport.PixelsPerBeat);
-    private ResolvedGrid GridAt(double pixelsPerBeat) => SnapGrid.Resolve(EditorGrids.Shared.Get(EditorKind.Arrangement), pixelsPerBeat, GridBarLength);
+    internal ResolvedGrid SnapGridState => _axis.Grid;
 
     /// <summary>The step in effect changed (zoom, time signature or the grid setting) — the
     /// toolbar's snap chip relabels.</summary>
@@ -1166,7 +1166,7 @@ public sealed partial class ArrangementView : UserControl
                     {
                         (tvm.AutoTarget, tvm.AutoDeviceIndex, tvm.AutoParamIndex, tvm.AutoParamId, tvm.AutoChain, tvm.AutoSlot, tvm.AutoLane) = sel;
                         if (tvm.AutoChain >= 0) ResyncNestedTarget(tvm);   // a rack edit may have moved its device
-                        if (tvm.AutoTarget == AutomationTarget.ModulatorParameter) ResyncModulatorTarget(tvm);   // its node may be gone (specs/164)
+                        _cvLanes.Resync(tvm);   // its node may be gone (specs/164)
                         if (tvm.AutoTarget == AutomationTarget.Send) ResyncSendTarget(tvm);   // a return delete may have moved its bus
                     }
                     tvm.AutoLabel = AutoLabelFor(tvm);
@@ -1573,13 +1573,7 @@ public sealed partial class ArrangementView : UserControl
         return scene;
     }
 
-    internal double Snap(double beat) => Snap(beat, SnapGridState);
-
-    private double Snap(double beat, ResolvedGrid g)
-    {
-        if (!g.SnapOn) return beat;
-        return _meterGrid?.Snap(beat, g.Snap) ?? SnapGrid.SnapBeat(beat, g.Snap.Beats(GridBarLength), GridBarLength);
-    }
+    internal double Snap(double beat) => _axis.Snap(beat);
 
     /// <summary>Snap unless Alt is held (Alt = free/fine positioning). Reads the live
     /// modifier state so it can be toggled mid-drag (req 1.2.1/2.4/3.1/8.2.1, 7.10).</summary>
@@ -3791,42 +3785,5 @@ public sealed partial class ArrangementView : UserControl
     /// drawn step (SnapGrid.GridLines, the same set Snap() lands on), weighted phrase › bar ›
     /// beat › sub-beat. A phrase line is always one of those lines (every bar step divides a
     /// phrase), so it only changes the pen. Shared by the lanes and the footer rows.</summary>
-    private void DrawGrid(DrawingContext ctx, double w, double h) => DrawGrid(ctx, _axis, w, h);
-
-    private void DrawGrid(DrawingContext ctx, LaneAxis axis, double w, double h)
-    {
-        if (axis.Viewport.PixelsPerBeat <= 0) return;
-        var draw = axis.Grid.Draw;
-        double step = draw.Beats(GridBarLength);
-        double bar = TempoAxis ? TempoBarLength : _beatsPerBar > 0 ? _beatsPerBar : 4;
-        double first = axis.XToBeat(0), last = axis.XToBeat(w);
-        var lines = _meterGrid?.Lines(first, last, region => draw.Beats(region.BarLength))
-            ?? SnapGrid.GridLines(first, last, step, GridBarLength);
-        foreach (double b in lines)
-        {
-            double x = axis.BeatToX(b);
-            IPen pen;
-            if (_meterGrid is { } meter)
-            {
-                var region = meter.AtBeat(b);
-                double offset = b - region.StartBeat;
-                bool barLine = IsWhole(offset / region.BarLength);
-                pen = barLine && PhraseLines.StartsPhrase(meter.BarAtBeat(b), _phraseBars) ? PhrasePen
-                    : barLine ? BarPen : IsWhole(offset / region.BeatLength) ? BeatPen : SubBeatPen;
-            }
-            else
-                pen = PhraseLines.IsPhraseLine(b, _phraseBars, GridBarLength) ? PhrasePen
-                    : IsWhole(b / bar) ? BarPen : IsWhole(b) ? BeatPen : SubBeatPen;
-            ctx.DrawLine(pen, new Point(x, 0), new Point(x, h));
-        }
-
-        if (_meterGrid is { } accents)
-            foreach (double beat in accents.AccentLines(first, last, axis.Viewport.PixelsPerBeat))
-            {
-                double x = axis.BeatToX(beat);
-                ctx.DrawLine(GridAccentPen, new Point(x, 0), new Point(x, h));
-            }
-
-        static bool IsWhole(double v) => Math.Abs(v - Math.Round(v)) < 1e-6;
-    }
+    private void DrawGrid(DrawingContext ctx, double w, double h) => _axis.DrawGrid(ctx, w, h);
 }

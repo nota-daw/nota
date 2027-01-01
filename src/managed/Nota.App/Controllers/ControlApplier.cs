@@ -202,9 +202,6 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
             case MidiTargetKind.MidiDeviceParam:
                 return Span(devices.GetMidiEffectParameter(t.DeviceIndex, t.ParamIndex),
                     devices.GetMidiEffectParameterMin(t.DeviceIndex, t.ParamIndex), devices.GetMidiEffectParameterMax(t.DeviceIndex, t.ParamIndex));
-            case MidiTargetKind.ModulatorParam:
-                return ModulatorFields.TryGet(track.Modulation.GetKindById(t.DeviceIndex), t.ParamIndex, out var f)
-                    ? Span(track.Modulation.ReadFieldById(t.DeviceIndex, t.ParamIndex), f.Min, f.Max) : null;
             case MidiTargetKind.TrackVolume:
                 return track.TryGetSnapshot(out var vi) ? Math.Clamp(vi.Volume / VolumeMax, 0, 1) : null;
             case MidiTargetKind.TrackPan:
@@ -225,9 +222,13 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
                 return Math.Clamp((t.DeviceIndex < 0 ? track.Rack.GetChainGain(t.ParamIndex)
                     : track.Devices.EffectRackAt(t.DeviceIndex).GetChainGain(t.ParamIndex)) / RackGainMax, 0, 1);
             default:
-                return null;
+                return ModulatorNormalized(track, t);
         }
     }
+
+    private static double? ModulatorNormalized(Track track, MidiTarget t)
+        => t.Kind == MidiTargetKind.ModulatorParam && ModulatorFields.TryGet(track.Modulation.GetKindById(t.DeviceIndex), t.ParamIndex, out var f)
+            ? Math.Clamp((track.Modulation.ReadFieldById(t.DeviceIndex, t.ParamIndex) - f.Min) / (f.Max - f.Min), 0, 1) : null;
 
     // Moving a hardware control (knob, fader, stick, trigger) is a latching automation
     // gesture: while the transport is recording it writes this parameter's lane and keeps

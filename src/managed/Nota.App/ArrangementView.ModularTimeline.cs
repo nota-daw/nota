@@ -68,7 +68,7 @@ public sealed partial class ArrangementView
         private readonly PlayheadLine _playhead;
         private readonly StackPanel _headers = new();
         private readonly ScrollViewer _scroller;
-        private readonly TextBlock _none = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = NotaPalette.TextTertiary };
+        private readonly TextBlock _none = new() { FontSize = NotaType.Body, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = NotaPalette.TextTertiary };
         private readonly TextBlock _trackName = new() { FontSize = NotaType.TrackName, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Border _trackCell;
         private readonly ToggleButton _all, _node;
@@ -235,20 +235,7 @@ public sealed partial class ArrangementView
             _trackCell.BorderBrush = master ? NotaPalette.TextTertiary : TrackBrush(_color);
             _trackClips = _o.ClipsAsShown.GetValueOrDefault(_trackId) ?? [];
 
-            var live = new Dictionary<AutomationAddress, AutomationAddress>();
-            foreach (var l in LaneSnapshot.Read(track.Automation))
-                if (l.Info.PointCount > 0 && l.Info.Target != AutomationTarget.Send)
-                {
-                    AutomationAddress a = new(_trackId, l.Info.Target, l.Info.DeviceIndex, l.Info.ParameterIndex, l.ParamId ?? "", l.Chain, l.Slot);
-                    live.TryAdd(LaneKey(a), a);
-                }
-            if (master && engine.Mixer.HasMasterVolumeAutomation)
-                live.TryAdd(new(_trackId, AutomationTarget.Volume, -1, -1, ""), new(_trackId, AutomationTarget.Volume, -1, -1, ""));
-            _empty.ExceptWith(live.Keys);
-            _empty.RemoveWhere(a => a.Target == AutomationTarget.ModulatorParameter && !ModulatorFields.TryGet(track.Modulation.GetKindById(a.DeviceIndex), a.ParamIndex, out _));
-            _rows.RemoveAll(r => LaneKey(r.AutoAddress) is var key && !live.ContainsKey(key) && !_empty.Contains(key));
-            foreach (var (key, address) in live)
-                if (!_rows.Exists(r => LaneKey(r.AutoAddress) == key)) _rows.Add(NewRow(address, a => Show(a)));
+            SyncRows(engine.Mixer, track, master);
             foreach (var row in _rows)
             {
                 Describe(row);
@@ -257,6 +244,25 @@ public sealed partial class ArrangementView
             if (_picked is not null && !_rows.Contains(_picked)) _picked = null;
             if (_o._autoSelTrack is { OwnLane: true } sel && !_rows.Contains(sel)) _o._autoSelTrack = null;
             Arrange();
+        }
+
+        // One row per lane with points, and per empty lane still on show.
+        private void SyncRows(Mixer mixer, Nota.Engine.Track track, bool master)
+        {
+            var live = new Dictionary<AutomationAddress, AutomationAddress>();
+            foreach (var l in LaneSnapshot.Read(track.Automation))
+                if (l.Info.PointCount > 0 && l.Info.Target != AutomationTarget.Send)
+                {
+                    AutomationAddress a = new(_trackId, l.Info.Target, l.Info.DeviceIndex, l.Info.ParameterIndex, l.ParamId ?? "", l.Chain, l.Slot);
+                    live.TryAdd(LaneKey(a), a);
+                }
+            if (master && mixer.HasMasterVolumeAutomation)
+                live.TryAdd(new(_trackId, AutomationTarget.Volume, -1, -1, ""), new(_trackId, AutomationTarget.Volume, -1, -1, ""));
+            _empty.ExceptWith(live.Keys);
+            _empty.RemoveWhere(a => a.Target == AutomationTarget.ModulatorParameter && !ModulatorFields.TryGet(track.Modulation.GetKindById(a.DeviceIndex), a.ParamIndex, out _));
+            _rows.RemoveAll(r => LaneKey(r.AutoAddress) is var key && !live.ContainsKey(key) && !_empty.Contains(key));
+            foreach (var (key, address) in live)
+                if (!_rows.Exists(r => LaneKey(r.AutoAddress) == key)) _rows.Add(NewRow(address, a => Show(a)));
         }
 
         // The rows the filter shows, their headers, and the line that stands in for none.
@@ -298,10 +304,15 @@ public sealed partial class ArrangementView
             Reload();
         }
 
-        /// <summary>An edit in the Arrangement wrote this lane.</summary>
-        public void LaneEdited(AutomationAddress address)
+        /// <summary>The same lane can be on screen twice, in the Arrangement and here: an edit in one
+        /// is read back by the other.</summary>
+        public void LaneEdited(TrackVM edited)
         {
-            if (address.TrackId == _trackId) Reload();
+            if (!edited.OwnLane) { if (edited.Id == _trackId) Reload(); return; }
+            if (_o.AutomationRow(edited.Id) is not { } row || !_o.AutoShown.Shows(row.Id) || LaneKey(row.AutoAddress) != LaneKey(edited.AutoAddress)) return;
+            _o.LoadAutoPoints(row);
+            _o._lanes.InvalidateVisual();
+            _o._footerLanes.InvalidateVisual();
         }
 
         // An edit here: a lane whose last point went stays on show until it is put away.
@@ -413,7 +424,7 @@ public sealed partial class ArrangementView
 
         private string Value(TrackVM row, float v)
         {
-            if (row.AutoTarget == AutomationTarget.ModulatorParameter) return ModulatorText.Value(_o.ModulatorKindOf(row), row.AutoParamIndex, v);
+            if (row.AutoTarget == AutomationTarget.ModulatorParameter) return ModulatorText.Value(_o._cvLanes.KindOf(row), row.AutoParamIndex, v);
             var (min, max) = _o.AutoRange(row);
             if (_o.AutoSteps(row) is var n and >= 2 && _o.AutoStepText(row, (int)Math.Round((v - min) / (max - min) * (n - 1))) is { Length: > 0 } level) return level;
             if (row.AutoChain >= 0) return Number(v, max - min);
@@ -445,7 +456,7 @@ public sealed partial class ArrangementView
                 AutomationTarget.Pan => (Loc.T("common.pan"), owner),
                 AutomationTarget.Tempo => (Loc.T("tempo.target"), owner),
                 AutomationTarget.MidiController => (MidiController.Label(p), owner),
-                AutomationTarget.ModulatorParameter => (ModulatorText.Field(_o.ModulatorKindOf(row), p), ModulatorText.Node(_o.ModulatorKindOf(row), d)),
+                AutomationTarget.ModulatorParameter => (ModulatorText.Field(_o._cvLanes.KindOf(row), p), ModulatorText.Node(_o._cvLanes.KindOf(row), d)),
                 AutomationTarget.MidiEffectParameter => (devices.GetMidiEffectParameterName(d, p), devices.GetMidiEffectName(d)),
                 AutomationTarget.PluginParameter => (PluginParamNameById(devices, d, row.AutoParamId), devices.GetAudioEffectName(d)),
                 _ => (devices.GetAudioEffectParameterName(d, p), devices.GetAudioEffectName(d)),
@@ -524,7 +535,7 @@ public sealed partial class ArrangementView
             private readonly AutoEditor _auto;
             private static readonly IPen RowPen = new Pen(NotaPalette.Seam, 1);
 
-            public LanePlot(ModularTimeline t) { _t = t; ClipToBounds = true; VerticalAlignment = VerticalAlignment.Top; _auto = new AutoEditor(t._o, this); }
+            public LanePlot(ModularTimeline t) { _t = t; ClipToBounds = true; VerticalAlignment = VerticalAlignment.Top; _auto = new AutoEditor(t._o, this, t._axis); }
 
             Control IAutoRows.Owner => this;
             int IAutoRows.RowAtY(double y) => y >= 0 && (int)(y / LaneH) is var i && i < _t._shown.Count ? i : -1;
@@ -534,7 +545,6 @@ public sealed partial class ArrangementView
             double IAutoRows.Height(int i) => LaneH;
             bool IAutoRows.Editable(int i) => true;
             (int lo, int hi) IAutoRows.VisibleRange => (0, _t._shown.Count - 1);
-            LaneAxis IAutoRows.Axis => _t._axis;
 
             public bool IsGesturing => _auto.IsActive;
             public bool Cancel() => _auto.IsActive && _auto.Cancel();
@@ -577,7 +587,7 @@ public sealed partial class ArrangementView
                 ctx.FillRectangle(NotaPalette.BgSunken, new Rect(0, 0, w, h));
                 for (int i = 0; i < _t._shown.Count; i++)
                     if (ReferenceEquals(_t._shown[i], _t._picked)) ctx.FillRectangle(NotaPalette.LaneSelected, new Rect(0, i * LaneH, w, LaneH));
-                _t._o.DrawGrid(ctx, _t._axis, w, h);
+                _t._axis.DrawGrid(ctx, w, h);
                 _t.DrawLoop(ctx, w, h);
                 for (int i = 1; i <= _t._shown.Count; i++) ctx.DrawLine(RowPen, new Point(0, i * LaneH - 0.5), new Point(w, i * LaneH - 0.5));
                 _auto.DrawAutomation(ctx, w);
@@ -671,7 +681,7 @@ public sealed partial class ArrangementView
             {
                 double w = Bounds.Width, h = Bounds.Height;
                 ctx.FillRectangle(NotaPalette.BgSunken, new Rect(0, 0, w, h));
-                _t._o.DrawGrid(ctx, _t._axis, w, h);
+                _t._axis.DrawGrid(ctx, w, h);
                 _t.DrawLoop(ctx, w, h);
                 var (_, edge, tint, content) = ClipColors(Math.Max(0, _t._color));
                 foreach (var c in _t._trackClips)

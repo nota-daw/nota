@@ -20,11 +20,6 @@ the GitHub release and the news posts — comes from the curated, summarised
 
 Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
-### Fixed
-
-- **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
-  Modular's CV items are back on device parameters there.
-
 ## [Unreleased]
 
 ### Added
@@ -52,6 +47,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
+  Modular's CV items are back on device parameters there.
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
 

@@ -76,7 +76,6 @@ public sealed partial class ArrangementView
         double IAutoRows.Height(int i) => _o.ClipAreaHeightAt(i);
         bool IAutoRows.Editable(int i) => !_o.IsSlimRowAt(i) && _o.AutoShown.Shows(_o._tracks[i].Id);   // a slim group bar has no room for an envelope
         (int lo, int hi) IAutoRows.VisibleRange => _o.VisibleRowRange();
-        LaneAxis IAutoRows.Axis => _o._axis;
 
         public bool IsEditingPoint => _auto.IsEditingPoint;   // M9-C/D: don't clobber a hand-edit
 
