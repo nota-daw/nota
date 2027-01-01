@@ -8,6 +8,8 @@
 **Status** Draft
 **Input** [#1290](https://github.com/nota-daw/nota/issues/1290) requests reusable selections with the fidelity of Duplicate.
 
+**Mockup**: [Interactive track templates preview](mockup.html) — saving, browsing, insertion, media warnings and deletion in all four themes. The mockup requirement postdates implementation. The contributor approved this retrospective mockup on 2027-01-01.
+
 ## Clarifications
 
 ### Session 2026-12-16

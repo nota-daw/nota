@@ -3,7 +3,7 @@
 
 # Implementation plan for track templates
 
-**Git branch** develop · **Spec Kit feature** 133-track-templates · 2026-12-16
+**Git branch** develop · **Spec Kit feature** 164-track-templates · 2026-12-16
 [Issue #1290](https://github.com/nota-daw/nota/issues/1290) · [Specification](spec.md)
 
 ## Summary
