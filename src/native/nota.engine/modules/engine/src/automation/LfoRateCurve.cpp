@@ -64,26 +64,35 @@ std::shared_ptr<const LfoRateCurve> LfoRateCurve::build(
 
     // Cycles per beat.
     auto slope = [&](double rate, double bpm) { return synced ? 1.0 / rate : tempo ? rate * 60.0 / bpm : rate; };
-    // Split until the rate is nearly even across a piece: the cubic then follows it closely.
+    // Split until the rate is nearly even across a piece and its cubic meets the integral and the rate
+    // halfway too, however long the piece is and however it bends.
     auto add = [&](auto&& self, double a, double b, const Ramp& rate, const Ramp& bpm, int depth) -> void {
         const double r0 = rate.at(a), r1 = rate.at(b);
         const double t0 = tempo ? bpm.at(a) : 1.0, t1 = tempo ? bpm.at(b) : 1.0;
         const bool exact = curve->perSecond_ && rate.curve == 0.0f; // a parabola: one cubic is exact
-        if (!exact && depth < 16 && (!nearly(r0, r1) || !nearly(t0, t1))) {
-            const double mid = 0.5 * (a + b);
-            self(self, a, mid, rate, bpm, depth + 1);
-            self(self, mid, b, rate, bpm, depth + 1);
-            return;
-        }
         // Gauss–Legendre, five points.
         static constexpr double kX[] = {0.0, 0.5384693101056831, 0.9061798459386640};
         static constexpr double kW[] = {0.5688888888888889, 0.4786286704993665, 0.2369268850561891};
-        const double half = 0.5 * (b - a), centre = 0.5 * (a + b);
         auto at = [&](double beat) { return slope(rate.at(beat), tempo ? bpm.at(beat) : 1.0); };
-        double sum = kW[0] * at(centre);
-        for (int i = 1; i < 3; ++i) sum += kW[i] * (at(centre - half * kX[i]) + at(centre + half * kX[i]));
-        const double gain = sum * half;
-        pieces.push_back({a, b - a, cycles, gain, slope(r0, t0), slope(r1, t1)});
+        auto integral = [&](double from, double to) {
+            const double half = 0.5 * (to - from), centre = 0.5 * (from + to);
+            double sum = kW[0] * at(centre);
+            for (int i = 1; i < 3; ++i) sum += kW[i] * (at(centre - half * kX[i]) + at(centre + half * kX[i]));
+            return sum * half;
+        };
+        const double gain = integral(a, b), s0 = slope(r0, t0), s1 = slope(r1, t1);
+        if (!exact && depth < 16) {
+            const double mid = 0.5 * (a + b), rateMid = at(mid);
+            const double cubic = 0.5 * gain + (b - a) * (s0 - s1) / 8.0;
+            const double cubicRate = 1.5 * gain / (b - a) - 0.25 * (s0 + s1);
+            if (!nearly(r0, r1) || !nearly(t0, t1) || std::fabs(cubic - integral(a, mid)) > 1e-4 ||
+                std::fabs(cubicRate - rateMid) > 0.002 * rateMid) {
+                self(self, a, mid, rate, bpm, depth + 1);
+                self(self, mid, b, rate, bpm, depth + 1);
+                return;
+            }
+        }
+        pieces.push_back({a, b - a, cycles, gain, s0, s1});
         cycles += gain;
     };
     auto span = [&](const Ramp& rate) {

@@ -143,6 +143,17 @@ bool lfoRateCurveSelfTest() {
     // 10 → 30 Hz over the same 4 beats, held at 20 from the middle on, as the control shows it.
     const auto held = LfoRateCurve::build(Points{{0.0, 10.0f}, {4.0, 30.0f}}, false, 0.01f, 20.0f, nullptr);
     if (!near(held->cyclesAt(2.0, 1.0), 15.0) || !near(held->cyclesAt(4.0, 2.0), 35.0)) return false;
+    // A long, slow bend stays on the integral of its rate all the way, and never slows down.
+    const auto slow = LfoRateCurve::build(Points{{0.0, 1.0f, -1.0f}, {256.0, 1.2f}}, false, 0.01f, 20.0f, nullptr);
+    double sum = 0.0, before = 0.0, lastStep = 0.0;
+    for (int i = 0; i < 25600; ++i) {
+        const double beat = (i + 1) * 0.01;
+        sum += 0.005 * (1.0 + 0.2 * dsp::AutomationLane::shape((beat - 0.005) / 256.0, -1.0f));
+        const double now = slow->cyclesAt(beat, beat * 0.5), step = now - before;
+        if (!near(now, sum, 1e-3) || step < lastStep - 1e-5) return false;
+        before = now;
+        lastStep = step;
+    }
     // Beats per cycle 4 → 1/16 over 16 beats: ∫ 1/r = 16 ln(64) / 3.9375.
     const auto sync = LfoRateCurve::build(Points{{0.0, 4.0f}, {16.0, 0.0625f}}, true, 0.0625f, 4.0f, nullptr);
     if (!near(sync->cyclesAt(16.0, 8.0), 16.0 * std::log(64.0) / 3.9375, 1e-4)) return false;

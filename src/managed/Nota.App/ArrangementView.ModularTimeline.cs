@@ -245,7 +245,6 @@ public sealed partial class ArrangementView
                 _o.LoadAutoPoints(row);
             }
             if (_picked is not null && !_rows.Contains(_picked)) _picked = null;
-            if (_o._autoSelTrack is { OwnLane: true } sel && !_rows.Contains(sel)) _o._autoSelTrack = null;
             Arrange();
         }
 
@@ -273,6 +272,7 @@ public sealed partial class ArrangementView
         private void Arrange()
         {
             _shown = _nodeOnly ? _rows.FindAll(r => NodeOf(r.AutoAddress) == _nodeId) : [.. _rows];
+            if (_o._autoSelTrack is { OwnLane: true } sel && !_shown.Contains(sel)) _o.ClearAutoSelection();   // the keys act on what is on show
             foreach (var gone in _headerOf.Keys.Except(_rows).ToList()) _headerOf.Remove(gone);
             _headers.Children.Clear();
             foreach (var row in _shown)

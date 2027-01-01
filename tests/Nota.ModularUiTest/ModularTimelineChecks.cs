@@ -177,6 +177,12 @@ internal static class ModularTimelineChecks
         pump();
         check(!arrangement.HasAutoSelection && Points(lfo, ModulatorFields.RateHz).Length == 2, "picking another lane lets the range go");
 
+        // So is one on a lane the Node filter hides.
+        arrangement.SetAutoSelection(timeline.Shown[0], 0, 6);
+        timeline.FilterByNode(true); pump();
+        check(!arrangement.HasAutoSelection && !timeline.Shown.Any(r => r.AutoDeviceIndex == lfo), "and a lane the filter hides lets it go too");
+        timeline.FilterByNode(false); pump();
+
         // Empty lanes stay on their own device as the chain changes, and leave with it.
         int second = track.Devices.AddAudioEffectIndex(4), third = track.Devices.AddAudioEffectIndex(4);
         AutomationAddress On(int device) => new(track.Id, EngineTarget.DeviceParameter, device, 0, "");
