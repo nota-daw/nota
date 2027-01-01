@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application;
+using Nota.Application.Browser;
 using Nota.Application.Localization;
 using Nota.Engine;
 
@@ -30,7 +31,7 @@ internal static class TemplateCapture
     }
 
     internal static (ProjectDocument, TemplateDocument) Capture(ProjectTarget target, SaveTrackTemplate request,
-        string? projectDirectory)
+        string? projectDirectory, string libraryRoot)
     {
         var rows = Snapshot(target.Tracks);
         var selected = request.TrackIds.ToHashSet();
@@ -68,10 +69,18 @@ internal static class TemplateCapture
         if (!request.CopyMedia)
         {
             foreach (var (path, id) in doc.SampleRefs)
-                references.Add(path, ClipFiles.Source(target.Samples, id) ??
+            {
+                string source = ClipFiles.Source(target.Samples, id) ??
                     ClipFiles.BundleCopy(target.Audio, id, projectDirectory) ??
-                    throw new FileNotFoundException(Loc.T("track_templates.no_source"), path));
-            doc.SampleRefs.Clear();
+                    throw new FileNotFoundException(Loc.T("track_templates.no_source"), path);
+                // A template revision can disappear on replacement or deletion.
+                // Keep its samples in the copy queue even in reference mode.
+                string? revision = Path.GetDirectoryName(Path.GetDirectoryName(source));
+                if (revision is not null && Guid.TryParseExact(Path.GetFileName(revision), "N", out _) &&
+                    SampleFolderRules.IsSameOrInside(revision, libraryRoot)) continue;
+                references.Add(path, source);
+            }
+            foreach (string path in references.Keys) doc.SampleRefs.Remove(path);
         }
         return (doc, new TemplateDocument(1, endpoints, references, request.IncludeContent, request.CopyMedia)
         {

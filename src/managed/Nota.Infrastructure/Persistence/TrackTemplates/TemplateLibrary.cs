@@ -48,13 +48,19 @@ internal sealed class TemplateLibrary(string root)
         finally { File.Delete(temp); }
     }
 
-    public FileStream AcquireReader() =>
-        new(Path.Combine(root, "catalogue.lock"), FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
+    public FileStream AcquireReader() => Acquire(FileAccess.Read, FileShare.Read);
+    private FileStream AcquireWriter() => Acquire(FileAccess.Write, FileShare.None);
 
-    private FileStream AcquireWriter()
+    private FileStream Acquire(FileAccess access, FileShare share)
     {
         Directory.CreateDirectory(root);
-        return new FileStream(Path.Combine(root, "catalogue.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        try { return new FileStream(Path.Combine(root, "catalogue.lock"), FileMode.OpenOrCreate, access, share); }
+        catch (IOException ex) when (OperatingSystem.IsWindows()
+            ? (ex.HResult & 0xffff) == 32 : ex.HResult is 11 or 35)
+        {
+            // Windows sharing violation or Unix EWOULDBLOCK.
+            throw new TemplateBusyException(ex);
+        }
     }
 
     private string FolderPath(TrackTemplateCatalogue tree, Guid id)
@@ -244,4 +250,5 @@ internal sealed class TemplateLibrary(string root)
     }
 }
 
+internal sealed class TemplateBusyException(IOException cause) : IOException(cause.Message, cause) { }
 internal sealed class StaleTemplateException : Exception { }

@@ -21,14 +21,15 @@ internal static class TemplateMedia
             paths[relative] = await Task.Run(() => Copy(reader, directory, relative, cancellation), cancellation);
         }
         if (paths.Count == 0) return;
+        string Remap(string key) => paths.GetValueOrDefault(key, key);
         foreach (var row in document.Tracks)
         {
-            if (row.Instrument?.Sampler is { Sample.Length: > 0 } sampler) sampler.Sample = paths[sampler.Sample];
-            foreach (var voice in row.Instrument?.VoiceSamples ?? []) voice.Sample = paths[voice.Sample];
-            foreach (var clip in row.AudioClips) clip.Sample = paths[clip.Sample];
-            foreach (var take in row.Takes ?? []) take.Sample = paths[take.Sample];
+            if (row.Instrument?.Sampler is { Sample.Length: > 0 } sampler) sampler.Sample = Remap(sampler.Sample);
+            foreach (var voice in row.Instrument?.VoiceSamples ?? []) voice.Sample = Remap(voice.Sample);
+            foreach (var clip in row.AudioClips) clip.Sample = Remap(clip.Sample);
+            foreach (var take in row.Takes ?? []) take.Sample = Remap(take.Sample);
             foreach (var slot in row.SessionSlots)
-                if (slot.Audio is { } audio) audio.Sample = paths[audio.Sample];
+                if (slot.Audio is { } audio) audio.Sample = Remap(audio.Sample);
         }
         // Project bundle pruning uses these keys, even when the WAV is already written.
         var ids = document.SampleRefs.ToArray();

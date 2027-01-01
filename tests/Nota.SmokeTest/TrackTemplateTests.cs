@@ -109,6 +109,23 @@ internal static class TrackTemplateTests
             }
             File.Move(drums + ".away", drums);
             File.Move(vocals + ".away", vocals);
+            if (copy && !content)
+            {
+                // The fixture lives under Temp, where provenance ignores ordinary
+                // sources. Record the path as it would be in a user library.
+                if (!drumTrack.TryGetSamplerInfo(out var loaded)) throw new InvalidOperationException();
+                string revision = Value(loader.LocateAsync(saved.Key));
+                destTarget.Samples.SetSource(loaded.SampleId,
+                    Directory.GetFiles(revision, "*.wav", SearchOption.AllDirectories).Single());
+                var replaced = loader.SaveAsync(new([drumTrack.Id], Guid.Empty, saved.Name,
+                    CopyMedia: false, Replace: saved.Key), default).GetAwaiter().GetResult();
+                yield return (replaced is TemplateResult<TrackTemplateEntry>.Success,
+                    "templates: reference-mode replacement publishes successfully");
+                yield return (replaced is TemplateResult<TrackTemplateEntry>.Success ok &&
+                    loader.InsertAsync(ok.Value.Key, append, default).GetAwaiter().GetResult()
+                        is TemplateResult<TemplateInsertion>.Success,
+                    "templates: replacing a copied sampler in reference mode preserves its audio");
+            }
             if (!copy)
             {
                 var retry = Value(loader.InsertAsync(saved.Key, append, default));
@@ -273,8 +290,27 @@ internal static class TrackTemplateTests
                 "templates: absent main output falls back to Master");
             var replacement = new SaveTrackTemplate([guide.Id], nested.Id, "Rhythm", Replace: entry.Key);
             string oldDirectory = Value(store.LocateAsync(entry.Key));
-            var updated = Value(store.SaveAsync(replacement, default));
+            Task<TemplateResult<TrackTemplateEntry>> publishing;
+            using (new FileStream(Path.Combine(root.FullName, "catalogue.lock"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                publishing = store.SaveAsync(replacement, default);
+                publishing.Wait(150);
+            }
+            var updated = Value(publishing);
             yield return (!Directory.Exists(oldDirectory), "templates: successful replacement reclaims the previous revision");
+            Task<TemplateResult<TrackTemplateCatalogue>> pendingList;
+            using (new FileStream(Path.Combine(root.FullName, "catalogue.lock"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                pendingList = store.ListAsync(default);
+                pendingList.Wait(150);
+                using var cancelRefresh = new CancellationTokenSource();
+                var refresh = store.ListAsync(cancelRefresh.Token);
+                cancelRefresh.CancelAfter(50);
+                yield return (refresh.GetAwaiter().GetResult() is TemplateResult<TrackTemplateCatalogue>.Failure
+                    { Error.Kind: TemplateFailure.Cancelled }, "templates: waiting for a library lease can be cancelled");
+            }
+            yield return (pendingList.GetAwaiter().GetResult() is TemplateResult<TrackTemplateCatalogue>.Success,
+                "templates: a library refresh waits for an overlapping reader");
             var stale = store.SaveAsync(replacement, default).GetAwaiter().GetResult();
             yield return (updated.Key.Entry == entry.Key.Entry && updated.Key.Revision != entry.Key.Revision &&
                 stale is TemplateResult<TrackTemplateEntry>.Failure { Error.Kind: TemplateFailure.Stale } &&

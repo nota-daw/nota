@@ -15,6 +15,21 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
     private readonly TemplateLibrary _library = new(root);
     private const string Metadata = "template.json";
 
+    // Only retry failures to acquire a lease, before any mutation. Never hold a
+    // worker or the UI thread while waiting for another operation to finish.
+    private static async Task<T> LibraryWork<T>(Func<T> action, CancellationToken cancellation = default)
+    {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        for (int delay = 10; ; delay = Math.Min(delay * 2, 250))
+        {
+            try { return await Task.Run(action, cancellation).ConfigureAwait(false); }
+            catch (TemplateBusyException) when (elapsed.Elapsed < TimeSpan.FromMinutes(2))
+            {
+                await Task.Delay(delay, cancellation).ConfigureAwait(false);
+            }
+        }
+    }
+
     private static async Task<TemplateResult<T>> Try<T>(Func<Task<T>> action)
     {
         try { return new TemplateResult<T>.Success(await action()); }
@@ -34,22 +49,22 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
     }
 
     public Task<TemplateResult<TrackTemplateCatalogue>> ListAsync(CancellationToken cancellation) =>
-        Try(() => Task.Run(_library.List, cancellation));
+        Try(() => LibraryWork(_library.List, cancellation));
 
     public Task<TemplateResult<string>> LocateFolderAsync(Guid id) =>
-        Try(() => Task.Run(() => _library.LocateFolder(id)));
+        Try(() => LibraryWork(() => _library.LocateFolder(id)));
 
     public Task<TemplateResult<bool>> DeleteFolderAsync(Guid id, TrackTemplateCatalogue expected, Func<string, bool> trash) =>
-        Try(() => Task.Run(() => _library.DeleteFolder(id, expected, trash)));
+        Try(() => LibraryWork(() => _library.DeleteFolder(id, expected, trash)));
 
     public Task<TemplateResult<string>> LocateAsync(TemplateRevision key) =>
-        Try(() => Task.Run(() => _library.Locate(key)));
+        Try(() => LibraryWork(() => _library.Locate(key)));
 
     public Task<TemplateResult<bool>> DeleteAsync(TemplateRevision key, Func<string, bool> trash) =>
-        Try(() => Task.Run(() => _library.Delete(key, trash)));
+        Try(() => LibraryWork(() => _library.Delete(key, trash)));
 
     public Task<TemplateResult<TemplateFolder>> CreateFolderAsync(Guid parent, string name, CancellationToken cancellation) =>
-        Try(() => Task.Run(() => _library.AddFolder(parent, name), cancellation));
+        Try(() => LibraryWork(() => _library.AddFolder(parent, name), cancellation));
 
     public Task<TemplateResult<TrackTemplateEntry>> SaveAsync(SaveTrackTemplate request, CancellationToken cancellation) =>
         Try(async () =>
@@ -57,14 +72,14 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
             cancellation.ThrowIfCancellationRequested();
             long generation = request.ProjectGeneration ?? ProjectGeneration;
             if (generation != ProjectGeneration) throw new StaleTemplateException();
-            var (document, metadata) = TemplateCapture.Capture(target, request, projectDirectory?.Invoke());
+            var (document, metadata) = TemplateCapture.Capture(target, request, projectDirectory?.Invoke(), LibraryDirectory);
             var revision = Guid.NewGuid();
             string directory = _library.DirectoryFor(revision);
             bool committed = false;
             try
             {
                 await TemplateMedia.Write(target, document, directory, generation, cancellation);
-                var entry = await Task.Run(() =>
+                await Task.Run(() =>
                 {
                     ProjectService.SaveManifestAndState(document, directory);
                     foreach (var path in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
@@ -74,8 +89,9 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
                     File.WriteAllBytes(Path.Combine(directory, Metadata), JsonSerializer.SerializeToUtf8Bytes(metadata));
                     TemplateValidation.Validate(ProjectService.Load(directory), metadata);
                     cancellation.ThrowIfCancellationRequested();
-                    return _library.Commit(request, revision, () => generation == ProjectGeneration);
                 }, cancellation);
+                var entry = await LibraryWork(() => _library.Commit(request, revision,
+                    () => generation == ProjectGeneration), cancellation);
                 committed = true;
                 return entry;
             }
@@ -96,7 +112,7 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
                 throw new StaleTemplateException();
         }
         var directory = await Task.Run(() => _library.Locate(key), cancellation);
-        var (document, metadata, missing) = await Task.Run(() => Read(key, directory), cancellation);
+        var (document, metadata, missing) = await LibraryWork(() => Read(key, directory), cancellation);
         if (missing.Count > 0)
         {
             var paths = missing.Select(k => metadata.References[k]).Distinct().Order().ToArray();
@@ -105,13 +121,14 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
             CheckDestination();
             if (!await confirmMissing(paths)) throw new OperationCanceledException();
             // The catalogue or media may have changed while the dialog was open.
-            (document, metadata, missing) = await Task.Run(() => Read(key, directory), cancellation);
+            (document, metadata, missing) = await LibraryWork(() => Read(key, directory), cancellation);
             if (missing.Any(k => !paths.Contains(metadata.References[k]))) throw new StaleTemplateException();
             TemplateMedia.OmitMissing(document, missing);
         }
         cancellation.ThrowIfCancellationRequested();
+        using var lease = await LibraryWork(_library.AcquireReader, cancellation);
+        cancellation.ThrowIfCancellationRequested();
         CheckDestination();
-        using var lease = _library.AcquireReader();
         if (_library.Locate(key) != directory) throw new StaleTemplateException();
         return TemplateRestore.Insert(target, document, metadata, directory, placement);
     });
