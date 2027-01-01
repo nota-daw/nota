@@ -156,15 +156,22 @@ public sealed partial class DeviceChain
     internal static byte[] ReadBlob(Func<byte[]?, int, int> read, bool requireExactSize = false)
     {
         int size = read(null, 0);
-        if (size < 0) throw new InvalidOperationException("The plug-in could not save its state.");
         if (size == 0)
             return [];
-        var buffer = new byte[size];
-        int got = read(buffer, size);
-        if (got < 0) throw new InvalidOperationException("The plug-in could not save its state.");
-        if (requireExactSize && got != size)
-            return [];
-        return buffer;
+
+        // The native getter takes a fresh snapshot on each call. If it grew,
+        // it reports the required size without copying anything. Retry once.
+        for (int attempt = 0; attempt < 2 && size > 0; attempt++)
+        {
+            var buffer = new byte[size];
+            int got = read(buffer, size);
+            if (got < 0) break;
+            if (got == size) return buffer;
+            if (requireExactSize) return [];
+            if (got < size) return buffer[..got];
+            size = got;
+        }
+        throw new InvalidOperationException("The plug-in could not save its state.");
     }
 }
 

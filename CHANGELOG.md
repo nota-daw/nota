@@ -44,6 +44,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
+- Saving a project no longer stores zeros or extra bytes when a plug-in's state
+  changes size while Nota reads it (#1608).
 
 ## [0.65.1] — 2026-12-31
 
