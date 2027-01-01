@@ -584,6 +584,7 @@ internal static class GlobalRoutingTests
                 e.Diagnostics.RenderThreads = 4;
                 e.Diagnostics.Lookahead = LookaheadMode.Auto;
                 var (dry, wet, fx) = DelayPair(e, true, rack);
+                dry.RecordInputSource = -1; // Use the internal master instead of opening a hardware input.
                 dry.SetArmed(true); // Only the compressor track can supply cache hits.
                 const int frames = 128;
                 var block = new float[frames * 2];
@@ -591,7 +592,7 @@ internal static class GlobalRoutingTests
                 e.Transport.Play();
 
                 // Include the first block after each edit and render past the 240-frame delay.
-                (long Hits, float Peak) RenderUntilCached()
+                (long Hits, float Peak, float WetPeak) RenderUntilCached()
                 {
                     long before = e.Diagnostics.ReadLookaheadStatistics().CacheHits;
                     float peak = 0;
@@ -600,10 +601,15 @@ internal static class GlobalRoutingTests
                         e.Diagnostics.RenderDeviceBlock(block, frames);
                         peak = Math.Max(peak, block.Max(Math.Abs));
                         long hits = e.Diagnostics.ReadLookaheadStatistics().CacheHits - before;
-                        if (i >= 2 && hits > 0) return (hits, peak);
-                        Thread.Sleep(5);
+                        if (i >= 2 && hits > 0)
+                        {
+                            // Two silent tracks would also cancel.
+                            float wetPeak = e.Mixer.TryReadTrackMeter(wet.Id, out var meter) ? meter.PeakLeft : 0;
+                            return (hits, peak, wetPeak);
+                        }
+                        Thread.Sleep(i == 0 ? 25 : 5);
                     }
-                    return (0, peak);
+                    return (0, peak, 0);
                 }
 
                 var active = RenderUntilCached();
@@ -612,10 +618,12 @@ internal static class GlobalRoutingTests
                 int bypassLatency = wet.Devices.LatencySamples;
                 wet.Devices.SetAudioEffectBypassed(fx, false);
                 var resumed = RenderUntilCached();
+                var stats = e.Diagnostics.ReadLookaheadStatistics();
                 yield return (active.Hits > 0 && bypass.Hits > 0 && resumed.Hits > 0
+                    && active.WetPeak > 0.01f && bypass.WetPeak > 0.01f && resumed.WetPeak > 0.01f
                     && bypassLatency == 0 && wet.Devices.LatencySamples == 240
                     && active.Peak < 1e-6 && bypass.Peak < 1e-6 && resumed.Peak < 1e-6,
-                    $"read-ahead cancels through bypass and resume (rack {rack}, hits/peak {active}, {bypass}, {resumed})");
+                    $"read-ahead cancels through bypass and resume (rack {rack}, hits/mix/wet {active}, {bypass}, {resumed}, misses={stats.CacheMisses}, drops={stats.DropTicks})");
             }
             var retainedPdc = Pdc(false, false, true);
             yield return (retainedPdc.Peak < 1e-6,
