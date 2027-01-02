@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- The header every screen sits under: the track picker (‹ › step, tap for the list), the
-     mini transport, the link indicator and the ⋯ menu. Tapping the position opens the big
+     mini transport and the link indicator. Tapping the position opens the big
      transport. Portrait stacks it in two rows; landscape and tablet keep one. While a hardware
      controller is on in Nota, what its knobs are on shows too (specs/107): a line beside the
      link on a tablet, the picker's second line on a phone. -->
@@ -119,9 +119,6 @@
       <span class="ldot" class:blink={link.blink} style:background={link.dot}></span>
       <span class="lt" style:color={link.ink}>{link.label}</span>
     </button>
-    <button class="menu" class:open={app.sheet === 'menu'} aria-label="Menu" onclick={() => (app.sheet = 'menu')}>
-      <span></span><span></span><span></span>
-    </button>
   </div>
 </header>
 
@@ -177,8 +174,4 @@
   .ldot { width: 7px; height: 7px; border-radius: 50%; }
   .blink { animation: blink 800ms steps(1) infinite; }
   @keyframes blink { 50% { opacity: .35; } }
-  .menu { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; gap: 3px; border-radius: min(var(--r-group), 14px); }
-  .menu.open { background: var(--accent-soft); }
-  .menu.open span { background: var(--picked-ink); }
-  .menu span { width: 4px; height: 4px; border-radius: 50%; background: var(--text-secondary); }
 </style>

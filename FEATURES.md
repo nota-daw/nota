@@ -860,6 +860,12 @@ own window — see
   same picture. **Follow** (per phone) makes Macros go wherever the controller goes; on its side
   the phone lines the knobs up in one row under a larger display, and the display opens full
   screen.
+- **Nota Remote Controller — play and turn knobs at once**: the LED display and eight knobs of Macros with
+  **Keys**, **Pads**, **Scale** or **Chords** under them, every finger on its own note, pad, knob or wheel. Device
+  and page steppers, octave or bank steps, pitch and modulation wheels and sustain, recorded into the take and let go
+  when the track changes or the phone disconnects. The layout fits phones upright and on their side; a tablet shows keys and
+  pads together, a button hides the list of screens, and a track with no instrument shows larger knobs. The
+  tabs are **Controller**, **Scenes** and **Mixer**; the other screens are in the **⋯** menu with the settings.
 - **Nota Remote Keys — Expressive**: on a track whose instrument takes MPE, the phone's
   Keyboard and Scale modes can keep each finger on the note it struck: sliding sideways bends
   it (a key's width is its pitch step), the height on the key is its slide, and a screen that

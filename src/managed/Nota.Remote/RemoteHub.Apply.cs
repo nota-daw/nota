@@ -55,7 +55,7 @@ public sealed partial class RemoteHub
             case "mfollow":
                 // Macros follows the hardware controller, or stays where the phone puts it (specs/114).
                 c.FollowController = cmd.On;
-                if (cmd.On && c.Screen == "Macros") FollowFocus(c, host.ControllerFocus);
+                if (cmd.On && ShowsDevicePage(c.Screen)) FollowFocus(c, host.ControllerFocus);
                 c.SentScreenState = null;
                 break;
             case "sub":
@@ -65,10 +65,12 @@ public sealed partial class RemoteHub
                 // index counts only for the track it was picked on (`id`, specs/114): a sub sent as
                 // the phone learns of a new track still carries the old track's index.
                 bool opening = cmd.S != c.Screen;
+                // Macros and Controller show one page: going between them picks nothing (specs/167).
+                bool samePage = opening && ShowsDevicePage(cmd.S) && ShowsDevicePage(c.Screen);
                 // A phone that was sent no page yet has picked nothing: its track opens where it should.
                 // An older client never names the track, and its first entry is a pick too.
                 bool sameTrack = cmd.Id == c.TrackId || (cmd.Id <= 0 && (cmd.I > 0 || !c.PagedMacros));
-                if (sameTrack && !(opening && c.FollowedMacro))
+                if (sameTrack && !samePage && !(opening && c.FollowedMacro))
                 {
                     if (c.PagedMacros)
                     {
@@ -82,12 +84,14 @@ public sealed partial class RemoteHub
                         else LandOnTrack(c);
                     }
                 }
-                if (cmd.S == "Macros") c.FollowedMacro = false;
-                // Away from Macros no release of its knob comes (specs/163).
-                if (cmd.S != "Macros") EndDrag(c);
+                if (ShowsDevicePage(cmd.S)) c.FollowedMacro = false;
+                // Another screen: no release of the held knobs comes (specs/163). The wheels are let go as
+                // the message arrives, in order with the wheel messages around it.
+                if (opening) EndDrag(c);
                 c.Screen = cmd.S;
                 c.SentScreenState = null;
                 // Opening Macros catches up with a controller that went to another track meanwhile (specs/114).
+                // Controller doesn't: it is a screen to play on, and opening it keeps the track.
                 if (opening && cmd.S == "Macros") FollowFocus(c, host.ControllerFocus, trackOnly: true);
                 _devicesDirty = true;
                 break;
@@ -159,35 +163,32 @@ public sealed partial class RemoteHub
                 // it saw; if the controller moved them a moment before, the whole touch drives
                 // nothing: no parameter, no MIDI Learn binding, no mapped target. The phone is
                 // re-sent the page and its next touch lands right.
-                bool held = cmd.Phase != 1 && c.DragKnob == knob;
+                bool held = cmd.Phase != 1 && c.Knobs[knob] is not null;
                 // A phone that walks pages always sends its press first; a move or release without one on
                 // this connection (it reconnected mid-touch) can't say what it saw, so it drives nothing.
                 if (c.PagedMacros && cmd.Phase != 1 && !held) break;
+                var touch = held ? c.Knobs[knob]! : c.Knobs[knob] = new KnobTouch();
                 if (!held)
                 {
-                    c.DragKnob = knob;
-                    c.DragParam = null;
-                    c.DragDevice = "";
-                    c.DragBegun = false;
-                    c.DragStale = (cmd.Id > 0 && cmd.Id != c.TrackId) || (cmd.Di >= 0 && cmd.Di != c.MacroDevice) || (cmd.Pg >= 0 && cmd.Pg != c.MacroPage);
-                    if (c.DragStale) c.SentScreenState = null;
+                    touch.Stale = (cmd.Id > 0 && cmd.Id != c.TrackId) || (cmd.Di >= 0 && cmd.Di != c.MacroDevice) || (cmd.Pg >= 0 && cmd.Pg != c.MacroPage);
+                    if (touch.Stale) c.SentScreenState = null;
                 }
-                if (c.DragStale)
+                if (touch.Stale)
                 {
-                    if (cmd.Phase == 2) EndDrag(c);
+                    if (cmd.Phase == 2) EndKnob(c, knob);
                     break;
                 }
                 var r = host.PhoneControl(PhoneControls.Macro1 + knob, c.TrackId, cmd.V);
                 if (r == PhoneControlResult.Bound) Learned(host, c, PhoneControls.Macro1 + knob);
-                if (r != PhoneControlResult.None) { if (cmd.Phase == 2) EndDrag(c); break; }
+                if (r != PhoneControlResult.None) { if (cmd.Phase == 2) EndKnob(c, knob); break; }
                 // The touch keeps the parameter it started on: a page or device the controller turns
                 // to under a held knob doesn't take the drag — and if that device moved or went
                 // (a chain edit mid-drag), the touch ends.
                 ControlParam? p = null;
                 if (held)
                 {
-                    p = c.DragParam is { } kept && DeviceIdentity(kept) == c.DragDevice ? kept : null;
-                    if (p is null) c.DragParam = null;
+                    p = touch.Param is { } kept && DeviceIdentity(kept) == touch.Device ? kept : null;
+                    if (p is null) touch.Param = null;
                 }
                 else
                 {
@@ -198,11 +199,11 @@ public sealed partial class RemoteHub
                         p = knobs[knob];
                         if (p is not null) _displays.Turned(devs[c.MacroDevice], c.MacroPage, knob);
                     }
-                    c.DragParam = p;
-                    c.DragDevice = p is null ? "" : DeviceIdentity(p);
+                    touch.Param = p;
+                    touch.Device = p is null ? "" : DeviceIdentity(p);
                 }
-                if (p is not null) SetParam(c, p, cmd.V, cmd.Phase);
-                if (cmd.Phase == 2) { EndDrag(c); host.Refresh(); }
+                if (p is not null) SetParam(c, p, cmd.V, cmd.Phase, ref touch.Begun);
+                if (cmd.Phase == 2) { EndKnob(c, knob); host.Refresh(); }
                 break;
             }
             case "nav": Navigate(host, c, cmd.S, cmd.I); break;
@@ -233,7 +234,22 @@ public sealed partial class RemoteHub
 
     private const int MasterFaderId = -1;
 
-    private void EndDrag(RemoteClient c) { c.Pads?.Release(c); c.DragKnob = -1; c.DragParam = null; c.DragDevice = ""; c.DragStale = false; c.DragBegun = false; }
+    /// <summary>The screens that show a device's page: its display and its eight knobs.</summary>
+    private static bool ShowsDevicePage(string screen) => screen is "Macros" or "Controller";
+
+    /// <summary>A finger left its knob. The shown pad is free once the phone holds none (specs/163).</summary>
+    private static void EndKnob(RemoteClient c, int knob)
+    {
+        c.Knobs[knob] = null;
+        if (Array.TrueForAll(c.Knobs, k => k is null)) c.Pads?.Release(c);
+    }
+
+    private static void EndDrag(RemoteClient c)
+    {
+        c.Pads?.Release(c);
+        Array.Clear(c.Knobs);
+        c.XyBegun = false;
+    }
 
     /// <summary>Which device a parameter belongs to — the device itself, not its slot in the chain
     /// (specs/114), so a drag notices a device removed or moved under it.</summary>
@@ -346,10 +362,10 @@ public sealed partial class RemoteHub
     }
 
     // A device parameter moved from the phone: one undo step per touch, as a fader (specs/016).
-    private void SetParam(RemoteClient c, ControlParam p, double norm, int phase)
+    private void SetParam(RemoteClient c, ControlParam p, double norm, int phase, ref bool begun)
     {
         if (FindTrack(p.TrackId) is not { } track) return;
-        if (phase == 1 || !c.DragBegun) { ControlParams.Begin(track, p); c.DragBegun = true; }
+        if (phase == 1 || !begun) { ControlParams.Begin(track, p); begun = true; }
         if (ControlParams.OfPad(p)) PadsOf(c).Hold(p.TrackId, c, PadHoldMs);   // the page keeps this pad (specs/163)
         if (ControlParams.UndoTarget(p) is { } target)
             MixTouch(c, target, phase, () => ControlParams.Set(_engine.Automation, track, p, norm));
@@ -406,7 +422,7 @@ public sealed partial class RemoteHub
                 def = FindTrack(c.TrackId) is { } track ? RemoteParams.DefaultXy(track) : null;
                 defResolved = true;
             }
-            if (def is { } d) SetParam(c, isX ? d.X : d.Y, v, cmd.Phase);
+            if (def is { } d) SetParam(c, isX ? d.X : d.Y, v, cmd.Phase, ref c.XyBegun);
         }
 
         if (doX) Axis(true, Math.Clamp(cmd.V, 0, 1));
