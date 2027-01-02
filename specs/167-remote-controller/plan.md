@@ -26,7 +26,8 @@ A new screen on the phone page that reuses the Macros state and the LED frames, 
 
 ## Constitution Check
 
-- **C ABI boundary**: no new imports. Wheels use the existing `Midi.SendTrackController`.
+- **C ABI boundary**: no new imports. Wheels use the existing `Midi.SendTrackController`. A pad's knobs get a mix-gesture
+  target of their own (`NOTA_MIX_PAD_PARAM`): a copy of the rack cannot tell two knobs held at once apart.
 - **Audio thread**: untouched.
 - **Dependencies**: none added.
 - **Tests**: smoke tests cover held knobs, wheels and their release; web tests cover the layout at every size.

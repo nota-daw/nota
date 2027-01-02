@@ -54,8 +54,9 @@
   const padBase = $derived(drum ? 36 + 12 * Math.min(app.prefs.bank, 3) : base);
   // On a drum track − and + step the pads' bank, as Pads does.
   const banks = $derived(drum && mode === 'Pads' && !p?.both);
+  const stepBank = (d: number) => (app.prefs.bank = Math.min(3, Math.max(0, app.prefs.bank + d)));
   function octave(d: number) {
-    if (banks) app.prefs.bank = Math.min(3, Math.max(0, app.prefs.bank + d));
+    if (banks) stepBank(d);
     else app.prefs.octave = Math.min(7, Math.max(0, app.prefs.octave + d));
   }
 
@@ -147,16 +148,24 @@
         <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 2 H6 V12 H2.5 Z M8.5 2 H12 V12 H8.5 Z M2.5 7 H6 M8.5 9 H12" /></svg>
       </button>
     {/if}
+    {#if p!.both && drum}
+      <!-- Keys and pads at once: the pads' bank has buttons of its own. -->
+      <div class="oct" role="group" aria-label="Pads">
+        <button class="key icon" aria-label="Previous bank" disabled={app.prefs.bank <= 0} onclick={() => stepBank(-1)}><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7 H11" /></svg></button>
+        <span class="named">Pads {noteName(padBase)}</span>
+        <button class="key icon" aria-label="Next bank" disabled={app.prefs.bank >= 3} onclick={() => stepBank(1)}><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7 H11 M7 3 V11" /></svg></button>
+      </div>
+    {/if}
     <div class="oct">
       <button class="key icon" aria-label={banks ? 'Previous bank' : 'Octave down'} onclick={() => octave(-1)}><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7 H11" /></svg></button>
-      {#if p!.kind === 'side'}<span>{noteName(banks ? padBase : base)}</span>{/if}
+      {#if p!.kind === 'side'}<span class:named={p!.both && drum}>{p!.both && drum ? 'Keys ' : ''}{noteName(banks ? padBase : base)}</span>{/if}
       <button class="key icon" aria-label={banks ? 'Next bank' : 'Octave up'} onclick={() => octave(1)}><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7 H11 M7 3 V11" /></svg></button>
     </div>
   </div>
 {/snippet}
 
 {#snippet wheels()}
-  {#if showWheels}<Wheels mod={m?.mod ?? 0} {sustain} onsustain={p!.wheels ? undefined : toggleSustain} />{/if}
+  {#if showWheels}<Wheels track={app.proj?.you ?? 0} mod={m?.mod ?? 0} {sustain} onsustain={p!.wheels ? undefined : toggleSustain} />{/if}
 {/snippet}
 
 {#snippet surface(s: SurfaceMode, sw: number, sh: number)}
@@ -273,7 +282,9 @@
   .space { flex: 1; }
   .oct { display: flex; align-items: stretch; gap: 2px; }
   .oct .icon { width: 36px; }
-  .oct span { min-width: 30px; align-self: center; text-align: center; font-size: 12px; font-weight: 500; color: var(--text-primary); }
+  .oct span { min-width: 30px; align-self: center; text-align: center; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--text-primary); }
+  .oct span.named { padding: 0 6px; }
+  .oct .icon:disabled { color: var(--text-disabled); cursor: default; }
 
   .controller > .bed { flex: 1 1 0; }
   .bed { flex: 1; min-width: 0; min-height: 0; display: flex; gap: 8px; }

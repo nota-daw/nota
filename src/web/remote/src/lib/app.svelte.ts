@@ -435,10 +435,10 @@ export class App {
   }
 
   /** Pitch bend (−1..1), modulation (0..1) or sustain (0 / 1) on the track shown (specs/167).
-   * `ph` as for a knob: 1 press, 0 move, 2 release. Moves go once a frame, as expression does. */
-  wheel(k: 'bend' | 'mod' | 'sus', v: number, ph: 0 | 1 | 2) {
-    const id = this.proj?.you;
-    if (!id) return;
+   * `ph` as for a knob: 1 press, 0 move, 2 release. Moves go once a frame, as expression does.
+   * `id` is the track the touch started on: once another is shown, Nota has let go of it. */
+  wheel(k: 'bend' | 'mod' | 'sus', v: number, ph: 0 | 1 | 2, id = this.proj?.you) {
+    if (!id || id !== this.proj?.you) { this.wheelPending.delete(k); return; }
     const m = { t: 'wheel', k, v: Math.round(v * 1000) / 1000, ph, id };
     if (ph !== 0) {
       this.wheelPending.delete(k);

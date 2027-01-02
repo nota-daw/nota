@@ -21,8 +21,6 @@ internal sealed class KnobTouch
     public string Device = "";
     /// <summary>It started on a page the phone no longer showed: it drives nothing.</summary>
     public bool Stale;
-    /// <summary>It has taken its undo step (a pad's knob, specs/163).</summary>
-    public bool Begun;
 }
 
 public sealed class RemoteClient
@@ -63,8 +61,6 @@ public sealed class RemoteClient
     /// <summary>The touch on each of the eight knobs, null for a knob nobody holds: every finger is
     /// its own (specs/167).</summary>
     internal readonly KnobTouch?[] Knobs = new KnobTouch?[8];
-    /// <summary>The XY pad's touch has taken its undo step.</summary>
-    internal bool XyBegun;
     /// <summary>Pitch, modulation and sustain as this phone plays them (specs/167).</summary>
     internal RemoteWheels Wheels { get; }
     /// <summary>The phone walks devices and pages itself (`mac.pg` / `pgs`, `nav`); an older client

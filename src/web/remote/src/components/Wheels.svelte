@@ -3,11 +3,13 @@
 <!-- The pitch and modulation wheels of the Controller screen (specs/167), each with its own finger.
      Pitch returns to the centre when it is let go, modulation stays where it is. -->
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { pct } from '../lib/fmt';
 
-  let { mod, sustain, onsustain }: {
+  let { track, mod, sustain, onsustain }: {
+    /** The track the wheels play: another one ends the touches on them. */
+    track: number;
     /** The track's modulation as Nota has it. */
     mod: number;
     /** The pedal under the wheels; absent when its button is elsewhere. */
@@ -23,31 +25,38 @@
   // What the wheels show while a finger is on them, and until Nota's own value has caught up.
   let local = $state<Partial<Record<Wheel, number>>>({});
   let held = $state<Partial<Record<Wheel, number>>>({});   // wheel → pointer
-  const starts = new Map<Wheel, { y: number; v: number }>();
+  const starts = new Map<Wheel, { y: number; v: number; id: number }>();
   const value = (k: Wheel) => local[k] ?? (k === 'mod' ? mod : 0);
 
   function down(e: PointerEvent, k: Wheel) {
     if (held[k] !== undefined) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const v = value(k);
-    starts.set(k, { y: e.clientY, v });
+    starts.set(k, { y: e.clientY, v, id: track });
     held[k] = e.pointerId;
     local[k] = v;
-    app.wheel(k, v, 1);
+    app.wheel(k, v, 1, track);
   }
   function move(e: PointerEvent, k: Wheel, min: number, travel: number) {
     const s = starts.get(k);
     if (!s || held[k] !== e.pointerId) return;
     local[k] = Math.min(1, Math.max(min, s.v + (s.y - e.clientY) / travel));
-    app.wheel(k, local[k]!, 0);
+    app.wheel(k, local[k]!, 0, s.id);
   }
   function end(k: Wheel) {
     if (held[k] === undefined) return;
     held[k] = undefined;
     if (k === 'bend') local.bend = 0;
-    app.wheel(k, value(k), 2);
+    app.wheel(k, value(k), 2, starts.get(k)?.id);
     setTimeout(() => { if (held[k] === undefined) local[k] = undefined; }, 500);
   }
+  // The track changed under the fingers: what they held stays behind, and a new press starts here.
+  let shown = untrack(() => track);
+  $effect(() => {
+    if (track === shown) return;
+    shown = track;
+    untrack(() => { held = {}; local = {}; starts.clear(); });
+  });
   onDestroy(() => { for (const w of WHEELS) end(w.k); });
 </script>
 

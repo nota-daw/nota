@@ -323,6 +323,7 @@ bool EngineRuntime::mixValue(const MixTarget& t, float& v) const {
         v = masterVolume();
         return true;
     }
+    if (t.kind == MixKind::PadParam) return racks().padValue(t.trackId, t.deviceIndex, t.paramIndex, v);
     if (isParamKind(t.kind)) {
         if (!paramTargetExists(t.kind, t.trackId, t.deviceIndex, t.paramIndex)) return false;
         // A CV-modulated parameter: the user edits (and undo restores) the link's base, not
@@ -394,6 +395,7 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
         setMasterVolume(v);
         return true;
     }
+    if (c.kind == MixKind::PadParam) return racks().setPadValue(c.trackId, c.deviceIndex, c.paramIndex, v);
     if (isParamKind(c.kind)) {
         if (!paramTargetExists(c.kind, c.trackId, c.deviceIndex, c.paramIndex)) return false; // gone: skip
         switch (c.kind) { // the user-facing setters: CV bases, PDC and plugin hosts follow
@@ -489,6 +491,11 @@ int32_t EngineRuntime::beginMixGesture(const MixTarget* targets, int32_t count) 
         MixTarget t = targets[i];
         // A caller names a send by its bus now; the step keeps the return, whose bus can change.
         if (t.kind == MixKind::TrackSend) t.deviceIndex = automation().returnOnBus(t.deviceIndex);
+        // Likewise a pad by its place now: its chain can move.
+        if (t.kind == MixKind::PadParam) {
+            const auto* rack = racks().coreAt(t.trackId, -1);
+            t.deviceIndex = rack ? static_cast<int32_t>(rack->chainBaseUid(t.deviceIndex)) : 0;
+        }
         float v = 0.0f;
         if (mixValue(t, v)) g.targets.push_back({t.kind, t.trackId, v, v, t.deviceIndex, t.paramIndex});
     }

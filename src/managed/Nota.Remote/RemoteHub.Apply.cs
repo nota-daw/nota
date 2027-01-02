@@ -202,7 +202,7 @@ public sealed partial class RemoteHub
                     touch.Param = p;
                     touch.Device = p is null ? "" : DeviceIdentity(p);
                 }
-                if (p is not null) SetParam(c, p, cmd.V, cmd.Phase, ref touch.Begun);
+                if (p is not null) SetParam(c, p, cmd.V, cmd.Phase);
                 if (cmd.Phase == 2) { EndKnob(c, knob); host.Refresh(); }
                 break;
             }
@@ -248,7 +248,6 @@ public sealed partial class RemoteHub
     {
         c.Pads?.Release(c);
         Array.Clear(c.Knobs);
-        c.XyBegun = false;
     }
 
     /// <summary>Which device a parameter belongs to — the device itself, not its slot in the chain
@@ -362,10 +361,9 @@ public sealed partial class RemoteHub
     }
 
     // A device parameter moved from the phone: one undo step per touch, as a fader (specs/016).
-    private void SetParam(RemoteClient c, ControlParam p, double norm, int phase, ref bool begun)
+    private void SetParam(RemoteClient c, ControlParam p, double norm, int phase)
     {
         if (FindTrack(p.TrackId) is not { } track) return;
-        if (phase == 1 || !begun) { ControlParams.Begin(track, p); begun = true; }
         if (ControlParams.OfPad(p)) PadsOf(c).Hold(p.TrackId, c, PadHoldMs);   // the page keeps this pad (specs/163)
         if (ControlParams.UndoTarget(p) is { } target)
             MixTouch(c, target, phase, () => ControlParams.Set(_engine.Automation, track, p, norm));
@@ -422,7 +420,7 @@ public sealed partial class RemoteHub
                 def = FindTrack(c.TrackId) is { } track ? RemoteParams.DefaultXy(track) : null;
                 defResolved = true;
             }
-            if (def is { } d) SetParam(c, isX ? d.X : d.Y, v, cmd.Phase, ref c.XyBegun);
+            if (def is { } d) SetParam(c, isX ? d.X : d.Y, v, cmd.Phase);
         }
 
         if (doX) Axis(true, Math.Clamp(cmd.V, 0, 1));

@@ -42,6 +42,7 @@ enum class MixTargetKind : int32_t {
     InstrumentEdit = 9,
     InstrumentState = 10,
     ModulatorParam = 11,
+    PadParam = 12,
 };
 
 struct TrackInfo {

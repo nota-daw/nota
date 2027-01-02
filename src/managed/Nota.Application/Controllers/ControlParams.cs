@@ -107,15 +107,13 @@ public static class ControlParams
         ControlParamKind.TrackVolume => MixGestureTarget.Volume(p.TrackId),
         ControlParamKind.TrackPan => MixGestureTarget.Pan(p.TrackId),
         ControlParamKind.TrackSend => MixGestureTarget.Send(p.TrackId, p.ParamIndex),
+        ControlParamKind.PadVolume => MixGestureTarget.Pad(p.TrackId, p.DeviceIndex, PadControl.Gain),
+        ControlParamKind.PadPan => MixGestureTarget.Pad(p.TrackId, p.DeviceIndex, PadControl.Pan),
+        ControlParamKind.PadTune => MixGestureTarget.Pad(p.TrackId, p.DeviceIndex, PadControl.Tune),
+        ControlParamKind.PadDecay => MixGestureTarget.Pad(p.TrackId, p.DeviceIndex, PadControl.Decay),
+        ControlParamKind.PadInstrument => MixGestureTarget.PadInstrumentParameter(p.TrackId, p.DeviceIndex, p.ParamIndex),
         _ => null,
     };
-
-    /// <summary>A control is taken in the hand. What has no <see cref="UndoTarget"/> of its own but can be
-    /// undone, a pad's knobs, gets its undo step here.</summary>
-    public static void Begin(Track? track, ControlParam p)
-    {
-        if (track is not null && OfPad(p)) track.Rack.Checkpoint();
-    }
 
     /// <summary>The track's own volume, pan or send.</summary>
     public static bool OfTrack(ControlParam p) => p.Kind is ControlParamKind.TrackVolume or ControlParamKind.TrackPan or ControlParamKind.TrackSend;

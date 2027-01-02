@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text.Json;
+using Nota.Engine;
 using Nota.Application.Remote;
 using Nota.Presentation.OnScreenController;
 using Nota.Remote;
@@ -55,6 +56,33 @@ internal static class RemoteControllerTests
         e.History.Undo();
         var none = phone.Wait("mac", m => Near(Value(m, 0), start[0]) && Near(Value(m, 1), start[1]));
         yield return (one is not null && none is not null, "each of the two knobs is its own undo step");
+
+        // A Drum Rack's Pad page: Volume and Pan of one pad, both in the hand before either moves.
+        var drums = e.Tracks.AddInstrument(InstrumentKind.DrumRack);
+        drums.Rack.AddChain(6);
+        drums.Rack.SetChainTriggerNote(0, 36);
+        drums.Rack.SetChainGain(0, 0.5f);
+        for (int i = 0; i < 12; i++) hub.Tick();
+        phone.Send(new { t = "track", id = drums.Id });
+        const int rack = 1;   // after the track itself (specs/163)
+        phone.Send(new { t = "sub", s = "Controller", i = rack, pg = 0, id = drums.Id });
+        var padPage = phone.Wait("mac", m => Id(m) == drums.Id && m.GetProperty("di").GetInt32() == rack && m.GetProperty("pg").GetInt32() == 0);
+        e.History.Clear();
+        float gain = drums.Rack.GetChainGain(0), pan = drums.Rack.GetChainPan(0);
+        foreach (int i in new[] { 0, 1 })
+            phone.Send(new { t = "mac", i, v = padPage is { } at ? Value(at, i) : 0, ph = 1, id = drums.Id, di = rack, pg = 0 });
+        foreach (int i in new[] { 0, 1 }) phone.Send(new { t = "mac", i, v = 0.9, ph = 0 });
+        phone.Until(() => drums.Rack.GetChainPan(0) > 0.5f);
+        float loud = drums.Rack.GetChainGain(0), right = drums.Rack.GetChainPan(0);
+        foreach (int i in new[] { 0, 1 }) { phone.Send(new { t = "mac", i, v = 0.9, ph = 2 }); phone.Settle(); }
+        bool Pad(float g, float p) => Near(drums.Rack.GetChainGain(0), g) && Near(drums.Rack.GetChainPan(0), p);
+        bool moved = padPage is not null && !Near(loud, gain) && !Near(right, pan) && Pad(loud, right);
+        bool panBack = e.History.Undo() && Pad(loud, pan);
+        bool gainBack = e.History.Undo() && Pad(gain, pan) && !e.History.CanUndo;
+        yield return (moved && panBack && gainBack, $"two knobs of a pad held at once are an undo step each ({moved}, {panBack}, {gainBack})");
+        phone.Send(new { t = "track", id = track.Id });
+        phone.Wait("mac", m => Id(m) == track.Id);
+        e.Tracks.Remove(drums);
 
         // Going to Macros keeps the page, and a move of a knob that was held there drives nothing.
         phone.Send(new { t = "mac", i = 0, v = start[0], ph = 1, id = track.Id, di, pg });
