@@ -505,7 +505,11 @@ template <class Own> bool EngineRuntime::settleTrackActivity(std::shared_ptr<Gra
     return changed;
 }
 
-void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
+void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored, bool inserted) {
+    if (insertionBase_) {
+        authoring_ = std::move(g);
+        return;
+    }
     // A restored snapshot (undo, redo, take retry) was published before and a render may still
     // be walking it: derived state never changes it in place. It is copied the first time
     // something on it would change, and only then (most undos change nothing: perf gate
@@ -733,7 +737,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
     auto prevGraph = authoring_;
     authoring_ = g;
     // With a main plan the latency of a track gone off (specs/153) is already in it.
-    if (returningToFlat || (activityChanged && g && !g->mainAudio)) devices().recomputePdc();
+    if (returningToFlat || ((inserted || activityChanged) && g && !g->mainAudio)) devices().recomputePdc();
     if (g) {
         ensureRenderScratch(g->tracks.size(), preparedBlockCap_);
         if (preparedBlockCap_ > dsp::StereoScratchArena<1>::kDefaultLiveFrames) ensureBlockCapacity(preparedBlockCap_);

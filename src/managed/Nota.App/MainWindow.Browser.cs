@@ -43,14 +43,6 @@ public partial class MainWindow
     // Effects target the selected track, else the last instrument track added.
     private int EffectTarget() => Timeline.SelectedTrackId > 0 ? Timeline.SelectedTrackId : LastInstrumentTrack();
 
-    private HashSet<int> TrackIds()
-    {
-        var ids = new HashSet<int>();
-        for (int i = 0; i < Engine.Tracks.Count; i++)
-            if (Engine.Tracks.TryGetSnapshot(i, out var ti)) ids.Add(ti.Id);
-        return ids;
-    }
-
     // Double-click on a browser row: an instrument replaces the selected instrument track's
     // instrument (clips and effects stay) — else, or with ⌥ held, it starts a track; effects
     // go to the selected track (else the last instrument track, else a new audio track),
@@ -58,6 +50,7 @@ public partial class MainWindow
     // same insert service as drag & drop and the command palette.
     private void OnBrowserItemActivated(BrowserItem item, KeyModifiers mods)
     {
+        if (item.Template is { } template) { Timeline.Templates.Insert(template, Timeline.SelectedTrackId); return; }
         if (_vm is null) return;
         if (item.Kind == BrowserItemKind.ModularNode) { AddModularNode(item); return; }
         try
@@ -142,10 +135,14 @@ public partial class MainWindow
             ? ClipFiles.Source(App.Services.GetRequiredService<Nota.Application.Samples.SampleProvenance>(), sa.SampleId) : null;
 
     // Reveal a sample / folder / project in the OS file manager (Finder / Explorer / files).
-    private void OnBrowserReveal(BrowserItem item)
+    private async void OnBrowserReveal(BrowserItem item)
     {
-        if (_vm is null || string.IsNullOrEmpty(item.Path)) return;
-        try { RevealInFileManager(item.Path); }
+        if (_vm is null) return;
+        try
+        {
+            if (item.IsTemplate) await Timeline.Templates.RevealAsync(item);
+            else if (!string.IsNullOrEmpty(item.Path)) RevealInFileManager(item.Path);
+        }
         catch (Exception ex) { _vm.StatusText = Loc.F("main.browser.reveal_failed", ex.Message); }
     }
 
@@ -166,38 +163,31 @@ public partial class MainWindow
 
     // Delete a project bundle: confirm, then move it to the Trash (recoverable). Falls back
     // to a permanent delete on platforms without a scriptable trash.
-    private async void OnBrowserDeleteProject(BrowserItem item)
+    private void OnBrowserDeleteProject(BrowserItem item) => DeleteBrowserItem(item, project: true);
+    private void OnBrowserDeletePreset(BrowserItem item) => DeleteBrowserItem(item, project: false);
+
+    private async void DeleteBrowserItem(BrowserItem item, bool project)
     {
         if (_vm is null) return;
-        bool ok = await new ConfirmWindow(Loc.T("main.browser.delete_project"),
-            Loc.F("main.browser.move_to_the_trash", item.Name), Loc.T("common.delete"), Loc.T("common.cancel")).ShowDialog<bool>(this);
+        bool ok = await TrackTemplateController.ConfirmDelete(item, project)
+            .ShowDialog<bool>(this);
         if (!ok) return;
 
-        bool done = await Task.Run(() => MoveToTrash(item.Path));
-        _vm.Browser.RebuildProjects();
-        _vm.StatusText = done ? Loc.F("main.browser.moved_to_trash", item.Name) : Loc.F("main.browser.couldnt_delete", item.Name);
-    }
-
-    // Delete a saved preset (#234): confirm, then to the Trash, like a project.
-    private async void OnBrowserDeletePreset(BrowserItem item)
-    {
-        if (_vm is null) return;
-        bool ok = await new ConfirmWindow(Loc.T("main.browser.delete_preset"),
-            Loc.F("main.browser.move_to_the_trash", item.Name), Loc.T("common.delete"), Loc.T("common.cancel")).ShowDialog<bool>(this);
-        if (!ok) return;
-
-        bool done = await Task.Run(() => MoveToTrash(item.Path));
-        _vm.Browser.RebuildPresets();
+        bool done = item.IsTemplate
+            ? await Timeline.Templates.DeleteAsync(item, MoveToTrash)
+            : await Task.Run(() => MoveToTrash(item.Path));
+        if (project) _vm.Browser.RebuildProjects();
+        else if (!item.IsTemplate) _vm.Browser.RebuildPresets();
         _vm.StatusText = done ? Loc.F("main.browser.moved_to_trash", item.Name) : Loc.F("main.browser.couldnt_delete", item.Name);
     }
 
     // Open the user presets folder itself (not its parent with it selected).
-    private void OnBrowserOpenPresetsFolder()
+    private void OnBrowserOpenPresetsFolder(BrowserItem item)
     {
         if (_vm is null) return;
         try
         {
-            string dir = _vm.Settings.PresetsFolder();
+            string dir = item.TemplateLibraryDirectory ?? _vm.Settings.PresetsFolder();
             Directory.CreateDirectory(dir);   // nothing saved yet: open it empty rather than fail
             OpenFolderInFileManager(dir);
         }

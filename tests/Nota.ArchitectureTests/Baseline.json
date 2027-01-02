@@ -1,6 +1,13 @@
 {
   "Policy": 1,
   "Mode": "Enforce",
+  "Renames": [
+    {
+      "From": "FLOW|Nota.App:Nota.App.ArrangementView.BuildSlimRow(string, int, int, string, double, double, System.Action<double>, out Nota.App.MeterBar, out Nota.App.MiniFader, out Avalonia.Controls.TextBlock, bool, Nota.App.ArrangementView.TrackVM?)|",
+      "To": "FLOW|Nota.App:Nota.App.ArrangementView.BuildSlimRow(string, int, int, string, double, double, System.Action<double>, out Nota.UI.MeterBar, out Nota.UI.MiniFader, out Avalonia.Controls.TextBlock, bool, Nota.App.ArrangementView.TrackVM?)|",
+      "Reviewer": "Codex (namespace moves c284e5cd and 2162f95e)"
+    }
+  ],
   "Limits": {
     "COPY|src/managed/Nota.App/Controls/CompViews.cs#Nota.App.CompKeyView|0497FEA7C96D6B1D46D61DFE85193E1C7DE2A409368884163BD5AB84D77F7FE8": 1,
     "COPY|src/managed/Nota.App/Controls/CompViews.cs#Nota.App.CompKeyView|089A0F222E0726B9D7933B3F638748C3CE965B7AEF8C249171D07A6A19737D97": 1,
@@ -611,7 +618,7 @@
     "FLOW|Nota.App:Nota.App.ArpMidiBody.Build(Nota.App.DeviceCardContext, int)|": 67,
     "FLOW|Nota.App:Nota.App.ArpPattern.Sequence(System.Collections.Generic.IReadOnlyList<int>, int, int, int)|": 24,
     "FLOW|Nota.App:Nota.App.ArrangementView.AutoEditor.AutoPointerPressed(Avalonia.Input.PointerPressedEventArgs)|": 21,
-    "FLOW|Nota.App:Nota.App.ArrangementView.BuildSlimRow(string, int, int, string, double, double, System.Action<double>, out Nota.App.MeterBar, out Nota.App.MiniFader, out Avalonia.Controls.TextBlock, bool, Nota.App.ArrangementView.TrackVM?)|": 27,
+    "FLOW|Nota.App:Nota.App.ArrangementView.BuildSlimRow(string, int, int, string, double, double, System.Action<double>, out Nota.UI.MeterBar, out Nota.UI.MiniFader, out Avalonia.Controls.TextBlock, bool, Nota.App.ArrangementView.TrackVM?)|": 27,
     "FLOW|Nota.App:Nota.App.ArrangementView.BuildTrackCard(Nota.App.ArrangementView.TrackVM)|": 44,
     "FLOW|Nota.App:Nota.App.ArrangementView.BuildTrackMenu(Avalonia.Controls.Control, int)|": 33,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.BuildClipMenu(int, Nota.App.ArrangementView.ClipVM, double)|": 48,
@@ -620,7 +627,7 @@
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerMoved(Avalonia.Input.PointerEventArgs)|": 40,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerPressed(Avalonia.Input.PointerPressedEventArgs)|": 28,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.OnPointerReleased(Avalonia.Input.PointerReleasedEventArgs)|": 65,
-    "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.Render(Avalonia.Media.DrawingContext)|": 62,
+    "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.Render(Avalonia.Media.DrawingContext)|": 60,
     "FLOW|Nota.App:Nota.App.ArrangementView.LaneControl.UpdateActiveDrag(Avalonia.Point, Avalonia.Input.KeyModifiers)|": 26,
     "FLOW|Nota.App:Nota.App.ArrangementView.Refresh(bool, bool)|": 55,
     "FLOW|Nota.App:Nota.App.ArrangementView.SaveTrackView(string)|": 23,
@@ -855,7 +862,7 @@
     "FLOW|Nota.Presentation:Nota.Presentation.DeviceInsertService.InsertCore(Nota.Presentation.BrowserItem, Nota.Presentation.InsertTarget)|": 23,
     "FLOW|Nota.Presentation:Nota.Presentation.Pattern.PatternRowStore.Load(string, System.Func<int, int>)|": 22,
     "SIZE|Nota.App:Nota.App.ArrangementView.LaneControl|": 2162,
-    "SIZE|Nota.App:Nota.App.ArrangementView|": 6317,
+    "SIZE|Nota.App:Nota.App.ArrangementView|": 6307,
     "SIZE|Nota.App:Nota.App.ArticulationMapManager|": 738,
     "SIZE|Nota.App:Nota.App.AudioClipEditorView.WaveformView|": 1101,
     "SIZE|Nota.App:Nota.App.AudioClipEditorView|": 614,
@@ -872,7 +879,7 @@
     "SIZE|Nota.App:Nota.App.DynamicEqCurve|": 778,
     "SIZE|Nota.App:Nota.App.DynamicEqDeviceBody|": 506,
     "SIZE|Nota.App:Nota.App.Eq8Curve|": 658,
-    "SIZE|Nota.App:Nota.App.MainWindow|": 8356,
+    "SIZE|Nota.App:Nota.App.MainWindow|": 8355,
     "SIZE|Nota.App:Nota.App.MixerView|": 1266,
     "SIZE|Nota.App:Nota.App.ModularView|": 3411,
     "SIZE|Nota.App:Nota.App.MosaicInstrumentCard|": 1179,
@@ -895,6 +902,6 @@
     "SIZE|Nota.App:Nota.App.TrackInspectorView|": 504,
     "SIZE|Nota.App:Nota.App.TwinInstrumentCard|": 1007,
     "SIZE|Nota.App:Nota.App.VoltInstrumentCard|": 852,
-    "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 955
+    "SIZE|Nota.Presentation:Nota.Presentation.BrowserViewModel|": 940
   }
 }

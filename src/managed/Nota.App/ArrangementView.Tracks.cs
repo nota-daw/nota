@@ -117,9 +117,7 @@ public sealed partial class ArrangementView
         var newIds = tracks.PasteAfter(anchorTrackId);
         if (newIds.Length == 0) return false;
         if (_clipboardHeights is { } heights) CarryHeights(heights, newIds);   // pasted rows keep their height
-        Refresh();
-        SelectNewTracks(newIds);
-        AfterTrackEdit();
+        FinishTrackInsertion(newIds);
         return true;
     }
 
@@ -129,9 +127,7 @@ public sealed partial class ArrangementView
         var newIds = tracks.Duplicate(ids.ToArray()).Select(static track => track.Id).ToArray();
         if (newIds.Length == 0) return false;
         CarryHeightsFrom(ids, newIds);   // a duplicate keeps its source's height
-        Refresh();
-        SelectNewTracks(newIds);
-        AfterTrackEdit();
+        FinishTrackInsertion(newIds);
         return true;
     }
 
@@ -210,6 +206,7 @@ public sealed partial class ArrangementView
             new Control[] { TrackColourRow(ids), TrackHeightRow(ids) },
             new[] { Activity.MenuItem(ids) }.Concat(TrackMix.SoloSafeItem(tracks, ids, TrackKeys.Follow)),
             FreezeTracksMenuItems?.Invoke(ids),
+            new Control[] { Templates.SaveTemplateItem(ids) },
             new Control[] { MenuKit.Item(Loc.T("arrangement.group_tracks"), GlyphKind.Folder, () => GroupTracks(-1), MenuKit.GroupKey) },
             MenuKit.ClipboardGroup(() => CopyTracksToClipboard(ids), () => CutTracks(ids),
                 () => PasteTracksAfter(ids[^1]), () => DuplicateTracks(ids), tracks.HasClipboard),

@@ -10,12 +10,22 @@
 #include "nota_engine_internal.h"
 
 #include "nota/dsp/rt/OutputRouting.h"
+#include "nota/media/IAudioDecoder.h"
+#include "nota/media/StreamingAudioSource.h"
+#include "nota/media/SampleBuffer.h"
+#include <memory>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
+
+struct NotaSampleReader {
+    std::shared_ptr<const nota::media::SampleBuffer> sample;
+    std::unique_ptr<nota::media::IAudioDecoder> decoder;
+    int64_t position = 0;
+};
 
 extern "C" {
 
@@ -487,6 +497,48 @@ int32_t nota_sample_get_info(const NotaEngine* e, int64_t sample_id, NotaSampleI
 
 int64_t nota_sample_read(const NotaEngine* e, int64_t sample_id, float* out, int64_t cap) {
     return e ? nota::c_abi::ceng(e).tracks().sampleRead(sample_id, out, cap) : 0;
+}
+
+NotaSampleReader* nota_sample_reader_open(const NotaEngine* e, int64_t id) {
+    if (!e) return nullptr;
+    try {
+        auto reader = std::make_unique<NotaSampleReader>();
+        reader->sample = nota::c_abi::ceng(e).tracks().retainSample(id);
+        if (!reader->sample || reader->sample->empty()) return nullptr;
+        return reader.release();
+    } catch (...) { return nullptr; }
+}
+
+int64_t nota_sample_reader_read(NotaSampleReader* r, float* out, int64_t capacity) {
+    if (!r || !out) return -1;
+    try {
+        const auto& s = *r->sample;
+        if (capacity < s.channels) return -1;
+        const auto frames = std::min(capacity / s.channels, s.frames - r->position);
+        if (frames <= 0) return 0;
+        if (s.isStreaming()) {
+            const auto* stream = dynamic_cast<const nota::media::StreamingAudioSource*>(s.source.get());
+            if (!stream) return -1;
+            if (r->position == 0) r->decoder = stream->openCopyDecoder();
+            const auto got =
+                r->decoder ? r->decoder->readFrames(frames, out) : stream->readFramesAt(r->position, out, frames);
+            if (got <= 0) return -1;
+            r->position += got;
+            return got;
+        }
+        if (!s.samples.empty()) {
+            std::copy_n(s.samples.data() + r->position * s.channels, frames * s.channels, out);
+        } else {
+            for (int64_t i = 0; i < frames; ++i)
+                for (int32_t c = 0; c < s.channels; ++c) *out++ = s.at(r->position + i, c);
+        }
+        r->position += frames;
+        return frames;
+    } catch (...) { return -1; }
+}
+
+void nota_sample_reader_close(NotaSampleReader* r) {
+    std::unique_ptr<NotaSampleReader> owner(r);
 }
 
 int32_t nota_sample_peaks(const NotaEngine* e, int64_t sample_id, float* out_min_max, int32_t max_points) {

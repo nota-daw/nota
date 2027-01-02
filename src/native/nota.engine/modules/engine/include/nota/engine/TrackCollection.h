@@ -16,6 +16,10 @@
 #include <utility>
 #include <vector>
 
+namespace nota::media {
+struct SampleBuffer;
+}
+
 namespace nota {
 
 class NOTA_ENGINE_CORE_API Engine::TrackCollection {
@@ -33,6 +37,11 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     bool infoAt(int32_t index, engine::TrackInfo& out) const;
     int32_t readMix(engine::TrackMixInfo* out, int32_t cap) const; // returns the track count
 
+    // Scoped control-thread edit. Only newly added tracks may be modified.
+    uint64_t graphRevision() const;
+    bool beginInsertion();
+    bool commitInsertion();
+    void abortInsertion();
     Track addAudio();
     Track addGroup();
     Track addReturn();
@@ -89,6 +98,7 @@ class NOTA_ENGINE_CORE_API Engine::TrackCollection {
     bool lastMoveKeptDeviceAutomation() const;
 
     bool sampleInfo(int64_t sampleId, engine::SampleInfo& out) const;
+    std::shared_ptr<const media::SampleBuffer> retainSample(int64_t sampleId) const;
     int64_t sampleRead(int64_t sampleId, float* out, int64_t cap) const;
     int32_t samplePeaks(int64_t sampleId, float* outMinMax, int32_t maxPoints) const;
     int32_t createNoteExpr(const engine::ExprPointData* points, int32_t count);

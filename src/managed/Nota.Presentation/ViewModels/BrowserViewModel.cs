@@ -32,6 +32,7 @@ public enum BrowserItemKind
     ModularNode,
     /// <summary>A SoundFont file (.sf2 / .sfz) in the Files tab: opens in Nota Mosaic.</summary>
     SoundFont,
+    TrackTemplate,
 }
 
 /// <summary>Active library filter for the device tabs (Instr / FX / MIDI).</summary>
@@ -58,6 +59,13 @@ public sealed class BrowserItem : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Sample)));
         }
     }
+
+    public TemplateRevision? Template { get; init; }
+    public string? TemplateLibraryDirectory { get; init; }
+    public (Guid Id, TrackTemplateCatalogue Snapshot)? TemplateFolder { get; init; }
+    public bool IsTemplate => Template.HasValue || TemplateFolder.HasValue;
+    public bool CanOpenPresetFolder => TemplateLibraryDirectory is not null || Path.StartsWith("preset", StringComparison.Ordinal);
+    public bool IsSavedPreset => IsTemplate || (Kind == BrowserItemKind.Preset && System.IO.Path.IsPathRooted(Path));
 
     public required string Name { get; init; }
     public required BrowserItemKind Kind { get; init; }
@@ -1227,7 +1235,7 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
     }
 
     private void RebuildPresetVisible()
-        => Presets.ReplaceAll(LibraryRows.Presets(_presetTree, _treeQuery[4]));
+        => Presets.ReplaceAll(LibraryRows.Presets([.. _templateRoots, .. _presetTree], _treeQuery[4]));
 
     // --- Projects tab (M7-4b; spec 092, #582) --------------------------------------------------
 
@@ -1364,13 +1372,13 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         var devs = new Dictionary<string, BrowserItem>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in _presets.List(root))
         {
-            string cat = CategoryOf(p.Type);
+            string cat = PresetTree.CategoryOf(p.Type);
             bool noDevice = string.IsNullOrWhiteSpace(p.DeviceName);
             string dev = noDevice ? Loc.T("common.other") : p.DeviceName;
             // The ids (the keys and Paths) stay English so a remembered open folder survives a language change;
             // only the shown name is translated.
-            var catNode = GetOrAddPresetFolder(cats, cat, CategoryName(cat), $"presetcat:{cat}", depth: 0, parent: _presetTree);
-            var devNode = GetOrAddPresetFolder(devs, $"{cat}/{dev}", noDevice ? Loc.T("common.other") : dev, $"presetdev:{cat}/{dev}", depth: 1, parent: catNode.Children);
+            var catNode = PresetTree.GetOrAddPresetFolder(_expandedTreeKeys, cats, cat, PresetTree.CategoryName(cat), $"presetcat:{cat}", depth: 0, parent: _presetTree);
+            var devNode = PresetTree.GetOrAddPresetFolder(_expandedTreeKeys, devs, $"{cat}/{dev}", noDevice ? Loc.T("common.other") : dev, $"presetdev:{cat}/{dev}", depth: 1, parent: catNode.Children);
             devNode.Children.Add(new BrowserItem
             {
                 Name = p.DisplayName,
@@ -1383,39 +1391,6 @@ public sealed partial class BrowserViewModel : ObservableObject, IDisposable
         SortSampleTree(_presetTree);   // folders-first alphabetical, recursive
         RebuildPresetVisible();
         PresetsRebuilt?.Invoke();
-    }
-
-    private static string CategoryOf(string type)
-        => type.Contains("midi", StringComparison.OrdinalIgnoreCase) ? "MIDI Effects"
-         : type.Contains("instrument", StringComparison.OrdinalIgnoreCase) ? "Instruments"
-         : "Audio Effects";
-
-    // The shown name of a category id from CategoryOf.
-    private static string CategoryName(string category) => category switch
-    {
-        "MIDI Effects" => Loc.T("browser.midi_effects"),
-        "Instruments" => Loc.T("common.instruments"),
-        _ => Loc.T("browser.audio_effects"),
-    };
-
-    // Fetches or creates a preset-tree folder node (category or device), keyed for expansion
-    // persistence and linked under `parent`.
-    private BrowserItem GetOrAddPresetFolder(Dictionary<string, BrowserItem> index, string key,
-                                             string name, string expandKey, int depth, List<BrowserItem> parent)
-    {
-        if (index.TryGetValue(key, out var node)) return node;
-        node = new BrowserItem
-        {
-            Name = name,
-            Kind = BrowserItemKind.Folder,
-            Sub = "",
-            Path = expandKey,
-            Depth = depth,
-            IsExpanded = _expandedTreeKeys.Contains(expandKey),
-        };
-        index[key] = node;
-        parent.Add(node);
-        return node;
     }
 
     // Unreadable subfolders (permissions, a drive going away mid-walk) are skipped, not fatal;

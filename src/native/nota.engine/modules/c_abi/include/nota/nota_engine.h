@@ -940,6 +940,12 @@ NOTA_API int32_t nota_engine_master_automation_selftest(NotaEngine* engine);
 /* ---- Tracks & clips (message thread) ------------------------------------- */
 /* Returns the new track id (>0), or 0 on failure. */
 NOTA_API int32_t nota_engine_add_audio_track(NotaEngine* engine);
+/* Control-thread graph publication counter. Staged edits do not advance it. */
+NOTA_API uint64_t nota_track_graph_revision(const NotaEngine* engine);
+/* Control thread only. Do not nest, yield or edit existing tracks. Abort on any failure. */
+NOTA_API NotaResult nota_track_insertion_begin(NotaEngine* engine);
+NOTA_API NotaResult nota_track_insertion_commit(NotaEngine* engine);
+NOTA_API NotaResult nota_track_insertion_abort(NotaEngine* engine);
 /* Loads a WAV/FLAC/MP3 file and places it at start_beat. Returns the clip index
  * within the track (>=0), or -1 on failure (bad track / decode error). */
 NOTA_API int32_t nota_track_add_audio_clip(
@@ -1871,6 +1877,14 @@ NOTA_API int64_t nota_sample_read(const NotaEngine* engine, int64_t sample_id, f
 /* The whole sample as `max_points` min/max pairs (all channels mixed) into `out_min_max`, from the
  * sample's peak table: cheap however long it is. Returns the pairs written, 0 when the id is unknown. */
 NOTA_API int32_t nota_sample_peaks(const NotaEngine* engine, int64_t sample_id, float* out_min_max, int32_t max_points);
+
+/* Retain on the control thread. Read sequentially on one worker, independently of engine lifetime.
+ * Capacity is in floats. Returns frames read, zero at EOF or -1 on failure. */
+typedef struct NotaSampleReader NotaSampleReader;
+NOTA_API NotaSampleReader* nota_sample_reader_open(const NotaEngine* engine, int64_t sample_id);
+NOTA_API int64_t nota_sample_reader_read(NotaSampleReader* reader, float* out, int64_t capacity);
+NOTA_API void nota_sample_reader_close(NotaSampleReader* reader);
+
 /* Built-in Sampler settings; returns 1 if the instrument is a Sampler, else 0. */
 NOTA_API int32_t nota_track_sampler_info(const NotaEngine* engine, int32_t track_id, NotaSamplerInfo* out);
 /* Nota Grain (kind 10) sample info: sample_id / root_note into `out`. 1 = ok. */

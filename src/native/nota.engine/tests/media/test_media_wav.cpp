@@ -6,6 +6,7 @@
 #include "nota/media/AudioCodecRegistry.h"
 #include "nota/media/AudioCodecTypes.h"
 #include "nota/media/AudioFile.h"
+#include "nota/media/IAudioDecoder.h"
 #include "nota/media/SampleAnalysis.h"
 #include "nota/media/StreamingAudioSource.h"
 #include "nota/media/Warp.h"
@@ -59,6 +60,35 @@ TEST_CASE("Media: WAV codec round-trip, streaming, analysis and warp") {
         streamBuf->source->primeAround(kSr * 2);
         streamBuf->readStereo(kSr * 2, sl, sr);
         CHECK_THAT(sl, Catch::Matchers::WithinAbs(wavBuf->at(kSr * 2, 0), 1e-4f));
+    }
+
+    SECTION("Retained stream reads bounded chunks after the original path disappears") {
+        nota::media::AudioDecodeOptions opts;
+        opts.policy = nota::media::SampleLoadPolicy::StreamAlways;
+        auto buffer = nota::media::decodeAudioFile(wavPath.string(), opts);
+        REQUIRE(buffer != nullptr);
+        auto* stream = dynamic_cast<nota::media::StreamingAudioSource*>(buffer->source.get());
+        REQUIRE(stream != nullptr);
+        REQUIRE(stream->openCopyDecoder() != nullptr);
+#ifndef _WIN32
+        REQUIRE(fs::remove(wavPath));
+        REQUIRE(stream->openCopyDecoder() == nullptr);
+        nota::media::AudioEncodeConfig cfg;
+        cfg.channels = 2;
+        cfg.sampleRate = kSr;
+        cfg.bitsPerSample = 24;
+        auto replacement = reg.openEncoder("wav", wavPath.string(), cfg);
+        REQUIRE(replacement);
+        const std::vector<float> silent(stereo.size(), 0.0f);
+        REQUIRE(replacement->writeFrames(silent.data(), totalFrames));
+        REQUIRE(replacement->close());
+        REQUIRE(stream->openCopyDecoder() == nullptr);
+#endif
+        float chunk[8]{};
+        REQUIRE(stream->readFramesAt(kSr + 17, chunk, 4) == 4);
+        CHECK_THAT(chunk[6], Catch::Matchers::WithinAbs(wavBuf->at(kSr + 20, 0), 1e-4f));
+        REQUIRE(stream->readFramesAt(totalFrames - 1, chunk, 4) == 1);
+        CHECK_THAT(chunk[1], Catch::Matchers::WithinAbs(wavBuf->at(totalFrames - 1, 1), 1e-4f));
     }
 
     SECTION("Shared streaming windows") {

@@ -22,8 +22,38 @@ internal static class ArrangementClipCopyChecks
     private static object? Invoke(object obj, string name, params object?[] values) => obj.GetType().GetMethod(name, Any)!.Invoke(obj, values);
     private static T Prop<T>(object obj, string name) => (T)(obj.GetType().GetProperty(name, Any)?.GetValue(obj) ?? obj.GetType().GetField(name, Any)!.GetValue(obj))!;
 
+    private static void CheckTemplateFeedback(Action<bool, string> check)
+    {
+        using var engine = new Engine();
+        var group = engine.Tracks.AddGroup();
+        var nested = engine.Tracks.AddGroup();
+        var child = engine.Tracks.AddAudio();
+        engine.Tracks.SetGroup(nested, group);
+        engine.Tracks.SetGroup(child, nested);
+        engine.Tracks.AddAudio();
+        var view = new ArrangementView(engine);
+        view.Refresh();
+        var ring = Prop<Border>(view, "_headerDropRing");
+        var line = Prop<Border>(view, "_trackDropLine");
+        var feedback = Prop<TrackDropFeedback>(view, "_dropFeedback");
+        void Hover(int row, bool template) => Invoke(view, "SetDropTrack", row, template);
+        Hover(2, false);
+        check(ring.IsVisible && !line.IsVisible && feedback.Row == 2, "ordinary drops highlight the target row");
+        Hover(2, true);
+        check(!ring.IsVisible && feedback.Row == -1 && line.IsVisible && feedback.Gap == 3 &&
+            Canvas.GetTop(line) == view.RowTop(3) - 1, "templates show an insertion boundary after the track");
+        Hover(0, true);
+        check(feedback.Gap == 3, "template marker follows the last visible descendant");
+        Hover(-1, true);
+        check(feedback.Gap == 4 && Canvas.GetTop(line) == view.RowsHeight - 1, "empty space previews append");
+        Hover(-1, false);
+        check(!line.IsVisible && !ring.IsVisible && feedback.Gap == -1, "leaving clears the template marker");
+    }
+
     internal static void Run(Action<bool, string> check, Action pump, string scratch)
     {
+        CheckTemplateFeedback(check);
+        TrackTemplateChecks.Run(check, pump, scratch);
         var c4 = new MidiNote(60, 0, 1, 0.8f);
         var e4 = new MidiNote(64, 1, 1, 0.8f);
         MidiNote[] linkedBaseline = [c4, e4];

@@ -14,7 +14,7 @@ namespace Nota.App;
 public sealed class ConfirmWindow : NotaWindow
 {
     /// <param name="negative">The other button; null for a notice with just one.</param>
-    public ConfirmWindow(string title, string message, string affirmative, string? negative)
+    public ConfirmWindow(string title, string message, string affirmative, string? negative, string? details = null)
     {
         Title = title;
         Width = 400;
@@ -28,7 +28,7 @@ public sealed class ConfirmWindow : NotaWindow
         var no = new Button { Content = negative, Classes = { "ghost" }, IsVisible = negative is not null };
         no.Click += (_, _) => Close(false);
 
-        SetBody(new StackPanel
+        var body = new StackPanel
         {
             Margin = new Thickness(20),
             Spacing = 16,
@@ -42,6 +42,13 @@ public sealed class ConfirmWindow : NotaWindow
                     Children = { no, yes },
                 },
             },
-        });
+        };
+        if (details is not null)
+            body.Children.Insert(1, new ScrollViewer
+            {
+                MaxHeight = 200,
+                Content = new SelectableTextBlock { Text = details, TextWrapping = TextWrapping.Wrap }
+            });
+        SetBody(body);
     }
 }

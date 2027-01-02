@@ -36,6 +36,32 @@ extern "C" {
 
 // ---- Tracks & clips --------------------------------------------------------
 
+uint64_t nota_track_graph_revision(const NotaEngine* e) {
+    return e ? nota::c_abi::ceng(e).tracks().graphRevision() : 0;
+}
+
+NotaResult nota_track_insertion_begin(NotaEngine* e) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::eng(e).tracks().beginInsertion() ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
+NotaResult nota_track_insertion_commit(NotaEngine* e) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    try {
+        return nota::c_abi::eng(e).tracks().commitInsertion() ? NOTA_OK : NOTA_ERR_INVALID_ARG;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
+NotaResult nota_track_insertion_abort(NotaEngine* e) {
+    if (!e) return NOTA_ERR_INVALID_ARG;
+    try {
+        nota::c_abi::eng(e).tracks().abortInsertion();
+        return NOTA_OK;
+    } catch (...) { return NOTA_ERR_UNKNOWN; }
+}
+
 int32_t nota_engine_add_audio_track(NotaEngine* e) {
     if (!e) return 0;
     const int32_t id = nota::c_abi::eng(e).tracks().addAudio().id();

@@ -21,9 +21,38 @@
 #include <mutex>
 #include <memory>
 
+#ifdef _WIN32
+#include "codecs/PathUtils.h"
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
 namespace nota::media {
 
 namespace {
+
+// An open decoder can outlive its directory entry. A replacement can have
+// exactly the same audio format and duration as the original recording.
+std::array<uint64_t, 2> fileIdentity(const std::string& path) {
+#ifdef _WIN32
+    const auto handle = CreateFileW(detail::widePath(path).c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return {};
+    BY_HANDLE_FILE_INFORMATION info{};
+    const auto ok = GetFileInformationByHandle(handle, &info);
+    CloseHandle(handle);
+    if (!ok) return {};
+    return {info.dwVolumeSerialNumber, (static_cast<uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow};
+#else
+    struct stat info{};
+    if (::stat(path.c_str(), &info) != 0) return {};
+    return {static_cast<uint64_t>(info.st_dev), static_cast<uint64_t>(info.st_ino)};
+#endif
+}
 
 std::mutex g_schedMu;
 std::weak_ptr<StreamingIoScheduler> g_sharedSched;
@@ -156,6 +185,7 @@ std::shared_ptr<StreamingAudioSource> StreamingAudioSource::open(const std::stri
     std::vector<float>* outPeakTable, std::vector<float>* outRmsTable, const float* seededPeaks,
     int64_t seededPeakCount, std::vector<float>* outPeakTableL, std::vector<float>* outPeakTableR,
     std::vector<float>* outRmsTableL, std::vector<float>* outRmsTableR) {
+    const auto identity = fileIdentity(path);
     auto dec = AudioCodecRegistry::instance().openDecoder(path);
     if (!dec) return nullptr;
     const AudioStreamInfo info = dec->info();
@@ -163,6 +193,7 @@ std::shared_ptr<StreamingAudioSource> StreamingAudioSource::open(const std::stri
 
     auto src = std::make_shared<StreamingAudioSource>(PrivateTag{});
     src->path_ = path;
+    if (identity == fileIdentity(path)) src->fileId_ = identity;
     src->asyncDec_ = std::move(dec);
     src->channels_ = info.channels;
     src->frames_ = info.totalFrames;
@@ -547,6 +578,23 @@ void StreamingAudioSource::primeAround(int64_t frame, bool reverse) const {
         if (!isPageResident(p, true)) fillPageSync(p);
     preparePlaybackWindow(frame, frame, reverse, false);
     if (scheduler_) scheduler_->wake();
+}
+
+std::unique_ptr<IAudioDecoder> StreamingAudioSource::openCopyDecoder() const {
+    if (fileId_[1] == 0 || fileIdentity(path_) != fileId_) return nullptr;
+    auto decoder = AudioCodecRegistry::instance().openDecoder(path_);
+    if (!decoder || fileIdentity(path_) != fileId_) return nullptr;
+    const auto info = decoder->info();
+    if (info.channels != channels_ || info.totalFrames != frames_ || info.sampleRate != sampleRate_) return nullptr;
+    return decoder;
+}
+
+int64_t StreamingAudioSource::readFramesAt(int64_t start, float* out, int64_t frames) const {
+    if (!out || start < 0 || start >= frames_ || frames <= 0) return 0;
+    // Keep reading the original file even if its path was removed or reused.
+    std::lock_guard<std::mutex> lk(ioMu_);
+    if (!asyncDec_ || !asyncDec_->seekToFrame(start)) return 0;
+    return asyncDec_->readFrames(std::min(frames, frames_ - start), out);
 }
 
 int64_t StreamingAudioSource::readAllInterleaved(float* out, int64_t capFloats) const {

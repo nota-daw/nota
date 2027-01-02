@@ -29,6 +29,7 @@ public partial class MainWindow
 
     private void OnArrangementDrop(BrowserItem item, int trackId, double beat)
     {
+        if (item.Template is { } template) { Timeline.Templates.Insert(template, trackId); return; }
         if (_vm is null) return;
         try
         {

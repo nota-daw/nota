@@ -19,9 +19,11 @@ internal sealed class AutomationLaneState
 
     /// <summary>Starts a load. New lanes take ids past every saved one, so none is in the way when a
     /// lane gets its own back.</summary>
-    public AutomationLaneState(TrackCollection tracks, ProjectDocument doc, List<string> warnings)
+    public AutomationLaneState(TrackCollection tracks, ProjectDocument? doc, List<string> warnings)
     {
         (_tracks, _warnings) = (tracks, warnings);
+        // Template insertions allocate fresh lane ids in the destination project.
+        if (doc is null) return;
         int top = doc.Tracks.SelectMany(t => t.Automation).Concat(doc.Master?.Automation ?? [])
             .Select(l => l.Id ?? 0).DefaultIfEmpty(0).Max();
         _next = System.Math.Max(doc.NextLaneId ?? 1, top + 1);
@@ -108,7 +110,7 @@ internal sealed class AutomationLaneState
                 if (li < 0) { _warnings.Add("Couldn't recreate an automation lane."); continue; }
             }
             // An older project has no ids: its lanes keep the ones they were just given.
-            if (lane.Id is > 0 and int id) automation.RestoreId(li, id);
+            if (_next != 0 && lane.Id is > 0 and int id) automation.RestoreId(li, id);
             if (lane.Points.Length > 0)
                 try { automation.SetPoints(li, System.Array.ConvertAll(lane.Points, p => p.ToEnginePoint())); }
                 catch (EngineException) when ((AutomationTarget)lane.Target == AutomationTarget.Send)

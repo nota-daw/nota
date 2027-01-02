@@ -1496,8 +1496,9 @@ public sealed partial class ArrangementView
 
             // Browser drag-over: wash the lane the drop would land on (its edge is drawn
             // last, over the clips, so a full lane still reads as the target).
-            if (_o.DropTrackIndex >= 0 && _o.DropTrackIndex < _o._tracks.Count)
-                ctx.FillRectangle(DropWash, new Rect(0, RowTop(_o.DropTrackIndex), w, RowH(_o.DropTrackIndex)));
+            int targetRow = _o._dropFeedback.Row;
+            if (targetRow >= 0 && targetRow < _o._tracks.Count)
+                ctx.FillRectangle(DropWash, new Rect(0, RowTop(targetRow), w, RowH(targetRow)));
 
             // Vertical grid: the snap grid's lines at this zoom — what you see is what you snap to.
             _o.DrawGrid(ctx, w, h);
@@ -1636,8 +1637,7 @@ public sealed partial class ArrangementView
                 if (ex >= 0 && ex <= w) ctx.DrawLine(RubberBand.Edge, new Point(ex, ty), new Point(ex, ty + th));
             }
 
-            if (_o.DropTrackIndex >= 0 && _o.DropTrackIndex < _o._tracks.Count)
-                ctx.DrawRectangle(null, DropEdgePen, new Rect(1, RowTop(_o.DropTrackIndex) + 1, w - 2, RowH(_o.DropTrackIndex) - 2));
+            _o._dropFeedback.DrawEdge(ctx, _o, w, _o._tracks.Count, DropEdgePen);
 
             // Drag position tooltip (req 2.9): bar.beat of the grabbed clip's start, or the
             // edge being trimmed, in a small pill near the cursor.

@@ -837,6 +837,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   Arrangement, Piano Roll and audio clip editor, with deeper horizontal zoom
   to inspect and align down to sample level while keeping fixed grid steps at
   1/32 through 4 bars (#1256).
+- Save selected tracks as a reusable template, then add them to another song from
+  the track list or Browser. Choose whether to include clips and automation and
+  whether to copy audio into the template (#1290).
 - Open the DSP meter to inspect buffer load, dropouts and RAM usage. The Advanced
   tab shows logical CPUs by core and separates the audio callback from render workers (#1273).
 - Choose which MCP tools external clients see at launch, for example

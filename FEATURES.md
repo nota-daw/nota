@@ -388,6 +388,16 @@ own window — see
   selected tracks, and right-clicking the selection groups, colours or freezes them all —
   each as one undo step. Copying, duplicating or deleting a group takes its tracks along;
   pasted tracks land after the selected track, in its group.
+- **Track templates**. Right-click selected track headers and choose **Save as track template…**
+  to keep their names, mixer settings, devices and routing in a reusable folder tree.
+  **Include track content** adds clips, takes, Session content and automation (off by default).
+  **Copy media into template** starts on. Turn it off to reference existing files.
+  If referenced files are missing, review the list and cancel or continue without them.
+  Drag from **Presets → Track templates**, choose **Add track → From template** on a header,
+  or **Add track from template** in empty track-list space. External routes reconnect to
+  a unique name and track type. One undo removes the inserted set.
+  Right-click **Track Templates** to open its library. Right-click a saved template or
+  subfolder to reveal it or delete it. Confirming folder deletion also removes its contents.
 - **Deactivate tracks**: a track that is off isn't processed, adds no latency, and its hosted
   plug-ins (inside racks too) are unloaded from memory; they load again in the background, with
   their settings, when it is on. Audio, instrument and group tracks, a group with everything in

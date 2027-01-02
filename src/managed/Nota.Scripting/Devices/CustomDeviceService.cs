@@ -137,8 +137,9 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
     }
 
     // The script for a program fingerprint: this session's, else the library's.
-    private string? SourceFor(string fp)
+    private string? SourceFor(string fp, int trackId)
     {
+        if (TemplateFor(trackId)?.Scripts.TryGetValue(fp, out var embedded) == true) return embedded;
         lock (_gate)
             if (_sources.TryGetValue(fp, out var known)) return known;
         if (_libraryDir is null || fp.Length != 64 || !fp.All(Uri.IsHexDigit)) return null;
@@ -229,7 +230,7 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
     private CustomApplyResult Apply(int trackId, int deviceIndex, string source, bool checkpoint, int chain, bool allow)
     {
         string previous = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
-        var slots = SourceFor(previous) is { } old ? CompileStored(old).Program?.SlotIds : null;
+        var slots = SourceFor(previous, trackId) is { } old ? CompileStored(old).Program?.SlotIds : null;
         var result = DspCompiler.Compile(source, LibraryFor(source), slots ?? []);
         if (result.Ok && result.Program!.Kind != KindAt(deviceIndex, chain))
             return CustomApplyResult.Failed(new DspDiagnostic(1, 1, KindAt(deviceIndex, chain) switch
@@ -268,7 +269,7 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
     /// project whose source went missing) or the device is not custom.</summary>
     public string? SourceOf(int trackId, int deviceIndex, int chain = 0)
     {
-        return SourceFor(_custom.GetFingerprint(trackId, deviceIndex, chain: chain)) is { } stored ? Unpack(stored).Text : null;
+        return SourceFor(_custom.GetFingerprint(trackId, deviceIndex, chain: chain), trackId) is { } stored ? Unpack(stored).Text : null;
     }
 
     private readonly Dictionary<string, DspProgram> _programs = new(StringComparer.Ordinal);
@@ -283,9 +284,10 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
     public DspProgram? ProgramOf(int trackId, int deviceIndex, int chain = 0)
     {
         string fp = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
+        if (SourceFor(fp, trackId) is not { } source) return null;
         lock (_gate)
             if (_programs.TryGetValue(fp, out var hit)) return hit;
-        if (SourceFor(fp) is not { } source || CompileStored(source).Program is not { } program) return null;
+        if (CompileStored(source).Program is not { } program) return null;
         lock (_gate) _programs[fp] = program;
         return program;
     }
@@ -358,10 +360,13 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
     {
         string fp = _custom.GetSampleFingerprint(trackId, InstrumentDevice, slot);
         if (IsZero(fp)) return 0;
-        return SampleFor(fp) is { } wav ? SampleWav.Seconds(wav) : null;
+        return SampleFor(fp, trackId) is { } wav ? SampleWav.Seconds(wav) : null;
     }
 
     // A sample's bytes: this session's, else the library's.
+    private byte[]? SampleFor(string fp, int trackId) =>
+        TemplateFor(trackId)?.Samples.GetValueOrDefault(fp) ?? SampleFor(fp);
+
     private byte[]? SampleFor(string fp)
     {
         lock (_gate)
@@ -402,7 +407,7 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
             string loaded = _custom.GetSampleFingerprint(trackId, InstrumentDevice, s, loaded: true);
             if (wanted == loaded) continue;
             if (IsZero(wanted)) _custom.SetSample(trackId, InstrumentDevice, s, [], 1, 48000);
-            else if (SampleFor(wanted) is { } wav && SampleWav.Read(wav) is { } audio)
+            else if (SampleFor(wanted, trackId) is { } wav && SampleWav.Read(wav) is { } audio)
                 _custom.SetSample(trackId, InstrumentDevice, s, audio.Frames, 1, audio.Rate, wanted);
             // Missing here: the slot goes silent rather than keep its earlier audio, and the
             // state still names the sample, so it loads once it is found.
@@ -415,29 +420,32 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
 
     /// <summary>A device's script came from elsewhere (a project, a preset) and is not allowed here.</summary>
     public bool NeedsTrust(int trackId, int deviceIndex, int chain = 0) =>
-        SourceFor(_custom.GetFingerprint(trackId, deviceIndex, chain: chain)) is { } s &&
+        SourceFor(_custom.GetFingerprint(trackId, deviceIndex, chain: chain), trackId) is { } s &&
         !_trust.IsAllowed(Fingerprint.Of(Unpack(s).Text));
 
     /// <summary>The user allowed a device's script: every device running it starts.</summary>
     public void Allow(int trackId, int deviceIndex, int chain = 0)
     {
         string fp = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
-        if (SourceFor(fp) is not { } source) return;
+        if (SourceFor(fp, trackId) is not { } source) return;
         _trust.Allow(ItemId(fp), Unpack(source).Text);
         Sync();
     }
 
     /// <summary>Give every custom device the program its state names (after undo, redo or a
     /// project opening) and its trust. Returns how many devices changed program.</summary>
-    public int Sync()
+    public int Sync() => Sync(null);
+
+    private int Sync(IReadOnlySet<int>? only)
     {
         int changed = 0;
         foreach (var (t, d, chain) in Devices())
         {
+            if (only is not null && !only.Contains(t)) continue;
             if (KindAt(d, chain) == 2 && SyncSamples(t)) changed++;
             string wanted = _custom.GetFingerprint(t, d, chain: chain);
             string running = _custom.GetFingerprint(t, d, running: true, chain: chain);
-            string? source = IsZero(wanted) ? null : SourceFor(wanted);
+            string? source = IsZero(wanted) ? null : SourceFor(wanted, t);
             bool allowed = source is not null && _trust.IsAllowed(Fingerprint.Of(Unpack(source).Text));
             // Close the gate before publishing any untrusted program to the audio thread.
             if (!allowed) _custom.SetTrusted(t, d, false, chain);
@@ -448,14 +456,25 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
                 if (result.Ok && _custom.SetProgram(t, d, result.Bytes, chain: chain) is null)
                 {
                     string now = DspProgram.FingerprintOf(result.Bytes);
-                    if (now != wanted) lock (_gate) _sources[now] = source;
+                    if (now != wanted)
+                    {
+                        lock (_gate)
+                        {
+                            if (TemplateFor(t) is { } resources && resources.Scripts.ContainsKey(wanted))
+                                _templateResources[t] = resources with
+                                {
+                                    Scripts = new Dictionary<string, string>(resources.Scripts) { [now] = source }
+                                };
+                            else _sources[now] = source;
+                        }
+                    }
                     changed++;
                 }
                 else allowed = false;
             }
             _custom.SetTrusted(t, d, allowed, chain);
         }
-        if (changed > 0) Changed?.Invoke();
+        if (changed > 0 && only is null) Changed?.Invoke();
         return changed;
     }
 
@@ -474,13 +493,62 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
         _ => _tracks.FindById(trackId)?.Devices.GetAudioEffectId(deviceIndex) ?? 0,
     };
 
+    // Undo and device cards also call Sync(). A global cache entry would let an
+    // unrelated device with a missing source start on the next refresh.
+    private readonly Dictionary<int, CustomDeviceSources> _templateResources = new();
+    private long _templateGeneration;
+
+    private CustomDeviceSources? TemplateFor(int trackId)
+    {
+        lock (_gate)
+            return _tracks.ProjectGeneration == _templateGeneration ? _templateResources.GetValueOrDefault(trackId) : null;
+    }
+
+    void IProjectCustomDevices.ApplyTracks(IReadOnlySet<int> trackIds, CustomDeviceSources resources)
+    {
+        foreach (var (fp, wav) in resources.Samples)
+            if (SampleWav.FingerprintOf(wav) != fp) throw new InvalidDataException(fp);
+        lock (_gate)
+        {
+            if (_templateGeneration != _tracks.ProjectGeneration)
+            {
+                _templateResources.Clear();
+                _templateGeneration = _tracks.ProjectGeneration;
+            }
+            foreach (int id in trackIds) _templateResources[id] = resources;
+        }
+        Sync(trackIds);
+    }
+
+    CustomDeviceSources IProjectCustomDevices.CaptureTracks(IReadOnlySet<int> trackIds)
+    {
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var samples = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (track, device, chain) in Devices())
+        {
+            if (!trackIds.Contains(track)) continue;
+            string program = _custom.GetFingerprint(track, device, chain: chain);
+            if (!IsZero(program))
+                sources[program] = SourceFor(program, track) ??
+                    throw new FileNotFoundException(Loc.T("track_templates.custom_missing"), program);
+            if (KindAt(device, chain) != 2) continue;
+            for (int slot = 0; slot < DspCompiler.MaxSamples; slot++)
+            {
+                string fp = _custom.GetSampleFingerprint(track, device, slot);
+                if (!IsZero(fp))
+                    samples[fp] = SampleFor(fp, track) ?? throw new FileNotFoundException(Loc.T("track_templates.custom_missing"), fp);
+            }
+        }
+        return new CustomDeviceSources(sources, samples);
+    }
+
     IReadOnlyDictionary<string, string> IProjectCustomDevices.Capture()
     {
         var used = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (t, d, chain) in Devices())
         {
             string fp = _custom.GetFingerprint(t, d, chain: chain);
-            if (SourceFor(fp) is { } s) used[fp] = s;
+            if (SourceFor(fp, t) is { } s) used[fp] = s;
         }
         return used;
     }
@@ -494,7 +562,7 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
             for (int s = 0; s < DspCompiler.MaxSamples; s++)
             {
                 string fp = _custom.GetSampleFingerprint(t, d, s);
-                if (!IsZero(fp) && SampleFor(fp) is { } wav) used[fp] = wav;
+                if (!IsZero(fp) && SampleFor(fp, t) is { } wav) used[fp] = wav;
             }
         }
         return used;
@@ -513,13 +581,13 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
     CustomDeviceSources? IProjectCustomDevices.CaptureDevice(int trackId, int deviceIndex, int chain)
     {
         string fp = _custom.GetFingerprint(trackId, deviceIndex, chain: chain);
-        if (IsZero(fp) || SourceFor(fp) is not { } source) return null;
+        if (IsZero(fp) || SourceFor(fp, trackId) is not { } source) return null;
         var samples = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         if (KindAt(deviceIndex, chain) == 2)
             for (int s = 0; s < DspCompiler.MaxSamples; s++)
             {
                 string sample = _custom.GetSampleFingerprint(trackId, deviceIndex, s);
-                if (!IsZero(sample) && SampleFor(sample) is { } wav) samples[sample] = wav;
+                if (!IsZero(sample) && SampleFor(sample, trackId) is { } wav) samples[sample] = wav;
             }
         return new CustomDeviceSources(new Dictionary<string, string>(StringComparer.Ordinal) { [fp] = source }, samples);
     }

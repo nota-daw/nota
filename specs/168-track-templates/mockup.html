@@ -1,0 +1,413 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specs/168 · Track templates — mockup</title>
+<style>
+@font-face{font-family:Geist;src:url(../../assets/fonts/Geist-Regular.ttf)}
+@font-face{font-family:Geist;font-weight:600 800;src:url(../../assets/fonts/Geist-SemiBold.ttf)}
+:root[data-theme="graphite"]{
+  --SurfaceDeep:#131210;
+  --TextPrimary:#E9E4D8;
+  --SurfaceHover:#252219;
+  --BgSunken:#100F0D;
+  --Accent:#D8A03D;
+  --BorderStrong:#3A362D;
+  --TextMuted:#8F897C;
+  --BgApp:#0B0A09;
+  --Panel:#141310;
+  --BorderDefault:#2C2923;
+  --SurfaceRaised:#1C1A16;
+  --AccentSoft:#2F281B;
+  --AccentBright:#F0C060;
+  --LaneB:#131210;
+  --CanvasBg:#121110;
+  --TextSecondary:#A39D8F;
+  --TrackHeaderSelected:#191815;
+  --LaneSelected:#141310;
+  --GridBar:#2A2721;
+  --GridSubBeat:#191712;
+  --TextOnAccent:#171613;
+  --DangerBright:#E08A72;
+  --ShadowPopover:#0000006B;
+  --ShadowModal:#00000080;
+  --AccentHover:#E9BE6A;
+  --Track1:#58B368;
+  --Track2:#4E9E7A;
+  --Track3:#3E8E8E;
+  --Track4:#5AA0B8;
+  --Track5:#C77F55;
+  --Track6:#7A6FB0;
+  --Track7:#B05A7A;
+  --Track8:#9AA64A;
+  --Track9:#7FA88E;
+}
+:root[data-theme="paper"]{
+  --SurfaceDeep:#E7E2D4;
+  --TextPrimary:#241F17;
+  --SurfaceHover:#E7E1D0;
+  --BgSunken:#E4DFD1;
+  --Accent:#AD7716;
+  --BorderStrong:#BDB5A0;
+  --TextMuted:#625B50;
+  --BgApp:#DCD6C5;
+  --Panel:#EAE5D7;
+  --BorderDefault:#D5CEBB;
+  --SurfaceRaised:#F8F5EC;
+  --AccentSoft:#E8DDCA;
+  --AccentBright:#744D07;
+  --LaneB:#E7E2D4;
+  --CanvasBg:#E6E1D3;
+  --TextSecondary:#5E5849;
+  --TrackHeaderSelected:#F0EBDD;
+  --LaneSelected:#E4DFD1;
+  --GridBar:#CFC8B4;
+  --GridSubBeat:#E5DFCE;
+  --TextOnAccent:#FFFBF2;
+  --DangerBright:#A3391B;
+  --ShadowPopover:#1A150E38;
+  --ShadowModal:#1A150E40;
+  --AccentHover:#8F6110;
+  --Track1:#328140;
+  --Track2:#306F53;
+  --Track3:#256464;
+  --Track4:#317187;
+  --Track5:#985127;
+  --Track6:#4B4082;
+  --Track7:#7F3450;
+  --Track8:#6C752C;
+  --Track9:#598C69;
+}
+:root[data-theme="dark"]{
+  --SurfaceDeep:#1B1C1F;
+  --TextPrimary:#E8E9EB;
+  --SurfaceHover:#393C41;
+  --BgSunken:#17181A;
+  --Accent:#FF9F1C;
+  --BorderStrong:#45484E;
+  --TextMuted:#A4A9B0;
+  --BgApp:#1E1F22;
+  --Panel:#26282C;
+  --BorderDefault:#141517;
+  --SurfaceRaised:#303237;
+  --AccentSoft:#4A3B28;
+  --AccentBright:#FFB547;
+  --LaneB:#222326;
+  --CanvasBg:#1E1F22;
+  --TextSecondary:#C0C4C9;
+  --TrackHeaderSelected:#2E3034;
+  --LaneSelected:#24262A;
+  --GridBar:#3A3C41;
+  --GridSubBeat:#242528;
+  --TextOnAccent:#17181A;
+  --DangerBright:#F58F92;
+  --ShadowPopover:#0000006B;
+  --ShadowModal:#00000080;
+  --AccentHover:#FFB547;
+  --Track1:#7FB87A;
+  --Track2:#5FB3A8;
+  --Track3:#5AA6C4;
+  --Track4:#6A9FD8;
+  --Track5:#E0A84A;
+  --Track6:#9D90C9;
+  --Track7:#D77A8F;
+  --Track8:#B3B45E;
+  --Track9:#8E9DB0;
+}
+:root[data-theme="light"]{
+  --SurfaceDeep:#CFD1D4;
+  --TextPrimary:#16171A;
+  --SurfaceHover:#F7F8F9;
+  --BgSunken:#D6D8DB;
+  --Accent:#EF8A0C;
+  --BorderStrong:#B3B6BB;
+  --TextMuted:#4F535A;
+  --BgApp:#C9CBCF;
+  --Panel:#E4E5E7;
+  --BorderDefault:#9DA0A6;
+  --SurfaceRaised:#EEEFF1;
+  --AccentSoft:#FBE3C4;
+  --AccentBright:#C46A00;
+  --LaneB:#C4C6CA;
+  --CanvasBg:#C9CBCF;
+  --TextSecondary:#3A3D42;
+  --TrackHeaderSelected:#F2F3F4;
+  --LaneSelected:#D2D4D7;
+  --GridBar:#ADB0B5;
+  --GridSubBeat:#C3C5C9;
+  --TextOnAccent:#17181A;
+  --DangerBright:#9C1F24;
+  --ShadowPopover:#1E202438;
+  --ShadowModal:#1E202440;
+  --AccentHover:#C46A00;
+  --Track1:#4A7F46;
+  --Track2:#3A8A7F;
+  --Track3:#357C99;
+  --Track4:#3F78B8;
+  --Track5:#B8862F;
+  --Track6:#7363A8;
+  --Track7:#B4566B;
+  --Track8:#7E7F2F;
+  --Track9:#5D6C80;
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--SurfaceDeep);color:var(--TextPrimary);font:13px Geist,sans-serif;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit;border:0;border-radius:6px;background:var(--SurfaceHover);padding:6px 10px;cursor:pointer}
+input{background:var(--BgSunken);cursor:text;accent-color:var(--Accent)}
+button:hover,select:hover{background:var(--BorderStrong)}
+:focus-visible{outline:2px solid var(--Accent);outline-offset:1px}
+button:disabled{opacity:.45;cursor:default}
+nav,header,.row,footer,.bar,.head,.controls,.tabs{display:flex;gap:8px;align-items:center}
+nav{padding:12px 18px;gap:14px;flex-wrap:wrap;background:var(--BgSunken);border-bottom:1px solid var(--BorderStrong)}
+nav strong{font-size:15px}nav label{display:flex;align-items:center;gap:7px}
+small,nav label,footer,.muted{color:var(--TextMuted);font-size:12px}
+.grow{flex:1}
+svg{width:15px;height:15px;vertical-align:middle;flex:none}
+#frame{overflow:auto}
+main{position:relative;min-width:1050px;height:max(698px,calc(100vh - 57px));overflow:hidden;background:var(--BgApp)}
+header{background:var(--Panel);height:48px;padding:0 14px;gap:16px;border-bottom:1px solid var(--BorderDefault)}
+header b,.controls span,.tabs span{background:var(--SurfaceRaised);padding:5px 8px;border-radius:5px}
+.tabs{font-size:12px;gap:3px;height:40px;justify-content:center}
+.tabs span{padding:5px 6px;background:none}
+.pick,.tabs .pick,.tree .pick,.menu .pick{background:var(--AccentSoft);color:var(--AccentBright)}
+aside{position:absolute;inset:48px auto 28px 0;width:234px;background:var(--Panel);border-right:1px solid var(--BorderDefault);overflow:auto}
+aside input{margin:2px 10px 10px;width:calc(100% - 20px)}
+.tree button,.menu button{background:none;display:flex;align-items:center;gap:8px;width:100%;height:28px;text-align:left;white-space:nowrap}
+.tree button{padding-left:calc(10px + 16px * var(--depth));overflow:hidden}
+.tree button:hover,.menu button:enabled:hover{background:var(--SurfaceHover)}
+.tree svg,.menu svg{color:var(--TextMuted)}
+.tree .pick svg,.menu .pick svg{color:inherit}
+section{position:absolute;inset:48px 0 28px 234px;overflow:hidden}
+.bar,.row{gap:0;border-bottom:1px solid var(--BorderDefault)}
+.bar{height:33px;color:var(--TextMuted);background:var(--SurfaceDeep);font-size:11px}
+.bar>span,.head{width:220px;flex:none;padding-left:10px;background:var(--Panel)}
+.bar>span{line-height:32px}
+.bar i{flex:1;font-style:normal;padding-left:4px}
+.row{height:68px;background:var(--LaneB)}
+.row:nth-child(odd){background:var(--CanvasBg)}
+.head{height:100%;display:block;padding:8px 9px;border-left:4px solid var(--hue)}
+.head strong{display:flex;align-items:center;gap:7px}
+.controls{gap:5px;margin-top:7px;font-size:11px}
+.controls span{padding:2px 5px}
+.fader{width:74px;background:var(--BgSunken);border-radius:4px;padding:2px 5px;position:relative}
+.fader:after{content:'';position:absolute;inset:0 28% 0 auto;border-left:2px solid var(--TextSecondary)}
+.selected .head{background:var(--TrackHeaderSelected)}
+.selected{background:var(--LaneSelected)!important}
+.lane{position:relative;flex:1;height:100%;display:flex}
+.lane>i{flex:1;border-left:1px solid var(--GridBar);box-shadow:inset 1px 0 var(--GridSubBeat)}
+.clip{position:absolute;inset:3px auto 3px var(--left);width:var(--size);border-radius:6px;overflow:hidden;background:color-mix(in srgb,var(--hue) 20%,var(--BgSunken));color:var(--hue)}
+.clip b{display:block;font-size:11px;padding:1px 6px;background:var(--hue);color:var(--TextOnAccent)}
+.clip svg{width:100%;height:40px}
+.master{position:absolute;bottom:0;left:0;right:0;height:31px;background:var(--Panel);padding:7px 12px}
+footer{position:absolute;bottom:0;width:100%;height:28px;background:var(--SurfaceRaised);padding:0 12px}
+.menu{position:absolute;background:var(--SurfaceRaised);border-radius:7px;border:1px solid var(--BorderDefault);padding:5px;z-index:2;font-size:12px}
+.menu b{display:block;padding:6px 9px}
+hr{border:none;border-top:1px solid var(--BorderStrong);margin:4px 0}
+.danger,.error{color:var(--DangerBright)}
+.shade{position:absolute;inset:0;display:grid;place-items:center;background:var(--ShadowPopover);z-index:4}
+article{background:var(--BgApp);border:1px solid var(--BorderStrong);border-radius:9px;width:390px;max-height:95%;overflow:auto;box-shadow:0 12px 36px var(--ShadowModal)}
+article h3{background:var(--Panel);padding:10px 15px;margin:0;display:flex;align-items:center;font-size:13px}
+article h3 button{background:none;padding:0}
+.form{display:grid;gap:10px;padding:20px;line-height:1.5}
+.form input[type=text],.form select{width:100%;min-width:0}
+.form label{display:flex;align-items:center;gap:7px}
+.form input[type=checkbox]{width:16px;height:16px;margin:0}
+.form .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.actions button{min-width:76px}
+.primary{background:var(--Accent);color:var(--TextOnAccent);font-weight:600}
+.primary:hover{background:var(--AccentHover)}
+.files{background:var(--BgSunken);border-radius:6px;padding:10px;overflow:auto;max-height:155px;font-size:12px}
+#marker{position:absolute;left:234px;right:0;top:418px;height:2px;background:var(--AccentBright);z-index:1}
+#marker b{position:absolute;top:9px;left:340px;background:var(--SurfaceRaised);padding:6px 12px;border-radius:6px}
+</style></head>
+<body>
+<nav><strong>Track templates</strong><small>168 · Interactive preview</small><div class="grow"></div>
+<label>Theme <select id="theme"><option value="dark">Studio Dark</option><option value="light">Studio Light</option><option value="graphite">Ember Graphite</option><option value="paper">Ember Paper</option></select></label>
+<label>State <select id="state"></select></label><button id="reset">Reset</button></nav>
+<div id="frame"><main id="app"></main></div>
+<script>
+const $=s=>document.querySelector(s),theme=$('#theme'),state=$('#state'),app=$('#app')
+const states={save:'Save as track template',selected:'Selected track',folder:'New folder',invalid:'Blank name',replace:'Replace template',typical:'Browser',empty:'Empty library',crowded:'Crowded library',header:'Add track · From template',append:'Add track from template',drag:'Drag over arrangement',inserted:'Inserted tracks',root:'Library menu',subfolder:'Folder menu',item:'Template menu',remove:'Delete template',recursive:'Delete folder',missing:'Missing template media',warning:'Routing warning',error:'Save error'}
+for(const [id,label] of Object.entries(states))state.add(new Option(label,id))
+const paths={folder:'M2 5h7l2 3h11v12H2Z',open:'m5 9 7 7 7-7',right:'m9 5 7 7-7 7',plus:'M12 4v16M4 12h16',play:'M6 4v16l14-8Z',stop:'M5 5h14v14H5Z',record:'M20 12a8 8 0 1 0-16 0 8 8 0 1 0 16 0',close:'m5 5 14 14M5 19 19 5',file:'M5 3h10l4 4v14H5ZM8 12h8m-8 4h8',trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3',edit:'M4 20l4-1L20 7l-3-3L5 16Z',copy:'M8 8h12v13H8ZM4 15H3V3h12v1',loop:'M4 7h15l-3-3m4 13H5l3 3M4 7v6m16 4v-6'}
+const icon=k=>k?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>':''
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let selectedName='Rhythm',dropIndex=4, saved=[],hidden=new Set(),added=[],name='Rhythm',dir='Guitars',include=false,copy=true,which='Electric',status='',returnTo='typical'
+const rows=['Guide','Rhythm','Guitar L','Guitar R','Bass','Drums','Vocals']
+function wave(i){
+ let d=''
+ for(let x=0;x<350;x++){
+  let a=(2+16*Math.abs(Math.sin(x*.041+i)))*(.25+.75*Math.abs(Math.sin(x*x*19+i)))
+  d+='M'+x+' '+(20-a).toFixed(1)+'v'+(2*a).toFixed(1)
+ }
+ return '<svg viewBox="0 0 350 40" preserveAspectRatio="none"><path stroke="currentColor" d="'+d+'"/></svg>'
+}
+function row(t,i){
+ const group=t==='Rhythm', child=t.startsWith('Guitar'),hue=[9,1,1,1,5,4,7][rows.indexOf(t)]||2
+ const clips=group||i<0?'':(i===0?[[0,98]]:i%2?[[0,36],[38,48]]:[[12,48],[62,36]]).map(([l,w],j)=>'<div class="clip" style="--left:'+l+'%;--size:'+w+'%"><b>'+t+' '+(j+1)+'</b>'+wave(i+j)+'</div>').join('')
+ return '<div class="row '+(i<0||group&&!added.length?'selected':'')+'" style="--hue:var(--Track'+hue+')"><div class="head" style="padding-left:'+(child?25:10)+'px"><strong>'+(group?icon('open'):'')+esc(t)+'<span class="grow"></span><small>'+(group?'Group':t==='Drums'?'Instrument':'Audio')+'</small></strong><div class="controls"><div class="fader">0.0</div>C <span>M</span><span>S</span>'+icon('record')+'</div></div><div class="lane">'+ '<i></i>'.repeat(16)+clips+'</div></div>'
+}
+function tree(s){
+ let h=''
+ function line(text,depth,go,kind,pick=false,key=''){
+ h+='<button style="--depth:'+depth+'" data-go="'+go+'" data-key="'+esc(key)+'" class="'+(pick?'pick':'')+'" '+(key?'draggable="true"':'')+'>'+icon(kind)+esc(text)+'</button>'
+ }
+ line('Track Templates',0,'root','open',s==='root')
+ if(s!=='empty'){
+ if(!hidden.has('Guitars')){
+ line('Guitars',1,'subfolder','open',s==='subfolder')
+ for(const t of saved.filter(t=>t.dir==='Guitars'))line(t.name,2,'item','file',false,t.name)
+ for(const k of new Set(['Acoustic','Electric',...saved.filter(t=>t.dir.includes(' / ')).map(t=>t.dir.slice(10))])){
+ line(k,2,'subfolder','open')
+ for(const t of saved.filter(t=>t.dir==='Guitars / '+k))line(t.name,3,'item','file',false,t.name)
+ if(['Electric','Acoustic'].includes(k)&&!hidden.has(k))line('Rhythm',3,'item','file',which===k&&!['root','subfolder'].includes(s),k)
+ }}
+ for(const d of new Set(saved.filter(t=>t.dir&&t.dir!=='Guitars'&&!t.dir.startsWith('Guitars / ')).map(t=>t.dir))){line(d,1,'subfolder','open');for(const t of saved.filter(t=>t.dir===d))line(t.name,2,'item','file',false,t.name)}
+ for(const t of saved.filter(t=>!t.dir))line(t.name,1,'item','file',false,t.name)
+ if(s==='crowded')for(let j=1;j<=30;j++)line('Vocal chain '+j,1,'item','file',false,'Vocal chain '+j)
+ }
+ for(const t of ['Audio Effects','Instruments','MIDI Effects'])line(t,0,'typical','right')
+ return h
+}
+function menu(x,y,w,items){
+ return '<div class="menu" style="left:'+x+'px;top:'+y+'px;width:'+w+'px">'+items.map(a=>{
+ if(typeof a==='string')return a?'<b>'+a+'</b>':'<hr>'
+ let [text,go,kind,style,arrow]=a
+ return '<button data-go="'+go+'" class="'+(style||'')+'" '+(go==='disabled'?'disabled':'')+'>'+icon(kind)+text+(arrow?'<span class="grow"></span>'+icon('right'):'')+'</button>'
+ }).join('')+'</div>'
+}
+function menus(s){
+ const del=['Delete',s==='item'?'remove':'recursive','trash','danger']
+ if(['root','subfolder','item'].includes(s))return menu(133,s==='root'?151:s==='item'?271:185,205,[s==='root'?'Track Templates':s==='item'?esc(selectedName):'Guitars','',['Show in Explorer','reveal','folder'],...(s==='root'?[]:['',del])])
+ const save=['Save as track template…','save','folder',s==='selected'?'pick':'']
+ const add=['Add track','header','plus',s==='header'?'pick':'',true]
+ const options=['Instrument','Audio','Return'].map(t=>[t,'typical','plus'])
+ const from=['From template',s==='empty'?'disabled':'header','folder','pick',true]
+ if(s==='selected'||s==='empty')return menu(411,136,242,['Rhythm','',['Rename…','typical','edit'],['Show in Modular','typical'], '',add,save,['Group tracks','typical'],['Ungroup','typical'],['Link tracks','typical'],'',['Copy','typical','copy'],['Cut','typical'],['Paste','disabled'],['Duplicate','typical','copy'],'',['Delete','typical','trash','danger']])+(s==='empty'?menu(652,214,172,[...options,from]):'')
+ if(s==='header'||s==='append'){
+ const head=s==='header',y=head?144:327
+ let h=head?menu(241,y,209,['Rhythm','',add,save,['Group tracks','typical'],['Ungroup','typical']])+menu(449,y+35,158,[...options,from]):menu(344,y,238,[...options.map(a=>['Add '+a[0].toLowerCase()+' track','typical','plus']),['Add track from template','append','folder','pick',true],'',['Paste track','disabled']])
+ let x=head?606:581,top=y+(head?119:84)
+ return h+menu(x,top,128,[['Guitars',s,'folder','pick',true]])+menu(x+127,top,134,['Acoustic','Electric'].map(t=>[t,'choose'+t,'folder',which===t?'pick':'',true]))+menu(x+260,top+(which==='Electric'?28:0),125,[['Rhythm','insert','plus','pick']])
+ }
+ return ''
+}
+function dialog(s){
+ const opts=['','Guitars','Guitars / Acoustic','Guitars / Electric',dir]
+ const form='<input type="text" id="name" aria-label="Template name" placeholder="Template name" value="'+esc(s==='invalid'?'':name)+'"><select id="dir" aria-label="Folder">'+[...new Set(opts)].map(d=>'<option value="'+esc(d)+'" '+(dir===d?'selected':'')+'>Track templates'+(d?' / '+esc(d):'')+'</option>').join('')+'</select><button data-go="folder">New folder</button><label><input id="include" type="checkbox" '+(include?'checked':'')+'>Include track content</label><label><input id="copy" type="checkbox" '+(copy?'checked':'')+'>Copy media into template</label>'+(s==='invalid'?'<span class="error">Template name</span>':'')
+ const forms={
+ save:['Save as track template…',form,'Save','submit'],folder:['New folder','<input id="newFolder" type="text" placeholder="New folder" aria-label="New folder" value="Lead">','OK','make','save'],
+ replace:['Save as track template…','Replace “'+esc(name)+'”?','Replace','saved','save'],
+ recursive:['Delete template folder?','Delete “Guitars” and all its subfolders and templates? Tracks already added to projects will stay in place.','Delete','deleted'],
+ remove:['Delete preset','Move “'+esc(selectedName)+'” to the Trash?','Delete','deleted'],
+ missing:['Missing template media','Insert the tracks without these files? Missing clips and takes will be skipped. Instruments with missing samples will load without those samples.<div class="files">D:&#92;Samples&#92;Studio kit&#92;Snare.wav<br>D:&#92;Recordings&#92;Vocal take 02.wav</div>','Continue','insert']
+ }
+ const spec=forms[s==='invalid'?'save':s]
+ if(!spec)return ''
+ const [title,body,ok,action,cancel='typical']=spec
+ return '<div class="shade"><article role="dialog" aria-modal="true" aria-label="'+title+'"><h3>'+title+'<span class="grow"></span><button aria-label="Close" data-go="'+cancel+'">'+icon('close')+'</button></h3><div class="form">'+body+'<div class="actions"><button data-go="'+cancel+'">Cancel</button><button class="primary" data-go="'+action+'">'+ok+'</button></div></div></article></div>'
+}
+function draw(){
+ const s=state.value
+ document.documentElement.dataset.theme=theme.value
+ const url=new URL(location.href)
+ url.searchParams.set('state',s);url.searchParams.set('theme',theme.value)
+ try{history.replaceState(null,'',url)}catch{}
+ let tracks=rows.map(row)
+ if(s==='inserted'||s==='warning') tracks.splice(returnTo==='append'?7:dropIndex,0,...(added.length?added:['Electric L','Electric R']).map(t=>row(t,-1)))
+ const feedback=s==='warning'?'Some connections changed. Guitar L send disconnected. No match for Reverb':s==='error'?'Track template operation failed. No persistent source. Enable Copy media into template.':status
+ app.innerHTML='<header><strong>Nota</strong><span>File</span><span>Edit</span><span>View</span><span>Track</span><span>Options</span><span class="grow"></span>'+icon('play')+icon('stop')+icon('record')+icon('loop')+'<b>1.1.1</b><b>120.00</b><b>4/4</b><span class="grow"></span><span>Arrangement</span><small>Session</small></header>'+
+ '<aside><div class="tabs"><span>Files</span><span>Devices</span><span class="pick">Presets</span><span>Samples</span></div><input aria-label="Search presets" placeholder="Search" id="search"><div class="tree">'+tree(s)+'</div></aside>'+
+ '<section><div class="bar"><span>Overview</span>Intro</div><div class="bar"><span>Sections</span>Verse</div><div class="bar"><span>bar 1–16</span>'+Array.from({length:16},(_,i)=>'<i>'+(i+1)+'</i>').join('')+'</div>'+tracks.join('')+'<div class="master"><strong>Master</strong>　　 0.0　　 <small>master volume</small></div></section>'+
+ '<footer><span class="'+(s==='error'?'error':'')+'">'+esc(feedback||'Ready')+'</span><span class="grow"></span>48 kHz</footer>'+menus(s)+dialog(s)+(s==='drag'?'<div id="marker"><b>'+icon('file')+' Rhythm</b></div>':'')
+ if($('#name'))$('#name').focus()
+ if(added.length||s==='inserted'||s==='warning'){app.querySelector('section').style.overflowY='auto';$('.master').style.position='relative';$('.selected')?.scrollIntoView({block:'nearest'})}
+}
+function go(id){
+ const s=state.value
+ status=''
+ if(id.startsWith('choose')){which=id.slice(6);id=s}
+ if(id==='submit'){
+ name=$('#name').value.trim()
+ id=!name?'invalid':((name==='Rhythm'&&['Guitars / Electric','Guitars / Acoustic'].includes(dir))||saved.some(t=>t.name===name&&t.dir===dir))?'replace':'saved'
+ }
+ if(id==='make'){
+ const sub=$('#newFolder').value.trim()
+ if(!sub)return
+ dir=[dir,sub].filter(Boolean).join(' / ');id='save'
+ }
+ if(id==='saved'){if(!saved.some(t=>t.name===name&&t.dir===dir)&&!(name==='Rhythm'&&['Guitars / Electric','Guitars / Acoustic'].includes(dir)))saved.push({name,dir});status='Saved '+name;id='typical'}
+ if(id==='deleted'){
+ if(s==='recursive')hidden.add('Guitars')
+ else if(selectedName==='Rhythm'&&['Acoustic','Electric'].includes(which))hidden.add(which)
+ else saved=saved.filter(t=>t.name!==selectedName)
+ id='typical'
+ }
+ if(id==='reveal'){status='Preview only · Show in Explorer';id='typical'}
+ if(id==='insert'){returnTo=s;added=[which+' L',which+' R'];id='inserted'}
+ if(id==='save'&&!['folder','replace'].includes(s)){include=false;copy=true;if(s==='selected'){name='';dir=''}}
+ if(id!=='inserted')added=[]
+ state.value=id;draw()
+ if(['header','append'].includes(id))document.querySelectorAll('.menu button.pick')[document.querySelectorAll('.menu button.pick').length-1]?.focus()
+}
+app.onclick=e=>{
+ const b=e.target.closest('[data-go]')
+ if(b){if(b.dataset.key){which=b.dataset.key;selectedName=b.textContent.trim()}go(b.dataset.go)}
+ else if(!e.target.closest('article,.menu,aside')&&!$('.shade'))go('typical')
+}
+app.oncontextmenu=e=>{
+ e.preventDefault()
+ if($('.shade'))return
+ const b=e.target.closest('.tree button')
+ if(b)b.click()
+ else go(e.target.closest('.head')?'selected':'append')
+}
+app.oninput=e=>{
+ const el=e.target
+ if(el.id==='name')name=el.value
+ if(el.id==='dir')dir=el.value
+ if(el.id==='include')include=el.checked
+ if(el.id==='copy')copy=el.checked
+ if(el.id==='search')for(const b of document.querySelectorAll('.tree button'))b.style.display=b.textContent.toLowerCase().includes(el.value.toLowerCase())?'':'none'
+}
+
+app.ondragstart=e=>{const k=e.target.closest('[data-key]')?.dataset.key;if(!k)return;which=k;e.dataTransfer.setData('text/plain',k)}
+app.ondragover=e=>{
+ if(!e.target.closest('section'))return
+ e.preventDefault()
+ if(!$('#marker'))app.insertAdjacentHTML('beforeend','<div id="marker"><b>Rhythm</b></div>')
+ const tracks=[...app.querySelectorAll('.row')]
+ const r=e.target.closest('.row')
+ dropIndex=r?tracks.indexOf(r)+1:tracks.length
+ if(r===tracks[1])dropIndex=4
+ $('#marker').style.top=(tracks[dropIndex-1].getBoundingClientRect().bottom-app.getBoundingClientRect().top-1)+'px'
+}
+app.ondragend=()=>$('#marker')?.remove()
+app.ondrop=e=>{e.preventDefault();if(e.target.closest('section'))go('insert')}
+document.onkeydown=e=>{
+ if(e.key==='Escape'){go($('.actions button')?.dataset.go||'typical');return}
+ if(e.key==='Enter'&&e.target.tagName==='INPUT')$('.primary')?.click()
+ const m=e.target.closest('.menu')
+ if(!m||!e.key.startsWith('Arrow'))return
+ e.preventDefault()
+ const choices=[...m.querySelectorAll('button:enabled')]
+ const pos=choices.indexOf(e.target)
+ if(['ArrowUp','ArrowDown'].includes(e.key))choices[(pos+choices.length+(e.key==='ArrowUp'?-1:1))%choices.length]?.focus()
+ if(e.key==='ArrowRight'){
+  if(e.target.dataset.go.startsWith('choose'))e.target.click()
+  else m.nextElementSibling?.querySelector('button')?.focus()
+ }
+ if(e.key==='ArrowLeft')m.previousElementSibling?.querySelector('button.pick')?.focus()
+}
+function selectScene(){
+ selectedName='Rhythm';dropIndex=4
+ saved=[];hidden.clear();which='Electric';name='Rhythm';dir='Guitars';copy=true;include=false;returnTo='typical';go(state.value)
+}
+const query=new URLSearchParams(location.search)
+theme.value=query.get('theme')||'dark';if(!theme.value)theme.value='dark'
+state.value=query.get('state')||'save';if(!state.value)state.value='save'
+theme.onchange=draw;state.onchange=selectScene
+$('#reset').onclick=()=>{state.value='save';selectScene()}
+selectScene()
+</script></body></html>
