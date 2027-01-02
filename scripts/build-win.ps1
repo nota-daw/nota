@@ -61,6 +61,7 @@ if ($Part -ne '2') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --generate-audio
   Write-Host "==> Headless automation menu, markers and per-track lanes"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --send-automation
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --tempo-hand
   Write-Host "==> Headless Arrangement clip copy and group move"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy

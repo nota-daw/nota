@@ -58,10 +58,18 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
     public void Attach(Control root)
         => root.AddHandler(Control.ContextRequestedEvent, OnContextRequested, RoutingStrategies.Tunnel);
 
+    /// <summary>A right click on <paramref name="source"/> opens this menu by itself, so what holds
+    /// the control must not open its own as well.</summary>
+    internal static bool OpensOn(object? source, TrackCollection? tracks)
+        => source is Visual v && tracks is not null
+           && BoundControlHit.Find(v, Drives, out var owner) is { } bound && owner is null && AutomationAddress.Of(bound, tracks) is not null;
+
+    private static bool Drives(Control c) => MidiLearn.GetBinding(c) is not null
+        || AutomationMarker.GetMasterTarget(c) is not null || AutomationMarker.GetSendTarget(c) is not null;
+
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (e.Source is not Visual v || BoundControlHit.Find(v, static c => MidiLearn.GetBinding(c) is not null
-                || AutomationMarker.GetMasterTarget(c) is not null, out var owner) is not { } bound) return;
+        if (e.Source is not Visual v || BoundControlHit.Find(v, Drives, out var owner) is not { } bound) return;
         var items = Items(bound, AutomationAddress.Of(bound, tracks));
         if (items.Count == 0) return;
 
@@ -108,7 +116,7 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
     /// <summary>The automation items for a bound control; empty when it automates nothing.</summary>
     internal List<Control> Items(Control bound, MidiTarget target) => Items(bound, AutomationAddress.FromMidiTarget(target, tracks));
 
-    private List<Control> Items(Control bound, AutomationAddress? automated)
+    internal List<Control> Items(Control bound, AutomationAddress? automated)
     {
         var list = new List<Control>();
         if (automated is not { } address) return list;

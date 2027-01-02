@@ -2626,7 +2626,7 @@ public sealed partial class ArrangementView : UserControl
             static string SendText(double v) => v <= 0.005 ? "–" : NotaNum.Pct(v);
             var f = new MiniFader(track.GetSend(bus), 1.0) { Default = 0, Text = SendText, VerticalAlignment = VerticalAlignment.Center };
             int b = bus;
-            SendControl.Attach(f, track, b);
+            SendControl.Attach(f, tracks, _engine.Mixer, track, b);
             ValueEntry.Attach(f, f.EntryField(Loc.F("common.send", SendLetter(b)), SendText));
             _sendFaders.Add((track, b, f));
             var swatch = new Border { Width = 6, Height = 6, CornerRadius = NotaRadius.Fine, Background = TrackBrush(r.ColorIndex), VerticalAlignment = VerticalAlignment.Center };
@@ -2811,7 +2811,7 @@ public sealed partial class ArrangementView : UserControl
             // A click inside the input ComboBox must reach it (and not reselect the track,
             // which would rebuild the header and destroy the combo before its dropdown opens).
             if (e.Source is Visual vsrc && vsrc.FindAncestorOfType<ComboBox>(includeSelf: true) is not null) return;
-            if (e.GetCurrentPoint(card).Properties.IsRightButtonPressed) { ShowTrackMenu(card, t.Id); return; }
+            if (e.GetCurrentPoint(card).Properties.IsRightButtonPressed) { if (!AutomationContextMenu.OpensOn(e.Source, _engine?.Tracks)) ShowTrackMenu(card, t.Id); return; }
             if (TryOpenHeaderDevices(e, card, t.Id)) return;
             // Shift-click selects the range from the anchor; Ctrl/Cmd-click adds or removes one (#249).
             if (e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)

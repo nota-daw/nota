@@ -333,6 +333,13 @@ if (args.Contains("--automation-discoverability"))
     return failures == 0 ? 0 : 1;
 }
 
+if (args.Contains("--send-automation"))
+{
+    int at = Array.IndexOf(args, "--send-automation");
+    SendAutomationChecks.Run(Check, Pump, args.ElementAtOrDefault(at + 1));
+    return failures == 0 ? 0 : 1;
+}
+
 if (args.Contains("--modular-timeline"))
 {
     int at = Array.IndexOf(args, "--modular-timeline");

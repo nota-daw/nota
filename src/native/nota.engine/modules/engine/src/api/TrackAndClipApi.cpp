@@ -692,9 +692,9 @@ int32_t Engine::Track::addNestedAutomationLane(
     return p ? p->runtime.automation().addNestedAutomationLane(id_, target, host, chainIndex, slot, paramIndex, paramId)
              : -1;
 }
-int32_t Engine::Track::addSendAutomationLane(int32_t returnTrackId) {
+int32_t Engine::Track::addSendAutomationLane(int32_t returnTrackId, bool silent) {
     auto p = impl_.lock();
-    return p ? p->runtime.automation().addSendAutomationLane(id_, returnTrackId) : -1;
+    return p ? p->runtime.automation().addSendAutomationLane(id_, returnTrackId, silent) : -1;
 }
 int32_t Engine::Track::automationLaneIndexOf(int32_t laneId) const {
     auto p = impl_.lock();

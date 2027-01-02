@@ -7,8 +7,8 @@ Use the [spec](spec.md), [plan](plan.md), [research](research.md), [data model](
 
 ## Phase 1 — Setup
 
-- [x] T001 Confirm ownership of #1290 per CONTRIBUTING.md and record the Windows build and desktop architecture baseline in specs/166-track-templates/quickstart.md before edits.
-- [x] T002 [P] Map deepCloneTrack in src/native/nota.engine/modules/engine/src/tracks/TrackLifecycle.cpp to TrackDto in src/managed/Nota.Infrastructure/Persistence/ProjectModel.cs. Record missing setup, device, link and content fields in specs/166-track-templates/data-model.md.
+- [x] T001 Confirm ownership of #1290 per CONTRIBUTING.md and record the Windows build and desktop architecture baseline in specs/167-track-templates/quickstart.md before edits.
+- [x] T002 [P] Map deepCloneTrack in src/native/nota.engine/modules/engine/src/tracks/TrackLifecycle.cpp to TrackDto in src/managed/Nota.Infrastructure/Persistence/ProjectModel.cs. Record missing setup, device, link and content fields in specs/167-track-templates/data-model.md.
 
 ## Phase 2 — Blocking foundations
 
@@ -67,9 +67,9 @@ Use the [spec](spec.md), [plan](plan.md), [research](research.md), [data model](
 - [x] T032 [P] Verify AGPL headers per CONTRIBUTING.md and audit dependencies against LICENSES/third-party.md. Record N/A if unchanged, otherwise check licensing and add required rows.
 - [x] T033 [P] Add an Unreleased entry to CHANGELOG.md, update FEATURES.md via nota-features and manual pages via nota-docs. Record nota-shortcuts as N/A unless bindings changed.
 - [ ] T034 Confirm engine cases are registered in tests/Nota.SmokeTest/Program.cs. Run clang-format -i on every changed native source and header in src/native/nota.engine/ and any changed perf or benchmark files. Check strict presets, headers, JUCE exports, clangd and performance per ARCHITECTURE.md.
-- [X] T035 Run scripts/build-win.ps1 through native, managed and smoke success. Execute the Release unit, architecture and engine boundary checks in specs/166-track-templates/quickstart.md. Address regressions without relaxing baselines.
+- [X] T035 Run scripts/build-win.ps1 through native, managed and smoke success. Execute the Release unit, architecture and engine boundary checks in specs/167-track-templates/quickstart.md. Address regressions without relaxing baselines.
 - [X] T036 Verify playback, rollback and saved projects through automated tests, keyboard and UI behaviour headlessly across four themes, and desktop integration manually per the agreed quickstart.md verification matrix.
-- [ ] T037 Run speckit-converge against specs/166-track-templates/spec.md and tests until Converged. Verify every FR-001–FR-009 and SC-001–SC-007 and reference #1290 in the submission.
+- [ ] T037 Run speckit-converge against specs/167-track-templates/spec.md and tests until Converged. Verify every FR-001–FR-009 and SC-001–SC-007 and reference #1290 in the submission.
 
 ## Dependencies and execution order
 
@@ -91,7 +91,7 @@ First prove atomic insertion, then demonstrate US1 with a self-contained band an
 - [X] T038 Validate every saved track reference and media or state use site before restoring in src/managed/Nota.Infrastructure/Persistence/TrackTemplates/ per FR-007 (partial)
 - [X] T039 Verify send levels with different bus indices, same-name wrong-type candidates and fallback outputs in tests/Nota.SmokeTest/TrackTemplateTests.cs per FR-005 and SC-005 (partial)
 - [X] T040 Limit save actions in src/managed/Nota.App/ArrangementView.cs to Duplicate-eligible headers per FR-001 (partial)
-- [ ] T041 Verify UI across themes and native gates in specs/166-track-templates/quickstart.md per T034 and T036 (partial)
+- [ ] T041 Verify UI across themes and native gates in specs/167-track-templates/quickstart.md per T034 and T036 (partial)
 
 - [X] T042 Share the preset menu and implement revision-checked reveal and deletion for FR-010.
 - [X] T043 Test menu parity, replacement safety, failed removal and catalogue refresh.
@@ -124,11 +124,11 @@ First prove atomic insertion, then demonstrate US1 with a self-contained band an
 
 ## Phase 10: Convergence
 
-- [ ] T063 **CRITICAL** After the upstream EditorPreview.h and MidiNoteBook.h diagnostics are resolved, rerun strict dev, dev-cpp, dev-asan and release builds, ASan runtime tests and the standard build on the integrated tree. Record results in specs/166-track-templates/quickstart.md without relaxing warnings per Constitution IV and IX, T034, T041, T046 and T057 (partial)
+- [ ] T063 **CRITICAL** After the upstream EditorPreview.h and MidiNoteBook.h diagnostics are resolved, rerun strict dev, dev-cpp, dev-asan and release builds, ASan runtime tests and the standard build on the integrated tree. Record results in specs/167-track-templates/quickstart.md without relaxing warnings per Constitution IV and IX, T034, T041, T046 and T057 (partial)
 - [X] T064 Distinguish manual Windows evidence from headless and engine checks in quickstart.md and record the coverage of each method per T036, T055 and T062.
 
 ## Phase 11: Convergence
 
 - [ ] T065 **CRITICAL** Record strict dev, dev-cpp, dev-asan and release results on the integrated engine and run ASan tests once strict compilation succeeds. Keep the passing standard Windows build distinct from the C4251 diagnostic in EditorPreview.h per Constitution IX and T063 (partial)
-- [X] T066 **CRITICAL** Create specs/166-track-templates/mockup.html, link it from spec.md and obtain retrospective review. Record that implementation preceded the mockup requirement per Constitution VII
+- [X] T066 **CRITICAL** Create specs/167-track-templates/mockup.html, link it from spec.md and obtain retrospective review. Record that implementation preceded the mockup requirement per Constitution VII
 - [X] T067 Reconcile the December 19 headless evidence and December 31 Windows build with the agreed verification plan. Verify reference-only failure and copy-mode recovery for an unsaved take per T036, T055, T062, T064 and SC-007.

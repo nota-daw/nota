@@ -408,7 +408,7 @@ bool ClipOps::moveClipBlock(const std::vector<ClipMoveReq>& moves, bool copy, bo
     for (auto& it : items)
         if (!it.snips.empty())
             applyClipAutomation(*clones[it.req->dstTrackId], it.req->dstTrackId, it.snips, it.newStart, it.len,
-                it.layoutMatch, ClipAutomationPass::Insert);
+                it.layoutMatch, ClipAutomationPass::Insert, &clones);
 
     for (size_t i = 0; i < items.size(); ++i) lastPlaced_.emplace_back(items[i].req->dstTrackId, newIndex[i]);
 

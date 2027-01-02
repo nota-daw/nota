@@ -117,7 +117,7 @@ struct ControlEvent {
 // graph, and device parameters live in Device objects that cloned tracks share — restoring
 // an older graph restores neither. Their undo steps carry values instead of a snapshot. They
 // share one history with the structural snapshots (UndoEntry), which keeps the order of all
-// edits. Send levels live in the same atomics and are not an undo step (specs/069). Parameter
+// edits. Send levels live in the same atomics and have steps of their own (specs/166). Parameter
 // kinds address (track, device index, parameter index): DeviceParam an audio
 // effect, MidiDeviceParam a MIDI effect, PluginParam a normalized hosted-plugin / built-in
 // instrument parameter (deviceIndex -1 = the instrument).
@@ -130,7 +130,7 @@ enum class MixKind : int32_t {
     PluginParam = 5,
     PresetTag = 6,   // a device's preset tag (specs/048): deviceIndex as above, paramIndex = the surface
     DeviceNotes = 7, // an EQ-8's band labels and notes (specs/049): the value indexes EngineRuntime::noteStates_
-    TrackSend = 8,   // rejected (specs/069): a send level is not an undo step. deviceIndex would be the bus.
+    TrackSend = 8,   // deviceIndex = the return's track id (specs/166); beginMixGesture takes the bus
     InstrumentEdit =
         9, // a track instrument's edit state (Instrument::editState): the value indexes EngineRuntime::noteStates_
     // A rack chain instrument's whole state (params too, which have no undo target of their own

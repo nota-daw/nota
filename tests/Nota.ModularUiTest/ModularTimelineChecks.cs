@@ -233,6 +233,21 @@ internal static class ModularTimelineChecks
         track.Devices.RemoveAudioEffect(second); modular.Refresh(); arrangement.Refresh(); pump();
         check(Lanes().Length == 0, "and the last goes with its device");
 
+        // A send lane plays (specs/166), so it is here too, and stays with its return.
+        var firstBus = engine.Tracks.AddReturn()!;
+        var lastBus = engine.Tracks.AddReturn()!;
+        int[] Sends() => [.. timeline.Shown.Where(r => r.AutoTarget == EngineTarget.Send).Select(r => r.AutoDeviceIndex)];
+        int sendLane = track.Automation.AddSend(lastBus.Id);
+        track.Automation.SetPoints(sendLane, [new(0, 0.2f), new(4, 0.8f)]);
+        timeline.Show(new(track.Id, EngineTarget.Send, 0, -1, ""));
+        modular.Refresh(); arrangement.Refresh(); pump();
+        check(Sends().Order().SequenceEqual([0, 1]) && timeline.Shown.Single(r => r.AutoTarget == EngineTarget.Send && r.AutoDeviceIndex == 1).AutoPoints.Count == 2,
+            $"the timeline shows send lanes ({string.Join(", ", Sends())})");
+        engine.Tracks.Remove(firstBus); modular.Refresh(); arrangement.Refresh(); pump();
+        check(Sends() is [0] && timeline.Shown.Single(r => r.AutoTarget == EngineTarget.Send).AutoPoints.Count == 2, $"a send lane stays with its return ({string.Join(", ", Sends())})");
+        engine.Tracks.Remove(lastBus); modular.Refresh(); arrangement.Refresh(); pump();
+        check(Sends().Length == 0, "and leaves with it");
+
         // MIDI Learn on the master's nodes comes back with the project.
         var master = engine.Tracks.Master;
         var knob = MidiTarget.ModulatorParam(master.Id, master.Modulation.AddId(ModulatorKind.Macro), ModulatorFields.Depth);
