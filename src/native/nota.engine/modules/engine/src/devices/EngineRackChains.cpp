@@ -69,6 +69,34 @@ int64_t RackOps::chainId(int32_t t, int32_t di, int32_t c) const {
     auto* r = coreAt(t, di);
     return r ? static_cast<int64_t>(r->chainUid(c)) : 0;
 }
+bool RackOps::padValue(int32_t t, int32_t uid, int32_t control, float& v) const {
+    auto* r = coreAt(t, -1);
+    const int32_t c = r && uid > 0 ? r->chainIndexOfUid(static_cast<uint64_t>(uid)) : -1;
+    if (c < 0) return false;
+    switch (static_cast<PadControl>(control)) {
+    case PadControl::Gain: v = r->chainGain(c); return true;
+    case PadControl::Pan: v = r->chainPan(c); return true;
+    case PadControl::Tune: v = static_cast<float>(r->chainTune(c)); return true;
+    case PadControl::Decay: v = r->chainDecay(c); return true;
+    }
+    if (control < 0 || control >= chainInstrumentParamCount(t, -1, c)) return false;
+    // A modulated parameter: the user's value is the link's base, not what the modulation drives now.
+    if (!rt_.automation().nestedCvBaseValue(t, -1, c, -1, control, v)) v = chainInstrumentParamGet(t, -1, c, control);
+    return true;
+}
+bool RackOps::setPadValue(int32_t t, int32_t uid, int32_t control, float v) {
+    float now = 0.0f;
+    if (!padValue(t, uid, control, now)) return false;
+    const int32_t c = coreAt(t, -1)->chainIndexOfUid(static_cast<uint64_t>(uid));
+    switch (static_cast<PadControl>(control)) {
+    case PadControl::Gain: setChainGain(t, -1, c, v); return true;
+    case PadControl::Pan: setChainPan(t, -1, c, v); return true;
+    case PadControl::Tune: setChainTune(t, -1, c, static_cast<int32_t>(v)); return true;
+    case PadControl::Decay: setChainDecay(t, -1, c, v); return true;
+    }
+    chainInstrumentParamSet(t, -1, c, control, v);
+    return true;
+}
 
 // ---- chain devices on the device clipboard (specs/042) ----------------------------------
 namespace {

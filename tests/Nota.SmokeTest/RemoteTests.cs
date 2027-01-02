@@ -1049,6 +1049,7 @@ internal static class RemoteTests
             "a queued mixer edit for a closed project cannot mute a track with a reused ID");
 
         foreach (var r in OlderPhone(e, hub, pairing, port)) yield return r;
+        foreach (var r in RemoteControllerTests.Run(e, hub, pairing, port)) yield return r;
         foreach (var r in EveryPageFrame(e, hub, host)) yield return r;
 
         // Forgetting in Nota drops the phone and its token.

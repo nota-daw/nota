@@ -1700,14 +1700,23 @@ NOTA_API void nota_engine_clear_undo_history(NotaEngine* engine);
 #define NOTA_MIX_MIDI_DEVICE_PARAM 4 /* MIDI effect: device_index = MIDI-FX chain position */
 #define NOTA_MIX_PLUGIN_PARAM 5      /* normalized 0..1; device_index -1 = the instrument */
 #define NOTA_MIX_PRESET_TAG                                                                                            \
-    6                         /* a device's preset tag (specs/048): device_index as the
+    6                               /* a device's preset tag (specs/048): device_index as the
                                          * surface needs, param_index = the surface (below) */
-#define NOTA_MIX_TRACK_SEND 8 /* device_index = the bus now; the step keeps its return (specs/166) */
+#define NOTA_MIX_TRACK_SEND 8       /* device_index = the bus now; the step keeps its return (specs/166) */
+#define NOTA_MIX_MODULATOR_PARAM 11 /* a modulator's field: device_index = its id, param_index = the field */
+#define NOTA_MIX_CABLE_DEPTH 13     /* device_index = the cable's number on its track (specs/170) */
+/* A Drum Rack's pad (specs/167): device_index = its chain now; the step keeps the chain wherever it
+ * moves. param_index = one of the controls below, or a parameter of the pad's instrument from 0. */
+#define NOTA_MIX_PAD_PARAM 12
+#define NOTA_MIX_PAD_GAIN (-2)
+#define NOTA_MIX_PAD_PAN (-3)
+#define NOTA_MIX_PAD_TUNE (-4)
+#define NOTA_MIX_PAD_DECAY (-5)
 
 typedef struct NotaMixTarget {
     int32_t kind;         /* NOTA_MIX_* */
     int32_t track_id;     /* ignored for NOTA_MIX_MASTER_VOLUME; the master chain = master id */
-    int32_t device_index; /* parameter kinds, and the bus of a send (-1 otherwise) */
+    int32_t device_index; /* parameter kinds, the bus of a send, a pad's chain (-1 otherwise) */
     int32_t param_index;  /* parameter kinds only (-1 otherwise) */
 } NotaMixTarget;
 

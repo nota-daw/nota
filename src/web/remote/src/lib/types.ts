@@ -110,6 +110,8 @@ export interface Macros {
   /** The page of that device and the page names (specs/114); older Nota: absent. */
   pg?: number;
   pgs?: string[];
+  /** Controller only: the track's modulation, 0..1 (specs/167). */
+  mod?: number;
   k: MacroKnob[];
 }
 
@@ -176,8 +178,10 @@ export interface Articulations {
   items?: { id: number; name: string; color: string; default: boolean }[];
 }
 
-export type Screen = 'Pads' | 'Keys' | 'XY' | 'CC' | 'Mixer' | 'Macros' | 'Scenes';
-export const SCREENS: Screen[] = ['Pads', 'Keys', 'XY', 'CC', 'Mixer', 'Macros', 'Scenes'];
+export type Screen = 'Controller' | 'Scenes' | 'Mixer' | 'Pads' | 'Keys' | 'XY' | 'CC' | 'Macros';
+/** The screens on the tabs, and the ones the menu beside them opens (specs/167). */
+export const TABS: Screen[] = ['Controller', 'Scenes', 'Mixer'];
+export const MORE: Screen[] = ['Pads', 'Keys', 'XY', 'CC', 'Macros'];
 
 /** ok · weak (> 50 ms) · lost (was connected, retrying) · down (Nota unreachable) · expired (needs a code). */
 export type LinkState = 'connecting' | 'ok' | 'weak' | 'lost' | 'down' | 'expired' | 'left';

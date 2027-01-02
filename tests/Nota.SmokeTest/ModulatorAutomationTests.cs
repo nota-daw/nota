@@ -157,6 +157,25 @@ internal static class ModulatorAutomationTests
         int lfo = owner.Modulation.AddId(ModulatorKind.Lfo);
         owner.Automation.Add(AutomationTarget.ModulatorParameter, lfo, ModulatorFields.Choice);
         owner.Automation.Add(AutomationTarget.ModulatorParameter, lfo, ModulatorFields.Phase);
+        owner.Modulation.SetCvRoute(0, new(0, lfo, -1, -1, -1, -1, 3, -1, lfo, -1, -1, ModulatorFields.Phase, 0.25f));
+        int number = owner.Modulation.GetCvRoute(0)!.Value.Number;
+        foreach (var (name, target, set, read) in new (string, MixGestureTarget, Action<float>, Func<float>)[]
+        {
+            ("a modulator's Min", MixGestureTarget.ModulatorParameter(owner.Id, lfo, ModulatorFields.Min),
+                v => owner.Modulation.SetFieldById(lfo, ModulatorFields.Min, v), () => owner.Modulation.ReadFieldById(lfo, ModulatorFields.Min)),
+            ("a cable's depth", MixGestureTarget.CableDepth(owner.Id, number),
+                v => owner.Modulation.SetCvLinkDepth(0, v), () => owner.Modulation.GetCvRoute(0)!.Value.Route.Depth),
+        })
+        {
+            float was = read();
+            engine.History.Clear();
+            int gesture = engine.Mixer.BeginMixGesture(target);
+            set(0.5f); set(0.75f);
+            engine.Mixer.EndMixGesture(gesture);
+            bool undone = engine.History.Undo() && read() == was && !engine.History.CanUndo;
+            yield return (gesture > 0 && undone && engine.History.Redo() && read() == 0.75f, $"modulation: moving {name} is one undo step ({gesture}, {was:G3}, {read():G3})");
+        }
+        owner.Modulation.RemoveRoutingCv(owner.Modulation.GetRoutingCvId(0));
         int lost = owner.Modulation.Replace(lfo, ModulatorKind.Steps);
         bool kept = owner.Automation.Count == 1 && owner.Automation.TryGetInfo(0, out var left) && left.ParameterIndex == ModulatorFields.Phase;
         bool back = engine.History.Undo() && owner.Automation.Count == 2;
