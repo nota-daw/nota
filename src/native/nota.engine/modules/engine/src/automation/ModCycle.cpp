@@ -180,7 +180,7 @@ void runCycle(const Modulator& mod, const CycleStep& step) {
     const bool fresh = !s.ran.load(kOrder);
     const bool reset = !step.settling && (fresh || (song && step.jumped) || (step.started && (note || step.offline)));
     if (reset) {
-        s.anchor = s.anchorAt = s.cycles = 0.0;
+        s.anchor = s.anchorAt = s.cycles = s.laneOffset = 0.0;
         s.rate = (mod.synced() ? mod.rateSyncBeats : mod.rateHz).load(kOrder);
         s.synced = mod.synced();
         s.beat = step.beat;
@@ -191,15 +191,17 @@ void runCycle(const Modulator& mod, const CycleStep& step) {
         s.ran.store(true, kOrder);
     }
     // A lane on the rate has its own exact place for every position. Cables on top of it change the
-    // rate at every step, so then the cycle runs on from step to step. Silent ones change nothing.
+    // rate at every step, so then the cycle runs on from step to step. Silent ones change
+    // nothing; one that falls silent leaves the cycle where it is, and the lane carries on from there.
     const double lane = s.laneCycles.load(kOrder);
     const bool pushed = s.ratePushed && (s.moved.load(kOrder) >> static_cast<int32_t>(ModField::RateHz) & 1);
     const bool onLane = song && !std::isnan(lane) && !pushed;
     double at;
     if (song && !onLane) {
         at = s.cycles = songCycles(mod, s, step);
+        s.laneOffset = std::isnan(lane) ? 0.0 : at - lane;
     } else {
-        if (onLane) s.cycles = lane;
+        if (onLane) s.cycles = lane + s.laneOffset;
         else if (!reset && !step.settling) {
             s.cycles += step.seconds * perSecond(mod, step.beatsPerSecond);
             if (note && step.notes - s.notes > 0) {

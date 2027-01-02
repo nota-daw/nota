@@ -91,6 +91,7 @@ struct ModulatorState {
 
     // The cycles at this step when a lane drives the rate (specs/164); NaN: its own clock.
     std::atomic<double> laneCycles{std::numeric_limits<double>::quiet_NaN()};
+    double laneOffset = 0.0; // how far cables have moved the cycle off the lane; until the song starts again
 
     std::array<float, kModFieldCount> next{};
     // cycles = anchor + (position - anchorAt) * rate, or / rate when synced: unchanged, a plain
