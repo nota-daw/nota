@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// The Macros screen's LED display (specs/114, contracts/remote-led.md). On each UI tick the hub
+// The LED display of the Macros and Controller screens (specs/114, specs/167, contracts/remote-led.md). On each UI tick the hub
 // has its DisplaySession render one frame per device page some phone shows — never one for a page
 // nobody watches — and sends it, RLE4 in base64, to each phone on that page whose last frame
 // differs. Two phones on one page get the same bytes and sequence number.
@@ -19,7 +19,7 @@ public sealed partial class RemoteHub
     private void PushLed(IRemoteHost host, RemoteClient c)
     {
         // Only phones that know the display get frames (an older client would drop them).
-        if (c.Screen != "Macros" || !c.PagedMacros) { c.SentLed = null; c.SentLedKey = null; return; }
+        if (!ShowsDevicePage(c.Screen) || !c.PagedMacros) { c.SentLed = null; c.SentLedKey = null; return; }
         var devs = ShownDevices(host, c);
         string key;
         string json;

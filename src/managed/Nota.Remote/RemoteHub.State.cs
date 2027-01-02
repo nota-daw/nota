@@ -119,7 +119,7 @@ public sealed partial class RemoteHub
         }
 
         string screen = c.Screen;
-        if (screen is "Pads" or "Keys" && c.TrackId > 0)
+        if (screen is "Pads" or "Keys" or "Controller" && c.TrackId > 0)
         {
             string lit = snap.Lit(c.TrackId);
             if (lit != c.SentLit) { c.Send(lit); c.SentLit = lit; }
@@ -138,7 +138,7 @@ public sealed partial class RemoteHub
             "Mixer" => snap.Mixer,
             "Scenes" => snap.Session,
             "XY" => BuildXy(host, snap, c),
-            "Macros" => BuildMacros(host, c),
+            "Macros" or "Controller" => BuildMacros(host, c),
             _ => null,
         };
         if (state is not null && state != c.SentScreenState) { c.Send(state); c.SentScreenState = state; }
@@ -571,6 +571,11 @@ public sealed partial class RemoteHub
         {
             w.WriteString("t", "mac");
             w.WriteNumber("id", c.TrackId);
+            if (c.Screen == "Controller")
+            {
+                float mod = _engine.Midi.GetDeliveredController(c.TrackId, RemoteWheels.Modulation);
+                w.WriteNumber("mod", float.IsNaN(mod) ? 0 : Math.Round(mod, 3));
+            }
             if (c.PagedMacros)
             {
                 w.WriteNumber("di", Math.Max(0, c.MacroDevice));
@@ -646,7 +651,7 @@ public sealed partial class RemoteHub
 
     // A phone whose Macros follows the controller (specs/114, on by default) turns its Macros screen
     // to the track, device and page the controller went to — only when the focus changes, so a pick
-    // on the phone stays until the next move. Another track is taken only while Macros shows (the
+    // on the phone stays until the next move. Another track is taken only while Macros or Controller shows (the
     // track the phone plays on Pads or Keys stays the user's); opening Macros catches up
     // (trackOnly: just a move to another track, a pick on this one stays).
     private void FollowFocus(RemoteClient c, RemoteControllerFocus? f, bool trackOnly = false, bool sameTrackOnly = false)
@@ -656,7 +661,7 @@ public sealed partial class RemoteHub
         if (sameTrackOnly && f.TrackId != c.TrackId) return;
         if (f.TrackId != c.TrackId)
         {
-            if (c.Screen != "Macros" || !TrackExists(f.TrackId)) return;
+            if (!ShowsDevicePage(c.Screen) || !TrackExists(f.TrackId)) return;
             c.TrackId = f.TrackId;
             c.MacroDevice = -1;   // so the device below always lands
             _devicesDirty = true;
@@ -671,7 +676,7 @@ public sealed partial class RemoteHub
         if (at == c.MacroDevice && page == c.MacroPage) return;
         c.MacroDevice = at;
         c.MacroPage = page;
-        if (c.Screen == "Macros") c.SentScreenState = null;   // the new device's knobs at once (the phone takes `di`)
+        if (ShowsDevicePage(c.Screen)) c.SentScreenState = null;   // the new device's knobs at once (the phone takes `di`)
         else c.FollowedMacro = true;                          // kept when the phone opens Macros
     }
 

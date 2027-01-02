@@ -4,12 +4,13 @@
      phone follows Nota); the LED display shows the device page Nota renders; the page buttons are
      the controller's pages for that device; eight knobs turn that page's parameters. A vertical
      swipe turns a knob, as in Nota; values carry the track's colour, the knob being turned a quiet
-     tint of it; a dot marks an automated parameter. A knob mapped with MIDI Learn shows what it
+     tint of it, and every finger turns its own; a dot marks an automated parameter. A knob mapped with MIDI Learn shows what it
      drives instead. -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { app } from '../lib/app.svelte';
   import type { Form } from '../lib/device.svelte';
+  import { KnobTouches } from '../lib/knobs.svelte';
   import { pct } from '../lib/fmt';
   import Led from '../components/Led.svelte';
 
@@ -32,42 +33,11 @@
   const order = $derived(app.proj?.tracks.filter((t) => t.kind !== 'return').map((t) => t.id) ?? []);
   const at = $derived(order.indexOf(app.proj?.you ?? 0));
 
-  let local = $state<Record<number, number>>({});
-  let mappedPos = $state<Record<number, number>>({});
-  let drag: { i: number; y: number; v: number } | null = null;
-  let active = $state(-1);
-  let lastSend = 0;
   let pageRow = $state<HTMLDivElement>();
 
-  function down(e: PointerEvent, i: number, v: number) {
-    if (!app.canControl) return app.showToast('Nota lets this phone play notes only.');
-    if (!m) return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    drag = { i, y: e.clientY, v };
-    active = i;
-    local[i] = v;
-    // The press names the track, device and page on screen, so Nota can refuse it if the
-    // controller moved them meanwhile (specs/114); the rest of the touch follows its start.
-    app.send({ t: 'mac', i, v, ph: 1, id: m.id, di: m.di, pg: m.pg ?? 0 });
-  }
-  function move(e: PointerEvent) {
-    if (!drag) return;
-    const v = Math.min(1, Math.max(0, drag.v + (drag.y - e.clientY) / 200));
-    local[drag.i] = v;
-    if (m?.k[drag.i]?.map) mappedPos[drag.i] = v;
-    const now = performance.now();
-    if (now - lastSend > 30) { lastSend = now; app.send({ t: 'mac', i: drag.i, v, ph: 0 }); }
-  }
-  function up() {
-    if (!drag) return;
-    const i = drag.i;
-    app.send({ t: 'mac', i, v: local[i], ph: 2 });
-    drag = null;
-    active = -1;
-    setTimeout(() => { if (active !== i) delete local[i]; }, 500);
-  }
+  const touches = new KnobTouches();
   // The screen can change under a held knob: its release would never come.
-  onDestroy(up);
+  onDestroy(() => touches.release());
 
   // Keep the current page button in view when the row scrolls (a plug-in's many pages).
   $effect(() => {
@@ -85,7 +55,7 @@
   const ARC = 98.9, CIRC = 131.9;
 </script>
 
-<div class="macros" class:land onpointermove={move} onpointerup={up} onpointercancel={up} role="group" aria-label="Macros">
+<div class="macros" class:land onpointermove={(e) => touches.move(e)} onpointerup={(e) => touches.up(e)} onpointercancel={(e) => touches.up(e)} role="group" aria-label="Macros">
   <div class="nav">
     <div class="step">
       <button aria-label="Previous track" disabled={at === 0} onclick={() => app.nav('track', -1)}><svg viewBox="0 0 10 10"><path d="M6.5 2 L3.5 5 L6.5 8" /></svg></button>
@@ -133,11 +103,11 @@
   {:else}
     <div class="grid" style:--tc={tc}>
       {#each m.k as k, i (i)}
-        {@const v = local[i] ?? (k.map ? mappedPos[i] ?? 0.5 : k.v ?? 0)}
-        {@const on = active === i}
+        {@const v = touches.value(i, k)}
+        {@const on = touches.isHeld(i)}
         {@const empty = k.n === undefined && !k.map}
         <div class="knob" class:on class:empty class:learnable={app.learn.on && !empty}
-          onpointerdown={(e) => !empty && down(e, i, v)} role="slider" tabindex="0"
+          onpointerdown={(e) => !empty && touches.down(e, i, m)} role="slider" tabindex="0"
           aria-label={k.map ?? k.n ?? `Knob ${i + 1}`} aria-valuenow={Math.round(v * 100)} aria-valuetext={k.map ? pct(v) : k.txt}>
           <span class="tint"></span>
           {#if k.a && !k.map}<span class="auto"></span>{/if}

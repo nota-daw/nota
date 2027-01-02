@@ -5,6 +5,7 @@
 // own — the only state that needs the person is a forgotten device or an expired code.
 
 import { openable } from './tracks';
+import type { SurfaceMode } from './controller';
 import type { Articulations, Project, Transport, Mixer, Xy, Macros, Led, Session, Focus, ClipPreview, ClipsMessage, Learn, LinkState, Screen, Track } from './types';
 import { look } from './theme.svelte';
 import { migrateSessionGrid, type SessionGrid } from './grid';
@@ -35,11 +36,17 @@ export interface Prefs {
   sessionGrid: SessionGrid;
   /** Macros follows the hardware controller's track, device and page, and its buttons move the controller (specs/114). */
   macFollow: boolean;
+  /** Controller: what its keys are, and the last choice that wasn't pads (specs/167). */
+  surface: SurfaceMode;
+  surfaceKeys: SurfaceMode;
+  /** Controller: the wheels beside the keys, where they need a button. */
+  wheels: boolean;
 }
 
 const defaultPrefs: Prefs = {
   theme: 'nota', haptics: true, countIn: true, fullVel: false, keysMode: 'Scale', expressive: false, octave: 3, key: null,
   xyHold: true, bank: 0, groupsOpen: [], sessionGrid: 'nota', macFollow: true,
+  surface: 'Keys', surfaceKeys: 'Keys', wheels: false,
 };
 
 /** Saved prefs over the defaults; the old `sessionAxis` becomes `sessionGrid` (specs/108). */
@@ -88,7 +95,9 @@ export class App {
   everConnected = false;
 
   // ---- phone ----
-  screen = $state<Screen>((store.get('screen', '') as Screen) || 'Pads');
+  screen = $state<Screen>((store.get('screen', '') as Screen) || 'Controller');
+  /** Controller hides the list of screens and takes its room. */
+  expanded = $state(false);
   bigTransport = $state(false);
   sheet = $state<'tracks' | 'menu' | 'key' | 'devices' | null>(null);
   toast = $state<string | null>(null);
@@ -323,8 +332,11 @@ export class App {
       this.sub();
       return;
     }
-    // Stepping tracks on Macros (its arrows, or Follow) stays on Macros (specs/114).
-    if (t.kind === 'audio' && this.screen !== 'Macros') this.bigTransport = true;
+    // Stepping tracks on Macros (its arrows, or Follow) stays on Macros (specs/114), and Controller
+    // has knobs for every track.
+    if (t.kind === 'audio' && this.screen !== 'Macros' && this.screen !== 'Controller') this.bigTransport = true;
+    if (t.kind === 'drum') this.setSurface('Pads');
+    else if (t.kind === 'inst' && this.prefs.surface === 'Pads') this.setSurface(this.prefs.surfaceKeys);
     if (!first || !this.screenChosen) {
       if (t.kind === 'drum' && (this.screen === 'Keys' || this.screen === 'Pads')) this.screen = 'Pads';
       else if (t.kind === 'inst' && (this.screen === 'Pads' || this.screen === 'Keys')) this.screen = 'Keys';
@@ -338,7 +350,13 @@ export class App {
     this.screen = s;
     this.screenChosen = true;
     this.bigTransport = false;
+    this.sheet = null;
     this.sub();
+  }
+
+  setSurface(s: SurfaceMode) {
+    this.prefs.surface = s;
+    if (s !== 'Pads') this.prefs.surfaceKeys = s;
   }
 
   sub() {
@@ -415,6 +433,28 @@ export class App {
     }
     this.exprPending.clear();
   }
+
+  /** Pitch bend (−1..1), modulation (0..1) or sustain (0 / 1) on the track shown (specs/167).
+   * `ph` as for a knob: 1 press, 0 move, 2 release. Moves go once a frame, as expression does.
+   * `id` is the track the touch started on: once another is shown, Nota has let go of it. */
+  wheel(k: 'bend' | 'mod' | 'sus', v: number, ph: 0 | 1 | 2, id = this.proj?.you) {
+    if (!id || id !== this.proj?.you) { this.wheelPending.delete(k); return; }
+    const m = { t: 'wheel', k, v: Math.round(v * 1000) / 1000, ph, id };
+    if (ph !== 0) {
+      this.wheelPending.delete(k);
+      this.send(m);
+      return;
+    }
+    this.wheelPending.set(k, m);
+    if (!this.wheelFrame) this.wheelFrame = requestAnimationFrame(() => {
+      this.wheelFrame = 0;
+      for (const w of this.wheelPending.values()) this.send(w);
+      this.wheelPending.clear();
+    });
+  }
+
+  private wheelPending = new Map<string, object>();
+  private wheelFrame = 0;
 
   noteOff(p: number) {
     if (p < 0 || p > 127) return;

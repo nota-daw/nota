@@ -146,8 +146,6 @@ internal sealed class ControllerDevices(TrackCollection tracks, Mixer mixer, Aut
         {
             (_owner, _device, _page, _knob, _param) = (owner, device, page, knob, param);
             _identity = Identity();
-            var track = owner.Tracks.FindById(param.TrackId);
-            ControlParams.Begin(track, param);
             if (ControlParams.OfPad(param)) owner.Display.Pads.Hold(param.TrackId, this);   // the page keeps this pad
             _project = owner.Mixer.ProjectGeneration;
             _undo = ControlParams.UndoTarget(param) is { } target ? owner.Mixer.BeginMixGesture(target) : 0;

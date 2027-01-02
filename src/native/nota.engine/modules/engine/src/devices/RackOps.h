@@ -153,6 +153,10 @@ class RackOps {
     // chain takes and every fork of the rack keeps (nested edits too), changed when the chain's
     // instrument is swapped for another; 0 for a bad address.
     int64_t chainId(int32_t trackId, int32_t deviceIndex, int32_t chain) const;
+    // A value step's view of a pad (MixKind::PadParam): the chain by its uid, control = a PadControl or a
+    // parameter of its instrument. False when the pad or the parameter is gone.
+    bool padValue(int32_t trackId, int32_t uid, int32_t control, float& v) const;
+    bool setPadValue(int32_t trackId, int32_t uid, int32_t control, float v);
     // Load a sample into a chain's Nota Grain (a factory Grain preset's source), one undo step.
     bool chainGrainInfo(int32_t trackId, int32_t deviceIndex, int32_t chain, engine::SamplerInfo& out) const;
     bool chainGrainSetSample(
