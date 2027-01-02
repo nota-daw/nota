@@ -440,6 +440,7 @@ class NOTA_DEVICES_API RackCore : public dsp::capabilities::IRack {
   protected:
     std::weak_ptr<dsp::IPluginHost> restoreHost_;
     int32_t maxChainLatency() const;
+    void requestChainLatencyReset() noexcept;
     static std::shared_ptr<dsp::Device> makeDevice(int32_t kind) {
         return dsp::DeviceRegistry::createChainEffect(kind);
     }

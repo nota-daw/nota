@@ -67,6 +67,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 - **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
   Modular's CV items are back on device parameters there.
+- Tracks stay in sync when you bypass an effect with look-ahead or turn it back on (#1525).
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
 - Saving a project no longer stores zeros or extra bytes when a plug-in's state

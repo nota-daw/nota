@@ -20,6 +20,8 @@ internal static class DeviceRemoveUndoTests
     {
         foreach (var r in Restore()) yield return r;
         foreach (var r in Latency()) yield return r;
+        foreach (var r in BypassedLatency()) yield return r;
+        foreach (var r in RackLatency()) yield return r;
         foreach (var r in EmptyInstrument()) yield return r;
     }
 
@@ -97,6 +99,15 @@ internal static class DeviceRemoveUndoTests
         }
 
         int with = Onset();
+        var chain = e.Tracks.FindById(a)!.Devices;
+        chain.SetAudioEffectBypassed(c, true);
+        int bypassed = Onset();
+        int bypassLatency = chain.LatencySamples;
+        chain.SetAudioEffectBypassed(c, false);
+        int enabled = Onset();
+        yield return (bypassed >= 0 && bypassLatency == 0 && Math.Abs(with - bypassed - lat) <= 2 &&
+                      chain.LatencySamples == lat && Math.Abs(enabled - with) <= 2,
+            $"compressor bypass realigns the other track (onsets {with}, {bypassed}, {enabled}, bypass latency {bypassLatency})");
         e.Tracks.FindById(a)!.Devices.RemoveAudioEffectOrThrow(c);
         int without = Onset();
         e.History.Undo();
@@ -107,6 +118,64 @@ internal static class DeviceRemoveUndoTests
             $"device undo: the look-ahead delays the other track and removing it doesn't ({with} vs {without}, latency {lat})");
         yield return (Math.Abs(undone - with) <= 2, $"device undo: undo brings the compensation back ({undone} vs {with})");
         yield return (Math.Abs(redone - without) <= 2, $"device undo: redo drops it again ({redone} vs {without})");
+    }
+
+    private static IEnumerable<(bool, string)> BypassedLatency()
+    {
+        using var e = new Nota.Engine.Engine();
+        var track = e.Tracks.AddAudio();
+        int fx = track.Devices.AddAudioEffectIndex(Compressor);
+        track.Devices.SetAudioEffectParameter(fx, Lookahead, 10f);
+        int latency = track.Devices.LatencySamples;
+        track.Devices.SetAudioEffectBypassed(fx, true);
+        track.Devices.RemoveAudioEffectOrThrow(fx);
+        yield return (latency > 0 && e.History.Undo() && track.Devices.IsAudioEffectBypassed(fx) &&
+                      track.Devices.LatencySamples == 0, "undo restores a bypassed compressor without its delay");
+        yield return (e.History.Redo() && track.Devices.AudioEffectCount == 0 && track.Devices.LatencySamples == 0,
+            "redo removes the bypassed compressor without changing latency");
+        if (!e.History.Undo()) { yield return (false, "restore compressor for copy"); yield break; }
+        var copy = e.Tracks.Duplicate(track);
+        yield return (copy != null && copy.Devices.IsAudioEffectBypassed(fx) && copy.Devices.LatencySamples == 0,
+            "duplicating the track keeps its bypassed compressor out of compensation");
+
+        string dir = Path.Combine(Path.GetTempPath(), $"nota-bypass-{Guid.NewGuid():N}.nota");
+        try
+        {
+            var warnings = new List<string>();
+            var doc = ProjectService.Capture(e.Project(), new TransportState(120, 1, false, false), warnings);
+            ProjectService.Save(doc, dir, e.Audio);
+            using var reopened = new Nota.Engine.Engine();
+            var loadWarnings = ProjectService.Apply(ProjectService.Load(dir), reopened.Project(), dir);
+            var loaded = reopened.Tracks.At(0)!;
+            yield return (warnings.Count == 0 && loadWarnings.Count == 0 && loaded.Devices.IsAudioEffectBypassed(fx) &&
+                          loaded.Devices.LatencySamples == 0, "a reopened bypassed compressor adds no latency");
+            loaded.Devices.SetAudioEffectBypassed(fx, false);
+            yield return (loaded.Devices.LatencySamples == latency, "enabling the reopened compressor restores its delay");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    private static IEnumerable<(bool, string)> RackLatency()
+    {
+        using var e = new Nota.Engine.Engine();
+        var track = e.Tracks.AddInstrument(Nota.Engine.InstrumentKind.InstrumentRack);
+        var rack = track.Rack;
+        int chain = rack.AddChain(0);
+        int fx = rack.AddChainDevice(chain, Compressor);
+        rack.SetChainDeviceParameter(chain, fx, Lookahead, 5f);
+        int latency = track.Devices.LatencySamples;
+        rack.SetChainDeviceBypassed(chain, fx, true);
+        yield return (latency > 0 && track.Devices.LatencySamples == 0,
+            "a bypassed chain effect adds no latency to its instrument rack");
+        rack.SetChainDeviceBypassed(chain, fx, false);
+        yield return (track.Devices.LatencySamples == latency, "enabling the chain effect restores its delay");
+        track.Devices.SetAudioEffectBypassed(-1, true);
+        yield return (track.Devices.LatencySamples == 0, "bypassing the whole instrument rack removes its delay");
+        track.Devices.SetAudioEffectBypassed(-1, false);
+        yield return (track.Devices.LatencySamples == latency, "enabling the instrument rack restores its delay");
     }
 
     // Empty instrument track (#451): add empty, load, clear, undo/redo, and save/load round-trip.

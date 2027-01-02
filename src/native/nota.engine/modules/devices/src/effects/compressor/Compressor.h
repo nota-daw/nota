@@ -80,6 +80,7 @@ class Compressor : public Device {
 
     Compressor();
     void setSampleRate(double sr, int32_t maxBlock) override;
+    void requestLatencyReset() noexcept override { resumeGeneration_.fetch_add(1, std::memory_order_release); }
     void setTransport(double beatStart, double samplesPerBeat, bool playing) override;
     void process(float* buf, int32_t frames) override;
 
@@ -135,6 +136,8 @@ class Compressor : public Device {
     dsp::BlockRamp makeupRamp_, mixRamp_; // Makeup (dB) and Mix glide across a block (#559)
     Chan ch_[2];
     std::vector<float> laBuf_;
+    std::atomic<uint32_t> resumeGeneration_{0};
+    uint32_t renderedGeneration_ = 0;
     int laSize_ = 0, laW_ = 0;
     double inMs_ = 0.0, outMs_ = 0.0;
     int envDecim_ = 44, envCnt_ = 0;

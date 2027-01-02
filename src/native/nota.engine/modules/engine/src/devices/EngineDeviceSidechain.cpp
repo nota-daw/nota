@@ -318,13 +318,16 @@ bool DeviceOps::setPluginState(int32_t trackId, int32_t deviceIndex, const uint8
 void DeviceOps::setTrackDeviceBypassed(int32_t trackId, int32_t deviceIndex, bool bypassed) {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;
-    if (deviceIndex == -1) {
-        if (t->instrument) t->instrument->setBypassed(bypassed);
-        return;
-    } // the instrument (#148)
-    if (deviceIndex < 0 || deviceIndex >= static_cast<int32_t>(t->devices.size())) return;
-    if (t->devices[static_cast<size_t>(deviceIndex)])
-        t->devices[static_cast<size_t>(deviceIndex)]->setBypassed(bypassed);
+    auto setBypass = [&](const auto& device) {
+        if (!device || device->bypassed() == bypassed) return;
+        HybridBufferController::DeviceEdit edit(rt_.hybrid_.get());
+        device->setBypassed(bypassed);
+        // A disabled delay stops collecting samples. Do not replay its old history on re-enable.
+        if (device->latencySamples() > 0) recomputePdc(true);
+    };
+    if (deviceIndex == -1) setBypass(t->instrument);
+    else if (deviceIndex >= 0 && deviceIndex < static_cast<int32_t>(t->devices.size()))
+        setBypass(t->devices[static_cast<size_t>(deviceIndex)]);
 }
 
 bool DeviceOps::trackDeviceBypassed(int32_t trackId, int32_t deviceIndex) const {
@@ -394,9 +397,9 @@ int32_t DeviceOps::trackLatency(const Track& t) const {
         return static_cast<int32_t>(std::clamp(
             std::round(t.frozenRoutingLatency * ratio), 0.0, static_cast<double>(std::numeric_limits<int32_t>::max())));
     }
-    int32_t lat = t.instrument ? t.instrument->latencySamples() : 0;
+    int32_t lat = t.instrument && !t.instrument->bypassed() ? t.instrument->latencySamples() : 0;
     for (const auto& d : t.devices)
-        if (d) lat += d->latencySamples();
+        if (d && !d->bypassed()) lat += d->latencySamples();
     return lat;
 }
 

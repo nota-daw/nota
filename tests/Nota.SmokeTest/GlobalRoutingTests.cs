@@ -489,7 +489,15 @@ internal static class GlobalRoutingTests
                 yield return (bins > 0 && peaks.Max(Math.Abs) > 0.01f,
                     "Master internal recording captures actual custom-main audio through the shared segment finalizer");
             }
-            (double Peak, int Latency) Pdc(bool ownAtMerge, bool changeLatency, bool editDuringPlayback = false)
+            int UnityDelay(Track track)
+            {
+                int fx = track.Devices.AddAudioEffectIndex(1);
+                track.Devices.SetAudioEffectParameter(fx, 0, 0); track.Devices.SetAudioEffectParameter(fx, 1, 1);
+                track.Devices.SetAudioEffectParameter(fx, 4, 0); track.Devices.SetAudioEffectParameter(fx, 10, 0);
+                track.Devices.SetAudioEffectParameter(fx, 7, 5);
+                return fx;
+            }
+            (double Peak, int Latency) Pdc(bool ownAtMerge, bool changeLatency, bool editDuringPlayback = false, bool bypassLast = false)
             {
                 using var e = new Nota.Engine.Engine();
                 var source = e.Tracks.AddAudio(); var receiver = e.Tracks.AddAudio(); var last = e.Tracks.AddAudio();
@@ -497,18 +505,11 @@ internal static class GlobalRoutingTests
                 source.Clips.AddAudio(wav, 0);
                 if (ownAtMerge) receiver.Clips.AddAudio(inverse, 0);
                 else { var dry = e.Tracks.AddAudio(); dry.SetPan(-1); dry.Clips.AddAudio(inverse, 0); }
-                int UnityDelay(Track track)
-                {
-                    int fx = track.Devices.AddAudioEffectIndex(1);
-                    track.Devices.SetAudioEffectParameter(fx, 0, 0); track.Devices.SetAudioEffectParameter(fx, 1, 1);
-                    track.Devices.SetAudioEffectParameter(fx, 4, 0); track.Devices.SetAudioEffectParameter(fx, 10, 0);
-                    track.Devices.SetAudioEffectParameter(fx, 7, 5);
-                    return fx;
-                }
                 UnityDelay(source); int lastFx = UnityDelay(last);
                 source.RouteOutputTo(receiver); receiver.RouteOutputTo(last);
                 e.RenderOffline(new float[128], 64, 48000);
                 if (changeLatency) last.Devices.SetAudioEffectParameter(lastFx, 7, 10);
+                if (bypassLast) last.Devices.SetAudioEffectBypassed(lastFx, true);
                 e.Transport.Seek(0); e.Transport.Play();
                 var output = new float[8192 * 2];
                 if (editDuringPlayback)
@@ -529,6 +530,101 @@ internal static class GlobalRoutingTests
             var changedPdc = Pdc(false, true);
             yield return (changedPdc.Latency == 720 && changedPdc.Peak < 1e-6,
                 $"changing device look-ahead rebuilds cumulative routing PDC (null peak {changedPdc.Peak:G3})");
+            var bypassPdc = Pdc(false, false, bypassLast: true);
+            yield return (bypassPdc.Latency == 240 && bypassPdc.Peak < 1e-6,
+                $"bypassing the last compressor leaves only the first delay ({bypassPdc.Latency} samples, null peak {bypassPdc.Peak:G3})");
+            (Track Dry, Track Wet, int Fx) DelayPair(Nota.Engine.Engine e, bool cancel, bool rack)
+            {
+                var dry = e.Tracks.AddAudio();
+                var wet = e.Tracks.AddAudio();
+                dry.SetPan(-1); wet.SetPan(-1);
+                dry.Clips.AddAudio(wav, 0);
+                if (cancel) wet.Clips.AddAudio(inverse, 0);
+                int fx;
+                if (rack)
+                {
+                    fx = wet.Devices.AddAudioEffectIndex(5);
+                    var effectRack = wet.Devices.EffectRackAt(fx);
+                    while (effectRack.ChainCount > 0) effectRack.RemoveChain(0);
+                    int rackChain = effectRack.AddChain(-1);
+                    int comp = effectRack.AddAudioEffect(rackChain, 1);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 0, 0);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 1, 1);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 4, 0);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 10, 0);
+                    effectRack.SetChainDeviceParameter(rackChain, comp, 7, 5);
+                    effectRack.PdcEnabled = true;
+                    effectRack.DryWet = 0.5f; // Both the rack's dry line and the compressor must refill.
+                }
+                else fx = UnityDelay(wet);
+                return (dry, wet, fx);
+            }
+            // First check the dry delay alone. Then cancel it against the compressor
+            // to catch old samples coming from the look-ahead line itself.
+            foreach (var (cancel, rack) in new[] { (false, false), (true, false), (true, true) })
+            {
+                using var e = new Nota.Engine.Engine();
+                var (_, wet, fx) = DelayPair(e, cancel, rack);
+                var block = new float[1024 * 2];
+                e.RenderOffline(block, 1024, 48000);
+                e.Transport.Play();
+                e.RenderOffline(block, 1024, sampleRate: null);
+                wet.Devices.SetAudioEffectBypassed(fx, true);
+                e.RenderOffline(block, 1024, sampleRate: null);
+                wet.Devices.SetAudioEffectBypassed(fx, false);
+                e.RenderOffline(block, 1024, sampleRate: null);
+                double stale = block.Take(240 * 2).Max(x => Math.Abs((double)x));
+                double rest = block.Skip(240 * 2).Max(x => Math.Abs((double)x));
+                yield return (wet.Devices.LatencySamples == 240 && stale < 1e-6 && (cancel ? rest < 1e-6 : rest > 0.01),
+                    $"no stale audio on re-enable (inverse {cancel}, rack {rack}, first 240 frames {stale:G3}, rest {rest:G3})");
+            }
+            foreach (bool rack in new[] { false, true })
+            {
+                using var e = new Nota.Engine.Engine();
+                e.Diagnostics.RenderThreads = 4;
+                e.Diagnostics.Lookahead = LookaheadMode.Auto;
+                var (dry, wet, fx) = DelayPair(e, true, rack);
+                dry.RecordInputSource = -1; // Use the internal master instead of opening a hardware input.
+                dry.SetArmed(true); // Only the compressor track can supply cache hits.
+                const int frames = 128;
+                var block = new float[frames * 2];
+                e.RenderOffline(block, frames, 48000);
+                e.Transport.Play();
+
+                // Include the first block after each edit and render past the 240-frame delay.
+                (long Hits, float Peak, float WetPeak) RenderUntilCached()
+                {
+                    long before = e.Diagnostics.ReadLookaheadStatistics().CacheHits;
+                    float peak = 0;
+                    for (int i = 0; i < 32; ++i)
+                    {
+                        e.Diagnostics.RenderDeviceBlock(block, frames);
+                        peak = Math.Max(peak, block.Max(Math.Abs));
+                        long hits = e.Diagnostics.ReadLookaheadStatistics().CacheHits - before;
+                        if (i >= 2 && hits > 0)
+                        {
+                            // Two silent tracks would also cancel.
+                            float wetPeak = e.Mixer.TryReadTrackMeter(wet.Id, out var meter) ? meter.PeakLeft : 0;
+                            return (hits, peak, wetPeak);
+                        }
+                        Thread.Sleep(i == 0 ? 25 : 5);
+                    }
+                    return (0, peak, 0);
+                }
+
+                var active = RenderUntilCached();
+                wet.Devices.SetAudioEffectBypassed(fx, true);
+                var bypass = RenderUntilCached();
+                int bypassLatency = wet.Devices.LatencySamples;
+                wet.Devices.SetAudioEffectBypassed(fx, false);
+                var resumed = RenderUntilCached();
+                var stats = e.Diagnostics.ReadLookaheadStatistics();
+                yield return (active.Hits > 0 && bypass.Hits > 0 && resumed.Hits > 0
+                    && active.WetPeak > 0.01f && bypass.WetPeak > 0.01f && resumed.WetPeak > 0.01f
+                    && bypassLatency == 0 && wet.Devices.LatencySamples == 240
+                    && active.Peak < 1e-6 && bypass.Peak < 1e-6 && resumed.Peak < 1e-6,
+                    $"read-ahead cancels through bypass and resume (rack {rack}, hits/mix/wet {active}, {bypass}, {resumed}, misses={stats.CacheMisses}, drops={stats.DropTicks})");
+            }
             var retainedPdc = Pdc(false, false, true);
             yield return (retainedPdc.Peak < 1e-6,
                 $"adding an unrelated track during playback retains active routing delay history (null peak {retainedPdc.Peak:G3})");

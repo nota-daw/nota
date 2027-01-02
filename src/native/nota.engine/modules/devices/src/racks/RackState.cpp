@@ -358,7 +358,7 @@ int32_t RackCore::maxChainLatency() const {
     for (auto& c : st->chains) {
         int32_t lat = c.instrument ? c.instrument->latencySamples() : 0;
         for (auto& d : c.devices)
-            if (d) lat += d->latencySamples();
+            if (d && !d->bypassed()) lat += d->latencySamples();
         if (lat > maxLat) maxLat = lat;
     }
     return maxLat;

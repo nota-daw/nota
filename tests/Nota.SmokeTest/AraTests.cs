@@ -318,8 +318,8 @@ internal static class AraTests
         song.Settle();
 
         song.Track.Devices.SetAudioEffectBypassed(song.Plugin, true);
-        // An effect that is bypassed adds no delay, though the track still counts it.
-        double bypassed = Difference(song.Render(Bar * 2, latency: 0), original);
+        // A bypassed effect no longer contributes to the track's reported latency.
+        double bypassed = Difference(song.Render(Bar * 2), original);
         yield return (bypassed < 2e-3 && !song.Track.GetAraClipInfo(0).Plays,
             $"with the plug-in bypassed the clip plays as recorded (off by {bypassed:0.0000}, {song.Track.GetAraClipInfo(0)})");
         song.Track.Devices.SetAudioEffectBypassed(song.Plugin, false);
