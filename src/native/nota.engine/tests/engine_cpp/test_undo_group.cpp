@@ -162,6 +162,62 @@ TEST_CASE("Undo group: a cancelled one leaves a full history alone") {
 }
 
 // Edits a gesture makes on the way are part of its step, also when they push old steps out.
+TEST_CASE("Pad gestures: two held at once undo one by one, wherever the pad sits") {
+    nota::Engine eng;
+    auto track = eng.tracks().addDrumRack();
+    auto rack = track.devices().instrument().asRack();
+    REQUIRE(rack.isValid());
+    REQUIRE(rack.addChain(6) == 0);
+    REQUIRE(rack.addChain(6) == 1);
+    auto pad = rack.chain(1);
+    pad.setVolume(0.5f);
+    pad.setPan(0.0f);
+    pad.setTune(0);
+    const float synth = pad.instrumentParamGet(0);
+    const float turned = synth < 0.5f ? 0.75f : 0.25f;
+    eng.history().clear();
+
+    // The controls of nota_engine.h: gain -2, pan -3, tune -4; the instrument's own from 0.
+    const auto hold = [&](int32_t control) {
+        const MixTargetSpec target{MixTargetKind::PadParam, track.id(), 1, control};
+        return eng.history().beginMixGesture(&target, 1);
+    };
+    const int32_t gain = hold(-2), pan = hold(-3), tune = hold(-4), own = hold(0);
+    REQUIRE((gain > 0 && pan > 0 && tune > 0 && own > 0));
+    CHECK(hold(-9) == 0);
+    pad.setVolume(0.8f);
+    pad.setPan(-0.4f);
+    pad.setTune(7);
+    pad.instrumentParamSet(0, turned);
+    eng.history().endMixGesture(gain);
+    eng.history().endMixGesture(pan);
+    eng.history().endMixGesture(tune);
+    eng.history().endMixGesture(own);
+
+    CHECK(eng.history().undo());
+    CHECK_THAT(pad.instrumentParamGet(0), WithinAbs(synth, 1e-4));
+    CHECK(pad.tune() == 7);
+    CHECK(eng.history().undo());
+    CHECK(pad.tune() == 0);
+    CHECK_THAT(pad.pan(), WithinAbs(-0.4, 1e-5));
+    CHECK(eng.history().undo());
+    CHECK_THAT(pad.pan(), WithinAbs(0.0, 1e-5));
+    CHECK_THAT(pad.volume(), WithinAbs(0.8, 1e-5));
+    CHECK(eng.history().undo());
+    CHECK_THAT(pad.volume(), WithinAbs(0.5, 1e-5));
+    CHECK_FALSE(eng.history().undo());
+
+    // The first pad goes: the step is still the second one's, and an undo brings both back.
+    const int32_t again = hold(-2);
+    pad.setVolume(0.9f);
+    eng.history().endMixGesture(again);
+    REQUIRE(rack.removeChain(0));
+    CHECK_THAT(rack.chain(0).volume(), WithinAbs(0.9, 1e-5));
+    CHECK(eng.history().undo());
+    CHECK(eng.history().undo());
+    CHECK_THAT(rack.chain(1).volume(), WithinAbs(0.5, 1e-5));
+}
+
 TEST_CASE("Full history: a gesture is one step with the graph edits made in it") {
     const int32_t steps = GENERATE(10, 200);
     CAPTURE(steps);

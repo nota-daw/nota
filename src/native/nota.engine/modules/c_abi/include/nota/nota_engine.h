@@ -1617,11 +1617,18 @@ NOTA_API void nota_engine_clear_undo_history(NotaEngine* engine);
     6                         /* a device's preset tag (specs/048): device_index as the
                                          * surface needs, param_index = the surface (below) */
 #define NOTA_MIX_TRACK_SEND 8 /* device_index = the bus now; the step keeps its return (specs/166) */
+/* A Drum Rack's pad (specs/167): device_index = its chain now; the step keeps the chain wherever it
+ * moves. param_index = one of the controls below, or a parameter of the pad's instrument from 0. */
+#define NOTA_MIX_PAD_PARAM 12
+#define NOTA_MIX_PAD_GAIN (-2)
+#define NOTA_MIX_PAD_PAN (-3)
+#define NOTA_MIX_PAD_TUNE (-4)
+#define NOTA_MIX_PAD_DECAY (-5)
 
 typedef struct NotaMixTarget {
     int32_t kind;         /* NOTA_MIX_* */
     int32_t track_id;     /* ignored for NOTA_MIX_MASTER_VOLUME; the master chain = master id */
-    int32_t device_index; /* parameter kinds, and the bus of a send (-1 otherwise) */
+    int32_t device_index; /* parameter kinds, the bus of a send, a pad's chain (-1 otherwise) */
     int32_t param_index;  /* parameter kinds only (-1 otherwise) */
 } NotaMixTarget;
 

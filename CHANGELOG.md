@@ -24,6 +24,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Controller in Nota Remote** (#1622). One screen to play and shape the sound at once: the device's LED display and
+  eight knobs, with keys, pads, a scale or chords under them. Hold notes with some fingers and turn several knobs with others.
+  - The layout fits the phone upright and on its side, in a browser or from the Home Screen; a tablet shows keys and
+    pads together, each with its own octave or bank buttons. A button hides the list of screens for larger keys.
+  - Pitch and modulation wheels and sustain, recorded into the take. They are let go when the track changes, when you
+    leave the screen and when the phone disconnects.
+  - A track with no instrument gives the whole screen to the display and the knobs.
+  - Two knobs of one drum pad turned at once are an undo step each, here and on the on-screen controller.
 - **Nota.UI Showcase on Android and iOS** (#1557). The gallery of Nota's shared controls now also builds for phones.
   On a touch screen, a finger on a knob, slider or fader changes its value and no longer scrolls the page.
 - **A pad's wave on the LED display** (#1597). A Drum Rack opens on a **Pad** page in Nota Remote's Macros and on the
@@ -55,6 +63,9 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **Nota Remote has four tabs** (#1622): **Controller**, **Scenes**, **Mixer** and **⋯**. Pads, Keys, XY, CC and Macros are
+  in the **⋯** menu, above the settings that were in the header's menu; **Follow the controller** is there too. Several
+  knobs on **Macros** can now be turned at once. A phone opens on the screen it showed last, a new one on Controller.
 - The Piano Roll checks the selection once per draw when previewing a large paste (#1614).
 - **Moving a send is one undo step** (#637), from every control that shows it, a MIDI controller and MCP. A recorded move
   and its level undo together.

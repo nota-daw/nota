@@ -137,7 +137,11 @@ enum class MixKind : int32_t {
     // there): the value indexes EngineRuntime::noteStates_; deviceIndex the rack, paramIndex the chain.
     InstrumentState = 10,
     ModulatorParam = 11, // a CV node's field (specs/164): deviceIndex = the modulator's id, paramIndex = the ModField
+    // A control of one chain of the track's rack, a Drum Rack's pad (specs/167): deviceIndex = the chain's uid
+    // (beginMixGesture takes its place), paramIndex = a PadControl, or a parameter of its instrument from 0.
+    PadParam = 12,
 };
+enum class PadControl : int32_t { Gain = -2, Pan = -3, Tune = -4, Decay = -5 };
 struct MixTarget {
     MixKind kind;
     int32_t trackId; // trackId ignored for MasterVolume

@@ -11,6 +11,9 @@ export const noteName = (m: number) => NN[((m % 12) + 12) % 12] + (Math.floor(m 
 export interface Key { root: number; minor: boolean }
 
 export const keyName = (k: Key) => (k.minor ? NN : FLAT)[k.root] + (k.minor ? ' minor' : ' major');
+/** The key the phone plays in: its own, else the project's, else C major. */
+export const playedKey = (own: Key | null, project: Key | null | undefined): Key =>
+  own ?? (project ? { root: project.root, minor: project.minor } : { root: 0, minor: false });
 export const scaleOf = (k: Key) => (k.minor ? MINOR : MAJOR);
 
 /** The MIDI note of scale degree <paramref name="deg"/> (0 = the tonic at <paramref name="base"/>'s octave). */

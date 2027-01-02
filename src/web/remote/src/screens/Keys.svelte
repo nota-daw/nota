@@ -9,13 +9,13 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import type { Form } from '../lib/device.svelte';
-  import { NN, noteName, keyName, degreeNote, chords as chordsOf, slideBend, type Key } from '../lib/music';
+  import { NN, noteName, keyName, degreeNote, chords as chordsOf, slideBend, playedKey } from '../lib/music';
 
   let { form }: { form: Form } = $props();
   const MODES = ['Keyboard', 'Scale', 'Chords'] as const;
   const WP = [0, 2, 4, 5, 7, 9, 11];
 
-  const key = $derived<Key>(app.prefs.key ?? (app.proj?.key ? { root: app.proj.key.root, minor: app.proj.key.minor } : { root: 0, minor: false }));
+  const key = $derived(playedKey(app.prefs.key, app.proj?.key));
   const keySrc = $derived(app.prefs.key ? 'Phone' : app.proj?.key ? 'Project' : 'Default');
   const base = $derived(12 * (app.prefs.octave + 1));
   const lit = $derived(new Set(app.lit));

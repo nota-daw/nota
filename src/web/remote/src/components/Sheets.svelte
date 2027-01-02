@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Sheets over the screen: the track list, the ⋯ menu, the key picker and the device list. -->
+<!-- Sheets over the screen: the track list, the ⋯ menu (the screens without a tab, then the
+     settings; specs/167), the key picker and the device list. -->
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import type { Form } from '../lib/device.svelte';
@@ -7,6 +8,7 @@
   import { look } from '../lib/theme.svelte';
   import { effectiveAcross } from '../lib/grid';
   import { depths } from '../lib/tracks';
+  import { MORE } from '../lib/types';
 
   let { form }: { form: Form } = $props();
   const portrait = $derived(form === 'phone');
@@ -61,7 +63,15 @@
     </button>
   </div>
 {:else if app.sheet === 'menu'}
-  <div class="sheet menu" role="dialog" aria-label="Menu">
+  <div class="sheet menu" class:bottom={portrait} role="dialog" aria-label="Menu">
+    <div class="block">
+      <span class="label">Screens</span>
+      <div class="screens">
+        {#each MORE as s (s)}
+          <button class="btn" class:on={app.screen === s && !app.bigTransport} onclick={() => { app.rename(nameInput); app.setScreen(s); }}>{s}</button>
+        {/each}
+      </div>
+    </div>
     <div class="block">
       <label class="label" for="devname">Device name</label>
       <input id="devname" class="field" bind:value={nameInput} maxlength="40" enterkeyhint="done"
@@ -85,6 +95,10 @@
       </div>
       <span class="d2">{gridCaption}</span>
     </div>
+    <button class="toggle" aria-pressed={app.prefs.macFollow} onclick={() => app.setMacFollow(!app.prefs.macFollow)}>
+      <span class="switch" class:on={app.prefs.macFollow}></span>
+      <span><span class="n2">Follow the controller</span><span class="d2">Controller and Macros go where its knobs go</span></span>
+    </button>
     <button class="toggle" onclick={() => (app.prefs.haptics = !app.prefs.haptics)}>
       <span class="switch" class:on={app.prefs.haptics}></span><span class="n2">Haptics on pads</span>
     </button>
@@ -130,7 +144,10 @@
   .sheet { position: absolute; z-index: 21; left: 12px; top: calc(env(safe-area-inset-top) + 64px); width: 360px; max-width: calc(100% - 24px); max-height: calc(100% - 88px); background: var(--panel); border-radius: min(var(--r-group), 12px); box-shadow: var(--popover); display: flex; flex-direction: column; overflow: hidden; }
   .sheet.bottom { top: auto; right: 12px; width: auto; bottom: max(24px, env(safe-area-inset-bottom)); max-height: 75%; }
   /* The menu scrolls when it is taller than the screen (a phone on its side). */
-  .sheet.menu { left: auto; right: 12px; width: 300px; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }
+  .sheet.menu { left: calc(env(safe-area-inset-left) + 112px); top: auto; bottom: max(10px, env(safe-area-inset-bottom)); width: 340px; max-height: calc(100% - 20px); overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }
+  .sheet.menu.bottom { left: 12px; width: auto; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 60px); max-height: calc(100% - 90px); }
+  .screens { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .screens .btn { height: 44px; padding: 0; }
   .sheet.menu > * { flex: none; }
   .head { padding: 14px 16px 8px; }
   .list { overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }

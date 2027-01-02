@@ -14,6 +14,15 @@ using System.Threading.Channels;
 using Nota.Application.Controllers;
 namespace Nota.Remote;
 
+/// <summary>A finger on a knob, and the parameter it started on (null: none, the knob is empty or mapped).</summary>
+internal sealed class KnobTouch
+{
+    public ControlParam? Param;
+    public string Device = "";
+    /// <summary>It started on a page the phone no longer showed: it drives nothing.</summary>
+    public bool Stale;
+}
+
 public sealed class RemoteClient
 {
     private static int _nextId;
@@ -49,14 +58,11 @@ public sealed class RemoteClient
     /// phone's Track / Device / Page buttons move the controller (specs/114). On unless the phone
     /// turns it off.</summary>
     public volatile bool FollowController = true;
-    /// <summary>The Macros knob held now and the parameter its touch started on (−1 / null: none).</summary>
-    internal int DragKnob = -1;
-    internal ControlParam? DragParam;
-    internal string DragDevice = "";
-    /// <summary>The held touch started on a page the phone no longer showed: it drives nothing.</summary>
-    internal bool DragStale;
-    /// <summary>The held touch has taken its undo step (a pad's knob, specs/163).</summary>
-    internal bool DragBegun;
+    /// <summary>The touch on each of the eight knobs, null for a knob nobody holds: every finger is
+    /// its own (specs/167).</summary>
+    internal readonly KnobTouch?[] Knobs = new KnobTouch?[8];
+    /// <summary>Pitch, modulation and sustain as this phone plays them (specs/167).</summary>
+    internal RemoteWheels Wheels { get; }
     /// <summary>The phone walks devices and pages itself (`mac.pg` / `pgs`, `nav`); an older client
     /// gets the flat list of "Device · 1/3" entries it picks with `sub` (specs/114).</summary>
     public bool PagedMacros;
@@ -84,10 +90,11 @@ public sealed class RemoteClient
 
     public bool Authenticated => Device is not null;
 
-    internal RemoteClient(WebSocket ws, string address)
+    internal RemoteClient(WebSocket ws, string address, RemoteWheels wheels)
     {
         _ws = ws;
         Address = address;
+        Wheels = wheels;
     }
 
     /// <summary>Queue a message. Dropped when the phone has stopped reading (a stale socket).</summary>

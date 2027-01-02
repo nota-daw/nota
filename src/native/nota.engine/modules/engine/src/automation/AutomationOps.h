@@ -243,6 +243,8 @@ class AutomationOps {
     void updateModulators(Graph* g, double beat, double timeSec, double dt); // advance stateful + Math
     void routeCvBaseEdit(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float value);
     void routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value);
+    // The base of a modulated parameter inside a rack; false when nothing modulates it.
+    bool nestedCvBaseValue(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float& out) const;
     bool cvBaseValue(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float& out) const;
     void restoreRemovedCvTargets(const Graph& next);
     bool buildRoutingCv(int32_t owner, const CvRouteSpec& route, CvLink& result) const;

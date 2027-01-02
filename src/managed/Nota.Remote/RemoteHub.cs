@@ -79,7 +79,7 @@ public sealed partial class RemoteHub
 
     internal async Task RunClientAsync(WebSocket ws, string address, CancellationToken ct)
     {
-        var c = new RemoteClient(ws, address);
+        var c = new RemoteClient(ws, address, new RemoteWheels(_engine.Midi.SendTrackController));
         c.LastActivityTicks = DateTime.UtcNow.Ticks;
         _clients[c.ConnectionId] = c;
         var send = c.StartSendLoop(ct);
@@ -162,7 +162,21 @@ public sealed partial class RemoteHub
                 _engine.Midi.SendTrackExpression(track, p, (ExpressionDimension)d, (float)v);
                 break;
             }
+            case "wheel":
+            {
+                // Pitch, modulation and sustain belong to playing, so a play-only phone has them too
+                // (specs/167). One meant for a track the phone has left is dropped.
+                int track = c.TrackId;
+                if (track <= 0 || Int(m, "id") != track || RemoteWheels.Named(Str(m, "k")) is not { } wheel) break;
+                c.Wheels.Set(wheel, track, Num(m, "v"), held: Int(m, "ph") != 2);
+                break;
+            }
             case "panic": ReleaseNotes(c); break;
+            case "sub":
+                // Leaving Controller lets go of its wheels, here rather than on the next tick: a wheel
+                // pressed right after the screen opened must not be let go (specs/167).
+                if (Str(m, "s") != "Controller") c.Wheels.Release();
+                goto default;
             case "bye": _ = c.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye"); break;
             default:
                 _inbox.Enqueue((c, RemoteCommand.Parse(t, m), _engine.ProjectGeneration));
@@ -226,6 +240,7 @@ public sealed partial class RemoteHub
 
     private void ReleaseNotes(RemoteClient c)
     {
+        c.Wheels.Release();
         foreach (var (track, pitch) in c.TakeAllHeld()) _engine.Midi.SendTrackNoteOff(track, pitch);
     }
 
@@ -287,7 +302,7 @@ public sealed partial class RemoteHub
             _mixUndo.Clear();
             _heldFaders.Clear();
             _displays.Clear();
-            foreach (var client in _clients.Values) { EndDrag(client); client.Pads?.Clear(); }
+            foreach (var client in _clients.Values) { EndDrag(client); client.Pads?.Clear(); client.Wheels.Forget(); }
         }
 
         while (_inbox.TryDequeue(out var item))
@@ -307,6 +322,8 @@ public sealed partial class RemoteHub
         {
             var silent = TimeSpan.FromTicks(now - c.LastActivityTicks);
             if (silent > SilenceRelease) ReleaseNotes(c);
+            c.Wheels.Keep(c.TrackId);
+            c.Wheels.Repeat();
             if (silent > SilenceDrop) { _ = c.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "silent"); continue; }
         }
 

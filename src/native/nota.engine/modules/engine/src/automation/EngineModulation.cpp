@@ -752,6 +752,27 @@ void AutomationOps::routeNestedCvBaseEdit(
     }
 }
 
+bool AutomationOps::nestedCvBaseValue(
+    int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float& out) const {
+    if (!rt_.authoring_) return false;
+    const auto* r = rt_.racks().coreAt(trackId, rack);
+    const uint64_t uid = r ? r->chainBaseUid(chain) : 0;
+    if (!uid) return false;
+    for (auto& op : rt_.authoring_->allTracks()) {
+        const int32_t owner = op->id();
+        for (auto& l : op->cvLinks) {
+            const int32_t tgt = l.targetTrack < 0 ? owner : l.targetTrack;
+            if (tgt == trackId && l.targetChainUid == uid &&
+                cvHost(*rt_.findTrackAuthoring(tgt), l.targetDevice, l.targetOuterUid) == rack &&
+                l.targetSlot == slot && l.targetParam == param) {
+                out = l.base.load(std::memory_order_relaxed);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool AutomationOps::cvBaseValue(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float& out) const {
     if (!rt_.authoring_) return false;
     for (auto& op : rt_.authoring_->allTracks()) {

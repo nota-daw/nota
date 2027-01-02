@@ -91,6 +91,7 @@ const state = {
   tp: { play: true, rec: false, loop: true, met: false, pos: 22.5, bpm: 122, ls: 16, le: 32, can: true },
   mix: new Map(trackDefs.map((t, i) => [t.id, { vol: [0.9, 0.75, 0.6, 1.1, 0.8, 0.7, 0.65, 0.5][i], pan: [0, -0.2, 0.3, 0, 0, -0.4, 0.4, 0][i], mute: t.id === 3, solo: t.id === 2, arm: t.id === 4 }])),
   master: 1,
+  mod: 0,
   you: 1,
   follow: false,
   started: Date.now(),
@@ -148,15 +149,16 @@ function led() {
   return { t: 'led', id: state.you, di: macState.di, pg: macState.pg, w: W, h: H, bpp: 4, enc: 'rle4', seq: ++macState.seq, f: Buffer.from(out).toString('base64') };
 }
 const mac = () => ({
-  t: 'mac', id: state.you, di: macState.di, devs: ['Arp', 'Nota Volt', 'Auto Filter', 'Reverb'],
+  t: 'mac', id: state.you, mod: state.mod, di: macState.di, devs: ['Arp', 'Nota Volt', 'Auto Filter', 'Reverb'],
   pg: macState.pg, pgs: [['Main'], ['Main', 'Osc', 'Filter', 'LFO'], ['Main', 'Mod'], ['Main', 'More']][macState.di],
-  k: [
+  k: knobs,
+});
+const knobs = [
     { n: 'Cutoff', v: 0.64, txt: '3.1 kHz', a: true, map: null }, { n: 'Reso', v: 0.3, txt: '30 %', map: null },
     { n: 'Drive', v: 0.45, txt: '+4.5 dB', map: null }, { n: 'Env amount', v: 0.7, txt: '70 %', map: null },
     { n: 'Attack', v: 0.12, txt: '12 ms', map: null }, { n: 'Decay', v: 0.4, txt: '420 ms', map: null },
     { n: 'LFO rate', v: 0.55, txt: '2.20 Hz', map: null }, { map: null },
-  ],
-});
+];
 // Twelve scenes, so the grid scrolls on a phone either way round (specs/102); the first four
 // are the hand-made ones, the rest repeat them.
 const SCENES = 12;
@@ -225,7 +227,7 @@ function art() {
 }
 
 function sendScreen(c) {
-  const s = { Mixer: mix, CC: art, XY: xy, Macros: mac, Scenes: ses }[c.screen];
+  const s = { Mixer: mix, CC: art, XY: xy, Macros: mac, Controller: mac, Scenes: ses }[c.screen];
   if (s) c.send(s());
 }
 
@@ -280,7 +282,7 @@ function onMessage(c, m) {
   switch (m.t) {
     case 'pair': case 'hello': welcome(c, m); break;
     case 'ping': c.send({ t: 'pong', c: m.c }); break;
-    case 'sub': c.screen = m.s; if (m.s === 'Macros' && typeof m.i === 'number' && m.i !== macState.di && m.i < 4) { macState.di = m.i; macState.pg = 0; } sendScreen(c); if (m.s === 'Scenes') c.send(clips(true)); break;
+    case 'sub': c.screen = m.s; if (['Macros', 'Controller'].includes(m.s) && typeof m.i === 'number' && m.i !== macState.di && m.i < 4) { macState.di = m.i; macState.pg = 0; } sendScreen(c); if (m.s === 'Scenes') c.send(clips(true)); break;
     case 'nav': {
       const pages = [1, 4, 2, 2];
       if (m.s === 'device') macState.di = Math.max(0, Math.min(3, macState.di + m.i)), macState.pg = 0;
@@ -291,7 +293,7 @@ function onMessage(c, m) {
       sendScreen(c);
       break;
     }
-    case 'track': state.you = m.id; broadcast(proj()); if (c.screen === 'CC') sendScreen(c); break;
+    case 'track': state.you = m.id; broadcast(proj()); if (['CC', 'Macros', 'Controller'].includes(c.screen)) sendScreen(c); break;
     case 'art':
       if (m.id === state.you && techniques.has(m.id) && m.s === art().revision) {
         techniques.set(m.id, m.i);
@@ -309,6 +311,8 @@ function onMessage(c, m) {
     case 'vol': if (ch) ch.vol = m.v; break;
     case 'pan': if (ch) ch.pan = m.v; break;
     case 'mvol': state.master = m.v; break;
+    case 'mac': knobs[m.i].v = m.v; console.log('mac', JSON.stringify(m)); if (m.ph === 2) sendScreen(c); break;
+    case 'wheel': if (m.k === 'mod') state.mod = m.v; console.log('wheel', JSON.stringify(m)); if (m.ph === 2) sendScreen(c); break;
     case 'on': c.send({ t: 'lit', n: [m.p] }); break;
     case 'off': c.send({ t: 'lit', n: [] }); break;
     case 'launch': state.sel = { id: m.id, i: m.i }; console.log('session', JSON.stringify(m)); break;
@@ -331,7 +335,7 @@ setInterval(() => {
 }, 250);
 
 // The Macros screen's LED display moves at ~15 frames a second (specs/114).
-setInterval(() => { for (const c of clients) if (c.paired && c.screen === 'Macros') c.send(led()); }, 66);
+setInterval(() => { for (const c of clients) if (c.paired && ['Macros', 'Controller'].includes(c.screen)) c.send(led()); }, 66);
 
 // The controller moves on: a page, then the next device.
 setInterval(() => { state.focStep++; broadcast(foc()); }, 4000);
