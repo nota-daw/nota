@@ -177,6 +177,25 @@ internal static class ModulatorAutomationTests
                 $"modulation: Phase in unit {unit} moves and comes back as one undo step ({was:G4}, {moved:G4}, {Time():G4})");
         }
 
+        // A cable on Rate leaves the time picked for Phase as it is.
+        {
+            using var eng = new Nota.Engine.Engine();
+            var mods = eng.Tracks.AddAudio().Modulation;
+            int id = mods.AddId(ModulatorKind.Lfo), by = mods.AddId(ModulatorKind.Lfo);
+            mods.SetFieldById(by, ModulatorFields.Choice, 3); // square: 1 at the start
+            mods.SetFieldById(id, ModulatorFields.TempoSync, 0);
+            mods.SetFieldById(id, ModulatorFields.PhaseUnit, 2);
+            mods.SetFieldById(id, ModulatorFields.Phase, 0.25f);
+            float own = mods.ReadFieldById(id, ModulatorFields.PhaseMs);
+            mods.SetCvRoute(0, new(0, by, -1, -1, -1, -1, 3, -1, id, -1, -1, ModulatorFields.RateHz, 0.3f));
+            eng.Transport.Play();
+            eng.RenderOffline(new float[2 * 480], 480, 48000);
+            bool rateMoved = Math.Abs(mods.ReadLiveField(id, ModulatorFields.RateHz) - mods.ReadFieldById(id, ModulatorFields.RateHz)) > 0.01f;
+            mods.SetFieldById(id, ModulatorFields.Phase, 0.25f);
+            float now = mods.ReadFieldById(id, ModulatorFields.PhaseMs);
+            yield return (rateMoved && own > 0 && now == own, $"modulation: a cable on Rate does not change the time Phase is set to ({rateMoved}, {own:G4}, {now:G4})");
+        }
+
         // Rnd is drawn with the values it plays.
         {
             using var eng = new Nota.Engine.Engine();

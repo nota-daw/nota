@@ -302,8 +302,9 @@ public sealed partial class ModularView
             return ModulatorRow(id, new ModRow(name, ModulatorFields.Phase, () => Math.Clamp(mods.ReadFieldById(id, field) / Turn(), 0, 1),
                 n =>
                 {
-                    mods.SetFieldById(id, ModulatorFields.Phase, (float)n); // what its lane records
-                    if (unit == TimeUnit.Note) mods.SetFieldById(id, field, (float)Value(n));
+                    double value = Value(n);
+                    mods.SetFieldById(id, ModulatorFields.Phase, (float)Math.Clamp(value / Turn(), 0, 1)); // what its lane records
+                    if (unit != TimeUnit.Own) mods.SetFieldById(id, field, (float)value);
                 },
                 n => unit switch
                 {

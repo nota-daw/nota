@@ -65,6 +65,17 @@ internal static class ModulationChecks
         check((int)r.Track.Modulation.ReadFieldById(wave.Id, ModulatorFields.Choice) == 6 && shapes.SelectedIndex == -1, $"an LFO on a wavetable shows no shape as picked ({shapes.SelectedIndex}, waveform {r.Track.Modulation.ReadFieldById(wave.Id, ModulatorFields.Choice)})");
         r.Track.Modulation.SetFieldById(wave.Id, ModulatorFields.Choice, 0); r.View.Refresh(); pump();
 
+        // Phase in notes: a lane records Phase, so it has to be the note the row snapped to.
+        var mods = r.Track.Modulation;
+        mods.SetFieldById(wave.Id, ModulatorFields.PhaseUnit, 1); r.View.Refresh(); pump();
+        var phase = Modulator(r, Lfo).View.GetVisualDescendants().OfType<SliderTrack>()
+            .First(b => AutomationAddress.Of(b, r.Engine.Tracks) is { } at && at.ParamIndex == ModulatorFields.Phase);
+        r.Press(phase.TranslatePoint(new Point(2, phase.Bounds.Height / 2), r.Host)!.Value);
+        r.Move(new Vector(phase.Bounds.Width * r.View.Scale * 0.43, 0));
+        r.Up();
+        float beats = mods.ReadFieldById(wave.Id, ModulatorFields.PhaseBeats), turn = mods.ReadFieldById(wave.Id, ModulatorFields.Phase);
+        check(beats > 0 && Math.Abs(turn * mods.ReadFieldById(wave.Id, ModulatorFields.RateSyncBeats) - beats) < 1e-4, $"Phase dragged in notes records the note it snapped to ({turn:G4}, {beats:G4} beats)");
+
         // Drawing steps is one edit.
         var steps = Modulator(r, Steps);
         var graph = steps.View.GetVisualDescendants().OfType<StepsGraph>().Single();

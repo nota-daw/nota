@@ -30,9 +30,12 @@ double moved(double from, double to, float rate, bool synced) {
     return (to - from) * static_cast<double>(rate);
 }
 
-double perSecond(const Modulator& m, double beatsPerSecond) {
-    const double rate = m.rate();
+double perSecond(const Modulator& m, double beatsPerSecond, double rate) {
     return m.synced() ? (rate > 1e-6 ? beatsPerSecond / rate : 0.0) : rate;
+}
+
+double perSecond(const Modulator& m, double beatsPerSecond) {
+    return perSecond(m, beatsPerSecond, m.rate());
 }
 
 // A full turn of Phase in cycles: the whole pattern for Steps.
@@ -180,7 +183,9 @@ void setPhaseTurn(const Modulator& mod, float share, double beatsPerSecond) {
     mod.set(ModField::Phase, share);
     const int32_t unit = whole(mod, ModField::PhaseUnit);
     if (unit == 0) return;
-    const double seconds = static_cast<double>(share) * turn(mod) / std::max(perSecond(mod, beatsPerSecond), 1e-9);
+    // At its own rate, as its control shows it: a cable on the rate does not change the time picked.
+    const double own = mod.get(mod.synced() ? ModField::RateSyncBeats : ModField::RateHz);
+    const double seconds = static_cast<double>(share) * turn(mod) / std::max(perSecond(mod, beatsPerSecond, own), 1e-9);
     if (unit == 1) mod.set(ModField::PhaseBeats, static_cast<float>(seconds * beatsPerSecond));
     else
         mod.set(ModField::PhaseMs, static_cast<float>(seconds * 1000.0));
