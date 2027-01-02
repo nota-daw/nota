@@ -374,6 +374,18 @@ internal static class AutomationLaneIdTests
                 $"send lanes: an older project's lane is bound to the return at its saved position ({warnings.Count} left out)");
             var resaved = ProjectService.Capture(back.Project(), new TransportState(120, 1, false, false), new List<string>());
             yield return (resaved.Tracks[0].Automation[1] is { ReturnTrack: 2, DeviceIndex: -1, Id: > 0 }, "send lanes: it is saved in the new form");
+
+            // It never played, so it stays silent, also after a save, until it is re-enabled (specs/166).
+            bool silent = again.Automation.IsOverridden(1) && resaved.Tracks[0].Automation[1].Overridden == true;
+            string saved43 = Path.Combine(temp, "new.nota");
+            ProjectService.Save(resaved, saved43, back.Audio);
+            using var later = new Nota.Engine.Engine();
+            ProjectService.Apply(ProjectService.Load(saved43), later.Project(), saved43);
+            var lanes = later.Tracks.At(0)!.Automation;
+            silent &= lanes.IsOverridden(1) && lanes.Reenable(1);
+            var enabled = ProjectService.Capture(later.Project(), new TransportState(120, 1, false, false), new List<string>());
+            yield return (silent && enabled.Tracks[0].Automation[1].Overridden is null,
+                "send lanes: an older project's lane stays silent until it is re-enabled");
         }
         finally { Directory.Delete(temp, recursive: true); }
     }

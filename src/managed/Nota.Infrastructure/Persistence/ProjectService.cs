@@ -71,7 +71,8 @@ public sealed class ProjectService
     /// v42 (specs/155) adds AraVersion on audio clips and takes, and ARA edits in a plug-in's state,
     /// which an older build would hand to the plug-in as they are.
     /// v43 (specs/164) adds automation lanes on CV nodes, which an older build cannot place.
-    public const int CurrentFormatVersion = 43;
+    /// v44 (specs/166) plays send lanes and adds Overridden on them: an older build would not play them.
+    public const int CurrentFormatVersion = 44;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";

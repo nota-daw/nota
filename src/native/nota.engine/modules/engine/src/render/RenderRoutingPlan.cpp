@@ -114,7 +114,7 @@ RenderRoutingPlan::CompiledParamEndpoint RenderRoutingPlan::compileAutomationTar
                 break;
             }
         break;
-    case AutomationTarget::Send:
+    case AutomationTarget::Send: // build() resolves the return
     case AutomationTarget::Tempo: break;
     }
     return ep;
@@ -306,6 +306,16 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
             cat.laneTargets.reserve(t->automation.size());
             for (const TrackLane& lane : t->automation) {
                 cat.laneTargets.push_back(compileAutomationTarget(*t, lane));
+                if (lane.target == AutomationTarget::Send)
+                    for (const auto& ret : graph.tracks) {
+                        if (!ret || ret->id() != lane.returnId || ret->type() != TrackType::Return) continue;
+                        const int32_t bus = ret->returnIndex();
+                        if (bus < 0 || bus >= kMaxReturns) break;
+                        cat.laneTargets.back().kind = CompiledParamEndpoint::Kind::Send;
+                        cat.laneTargets.back().paramIndex = bus;
+                        if (!lane.points.empty() && !lane.suppressRead) cat.sendLanes[static_cast<size_t>(bus)] = &lane;
+                        break;
+                    }
                 if (!lane.points.empty() && !lane.suppressRead && lane.target == AutomationTarget::PluginParam &&
                     lane.paramIndex >= 0) {
                     cat.hasAnyPluginStepLane = true;

@@ -133,11 +133,18 @@ public sealed class MixMovement
 
     public bool IsOpen => _gesture.IsOpen;
 
-    public void Touch(Action set, long nowMs)
+    /// <summary>Open the gesture before the first value, so what starts with the movement (an
+    /// automation write) is part of its undo step.</summary>
+    public void Begin(long nowMs)
     {
         _gesture.Begin();
-        set();
         _lastMs = nowMs;
+    }
+
+    public void Touch(Action set, long nowMs)
+    {
+        Begin(nowMs);
+        set();
     }
 
     public void Poll(long nowMs)

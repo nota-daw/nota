@@ -1,0 +1,147 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>specs/166 · Send automation and Undo — mockup</title>
+<style>
+  @font-face { font-family:"Geist"; font-weight:400; src:url("../../assets/fonts/Geist-Regular.ttf") format("truetype"); }
+  @font-face { font-family:"Geist"; font-weight:500; src:url("../../assets/fonts/Geist-Medium.ttf") format("truetype"); }
+  @font-face { font-family:"Geist"; font-weight:600; src:url("../../assets/fonts/Geist-SemiBold.ttf") format("truetype"); }
+  /* Studio Dark / Studio Light tokens (src/managed/Nota.UI/Theme/Themes/*.json). */
+  :root, [data-theme=dark] { --Accent:#FF9F1C; --AccentBright:#FFB547; --AccentPale:#FFD08A; --AccentSoft:#4A3B28; --BgApp:#1E1F22; --BgSunken:#17181A; --CanvasBg:#1E1F22; --Danger:#F06A6E; --DeviceSection:#222327; --GridBar:#3A3C41; --GridBeat:#2A2C30; --KnobCap:#44474D; --KnobTrack:rgba(255,255,255,0.102); --MeterSafe:#6CC673; --Panel:#26282C; --ReturnA:#8E9DB0; --Rule:#45484E; --Seam:#141517; --ShadowPopover:rgba(0,0,0,0.420); --SurfaceAbyss:#17181A; --SurfaceCard:#2B2D31; --SurfaceHover:#393C41; --SurfaceRaised:#303237; --TextDisabled:#757981; --TextMuted:#A4A9B0; --TextOnAccent:#17181A; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --Track3:#5AA6C4; --Track4:#6A9FD8; --Track5:#E0A84A; --Track6:#9D90C9; --Track7:#D77A8F; --TrackOff:#17181A; --VizInk:#D6D8DC; --Well:rgba(255,255,255,0.055); --PickedInk:var(--AccentBright); --FaderFill:color-mix(in srgb,var(--BgSunken) 60%,var(--TextTertiary)); --FaderDrag:color-mix(in srgb,var(--AccentSoft) 55%,var(--Accent)); }
+  [data-theme=light] { --Accent:#EF8A0C; --AccentBright:#C46A00; --AccentPale:#8A4A00; --AccentSoft:#FBE3C4; --BgApp:#C9CBCF; --BgSunken:#D6D8DB; --CanvasBg:#C9CBCF; --Danger:#B3262C; --DeviceSection:#DCDEE1; --GridBar:#ADB0B5; --GridBeat:#BDC0C4; --KnobCap:#FFFFFF; --KnobTrack:rgba(0,0,0,0.129); --MeterSafe:#3E9E4A; --Panel:#E4E5E7; --ReturnA:#5D6C80; --Rule:#B3B6BB; --Seam:#9DA0A6; --ShadowPopover:rgba(30,32,36,0.220); --SurfaceAbyss:#D6D8DB; --SurfaceCard:#E4E5E7; --SurfaceHover:#F7F8F9; --SurfaceRaised:#EEEFF1; --TextDisabled:#797C81; --TextMuted:#4F535A; --TextOnAccent:#17181A; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --Track3:#357C99; --Track4:#3F78B8; --Track5:#B8862F; --Track6:#7363A8; --Track7:#B4566B; --TrackOff:#D6D8DB; --VizInk:#252629; --Well:rgba(0,0,0,0.059); --PickedInk:var(--AccentPale); --FaderFill:color-mix(in srgb,var(--BgSunken) 60%,var(--TextTertiary)); --FaderDrag:color-mix(in srgb,var(--AccentSoft) 55%,var(--Accent)); }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px 24px 40px; background:var(--SurfaceAbyss); color:var(--TextPrimary); font:11px "Geist",system-ui,sans-serif; font-variant-numeric:tabular-nums; user-select:none; }
+  h1 { font-size:14px; font-weight:600; margin:0 0 4px; }
+  p.note { color:var(--TextTertiary); margin:0 0 12px; max-width:1100px; line-height:1.5; }
+  .ctl { display:flex; flex-wrap:wrap; gap:8px 18px; margin-bottom:14px; align-items:center; color:var(--TextTertiary); font-size:10px; }
+  .seg { display:inline-flex; gap:1px; padding:1px; border-radius:7px; background:var(--Well); margin-left:6px; }
+  .seg button, .btn { font:inherit; border:0; background:transparent; color:var(--TextSecondary); padding:3px 9px; border-radius:5px; cursor:pointer; transition:background .12s ease-out,color .12s ease-out; }
+  .btn { background:var(--Well); border-radius:7px; } .btn:disabled { color:var(--TextDisabled); cursor:default; }
+  .seg button:hover, .btn:not(:disabled):hover { background:var(--SurfaceHover); }
+  .seg button.on, .btn.on { background:var(--AccentSoft); color:var(--PickedInk); font-weight:600; }
+  .win { width:1180px; border:1px solid var(--Seam); background:var(--BgApp); position:relative; }
+  .ruler { height:24px; display:flex; background:var(--Panel); border-bottom:1px solid var(--Seam); }
+  .ruler .l { width:252px; border-right:1px solid var(--Seam); } .ruler .r { flex:1; position:relative; cursor:ew-resize; }
+  .ruler .r span { position:absolute; top:6px; font-size:9.5px; color:var(--TextTertiary); padding-left:4px; }
+  .trk { display:flex; border-bottom:1px solid var(--Seam); }
+  .hd { width:252px; position:relative; background:var(--Panel); border-right:1px solid var(--Seam); padding:0 10px 0 15px; display:flex; gap:8px; overflow:hidden; }
+  .hd .bar { position:absolute; left:0; top:6px; bottom:6px; width:3px; border-radius:2px; }
+  .hd .st { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; justify-content:center; } .hd.L .st { justify-content:flex-start; padding-top:8px; }
+  .rw { display:flex; align-items:center; gap:4px; height:18px; } .rw b { font-size:12px; font-weight:600; } .rw .tg { color:var(--TextTertiary); font-size:9.5px; flex:1; margin-left:4px; }
+  .k { width:18px; height:18px; border-radius:5px; background:var(--Well); color:var(--TextSecondary); display:grid; place-items:center; font-size:9.5px; font-weight:650; }
+  .k.auto { background:var(--Accent); color:var(--TextOnAccent); } .k.rec i { width:7px; height:7px; border-radius:50%; background:var(--TextSecondary); }
+  .mt { width:7px; margin:6px 0; display:flex; gap:1px; } .mt i { flex:1; background:linear-gradient(to top,var(--MeterSafe) 52%,var(--BgSunken) 52%); border-radius:2px; }
+  .pick { height:20px; width:66px; border-radius:6px; background:var(--Well); color:var(--TextSecondary); font-size:10px; display:flex; align-items:center; padding:0 6px; justify-content:space-between; }
+  .f { flex:1; min-width:40px; height:16px; border-radius:4px; background:var(--BgSunken); position:relative; cursor:ew-resize; }
+  .f .in { position:absolute; inset:0; border-radius:4px; overflow:hidden; } .f .in i { position:absolute; left:0; top:0; bottom:0; background:var(--FaderFill); } .f .in u { position:absolute; top:0; bottom:0; width:2px; background:var(--TextSecondary); }
+  .f:hover .in i { background:var(--AccentSoft); } .f:hover .in u, .f.held .in u { background:var(--Accent); } .f.held .in i { background:var(--FaderDrag); }
+  .f span { position:absolute; inset:0; display:grid; place-items:center; font-size:9.5px; } .f input { position:absolute; inset:0; width:100%; border:1px solid var(--Accent); border-radius:4px; background:var(--BgSunken); color:var(--TextPrimary); font:9.5px "Geist"; text-align:center; outline:0; }
+  .dot { position:absolute; right:.5px; top:.5px; width:5px; height:5px; border-radius:50%; background:var(--AccentBright); z-index:2; } .dot.o { background:transparent; border:1.2px solid var(--TextMuted); }
+  .sw { width:6px; height:6px; border-radius:2px; flex:none; } .lt { font-size:9.5px; font-weight:600; color:var(--TextSecondary); width:8px; }
+  .lane { flex:1; position:relative; overflow:hidden; background:var(--CanvasBg); } .lane svg { position:absolute; inset:0; display:block; }
+  .pill { position:absolute; left:4px; top:3px; height:16px; padding:0 6px; border-radius:4px; background:var(--SurfaceRaised); font-size:9px; font-weight:500; line-height:16px; cursor:pointer; z-index:3; }
+  .pill:hover { background:var(--SurfaceHover); }
+  .ph { position:absolute; top:24px; bottom:0; width:1px; background:var(--Accent); pointer-events:none; z-index:4; }
+  .ret { height:30px; }
+  .menu { position:absolute; z-index:20; min-width:196px; background:var(--Panel); border-radius:7px; padding:4px; box-shadow:0 0 0 1px var(--Seam); }
+  .menu div { height:24px; display:flex; align-items:center; gap:8px; padding:0 10px 0 8px; border-radius:5px; cursor:pointer; white-space:nowrap; } .menu div:hover { background:var(--Accent); color:var(--TextOnAccent); }
+  .menu div svg, .menu div em { width:14px; flex:none; } .menu div s { margin-left:auto; text-decoration:none; } .menu hr { border:0; border-top:1px solid var(--Rule); margin:4px 6px; } .menu .dg { color:var(--Danger); }
+  .low { display:flex; gap:26px; margin-top:18px; align-items:flex-start; } .cap { color:var(--TextTertiary); font-size:10px; margin-bottom:6px; }
+  .strip { width:96px; background:var(--Panel); border:1px solid var(--Seam); } .strip.c { width:64px; } .strip>div { border-bottom:1px solid var(--Seam); padding:6px 7px; } .strip.c>div { padding:4px 5px; }
+  .strip .s { display:flex; align-items:center; gap:2px; margin-bottom:5px; } .strip .s:last-child { margin:0; } .strip .ls { width:10px; font-size:9.5px; color:var(--TextTertiary); } .strip .off { flex:1; height:3px; background:var(--TrackOff); border-radius:2px; }
+  .strip .vf { height:112px; display:flex; justify-content:center; } .strip .vf i { width:3px; background:var(--BgSunken); position:relative; } .strip .vf i:after { content:""; position:absolute; left:-9px; width:21px; height:9px; top:30%; border-radius:3px; background:var(--SurfaceRaised); box-shadow:0 0 0 1px var(--Seam); }
+  .card { height:260px; background:var(--SurfaceCard); border-radius:9px; box-shadow:0 0 0 1px var(--Seam),0 1px 2px var(--ShadowPopover); display:flex; flex-direction:column; } .card .h { height:22px; padding:0 10px; display:flex; align-items:center; font-size:12px; font-weight:600; }
+  .card .sec { flex:1; margin:0 6px 6px; border-radius:7px; background:var(--DeviceSection); box-shadow:inset 0 1px 2px var(--ShadowPopover),inset 0 0 0 1px var(--Seam); display:flex; gap:4px; align-items:center; padding:0 6px; }
+  .kc { width:60px; text-align:center; font-size:9.5px; } .kc .t { display:flex; gap:5px; justify-content:center; align-items:center; margin-bottom:8px; font-weight:600; color:var(--TextSecondary); } .kc .t i { width:8px; height:8px; border-radius:2px; } .kc .kn { position:relative; width:36px; height:36px; margin:0 auto 4px; cursor:ns-resize; } .kc .nm { color:var(--TextTertiary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .notes { flex:1; color:var(--TextSecondary); line-height:1.55; max-width:560px; } .notes ul { margin:0; padding-left:16px; } .notes li { margin-bottom:5px; }
+</style>
+</head>
+<body>
+<h1>Send automation and Undo (specs/166, nota-daw/nota#637)</h1>
+<p class="note">Sends join the automation that Volume and Pan already have. No new control: the lane, its name pill, the target menu, the dots and the right-click items are today's. Try it: drag a send anywhere, drag or double-click lane points, drag the ruler, press Play, then Undo. Double-click a send resets it; Alt-click types a value.</p>
+<div class="ctl" id="ctl"></div>
+<div id="app"></div>
+<script>
+const Q=new URLSearchParams(location.search), BEATS=16, LW=926, HW=252;
+const ALL=[{id:11,n:'Reverb',c:'--ReturnA'},{id:12,n:'Delay',c:'--Track3'},{id:13,n:'Chorus',c:'--Track6'},{id:14,n:'Parallel comp',c:'--Track5'}];
+const G={auto:'<path d="M3 17.5H9L14.5 7.5H21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9" cy="17.5" r="1.9" fill="currentColor"/><circle cx="14.5" cy="7.5" r="1.9" fill="currentColor"/>',
+ cycle:'<path d="M19 9A8 8 0 1 0 20 13M19 4V9H14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+ trash:'<path d="M4 7H20M9 7V4H15V7M6.5 7L7.5 20H16.5L17.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+ right:'<path d="M9 5L16 12L9 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+ down:'<path d="M5 9L12 16L19 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'};
+const g=(k,s=14)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24">${G[k]}</svg>`;
+let theme=Q.get('theme')||'dark', state, row, m, undo, redo, over, beat, play, rec, menu, held, edit;
+function load(s,n=+(Q.get('returns')||3)){ state=s; row=Q.get('row')||(row||'large'); undo=[]; redo=[]; over={}; beat=6; play=false; rec=false; menu=null; held=null; edit=null;
+  if(s==='none') n=0; if(s==='crowded') n=4;
+  m={r:ALL.slice(0,n).map(r=>r.id), v:{11:.2,12:.18,13:0,14:.35}, l:{11:[[0,.15],[4,.15],[8,.8],[9,.2],[16,.2]],12:[],13:[],14:[]}, t:n?11:'vol'};
+  if(s==='empty') m.l[11]=[];
+  if(s==='crowded'){ m.l[13]=[[0,0],[12,.6]]; m.l[12]=[[4,0],[4,.7],[5,.7],[5,0]]; }
+  if(s==='menu') menu={k:'target',x:HW+4,y:44};
+  if(s==='override'){ over[11]=true; m.v[11]=.62; menu={k:'send',id:11,x:150,y:126}; }
+  if(s==='record'){ rec=true; beat=10; m.l[11]=[[0,.15],[4,.15],[6,.3],[7,.52],[8,.66],[9,.7],[10,.58]]; m.v[11]=.58; held={id:11,show:true}; }
+  if(s==='deleted'){ snap(); m.r=m.r.filter(x=>x!==12); m.l[13]=[[0,0],[6,0],[12,.7],[16,.7]]; m.t=13; }
+  follow(); draw(); }
+const snap=()=>{ undo.push(JSON.stringify(m)); redo=[]; };
+const back=(a,b)=>{ if(!a.length) return; b.push(JSON.stringify(m)); m=JSON.parse(a.pop()); menu=null; draw(); };
+const R=id=>ALL.find(r=>r.id===id), L=id=>String.fromCharCode(65+m.r.indexOf(id)), pct=v=>Math.round(v*100)+'\u2009%', css=c=>`var(${c})`;
+function at(p,b){ if(!p.length) return 0; if(b<=p[0][0]) return p[0][1]; for(let i=1;i<p.length;i++) if(b<=p[i][0]){ const [a,x]=p[i-1],[c,y]=p[i]; return c===a?y:x+(y-x)*(b-a)/(c-a); } return p[p.length-1][1]; }
+function follow(){ for(const id of m.r) if(m.l[id].length&&!over[id]&&!(held&&held.id===id)) m.v[id]=at(m.l[id],beat); }
+const dot=id=>m.l[id]&&m.l[id].length?`<i class="dot${over[id]?' o':''}"></i>`:'';
+function fader(id,dash){ const v=m.v[id]; if(edit&&edit===id+(dash?'h':'m')) return `<div class="f"><input data-e="${id}" value="${Math.round(v*100)}"></div>`;
+  return `<div class="f${held&&held.id===id?' held':''}" data-s="${id}" data-w="${dash?'h':'m'}"><div class="in"><i style="width:${v*100}%"></i><u style="left:calc(${v*100}% - ${v*2}px)"></u></div><span>${dash&&v<.005?'–':pct(v)}</span>${dot(id)}</div>`; }
+const plain=(w,t,x='')=>`<div class="f" style="cursor:default;${x}"><div class="in"><i style="width:${w}%"></i><u style="left:${w}%"></u></div><span>${t}</span></div>`;
+function head(name,tag,c,h,main){ const big=h>=128, s=main?m.r:[]; let rows='';
+  if(big) for(let i=0;i<Math.min(s.length,2);i+=2) rows+=`<div class="rw" style="gap:10px">${[s[i],s[i+1]].map(id=>id?`<span style="flex:1;display:flex;align-items:center;gap:4px" title="Send ${L(id)} · ${R(id).n}"><i class="sw" style="background:${css(R(id).c)}"></i><span class="lt">${L(id)}</span>${fader(id,1)}</span>`:'<span style="flex:1"></span>').join('')}</div>`;
+  const pick=`<div class="pick">In 1 ${g('down',9)}</div>`;
+  return `<div class="hd${big?' L':''}" style="height:${h}px"><i class="bar" style="background:${css(c)}"></i><div class="st"><div class="rw"><b>${name}</b><span class="tg">${tag}</span>${main?`<span class="k auto">${g('auto',11)}</span>`:''}<span class="k">M</span><span class="k">S</span><span class="k rec"><i></i></span></div><div class="rw" style="gap:6px">${plain(64,'−3.2')}<span style="color:var(--TextTertiary);font-size:9.5px">C</span>${big?'':pick}</div>${big?pick:''}${rows}</div><div class="mt"><i></i><i></i></div></div>`; }
+function wave(h,c){ let d=''; for(let x=0;x<LW-60;x+=3){ const a=(Math.abs(Math.sin(x*.031)*Math.sin(x*.0071+1))*.8+.08)*(h-26)/2; d+=`M${x+30} ${h/2+6-a}V${h/2+6+a}`; } return `<rect x="28" y="4" width="${LW-56}" height="${h-8}" rx="6" fill="${css(c)}" opacity=".28"/><path d="${d}" stroke="${css(c)}" stroke-width="1.4"/>`; }
+const X=b=>b/BEATS*LW, grid=h=>[...Array(BEATS)].map((_,i)=>`<path d="M${X(i)} 0V${h}" stroke="var(${i%4?'--GridBeat':'--GridBar'})"/>`).join('');
+function lane(h){ const Y=v=>h-8-v*(h-16), vol=m.t==='vol'||m.t==='pan', p=vol?[]:m.l[m.t], lab=m.t==='vol'?'Vol':m.t==='pan'?'Pan':`Send ${L(m.t)} · ${R(m.t).n.slice(0,10)}`;
+  let c; if(!p.length){ const y=Y(vol?.5:m.v[m.t]); c=`<path d="M0 ${y}H${LW}" stroke="var(--TextTertiary)"/>`; }
+  else c=`<path d="M0 ${Y(p[0][1])}${p.map(q=>`L${X(q[0])} ${Y(q[1])}`).join('')}H${LW}" fill="none" stroke="var(--VizInk)" stroke-width="1.6"/>`+p.map((q,i)=>`<circle data-p="${i}" cx="${X(q[0])}" cy="${Y(q[1])}" r="3.5" fill="var(--VizInk)" style="cursor:move"/>`).join('');
+  return `<div class="lane" data-lane="${h}" style="height:${h}px"><svg width="${LW}" height="${h}">${grid(h)}${wave(h,'--Track7')}<rect width="${LW}" height="${h}" fill="var(--BgSunken)" opacity=".75"/><g opacity="${over[m.t]?.4:1}">${c}</g></svg><span class="pill" data-pill style="opacity:${over[m.t]?.4:1}">${lab}</span></div>`; }
+function knob(id){ const v=m.v[id], P=(a,r)=>[18+r*Math.cos(a*Math.PI/180),18+r*Math.sin(a*Math.PI/180)], A=(a,b)=>{const s=P(a,15),e=P(b,15);return `M${s}A15 15 0 ${b-a>180?1:0} 1 ${e}`;}, e=135+270*v;
+  return `<div class="kc"><div class="t"><i style="background:${css(R(id).c)}"></i>${L(id)}</div><div class="kn" data-s="${id}" data-w="k"><svg width="36" height="36"><path d="${A(135,405)}" stroke="var(--KnobTrack)" stroke-width="3" fill="none"/>${v>.004?`<path d="${A(135,e)}" stroke="var(--Accent)" stroke-width="3" fill="none"/>`:''}<circle cx="18" cy="18" r="10.5" fill="var(--KnobCap)" stroke="var(--Seam)"/><path d="M${P(e,4)}L${P(e,9.5)}" stroke="var(--TextPrimary)" stroke-width="1.8" stroke-linecap="round"/></svg>${dot(id)}</div>${pct(v)}<div class="nm">${R(id).n}</div></div>`; }
+function strip(c){ return `<div class="strip${c?' c':''}"><div><b style="font-size:${c?10:11}px;font-weight:600">${c?'Vocal':'Lead vocal'}</b></div><div>${[0,1].map(i=>`<div class="s"><span class="ls">${'AB'[i]}</span>${m.r[i]?fader(m.r[i]):'<span class="off"></span>'}</div>`).join('')}</div><div style="text-align:center;color:var(--TextTertiary);font-size:9.5px">C</div><div class="vf"><i></i></div></div>`; }
+function menuHtml(){ if(!menu) return ''; let h=''; const it=(ic,t,a,x='')=>`<div data-a="${a}" class="${x}">${ic?g(ic):'<em></em>'}${t}</div>`;
+  if(menu.k==='target'){ const id=m.t, a=m.r.filter(r=>m.l[r].length); if(over[id]) h+=it('cycle','Re-enable automation','re:'+id); if(m.l[id]&&m.l[id].length) h+=it('trash','Delete automation','del:'+id,'dg'); if(h) h+='<hr>';
+    if(a.length) h+=a.map(r=>it('auto',`Send ${L(r)} · ${R(r).n}`,'t:'+r)).join('')+'<hr>';
+    h+=it('','Volume','t:vol')+it('','Pan','t:pan')+m.r.map(r=>it(m.l[r].length?'auto':'',`Send ${L(r)} · ${R(r).n}`,'t:'+r)).join('')+`<hr><div><em></em>Nota EQ-8<s>${g('right',10)}</s></div>`; }
+  else { const id=menu.id; h=it('auto','Show automation','t:'+id)+(over[id]?it('cycle','Re-enable automation','re:'+id):'')+it('','Reset to default','z:'+id)+(m.l[id].length?it('trash','Delete automation','del:'+id,'dg'):''); }
+  return `<div class="menu" style="left:${menu.x}px;top:${menu.y}px">${h}</div>`; }
+function draw(){ document.documentElement.dataset.theme=theme; const h=row==='large'?128:54, H=h;   // 128 px fits one row of sends, as in the app
+  const seg=(n,cur,o)=>`<span>${n}<span class="seg">${o.map(([k,t])=>`<button data-c="${n}:${k}" class="${k===cur?'on':''}">${t}</button>`).join('')}</span></span>`;
+  ctl.innerHTML=seg('Theme',theme,[['dark','Dark'],['light','Light']])+seg('State',state,[['typical','Typical'],['empty','No points'],['menu','Target menu'],['record','Recording'],['override','Overridden'],['deleted','Return deleted'],['crowded','Four returns'],['none','No returns']])+seg('Track height',row,[['standard','Standard'],['large','Large']])+`<span><button class="btn" data-c="u:0" ${undo.length?'':'disabled'}>Undo</button> <button class="btn" data-c="r:0" ${redo.length?'':'disabled'}>Redo</button> <button class="btn${play?' on':''}" data-c="p:0">Play</button> <button class="btn${rec?' on':''}" data-c="a:0">Automation record</button> <button class="btn" data-c="d:0" ${m.r.length>1?'':'disabled'}>Delete return B</button></span>`;
+  app.innerHTML=`<div class="win"><div class="ruler"><div class="l"></div><div class="r" data-ruler>${[1,2,3,4].map((b,i)=>`<span style="left:${X(i*4)}px">${b}</span>`).join('')}</div></div>
+  <div class="trk">${head('Lead vocal','Audio','--Track7',H,1)}${lane(H)}</div><div class="trk">${head('Bass','Audio','--Track4',54)}<div class="lane" style="height:54px"><svg width="${LW}" height="54">${grid(54)}${wave(54,'--Track4')}</svg></div></div>
+  ${m.r.map(id=>`<div class="trk"><div class="hd ret"><i class="bar" style="background:${css(R(id).c)}"></i><div class="st"><div class="rw"><b>${R(id).n}</b><span class="tg">Return ${L(id)}</span><span class="k">M</span><span class="k">S</span></div></div></div><div class="lane" style="height:30px"><svg width="${LW}" height="30">${grid(30)}</svg></div></div>`).join('')}
+  <div class="ph" style="left:${HW+X(beat)}px"></div>${menuHtml()}</div>
+  <div class="low"><div><div class="cap">Mixer strip</div>${strip()}</div><div><div class="cap">Narrow strip</div>${strip(1)}</div>${m.r.length?`<div><div class="cap">Sends card (Devices)</div><div class="card"><div class="h">Sends</div><div class="sec">${m.r.map(knob).join('')}</div></div></div>`:''}
+  <div class="notes"><div class="cap">What changes</div><ul><li><b>Target menu:</b> one entry per return, right after Pan, in return order. Sends with points also join the list at the top.</li><li><b>Dots on every send:</b> filled while its lane plays, hollow once moved by hand. Right-click gives the same items as Volume.</li><li><b>Undo:</b> a drag, typed value or reset is one step from any surface. While recording, the envelope and the level go back together. Playback and an unchanged value add no step.</li><li><b>Deleting a return</b> removes only its own lanes. The others keep their return, even when its letter changes; Undo brings it all back.</li><li><b>Unchanged:</b> header sends show only at Large height. That header and the mixer strips fit A and B; lanes for the other sends stay reachable from the target menu.</li></ul></div></div>`;
+  const e=app.querySelector('input'); if(e){ e.focus(); e.select(); e.onkeydown=k=>{ if(k.key==='Enter'){ const v=Math.min(1,Math.max(0,parseFloat(e.value)/100)); edit=null; if(!isNaN(v)) put(+e.dataset.e,v); draw(); } if(k.key==='Escape'){ edit=null; draw(); } }; } }
+function put(id,v){ if(Math.abs(v-m.v[id])<1e-4) return; snap(); m.v[id]=v; write(id,beat,beat); }
+function write(id,a,b){ const p=m.l[id]; if(rec&&play){ m.l[id]=[...p.filter(q=>q[0]<a||q[0]>b),[b,m.v[id]]].sort((x,y)=>x[0]-y[0]); delete over[id]; } else if(p.length) over[id]=true; }
+document.addEventListener('pointerdown',e=>{ const T=s=>e.target.closest(s); let n;
+  if(n=T('[data-c]')){ const [k,v]=n.dataset.c.split(':'); if(k==='Theme') theme=v; else if(k==='State') return load(v); else if(k==='Track height'){ row=v; menu=null; } else if(k==='u') return back(undo,redo); else if(k==='r') return back(redo,undo); else if(k==='p'){ play=!play; if(held&&held.show) held=null; if(play) requestAnimationFrame(tick); } else if(k==='a') rec=!rec; else if(k==='d'&&m.r.length>1){ snap(); const x=m.r[1]; m.r=m.r.filter(r=>r!==x); m.l[x]=[]; if(m.t===x) m.t='vol'; } return draw(); }
+  if(n=T('[data-a]')){ const [k,v]=n.dataset.a.split(':'), id=+v; menu=null; if(k==='t') m.t=isNaN(id)?v:id; if(k==='re'){ delete over[id]; follow(); } if(k==='del'){ snap(); m.l[id]=[]; delete over[id]; } if(k==='z') put(id,0); return draw(); }
+  if(menu&&!T('.menu')) { menu=null; draw(); return; } if(T('.menu')) return;
+  if(held&&held.show) held=null;
+  if(T('[data-pill]')){ menu={k:'target',x:HW+4,y:44}; return draw(); }
+  if(n=T('[data-s]')){ const id=+n.dataset.s; if(e.button===2) return; if(e.altKey&&n.dataset.w!=='k'){ edit=id+n.dataset.w; e.preventDefault(); return draw(); } held={id,x:e.clientX,y:e.clientY,v:m.v[id],w:n.dataset.w==='k'?1e9:n.offsetWidth,s:JSON.stringify(m),last:beat}; return draw(); }
+  if(T('[data-ruler]')){ held={ruler:T('[data-ruler]').getBoundingClientRect().left}; move(e); return; }
+  if(T('[data-p]')) held={pt:+T('[data-p]').dataset.p,h:+T('.lane').dataset.lane,box:T('.lane').getBoundingClientRect(),s:JSON.stringify(m)}; });
+function move(e){ if(!held||held.show) return; if(held.ruler!==undefined){ beat=Math.min(16,Math.max(0,(e.clientX-held.ruler)/LW*16)); follow(); return draw(); }
+  if(held.pt!==undefined){ const p=m.l[m.t], i=held.pt; p[i]=[Math.min(p[i+1]?p[i+1][0]:16,Math.max(p[i-1]?p[i-1][0]:0,(e.clientX-held.box.left)/LW*16)),Math.min(1,Math.max(0,(held.h-8-(e.clientY-held.box.top))/(held.h-16)))]; held.moved=true; follow(); return draw(); }
+  const d=((e.clientX-held.x)/held.w+(held.y-e.clientY)/140)*(e.shiftKey?.1:1), v=Math.min(1,Math.max(0,held.v+d)); if(v!==m.v[held.id]){ m.v[held.id]=v; if(!(rec&&play)) write(held.id,beat,beat); draw(); } }
+document.addEventListener('pointermove',move);
+document.addEventListener('pointerup',()=>{ if(!held||held.show) return; const h=held; held=null; if(h.s&&(h.moved||(h.id&&(Math.abs(m.v[h.id]-h.v)>1e-4||JSON.stringify(m.l)!==JSON.stringify(JSON.parse(h.s).l))))){ undo.push(h.s); redo=[]; } draw(); });
+document.addEventListener('dblclick',e=>{ const s=e.target.closest('[data-s]'), l=e.target.closest('[data-lane]'); if(s){ put(+s.dataset.s,0); return draw(); } if(l&&typeof m.t==='number'&&!e.target.closest('[data-pill]')){ const b=l.getBoundingClientRect(), h=+l.dataset.lane, i=e.target.dataset.p; snap(); if(i!==undefined) m.l[m.t].splice(+i,1); else m.l[m.t]=[...m.l[m.t],[(e.clientX-b.left)/LW*16,Math.min(1,Math.max(0,(h-8-(e.clientY-b.top))/(h-16)))]].sort((x,y)=>x[0]-y[0]); follow(); draw(); } });
+document.addEventListener('contextmenu',e=>{ const s=e.target.closest('[data-s]'); if(!s) return; e.preventDefault(); held=null; const w=app.querySelector('.win').getBoundingClientRect(); menu={k:'send',id:+s.dataset.s,x:e.clientX-w.left,y:e.clientY-w.top}; draw(); });
+let t0=0; function tick(t){ if(!play){ t0=0; return; } const a=beat; beat+=t0?(t-t0)/500:0; t0=t; if(beat>=16){ beat=0; if(held) held.last=0; } if(held&&held.id&&rec&&beat-held.last>=.25){ write(held.id,held.last,beat); held.last=beat; } follow(); draw(); requestAnimationFrame(tick); }
+load(Q.get('state')||'typical');
+</script>
+</body>
+</html>

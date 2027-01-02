@@ -363,16 +363,21 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
             if (w.toMix) {
                 simd_audio::addStereoScaled(dest, m, 1.0f, 1.0f, ctx.frames);
                 if (w.anySend)
-                    for (int b = 0; b < ctx.numReturns; ++b)
-                        if (w.sends[b] != 0.0f)
-                            simd_audio::addStereoScaled(
-                                eng.returnBus_[static_cast<size_t>(b)].data(), m, w.sends[b], w.sends[b], ctx.frames);
+                    for (int b = 0; b < ctx.numReturns; ++b) {
+                        float* bus = eng.returnBus_[static_cast<size_t>(b)].data();
+                        if (const TrackLane* lane = w.sendLanes[static_cast<size_t>(b)])
+                            renderSendLane(*lane, ctx.automationClock, m, bus, ctx.frames, true);
+                        else if (w.sends[b] != 0.0f)
+                            simd_audio::addStereoScaled(bus, m, w.sends[b], w.sends[b], ctx.frames);
+                    }
             }
             acc = scanPannedMetrics(m, ctx.frames, w.tapRec, eng.internalQueue_, w.toMix);
         } else {
             for (int32_t i = 0; i < ctx.frames; ++i) {
                 float l, r;
                 ps.apply(i, post[i * 2], post[i * 2 + 1], l, r);
+                eng.mixTmp_[static_cast<size_t>(i) * 2] = l; // for the send lanes below
+                eng.mixTmp_[static_cast<size_t>(i) * 2 + 1] = r;
                 if (w.tapRec && !eng.internalQueue_.push(InputFrame{l, r})) ++acc.recDropped;
                 if (route && !w.postTapMuted) {
                     route[i * 2] += l;
@@ -383,7 +388,7 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
                 dest[i * 2 + 1] += r;
                 if (w.anySend)
                     for (int b = 0; b < ctx.numReturns; ++b)
-                        if (w.sends[b] != 0.0f) {
+                        if (w.sends[b] != 0.0f && !w.sendLanes[static_cast<size_t>(b)]) {
                             eng.returnBus_[static_cast<size_t>(b)][static_cast<size_t>(i * 2)] += l * w.sends[b];
                             eng.returnBus_[static_cast<size_t>(b)][static_cast<size_t>(i * 2 + 1)] += r * w.sends[b];
                         }
@@ -393,6 +398,11 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
                 acc.sqR += static_cast<double>(r) * r;
                 acc.sLR += static_cast<double>(l) * r;
             }
+            if (w.toMix && w.anySend)
+                for (int b = 0; b < ctx.numReturns; ++b)
+                    if (const TrackLane* lane = w.sendLanes[static_cast<size_t>(b)])
+                        renderSendLane(*lane, ctx.automationClock, eng.mixTmp_.data(),
+                            eng.returnBus_[static_cast<size_t>(b)].data(), ctx.frames, true);
         }
         if (acc.recDropped) eng.inputDroppedFrames_.fetch_add(acc.recDropped, std::memory_order_relaxed);
         if (!w.toMix) {
@@ -404,7 +414,8 @@ void RenderGraphExecutor::reduceLeavesAndMeterInputs(MixContext& ctx, const int3
             if (w.destSlot >= 0) eng.busState_.groups.markActive(static_cast<size_t>(w.destSlot));
             if (w.anySend)
                 for (int b = 0; b < ctx.numReturns; ++b)
-                    if (w.sends[b] != 0.0f) eng.busState_.returns.markActive(static_cast<size_t>(b));
+                    if (w.sends[b] != 0.0f || w.sendLanes[static_cast<size_t>(b)])
+                        eng.busState_.returns.markActive(static_cast<size_t>(b));
         }
         t.stereoFold(acc.sqL, acc.sqR, acc.sLR, ctx.frames, ctx.stereoA);
         t.setMeter(acc.peakL, acc.peakR, render_detail::rmsFromSquareSum(acc.sqL, ctx.frames),

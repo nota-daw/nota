@@ -63,6 +63,9 @@ internal sealed class ValueGrab
 
     public bool Held => _pointer is not null;
 
+    /// <summary>Whether any control is held. Replacing a held control ends its drag.</summary>
+    public static bool AnyHeld => _current is not null;
+
     /// <summary>A hold is being cancelled: the values it puts back and its end are heard meanwhile.</summary>
     public static bool TakingBack { get; private set; }
 
