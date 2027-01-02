@@ -4,6 +4,7 @@
 // EngineRuntime — lifecycle, audio/MIDI device config, preview, tone/transport setters, immutable-graph publish/clone/undo/reset, post-fader meters. Definitions of the rest of the class live in the sibling Engine_*.cpp slices.
 
 #include "render/RenderTypes.h"
+#include "automation/AutomationOps.h"
 #include "automation/AutomationTypes.h"
 #include "core/EnginePrelude.h"
 #include <nota/math/Constants.h>
@@ -13,6 +14,7 @@
 #include "model/Track.h"
 #include "model/Graph.h"
 #include "model/EngineTypes.h"
+#include "tracks/TrackOps.h"
 #include "core/TempoMap.h"
 #include "render/RenderRoutingPlan.h"
 #include "model/TimelineIndex.h"
@@ -164,7 +166,8 @@ bool EngineRuntime::undo() {
     return false;
 }
 
-// Solo safe (specs/156) and send levels (specs/069) are in no undo step, so both stay as they are.
+// Solo safe (specs/156) is in no undo step, and a send level only in its own (specs/166), so undoing
+// another edit leaves both as they are.
 // Message thread, before the restored graph is published. A shared track object
 // already holds the live levels, so it is left alone (the audio thread may be reading it).
 void EngineRuntime::keepLiveMix(Graph& restored, const Graph& live) const {
@@ -278,7 +281,8 @@ bool EngineRuntime::redo() {
 
 namespace {
 bool isParamKind(MixKind k) {
-    return k == MixKind::DeviceParam || k == MixKind::MidiDeviceParam || k == MixKind::PluginParam;
+    return k == MixKind::ModulatorParam || k == MixKind::DeviceParam || k == MixKind::MidiDeviceParam ||
+           k == MixKind::PluginParam;
 }
 // The CV-modulation target kind (Engine_Modulation) a parameter value step addresses.
 int32_t cvKindOf(MixKind k) {
@@ -298,6 +302,10 @@ bool EngineRuntime::paramTargetExists(MixKind kind, int32_t trackId, int32_t dev
     case MixKind::MidiDeviceParam: {
         auto* m = devices().midiDeviceAt(trackId, deviceIndex);
         return m && paramIndex < m->paramCount();
+    }
+    case MixKind::ModulatorParam: {
+        const auto track = findTrackAuthoring(trackId);
+        return track && AutomationOps::modulatorFieldAutomatable(*track, deviceIndex, paramIndex);
     }
     case MixKind::PluginParam: return paramIndex < automation().pluginParamCount(trackId, deviceIndex);
     default: return false;
@@ -319,8 +327,11 @@ bool EngineRuntime::mixValue(const MixTarget& t, float& v) const {
         if (!paramTargetExists(t.kind, t.trackId, t.deviceIndex, t.paramIndex)) return false;
         // A CV-modulated parameter: the user edits (and undo restores) the link's base, not
         // the value the modulation is driving right now.
-        if (automation().cvBaseValue(cvKindOf(t.kind), t.trackId, t.deviceIndex, t.paramIndex, v)) return true;
+        if (t.kind != MixKind::ModulatorParam &&
+            automation().cvBaseValue(cvKindOf(t.kind), t.trackId, t.deviceIndex, t.paramIndex, v))
+            return true;
         switch (t.kind) {
+        case MixKind::ModulatorParam: v = automation().modulatorGet(t.trackId, t.deviceIndex, t.paramIndex); break;
         case MixKind::DeviceParam: v = devices().deviceGetParam(t.trackId, t.deviceIndex, t.paramIndex); break;
         case MixKind::MidiDeviceParam: v = devices().midiEffectGetParam(t.trackId, t.deviceIndex, t.paramIndex); break;
         default: v = automation().pluginParamGet(t.trackId, t.deviceIndex, t.paramIndex); break;
@@ -329,7 +340,12 @@ bool EngineRuntime::mixValue(const MixTarget& t, float& v) const {
     }
     auto tr = findTrackAuthoring(t.trackId);
     if (!tr) return false;
-    if (t.kind == MixKind::TrackSend) return false; // specs/069: a send is not an undo step
+    if (t.kind == MixKind::TrackSend) {
+        const int32_t bus = tracks().trackReturnIndex(t.deviceIndex);
+        if (bus < 0) return false; // the return is gone
+        v = tr->send(bus);
+        return true;
+    }
     v = t.kind == MixKind::TrackVolume ? tr->volume() : tr->pan();
     return true;
 }
@@ -381,6 +397,7 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
     if (isParamKind(c.kind)) {
         if (!paramTargetExists(c.kind, c.trackId, c.deviceIndex, c.paramIndex)) return false; // gone: skip
         switch (c.kind) { // the user-facing setters: CV bases, PDC and plugin hosts follow
+        case MixKind::ModulatorParam: automation().modulatorSet(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         case MixKind::DeviceParam: devices().deviceSetParam(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         case MixKind::MidiDeviceParam: devices().midiEffectSetParam(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         default: automation().pluginParamSet(c.trackId, c.deviceIndex, c.paramIndex, v); break;
@@ -388,8 +405,13 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
         return true;
     }
     auto tr = findTrackAuthoring(c.trackId);
-    if (!tr) return false;                          // the track is gone: skip quietly
-    if (c.kind == MixKind::TrackSend) return false; // specs/069: nothing to restore
+    if (!tr) return false; // the track is gone: skip quietly
+    if (c.kind == MixKind::TrackSend) {
+        const int32_t bus = tracks().trackReturnIndex(c.deviceIndex);
+        if (bus < 0) return false; // the return is gone: skip quietly
+        tracks().setTrackSend(c.trackId, bus, v);
+        return true;
+    }
     if (c.kind == MixKind::TrackVolume) tr->setVolume(v);
     else
         tr->setPan(v);
@@ -464,10 +486,11 @@ int32_t EngineRuntime::beginMixGesture(const MixTarget* targets, int32_t count) 
     if (!targets || count <= 0) return 0;
     OpenMixGesture g{nextMixGesture_, {}, undoPushCount_, undoStack_.size()};
     for (int32_t i = 0; i < count; ++i) {
+        MixTarget t = targets[i];
+        // A caller names a send by its bus now; the step keeps the return, whose bus can change.
+        if (t.kind == MixKind::TrackSend) t.deviceIndex = automation().returnOnBus(t.deviceIndex);
         float v = 0.0f;
-        if (mixValue(targets[i], v))
-            g.targets.push_back(
-                {targets[i].kind, targets[i].trackId, v, v, targets[i].deviceIndex, targets[i].paramIndex});
+        if (mixValue(t, v)) g.targets.push_back({t.kind, t.trackId, v, v, t.deviceIndex, t.paramIndex});
     }
     if (g.targets.empty()) return 0;
     if (++nextMixGesture_ <= 0) nextMixGesture_ = 1;

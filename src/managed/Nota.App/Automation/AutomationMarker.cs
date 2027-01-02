@@ -37,6 +37,18 @@ public static class AutomationMarker
         AutomationMarkers.Register(c);
     }
 
+    /// <summary>The send a control drives (specs/166): sends are not MIDI-learnable, so no binding
+    /// says it.</summary>
+    public static readonly AttachedProperty<SendTarget?> SendTargetProperty =
+        AvaloniaProperty.RegisterAttached<Control, SendTarget?>("SendTarget", typeof(AutomationMarker));
+
+    public static SendTarget? GetSendTarget(Control c) => c.GetValue(SendTargetProperty);
+    public static void SetSendTarget(Control c, SendTarget v)
+    {
+        c.SetValue(SendTargetProperty, v);
+        AutomationMarkers.Register(c);
+    }
+
     private const double R = 2.5;
 
     /// <summary>Draw the marker of <paramref name="c"/>'s state in its top-right corner.</summary>

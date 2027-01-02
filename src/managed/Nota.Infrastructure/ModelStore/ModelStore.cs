@@ -205,14 +205,8 @@ public sealed class ModelStore : IModelStore
         foreach (var m in Parts(id).Where(p => !Installed(p)))
             need += m.Asset.Archive == "file" ? m.Asset.TotalSize : m.Asset.TotalSize + m.Info.UnpackedSize;
         need += need / 20;
-        if (FreeBytes(_root) is { } free && free < need)
+        if (DiskSpace.FreeBytes(_root) is { } free && free < need)
             throw new StoreException(Loc.F("model_store.installing_this_model_needs_of", Mb(need), Mb(free)));
-    }
-
-    private static long? FreeBytes(string path)
-    {
-        try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).AvailableFreeSpace; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
     }
 
     private static string Mb(long bytes) => bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.0} GB" : $"{bytes / (double)(1 << 20):0} MB";

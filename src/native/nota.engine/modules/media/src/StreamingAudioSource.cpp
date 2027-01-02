@@ -572,6 +572,37 @@ int64_t StreamingAudioSource::readAllInterleaved(float* out, int64_t capFloats) 
     return asyncDec_ ? readFrom(*asyncDec_) : 0;
 }
 
+// Reads through a decoder of its own: during playback at() gives silence for pages that are not
+// resident, and an offline analysis would miss that audio without an error (#1566).
+int64_t StreamingAudioSource::readMono(int64_t first, int64_t count, float* out) const {
+    if (!out || first < 0 || first >= frames_ || channels_ <= 0) return 0;
+    const int64_t want = std::min(count, frames_ - first);
+    constexpr int64_t kChunkFrames = 16384;
+    std::vector<float> chunk(static_cast<size_t>(kChunkFrames * channels_));
+    auto readFrom = [&](IAudioDecoder& dec) -> int64_t {
+        // The file may have been replaced since it was loaded.
+        if (dec.info().channels != channels_ || !dec.seekToFrame(first)) return 0;
+        int64_t done = 0;
+        while (done < want) {
+            const int64_t got = dec.readFrames(std::min(kChunkFrames, want - done), chunk.data());
+            if (got <= 0) break;
+            const float* p = chunk.data();
+            for (int64_t i = 0; i < got; ++i, p += channels_) {
+                float acc = 0.0f;
+                for (int32_t ch = 0; ch < channels_; ++ch) acc += p[ch];
+                out[done + i] = acc / static_cast<float>(channels_);
+            }
+            done += got;
+        }
+        return done;
+    };
+
+    if (auto dec = AudioCodecRegistry::instance().openDecoder(path_)) return readFrom(*dec);
+    // Same fallback as readAllInterleaved: the path is gone, the open handle still reads.
+    std::lock_guard<std::mutex> lk(ioMu_);
+    return asyncDec_ ? readFrom(*asyncDec_) : 0;
+}
+
 StreamRuntimeStats StreamingAudioSource::runtimeStats() const noexcept {
     StreamRuntimeStats st;
     st.cacheBytes = memoryBytes();

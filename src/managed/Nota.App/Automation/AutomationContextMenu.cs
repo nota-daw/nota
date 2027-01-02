@@ -37,6 +37,13 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
 {
     private const string Tag = "nota.automation-menu";
 
+    /// <summary>A view with lanes of its own shows a control's lane there and answers true
+    /// (Modular's timeline, specs/164); otherwise the Arrangement shows it.</summary>
+    internal Func<Control, AutomationAddress, bool>? ShowNearby { private get; set; }
+
+    /// <summary>A view's own items for one of its controls (Modular's CV patching).</summary>
+    internal Action<Control, MenuFlyout>? ExtendMenu { private get; set; }
+
     /// <summary>The lane pill menu's own items (contracts/ui.md): Re-enable automation while the lane
     /// is overridden, Delete automation while it has points; then a separator before the targets.</summary>
     internal void AddLaneItems(MenuFlyout flyout, AutomationAddress address)
@@ -51,10 +58,18 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
     public void Attach(Control root)
         => root.AddHandler(Control.ContextRequestedEvent, OnContextRequested, RoutingStrategies.Tunnel);
 
+    /// <summary>A right click on <paramref name="source"/> opens this menu by itself, so what holds
+    /// the control must not open its own as well.</summary>
+    internal static bool OpensOn(object? source, TrackCollection? tracks)
+        => source is Visual v && tracks is not null
+           && BoundControlHit.Find(v, Drives, out var owner) is { } bound && owner is null && AutomationAddress.Of(bound, tracks) is not null;
+
+    private static bool Drives(Control c) => MidiLearn.GetBinding(c) is not null
+        || AutomationMarker.GetMasterTarget(c) is not null || AutomationMarker.GetSendTarget(c) is not null;
+
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (e.Source is not Visual v || BoundControlHit.Find(v, static c => MidiLearn.GetBinding(c) is not null
-                || AutomationMarker.GetMasterTarget(c) is not null, out var owner) is not { } bound) return;
+        if (e.Source is not Visual v || BoundControlHit.Find(v, Drives, out var owner) is not { } bound) return;
         var items = Items(bound, AutomationAddress.Of(bound, tracks));
         if (items.Count == 0) return;
 
@@ -62,10 +77,18 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
         if (owner?.ContextFlyout is MenuFlyout mf) { Insert(mf.Items, items); return; }
         if (owner is not null) return;   // some other flyout: leave it alone
 
-        // No menu of its own: open one with these items — and the Controller submenu, since this
-        // handler takes the event and the Controller menu won't open its own.
+        // No menu of its own: open one with these items. This handler takes the event, so what the
+        // control, its view and the Controller menu would have shown goes in here too.
+        var value = ValueEntry.MenuItems(bound).ToList();   // Type value… and Reset to default
+        if (value.Count > 0)
+        {
+            items.RemoveAll(i => i.Name == "reset");
+            int at = items.FindIndex(i => i.Name == "delete");
+            items.InsertRange(at < 0 ? items.Count : at, value);
+        }
         var flyout = new MenuFlyout();
         foreach (var i in items) flyout.Items.Add(i);
+        ExtendMenu?.Invoke(bound, flyout);
         if (MidiLearn.GetBinding(bound) is { } binding && controllerSubmenu?.Invoke(binding.Target) is { } sub)
         {
             flyout.Items.Add(new Separator());
@@ -93,12 +116,15 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
     /// <summary>The automation items for a bound control; empty when it automates nothing.</summary>
     internal List<Control> Items(Control bound, MidiTarget target) => Items(bound, AutomationAddress.FromMidiTarget(target, tracks));
 
-    private List<Control> Items(Control bound, AutomationAddress? automated)
+    internal List<Control> Items(Control bound, AutomationAddress? automated)
     {
         var list = new List<Control>();
         if (automated is not { } address) return list;
 
-        list.Add(MenuKit.Item(Loc.T("automation.menu.show"), GlyphKind.Automation, () => host.ShowAutomation(address)));
+        list.Add(MenuKit.Item(Loc.T("automation.menu.show"), GlyphKind.Automation, () =>
+        {
+            if (ShowNearby?.Invoke(bound, address) != true) host.ShowAutomation(address);
+        }));
         var lane = LaneItems(address);
         var delete = lane.OfType<MenuItem>().FirstOrDefault(m => m.Name == "delete");
         if (delete is not null) lane.Remove(delete);
@@ -126,12 +152,7 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
         int lane = address.FindLane(lanes);
         if (lane < 0) return list;
         if (lanes.IsOverridden(lane))
-            list.Add(MenuKit.Item(Loc.T("automation.menu.reenable"), GlyphKind.Cycle, () =>
-            {
-                if (tracks.FindById(address.TrackId)?.Automation is { } now && address.FindLane(now) is var at and >= 0)
-                    now.Reenable(at);
-                host.AutomationChanged(address.TrackId);
-            }));
+            list.Add(MenuKit.Item(Loc.T("automation.menu.reenable"), GlyphKind.Cycle, () => Reenable(address)));
         if (lanes.TryGetInfo(lane, out var info) && info.PointCount > 0)
             list.Add(DeleteItem(address));
         return list;
@@ -139,14 +160,23 @@ public sealed class AutomationContextMenu(TrackCollection tracks, IAutomationMen
 
     private MenuItem DeleteItem(AutomationAddress address)
     {
-        var delete = MenuKit.Danger(Loc.T("automation.menu.delete"), GlyphKind.Trash, () =>
-        {
-            if (address.IsMasterVolume(tracks)) mixer.SetMasterVolumeAutomation([]);
-            else if (tracks.FindById(address.TrackId)?.Automation is { } now && address.FindLane(now) is var at and >= 0)
-                now.Remove(at);
-            host.AutomationChanged(address.TrackId);
-        });
+        var delete = MenuKit.Danger(Loc.T("automation.menu.delete"), GlyphKind.Trash, () => Delete(address));
         delete.Name = "delete";
         return delete;
+    }
+
+    internal void Reenable(AutomationAddress address)
+    {
+        if (tracks.FindById(address.TrackId)?.Automation is { } now && address.FindLane(now) is var at and >= 0)
+            now.Reenable(at);
+        host.AutomationChanged(address.TrackId);
+    }
+
+    internal void Delete(AutomationAddress address)
+    {
+        if (address.IsMasterVolume(tracks)) mixer.SetMasterVolumeAutomation([]);
+        else if (tracks.FindById(address.TrackId)?.Automation is { } now && address.FindLane(now) is var at and >= 0)
+            now.Remove(at);
+        host.AutomationChanged(address.TrackId);
     }
 }

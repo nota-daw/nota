@@ -68,6 +68,13 @@ internal static class DeviceParamControls
         return KnobCell(name, knob, value);
     }
 
+    /// <summary>Keys a plug-in from a track or one of its parts as one undo step, keeping its tap point, gain and
+    /// mix (#551). Returns 0, or -2 when no route is free.</summary>
+    internal static int SetSidechainSource(DeviceCardContext ctx, int index, int source, int part)
+        => ctx.TargetTrack is { } track && track.TryGetRoutingSidechain(-1, -1, 1, index, out var settings)
+            ? track.SetRoutingSidechain(-1, -1, 1, index, settings with { Source = source, Part = part })
+            : ctx.Devices?.SetAudioEffectSidechainKey(index, source, part) ?? -1;
+
     /// <summary>Sidechain controls: source track picker + tap point (pre/post FX), detector
     /// gain and dry/wet mix (Phase B–D). "None" = the device's own input.</summary>
     internal static Control SidechainSelector(DeviceCardContext ctx, int index)
@@ -81,7 +88,7 @@ internal static class DeviceParamControls
         // voices (specs/050).
         var picker = new SidechainSourcePicker(tracks, track,
             () => devices.GetAudioEffectSidechainKey(di) ?? SidechainKey.None,
-            (src, part) => devices.SetAudioEffectSidechainKey(di, src, part), "None");
+            (src, part) => SetSidechainSource(ctx, di, src, part), "None");
         var combo = picker.Combo;
         combo.HorizontalAlignment = HorizontalAlignment.Stretch;
         combo.FontSize = 9;

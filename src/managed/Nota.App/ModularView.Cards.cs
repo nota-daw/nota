@@ -242,7 +242,8 @@ public sealed partial class ModularView
                 if (ModularRegionTargets.TryShowContextMenu(c, tg => ResolveRaw(tg, n),
                     en => ParamName(_trackId, en.Kind, en.Device, en.Param),
                     (k, d, p, name) => ShowModulateMenu(c, k, d, p, name),
-                    (items, hide, en, name) => PopulateModulateItems(items, hide, c, _trackId, new(en.Kind, en.Device, en.Param, en.Identity), name, cvCache ??= _tracks.ReadCvTopology())))
+                    (items, hide, en, name) => Lanes.WithAutomation(items, c, (en.Kind, en.Device, en.Param), () =>
+                        PopulateModulateItems(items, hide, c, _trackId, new(en.Kind, en.Device, en.Param, en.Identity), name, cvCache ??= _tracks.ReadCvTopology()))))
                 { e.Handled = true; return; }
                 if (c is IMidiLearnRegions || MidiLearn.GetBinding(c) is { } b && ResolveRaw(b.Target, n) is { Kind: 1 }) return;
             }

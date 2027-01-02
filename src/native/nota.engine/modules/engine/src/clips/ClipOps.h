@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -202,7 +203,8 @@ class ClipOps {
     static std::shared_ptr<SampleBuffer> chainSampleById(const RackCore* rack, int64_t sampleId, int depth);
     std::vector<TrackLane> captureClipAutomation(const Track& t, double start, double end) const;
     void applyClipAutomation(Track& nt, int32_t trackId, const std::vector<TrackLane>& snips, double placedStart,
-        double len, bool sameTrack, ClipAutomationPass pass = ClipAutomationPass::Replace) const;
+        double len, bool sameTrack, ClipAutomationPass pass = ClipAutomationPass::Replace,
+        const std::map<int32_t, std::shared_ptr<Track>>* edited = nullptr) const;
     static void removeAutomationInRange(Track& t, double start, double end);
     static bool tracksDeviceLayoutMatch(const Track& a, const Track& b);
     double splitFadeBeats() const;

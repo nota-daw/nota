@@ -3430,7 +3430,8 @@ public sealed partial class PianoRollView : UserControl
             bool indexDrag = _drag is Mode.Move or Mode.Resize or Mode.ResizeLeft or Mode.Place
                 or Mode.Velocity or Mode.Stretch or Mode.Duplicate;
             if (!_dragTargets.Drops(indexDrag, _o._notes.Count, _o._owner.Count, _primary, _orig.Keys,
-                _drawPlaced ? _o._notes.Count : _press.Notes.Count))   // a Draw drag holds notes it added itself
+                // A Draw or Ctrl drag holds notes it added itself (#1474).
+                _drawPlaced || _drag == Mode.Duplicate && _duplicateStarted ? _o._notes.Count : _press.Notes.Count))
                 return false;
             if (_drag == Mode.Duplicate) CancelDuplicate();
             else CancelNotePreview();

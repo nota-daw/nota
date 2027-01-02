@@ -1,10 +1,11 @@
 path	scope	package	origin	status	owner	case_id	evidence	disposition
+src/managed/Nota.App/BrowserChip.cs	BrowserChip	021-library	added	unreviewed	-	-	-	-
 src/managed/Nota.App/BrowserItemLabels.cs	BrowserItemLabels	021-library	added	unreviewed	-	-	-	-
 src/managed/Nota.App/BrowserView.Files.cs	BrowserView	020-file-browse	seed	retained	BrowserView	-	specs/128-avalonia-ui-refactor/evidence/file-browse.md	retained
 src/managed/Nota.App/BrowserView.Projects.cs	BrowserView	021-library	seed	retained	BrowserView	-	specs/128-avalonia-ui-refactor/evidence/library.md	retained
 src/managed/Nota.App/BrowserView.cs	BrowserView	021-library	seed	retained	BrowserView	-	specs/128-avalonia-ui-refactor/evidence/library.md	retained
 src/managed/Nota.App/BrowserExternalFiles.cs	BrowserExternalFiles	021-library	added	unreviewed	-	-	-	-
-src/managed/Nota.App/BrowserView.cs	BrowserView.ChipBorder	021-library	seed	retained	BrowserView.ChipBorder	-	specs/128-avalonia-ui-refactor/evidence/library.md	retained
+src/managed/Nota.App/BrowserView.cs	BrowserView.ChipBorder	021-library	seed	retained	BrowserChip	-	specs/128-avalonia-ui-refactor/evidence/library.md	moved:src/managed/Nota.App/BrowserChip.cs#BrowserChip
 src/managed/Nota.App/BrowserView.cs	BrowserView.ChipStrip	021-library	seed	retained	BrowserView.ChipStrip	-	specs/128-avalonia-ui-refactor/evidence/library.md	retained
 src/managed/Nota.App/BrowserView.cs	BrowserView.IndexRowPanel	021-library	seed	retained	BrowserView.IndexRowPanel	-	specs/128-avalonia-ui-refactor/evidence/library.md	retained
 src/managed/Nota.App/BrowserView.cs	BrowserView.RebuildSampleChips	021-library	seed	retained	BrowserView.RebuildSampleChips	-	specs/128-avalonia-ui-refactor/evidence/library.md	retained

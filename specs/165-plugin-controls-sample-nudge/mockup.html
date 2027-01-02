@@ -1,0 +1,139 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specs/165 · Plug-in controls and sample nudge — mockup</title>
+<style>
+  @font-face { font-family:"Geist"; font-weight:400; src:url("../../assets/fonts/Geist-Regular.ttf"); }
+  @font-face { font-family:"Geist"; font-weight:500; src:url("../../assets/fonts/Geist-Medium.ttf"); }
+  @font-face { font-family:"Geist"; font-weight:600; src:url("../../assets/fonts/Geist-SemiBold.ttf"); }
+  /* Tokens copied from src/managed/Nota.UI/Theme/Themes/*.json. */
+  [data-theme=dark] { color-scheme:dark; --Accent:#FF9F1C; --AccentSoft:#4A3B28; --AccentBright:#FFB547; --AccentPale:#FFD08A; --TextOnAccent:#17181A; --CanvasBg:#1E1F22; --LaneB:#222326; --Gutter:#141517; --Panel:#26282C; --Rule:#45484E; --Seam:#141517; --SurfaceDeep:#1B1C1F; --SurfaceInset:#232427; --SurfaceCard:#2B2D31; --SurfaceRaised:#303237; --SurfaceHover:#393C41; --TextDisabled:#757981; --TextPrimary:#E8E9EB; --TextSecondary:#C0C4C9; --TextTertiary:#92969D; --VizInk:#D6D8DC; --GraphBorder:#45484E; --Groove:#1A1B1E; --DeviceSection:#222327; --DeviceSectionEdge:#FFFFFF0B; --DeviceHeader:#303237; --Bevel:#FFFFFF14; --KnobCap:#44474D; --KnobTrack:#FFFFFF1A; --Well:#FFFFFF0E; --WellTrack:#FFFFFF17; --Track1:#7FB87A; --Track4:#6A9FD8; --Track6:#9D90C9; --ShadowPopover:#0000006B; --PickedInk:var(--AccentBright); }
+  [data-theme=light] { color-scheme:light; --Accent:#EF8A0C; --AccentSoft:#FBE3C4; --AccentBright:#C46A00; --AccentPale:#8A4A00; --TextOnAccent:#17181A; --CanvasBg:#C9CBCF; --LaneB:#C4C6CA; --Gutter:#9DA0A6; --Panel:#E4E5E7; --Rule:#B3B6BB; --Seam:#9DA0A6; --SurfaceDeep:#CFD1D4; --SurfaceInset:#DCDEE0; --SurfaceCard:#E4E5E7; --SurfaceRaised:#EEEFF1; --SurfaceHover:#F7F8F9; --TextDisabled:#797C81; --TextPrimary:#16171A; --TextSecondary:#3A3D42; --TextTertiary:#65696F; --VizInk:#252629; --GraphBorder:#B3B6BB; --Groove:#C9CCD0; --DeviceSection:#DCDEE1; --DeviceSectionEdge:#00000017; --DeviceHeader:#F3F4F5; --Bevel:#FFFFFFFF; --KnobCap:#FFFFFF; --KnobTrack:#00000021; --Well:#0000000F; --WellTrack:#0000001C; --Track1:#4A7F46; --Track4:#3F78B8; --Track6:#7363A8; --ShadowPopover:#1E202438; --PickedInk:var(--AccentPale); }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px 20px; background:var(--Gutter); color:var(--TextPrimary); font:11px "Geist",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  button { all:unset; box-sizing:border-box; cursor:pointer; }
+  button:focus-visible { outline:1px solid var(--Accent); }
+  svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .strip { display:flex; flex-wrap:wrap; gap:8px 18px; padding:9px 12px; margin-bottom:14px; background:var(--Panel); border-radius:7px; }
+  .strip > div { display:flex; align-items:center; gap:7px; color:var(--TextTertiary); }
+  .seg { display:inline-flex; gap:1px; padding:2px; border-radius:7px; background:var(--Well); }
+  .seg button { height:20px; line-height:20px; padding:0 8px; border-radius:5px; color:var(--TextSecondary); white-space:nowrap; }
+  .seg button.on { background:var(--AccentSoft); color:var(--PickedInk); }
+
+  /* #551: the S plug-in card, 260 x 260 */
+  .dev { position:relative; width:880px; height:290px; padding:14px; background:var(--SurfaceDeep); display:flex; gap:10px; }
+  .card { position:relative; width:260px; height:260px; border-radius:9px; background:var(--SurfaceCard); outline:1px solid var(--Seam); box-shadow:inset 0 1px 0 var(--Bevel),0 1px 2px var(--ShadowPopover); display:flex; flex-direction:column; }
+  .hd { height:22px; border-radius:9px 9px 0 0; background:var(--DeviceHeader); display:flex; align-items:center; gap:8px; padding:0 9px; font-size:12px; font-weight:600; }
+  .sw { margin-left:auto; width:18px; height:10px; border-radius:3px; background:var(--Accent); position:relative; } .sw::after { content:""; position:absolute; right:1px; top:1px; width:8px; height:8px; border-radius:2px; background:var(--TextOnAccent); }
+  .sec { flex:1; margin:6px; padding:8px; border-radius:7px; background:var(--DeviceSection); outline:1px solid var(--DeviceSectionEdge); display:flex; flex-direction:column; }
+  .nm { font-size:13px; font-weight:600; } .vd { color:var(--TextSecondary); margin-top:1px; }
+  .tags { display:flex; gap:4px; margin-top:5px; } .tags i { font-style:normal; font-size:8.5px; font-weight:500; padding:1px 4px; border:1px solid var(--Rule); border-radius:5px; color:var(--TextSecondary); }
+  .fact { display:flex; justify-content:space-between; align-items:center; margin-top:3px; font-size:10.5px; } .fact span { font-size:9.5px; font-weight:500; color:var(--TextTertiary); }
+  .acts { margin-top:auto; display:flex; flex-direction:column; gap:5px; }
+  .act { height:26px; border-radius:6px; background:var(--SurfaceHover); color:var(--TextSecondary); display:flex; align-items:center; justify-content:center; gap:6px; } .act.p { font-weight:600; color:var(--TextPrimary); }
+  .key { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:3px; } .key > span { font-size:9.5px; font-weight:500; color:var(--TextTertiary); }
+  .dd { width:150px; height:18px; padding:0 6px; border-radius:6px; background:var(--SurfaceHover); box-shadow:inset 0 1px 0 var(--Bevel); display:flex; align-items:center; gap:5px; font-size:10px; color:var(--TextPrimary); }
+  .dd b { flex:1; min-width:0; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .dd svg { color:var(--TextTertiary); }
+  .dd.open { background:var(--AccentSoft); color:var(--PickedInk); } .dd.open svg { color:inherit; }
+  .dd.miss { color:var(--TextTertiary); }
+  .menu { position:absolute; z-index:5; left:96px; bottom:98px; width:150px; padding:4px; border-radius:7px; background:var(--Panel); outline:1px solid var(--Seam); }
+  .mi { display:block; width:100%; height:20px; line-height:20px; padding:0 7px; border-radius:5px; font-size:10px; color:var(--TextPrimary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .mi.part { padding-left:19px; color:var(--TextSecondary); }
+  .mi:hover { background:var(--Well); } .mi.on { background:var(--AccentSoft); color:var(--PickedInk); } .mi[disabled] { color:var(--TextDisabled); cursor:default; background:none; }
+  .tip { position:absolute; z-index:6; left:254px; bottom:112px; width:200px; padding:5px 8px; border-radius:5px; background:var(--SurfaceRaised); outline:1px solid var(--Seam); font-size:10px; color:var(--TextSecondary); }
+
+  /* #306, #339: the Settings window, 880 x 640 */
+  .win { width:880px; height:640px; background:var(--Panel); outline:1px solid var(--Seam); display:flex; overflow:hidden; }
+  .nav { width:188px; padding:12px 10px; background:var(--SurfaceInset); border-right:1px solid var(--Rule); }
+  .nav p { margin:10px 8px 4px; font-size:9.5px; color:var(--TextTertiary); } .nav div { height:28px; line-height:28px; padding:0 10px; border-radius:7px; color:var(--TextSecondary); } .nav div.on { background:var(--AccentSoft); color:var(--PickedInk); }
+  .pane { flex:1; min-width:0; overflow-y:auto; padding:22px 26px; scrollbar-width:thin; scrollbar-color:var(--Rule) transparent; }
+  h3 { margin:0 0 10px; font-size:11px; font-weight:600; color:var(--TextSecondary); }
+  .cap { margin:0 0 8px; font-size:10px; line-height:17px; color:var(--TextTertiary); }
+  .tb { border:1px solid var(--Rule); border-radius:7px; overflow:hidden; margin-bottom:16px; }
+  .r { display:grid; align-items:center; column-gap:12px; padding:0 12px; height:28px; border-top:1px solid var(--Rule); } .r:first-child { border-top:0; }
+  .r > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pl { grid-template-columns:48px 3fr 2fr 60px 74px; } .hr { height:24px; color:var(--TextTertiary); font-size:9.5px; font-weight:500; }
+  .fm { grid-template-columns:28px 52px 1fr auto auto; height:36px; } .fm em { font-style:normal; font-size:10px; color:var(--TextTertiary); }
+  .off > span { color:var(--TextDisabled); }
+  .tg { width:28px; height:16px; border-radius:3px; background:var(--WellTrack); position:relative; } .tg::after { content:""; position:absolute; left:2px; top:2px; width:12px; height:12px; border-radius:2px; background:var(--TextTertiary); }
+  .tg.on { background:var(--TextSecondary); } .tg.on::after { left:14px; background:var(--Panel); }
+  .ck { width:16px; height:16px; border:1px solid var(--Rule); border-radius:3px; background:var(--Well); display:grid; place-items:center; } .ck[disabled] { color:var(--TextDisabled); cursor:default; }
+  .bt { height:28px; line-height:28px; padding:0 14px; border-radius:7px; background:var(--Well); color:var(--TextPrimary); } .bt[disabled] { color:var(--TextDisabled); cursor:default; }
+  .sk { grid-template-columns:150px 1fr; height:34px; } .kc { display:inline-block; height:20px; line-height:20px; min-width:20px; padding:0 6px; margin-right:4px; text-align:center; border-radius:5px; background:var(--Well); color:var(--TextSecondary); }
+</style>
+</head>
+<body>
+<div class="strip" id="strip"></div>
+<div id="root"></div>
+<script>
+const q = new URLSearchParams(location.search);
+const S = { theme:q.get('theme')||'dark', view:q.get('view')||'card', card:q.get('card')||'picked', formats:q.get('formats')||'on' };
+const O = { theme:['dark','light'], view:['card','formats','nudge'], card:['none','picked','open','full','missing','no input'], formats:['on','one off','scanning','all off'] };
+const path = { chev:'M6 9l6 6 6-6', check:'M5 12.5l4.5 4.5L19 7.5', out:'M14 5h5v5M19 5l-8 8M10 6H6v12h12v-4', save:'M5 5h11l3 3v11H5zM8 5v5h7V5M8 19v-5h8v5' };
+const g = (n,s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="${path[n]}"/></svg>`;
+const src = [['Drums'],['Kick',1],['Snare',1],['Bass'],['Keys']];
+let key = S.card==='none' ? 'None' : 'Drums · Kick';
+const off = new Set();
+function preset() { off.clear(); if (S.formats==='one off') off.add('VST2'); if (S.formats==='all off') ['VST3','CLAP','LV2','VST2'].forEach(f=>off.add(f)); }
+preset();
+const order = ['VST3','CLAP','LV2','VST2'];
+const plugs = [['Comp One','Acme Audio','VST3','Effect'],['Comp One','Acme Audio','VST2','Effect'],['Glass Pad','North Labs','CLAP','Instrument'],['Old Tape','Reel Works','VST2','Effect'],['Room Kit','Open Audio','LV2','Instrument'],['Wide EQ','Acme Audio','VST3','Effect']];
+
+function card() {
+  const open = S.card==='open'||S.card==='full', full = S.card==='full', miss = S.card==='missing';
+  const label = miss ? 'Drums · missing' : key;
+  let parent='';
+  const rows = [['None']].concat(src).map(([n,p]) => {
+    if (!p) parent = n; const v = p ? parent+' · '+n : n, no = full && n!=='None' && v!==key;
+    return `<button class="mi ${p?'part':''} ${v===key?'on':''}" ${no?'disabled':''} data-key="${v}">${n}</button>`; }).join('');
+  return `<div class="dev"><div class="card"><div class="hd">Comp One<span class="sw"></span></div><div class="sec">
+    <div class="nm">Comp One</div><div class="vd">Acme Audio</div><div class="tags"><i>VST3</i><i>Effect</i></div>
+    <div style="height:5px"></div><div class="fact"><span>Params</span>42</div><div class="fact"><span>Latency</span>1.3\u2009ms</div>
+    <div class="acts">${S.card==='no input'?'':`<div class="key"><span>Sidechain</span><button class="dd ${open?'open':''} ${miss?'miss':''}" id="dd"><b>${label}</b>${g('chev',10)}</button></div>`}
+    <button class="act p">${g('out',10)}Open editor</button><button class="act">${g('save',10)}Save preset</button></div></div>
+    ${open?`<div class="menu">${rows}</div>`:''}${full?'<div class="tip">No free routes — every sidechain route is in use</div>':''}</div></div>`;
+}
+const nav = on => `<div class="nav"><p>General</p><div>Appearance</div><div class="${on==='k'?'on':''}">Shortcuts</div><p>Sound</p><div>Audio</div><div>MIDI</div><div class="${on==='p'?'on':''}">Plug-ins</div></div>`;
+function formats() {
+  const f = order.map((n,i) => { const o=off.has(n), c=plugs.filter(p=>p[2]===n).length;
+    const note = o ? 'Off: not scanned, hidden when adding devices' : S.formats==='scanning'&&n==='VST2' ? 'Scanning…' : c+(c===1?' plug-in':' plug-ins');
+    return `<div class="r fm ${o?'off':''}"><button class="tg ${o?'':'on'}" data-f="${n}" aria-label="Use ${n} plug-ins"></button><span>${n}</span><em>${note}</em><button class="bt" ${i?'':'disabled'} data-m="${i},-1">Move up</button><button class="bt" ${i<order.length-1?'':'disabled'} data-m="${i},1">Move down</button></div>`; }).join('');
+  const p = plugs.map(r => { const o=off.has(r[2]); return `<div class="r pl ${o?'off':''}"><button class="ck" ${o?'disabled title="Turn '+r[2]+' on to use this plug-in"':''}>${g('check',12)}</button>${r.map(c=>`<span>${c}</span>`).join('')}</div>`; }).join('');
+  return `<div class="win">${nav('p')}<div class="pane"><h3>Detected plug-ins</h3><p class="cap">Disabled plug-ins are hidden when adding devices. Saved projects can still use them.</p>
+    <div class="tb"><div class="r pl hr"><span>Enabled</span><span>Name</span><span>Vendor</span><span>Format</span><span>Type</span></div>${p}</div>
+    <h3>Formats</h3><p class="cap">Turn off a format you don’t use. Saved projects can still use its plug-ins. The order decides which duplicate to keep.</p>
+    <div class="tb">${f}</div><button class="bt">Review duplicates</button></div></div>`;
+}
+function nudge() {
+  const row = (k,t) => `<div class="r sk"><span>${k.map(x=>`<span class="kc">${x}</span>`).join('')}</span><span>${t}</span></div>`;
+  return `<div class="win">${nav('k')}<div class="pane"><h3>Arrangement</h3><div class="tb">
+    ${row(['←'],'Nudge the selected clips left by the grid')}${row(['→'],'Nudge the selected clips right by the grid')}
+    ${row(['Alt','←'],'Nudge the selected clips left by a 64th')}${row(['Alt','→'],'Nudge the selected clips right by a 64th')}
+    ${row(['Ctrl','Alt','←'],'Nudge the selected clips left by 10 samples')}${row(['Ctrl','Alt','→'],'Nudge the selected clips right by 10 samples')}
+    ${row(['Ctrl','Alt','Shift','←'],'Nudge the selected clips left by 1 sample')}${row(['Ctrl','Alt','Shift','→'],'Nudge the selected clips right by 1 sample')}
+    </div></div></div>`;
+}
+function draw() {
+  document.documentElement.dataset.theme = S.theme;
+  const names = { theme:'Theme', view:'View', card:'Sidechain', formats:'Formats' };
+  strip.innerHTML = Object.keys(O).filter(k => (k!=='card'||S.view==='card') && (k!=='formats'||S.view==='formats')).map(k =>
+    `<div>${names[k]}<span class="seg">${O[k].map(v=>`<button class="${S[k]===v?'on':''}" data-k="${k}" data-v="${v}">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</span></div>`).join('');
+  root.innerHTML = { card, formats, nudge }[S.view]();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+  if (d.k) { S[d.k] = d.v; if (d.k==='card') key = d.v==='none'?'None':'Drums · Kick'; if (d.k==='formats') preset(); }
+  else if (b.id==='dd') S.card = S.card==='open' ? 'picked' : 'open';
+  else if (d.key) { key = d.key; S.card = 'picked'; }
+  else if (d.f) { S.formats = ''; off.has(d.f) ? off.delete(d.f) : off.add(d.f); }
+  else if (d.m) { const [i,o] = d.m.split(',').map(Number); [order[i],order[i+o]] = [order[i+o],order[i]]; }
+  else return;
+  draw();
+});
+draw();
+</script>
+</body>
+</html>

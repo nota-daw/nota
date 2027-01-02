@@ -338,6 +338,9 @@ public sealed class AutomationLaneDto
     /// <summary>A send lane's return, by index in <see cref="ProjectDocument.Tracks"/> (format v40);
     /// null for any other lane.</summary>
     public int? ReturnTrack { get; set; }
+    /// <summary>A send lane that is not playing (format v44, specs/166): overridden by hand, or saved
+    /// before send lanes played. Null when it plays, and for any other lane.</summary>
+    public bool? Overridden { get; set; }
     public int Target { get; set; }
     public int DeviceIndex { get; set; } = -1;
     public int ParamIndex { get; set; } = -1;

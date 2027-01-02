@@ -3,10 +3,12 @@
 
 #include "render/RenderMixerAutomation.h"
 
+#include "model/Graph.h"
 #include "model/Track.h"
 #include "nota/dsp/rt/AutomationRender.h"
 #include "nota/dsp/rt/AutomationTypes.h"
 #include "render/RenderGraphExecutor.h"
+#include "render/RenderRoutingPlan.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -52,6 +54,26 @@ bool renderTrackMixerLanes(const Track& track, const dsp::AutomationRenderClock&
         }
     }
     return true;
+}
+
+SendLanes playingSendLanes(const Graph& graph, int32_t trackIndex, const dsp::AutomationRenderClock& clock) {
+    const RenderRoutingPlan* plan = graph.routingPlan.get();
+    if (!plan || !clock.rolling || clock.samplesPerBeat <= 0.0) return {};
+    const auto& tracks = plan->automatedTracks();
+    const auto it = std::lower_bound(tracks.begin(), tracks.end(), trackIndex,
+        [](const RenderRoutingPlan::CompiledAutomationTrack& entry, int32_t i) { return entry.trackIndex < i; });
+    return it != tracks.end() && it->trackIndex == trackIndex ? it->sendLanes : SendLanes{};
+}
+
+void renderSendLane(const TrackLane& lane, const dsp::AutomationRenderClock& clock, const float* in, float* out,
+    int32_t frames, bool add) {
+    dsp::AutomationRenderCursor curve{std::span<const dsp::AutomationPoint>(lane.points)};
+    for (int32_t i = 0; i < frames; ++i) {
+        const float gain = std::clamp(curve.valueAt(clock.beatAtOffset(i)), 0.0f, 1.0f);
+        const float l = in[i * 2] * gain, r = in[i * 2 + 1] * gain;
+        out[i * 2] = add ? out[i * 2] + l : l;
+        out[i * 2 + 1] = add ? out[i * 2 + 1] + r : r;
+    }
 }
 
 } // namespace nota::detail::render_detail

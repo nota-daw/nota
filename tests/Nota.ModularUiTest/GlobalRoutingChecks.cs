@@ -1091,8 +1091,10 @@ static class GlobalRoutingChecks
         var inspector = Inspect(source, r0);
         var slider = inspector.Content.Children.OfType<SliderTrack>().Single();
         typeof(SliderTrack).GetMethod("Nudge", Private)!.Invoke(slider, [-0.4]); pump();
-        check(Math.Abs(Level(source, r0) - 0.6f) < 1e-5 && !engine.History.CanUndo,
-            "the send inspector controls its actual Return level and preserves undo-free ordinary fader behavior");
+        check(Math.Abs(Level(source, r0) - 0.6f) < 1e-5 && engine.History.Undo() && !engine.History.CanUndo && Level(source, r0) == 1
+            && engine.History.Redo() && Math.Abs(Level(source, r0) - 0.6f) < 1e-5,
+            "the send inspector controls its actual Return level, and one move is one undo step");
+        engine.History.Clear();
         sourceObj.SetSend(engine.Tracks.GetReturnIndex(r0), 0.8f); view.Tick(false); pump();
         check(Math.Abs(slider.Norm - 0.8) < 1e-5, "the open send inspector follows levels changed by another control");
         inspector.Content.Children.OfType<ComboBox>().Single().SelectedIndex = 2; pump();

@@ -441,6 +441,8 @@ NOTA_API int32_t nota_engine_articulation_selftest(NotaEngine* engine);
 /* Plugin-parameter automation (M9-B, target 3). Device-free structural self-test;
  * the plugin-param introspection + lane-add C ABI arrives in B2. */
 NOTA_API int32_t nota_engine_plugin_automation_selftest(NotaEngine* engine);
+/* Target 8 is a field of a CV node (specs/164): device_index is the modulator's id, param_index the field
+ * number nota_track_modulator_set takes. -1 for a field that is not automatable. */
 NOTA_API int32_t nota_track_add_automation_lane(
     NotaEngine* engine, int32_t track_id, int32_t target, int32_t device_index, int32_t param_index);
 NOTA_API int32_t nota_track_automation_lane_count(const NotaEngine* engine, int32_t track_id);
@@ -474,8 +476,8 @@ NOTA_API NotaResult nota_track_set_automation_lane_id(
 NOTA_API int32_t nota_engine_next_automation_lane_id(const NotaEngine* engine);
 NOTA_API void nota_engine_set_next_automation_lane_id(NotaEngine* engine, int32_t next_id);
 /* A Send lane (target 5) is bound to its return's track id; lane_info's device_index is that
- * return's position now. Project load: add (or reuse) one; -1 when the id isn't a return. The
- * lane doesn't move the send level. lane_return is -1 for any other lane. */
+ * return's position now. Adds (or reuses) one; -1 when the id isn't a return, or the send would feed
+ * back into itself. lane_return is -1 for any other lane. */
 NOTA_API int32_t nota_track_add_send_automation_lane(NotaEngine* engine, int32_t track_id, int32_t return_track_id);
 NOTA_API int32_t nota_track_automation_lane_return(const NotaEngine* engine, int32_t track_id, int32_t lane_index);
 /* A lane on a device grouped into a rack (specs/044): its device_index (lane_info) is the rack's
@@ -753,9 +755,13 @@ NOTA_API int32_t nota_engine_automation_override_count(const NotaEngine* engine)
 NOTA_API int32_t nota_engine_automation_override_at(
     const NotaEngine* engine, int32_t index, int32_t* out_track_id, int32_t* out_lane_index);
 /* Hand one overridden lane back to playback; other overrides stay. Returns 1 if the lane
- * was overridden, 0 otherwise. Removing a lane (nota_track_remove_automation_lane) also
+ * was overridden, 0 otherwise, also when a send lane would feed back into itself. Removing a lane (nota_track_remove_automation_lane) also
  * drops its override and moves the overrides of later lanes down one index. */
 NOTA_API int32_t nota_track_reenable_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
+/* nota_track_add_send_automation_lane for a project load: the lane starts overridden, so it connects
+ * nothing and may be part of a loop (specs/166). Re-enabling it is refused while it would feed back. */
+NOTA_API int32_t nota_track_add_silent_send_automation_lane(
+    NotaEngine* engine, int32_t track_id, int32_t return_track_id);
 
 /* ---- DSP load (Phase 11) -------------------------------------------------
  * Smoothed real-time render load, 0..1 (render time / audio block budget).
@@ -1608,16 +1614,14 @@ NOTA_API void nota_engine_clear_undo_history(NotaEngine* engine);
 #define NOTA_MIX_MIDI_DEVICE_PARAM 4 /* MIDI effect: device_index = MIDI-FX chain position */
 #define NOTA_MIX_PLUGIN_PARAM 5      /* normalized 0..1; device_index -1 = the instrument */
 #define NOTA_MIX_PRESET_TAG                                                                                            \
-    6 /* a device's preset tag (specs/048): device_index as the
+    6                         /* a device's preset tag (specs/048): device_index as the
                                          * surface needs, param_index = the surface (below) */
-#define NOTA_MIX_TRACK_SEND                                                                                            \
-    8 /* rejected (specs/069): a send level is not an undo step.
-                                         * A gesture that names this kind records nothing. */
+#define NOTA_MIX_TRACK_SEND 8 /* device_index = the bus now; the step keeps its return (specs/166) */
 
 typedef struct NotaMixTarget {
     int32_t kind;         /* NOTA_MIX_* */
     int32_t track_id;     /* ignored for NOTA_MIX_MASTER_VOLUME; the master chain = master id */
-    int32_t device_index; /* parameter kinds only (-1 otherwise) */
+    int32_t device_index; /* parameter kinds, and the bus of a send (-1 otherwise) */
     int32_t param_index;  /* parameter kinds only (-1 otherwise) */
 } NotaMixTarget;
 
@@ -2599,6 +2603,10 @@ NOTA_API void nota_track_freeze_set_state(NotaEngine* engine, int32_t track_id, 
  * `catalog_index`. Returns the track id (>0), or 0 on failure (bad index, not an
  * instrument, or instantiation failed). Call from the UI/main thread. */
 NOTA_API int32_t nota_engine_add_plugin_instrument_track(NotaEngine* engine, int32_t catalog_index);
+/* The same for an instrument of a project that the catalog doesn't have (#1572): a silent device
+ * that couldn't load and keeps the state it is given. Try again looks it up. */
+NOTA_API int32_t nota_engine_add_missing_plugin_instrument_track(
+    NotaEngine* engine, const char* identifier, const char* name);
 
 /* Replace the instrument on an existing instrument track with a hosted plugin. */
 NOTA_API NotaResult nota_track_set_instrument_plugin(NotaEngine* engine, int32_t track_id, int32_t catalog_index);
@@ -2673,7 +2681,8 @@ NOTA_API int32_t nota_track_device_count(const NotaEngine* engine, int32_t track
 
 /* Offline analysis (audio→MIDI): copy an audio clip's played region down-mixed to mono.
  * out == NULL returns the frame count; otherwise writes up to max_frames and returns the count
- * written. out_sr (optional) receives the sample's source sample rate. */
+ * written, or 0 when the source file can no longer be read whole. out_sr (optional) receives the
+ * sample's source sample rate. */
 NOTA_API int32_t nota_clip_audio_mono(
     const NotaEngine* engine, int32_t track_id, int32_t clip_index, float* out, int32_t max_frames, double* out_sr);
 
