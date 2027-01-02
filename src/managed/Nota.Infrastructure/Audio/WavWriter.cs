@@ -8,6 +8,7 @@
 
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace Nota.Infrastructure;
 
@@ -15,6 +16,9 @@ public sealed class WavWriter : IDisposable
 {
     private const ushort FormatPcm = 1;
     private const ushort FormatIeeeFloat = 3;
+    private const int RiffHeader = 44;
+    private const int Ds64Chunk = 8 + 28;
+    private const long MaxRiffData = uint.MaxValue - (RiffHeader - 8L);
 
     private readonly FileStream _fs;
     private readonly BinaryWriter _w;
@@ -26,17 +30,22 @@ public sealed class WavWriter : IDisposable
     private float _tpdfPrev;         // previous TPDF sample, for a triangular PDF
     private long _dataBytes;
     private bool _closed;
+    private readonly bool _rf64;
+    internal int HeaderBytes => _rf64 ? RiffHeader + Ds64Chunk : RiffHeader;
 
     /// <param name="gain">Output gain applied to every sample (normalize; 1 = unity).</param>
     /// <param name="dither">Add ±1-LSB TPDF dither before 16-bit quantization. Ignored
     /// for 24-bit / float output, which don't benefit from it here.</param>
+    /// <param name="expectedFrames">Selects RF64 for a long render before the first
+    /// sample. The final header always reports the actual number written.</param>
     public WavWriter(string path, int sampleRate, int channels, WavBitDepth depth,
-                     float gain = 1f, bool dither = false)
+                     float gain = 1f, bool dither = false, long expectedFrames = 0)
     {
         _channels = channels;
         _depth = depth;
         _gain = gain;
         _dither = dither && depth == WavBitDepth.Pcm16;
+        _rf64 = expectedFrames > MaxRiffData / (channels * BytesPerSample);
         _fs = new FileStream(path, FileMode.Create, FileAccess.Write);
         _w = new BinaryWriter(_fs);
         WriteHeader(sampleRate);
@@ -57,11 +66,21 @@ public sealed class WavWriter : IDisposable
         int blockAlign = _channels * bytesPerSample;
         int byteRate = sampleRate * blockAlign;
 
-        _w.Write("RIFF"u8.ToArray());
-        _w.Write(0);                       // RIFF chunk size — patched on Close
-        _w.Write("WAVE"u8.ToArray());
+        _w.Write(_rf64 ? "RF64"u8 : "RIFF"u8);
+        _w.Write(_rf64 ? uint.MaxValue : 0u);
+        _w.Write("WAVE"u8);
+        if (_rf64)
+        {
+            // EBU Tech 3306. The 32-bit sizes stay at their sentinel values.
+            _w.Write("ds64"u8);
+            _w.Write(Ds64Chunk - 8);
+            _w.Write(0L); // file size minus eight
+            _w.Write(0L); // data bytes
+            _w.Write(0L); // frames
+            _w.Write(0);  // no other oversized chunks
+        }
 
-        _w.Write("fmt "u8.ToArray());
+        _w.Write("fmt "u8);
         _w.Write(16);                      // fmt chunk size
         _w.Write(format);
         _w.Write((ushort)_channels);
@@ -70,14 +89,17 @@ public sealed class WavWriter : IDisposable
         _w.Write((ushort)blockAlign);
         _w.Write((ushort)(bytesPerSample * 8));
 
-        _w.Write("data"u8.ToArray());
-        _w.Write(0);                       // data chunk size — patched on Close
+        _w.Write("data"u8);
+        _w.Write(_rf64 ? uint.MaxValue : 0u);
     }
 
     /// <summary>Appends <paramref name="frames"/> interleaved frames from the buffer.</summary>
     public void WriteFrames(float[] interleaved, int frames)
     {
-        int samples = frames * _channels;
+        int samples = checked(frames * _channels);
+        long bytes = (long)samples * BytesPerSample;
+        if (!_rf64 && _dataBytes + bytes > MaxRiffData)
+            throw new IOException("WAV exceeds the RIFF size limit. Specify the frame count to write RF64.");
         float g = _gain;
         switch (_depth)
         {
@@ -108,11 +130,18 @@ public sealed class WavWriter : IDisposable
                 break;
 
             case WavBitDepth.Float32:
+                // Offline renders already supply interleaved floats. Write just
+                // the active part of the block, including a short final block.
+                if (g == 1f && BitConverter.IsLittleEndian)
+                {
+                    _w.Write(MemoryMarshal.AsBytes(interleaved.AsSpan(0, samples)));
+                    break;
+                }
                 for (int i = 0; i < samples; i++)
                     _w.Write(interleaved[i] * g);
                 break;
         }
-        _dataBytes += (long)samples * BytesPerSample;
+        _dataBytes += bytes;
     }
 
     private static float Clamp(float x) => x < -1f ? -1f : (x > 1f ? 1f : x);
@@ -132,11 +161,21 @@ public sealed class WavWriter : IDisposable
         _closed = true;
 
         _w.Flush();
-        // Back-patch the two size fields now that the payload length is known.
-        _fs.Seek(4, SeekOrigin.Begin);
-        _w.Write((uint)(36 + _dataBytes));   // RIFF size = 36 + data
-        _fs.Seek(40, SeekOrigin.Begin);
-        _w.Write((uint)_dataBytes);          // data size
+        long riffBytes = HeaderBytes - 8 + _dataBytes;
+        if (_rf64)
+        {
+            _fs.Seek(20, SeekOrigin.Begin); // first field in ds64
+            _w.Write(riffBytes);
+            _w.Write(_dataBytes);
+            _w.Write(_dataBytes / (_channels * BytesPerSample));
+        }
+        else
+        {
+            _fs.Seek(4, SeekOrigin.Begin);
+            _w.Write(checked((uint)riffBytes));
+            _fs.Seek(40, SeekOrigin.Begin);
+            _w.Write(checked((uint)_dataBytes));
+        }
         _w.Flush();
     }
 

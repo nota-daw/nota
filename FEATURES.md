@@ -1955,6 +1955,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   (**CBR 128/192/256/320 kbps**, 320 default). MP3 tops out at 48 kHz, so 96 kHz is
   not selectable for it; the footer size estimate follows the format.
 - **Export stems** (individual tracks) in the selected format.
+- **Long WAV exports** use RF64 automatically when a master or stem exceeds the
+  size limit of a standard WAV. The file keeps its `.wav` extension.
 - Export, freeze and bounce switch hosted VST3, AU and VST2 plug-ins (inside racks too) into
   offline mode, so disk-streaming sample libraries finish their reads instead of dropping notes.
 - **Normalize −1 dBTP** — against the true (inter-sample) peak, estimated with 4×

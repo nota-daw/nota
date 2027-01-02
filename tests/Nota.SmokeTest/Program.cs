@@ -10795,6 +10795,8 @@ Check(engine.Session.RunSessionAudioRecordSelfTest(), "session audio slot captur
     File.Delete(exPath);
 }
 
+foreach (var (ok, label) in WavSizeTests.Run()) Check(ok, label);
+
 // -- export options: gain / TPDF dither (device-free WavWriter) --------------
 {
     // Output gain scales every sample (used by normalize).

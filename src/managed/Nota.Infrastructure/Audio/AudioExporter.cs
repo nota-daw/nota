@@ -52,8 +52,8 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
                 string tmp = r.Path + ".norm.tmp";
                 try
                 {
-                    float peak = RenderToTemp(tmp, totalFrames, sr, r.StartBeats, ref firstOverall, progress, 0.0, 0.7);
-                    Transcode(tmp, r.Path, sr, r, GainFor(peak), progress, 0.7, 0.3);
+                    var (peak, headerBytes) = RenderToTemp(tmp, totalFrames, sr, r.StartBeats, ref firstOverall, progress, 0.0, 0.7);
+                    Transcode(tmp, headerBytes, r.Path, sr, r, GainFor(peak), progress, 0.7, 0.3);
                 }
                 finally { if (File.Exists(tmp)) File.Delete(tmp); }
             }
@@ -147,7 +147,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
         ISink? sink = null;
         try
         {
-            sink = OpenSink(path, sr, in r, gain);
+            sink = OpenSink(path, sr, in r, gain, totalFrames);
             long remaining = totalFrames;
             long done = 0;
             int lastPct = -1;
@@ -182,7 +182,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
 
     // Renders the current graph once to a temp float32 WAV, returning its true peak.
     // Used by master normalize so the transcode pass scales the exact samples measured.
-    private float RenderToTemp(string tmpPath, long totalFrames, int sr, double startBeats,
+    private (float Peak, int HeaderBytes) RenderToTemp(string tmpPath, long totalFrames, int sr, double startBeats,
                                       ref bool firstOverall, IProgress<double>? progress,
                                       double baseFrac, double spanFrac)
     {
@@ -192,7 +192,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
 
         var scanner = new TruePeakScanner();
         var buf = new float[Chunk * 2];
-        using var wav = new WavWriter(tmpPath, sr, 2, WavBitDepth.Float32);
+        using var wav = new WavWriter(tmpPath, sr, 2, WavBitDepth.Float32, expectedFrames: totalFrames);
         long remaining = totalFrames;
         long done = 0;
         int lastPct = -1;
@@ -213,36 +213,34 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
             }
         }
         engine.Transport.Stop();
-        return scanner.Peak;
+        return (scanner.Peak, wav.HeaderBytes);
     }
 
-    // Reads a temp float32 WAV (written by RenderToTemp, canonical 44-byte header) and
+    // Reads a temp float32 WAV (which may need RF64 even for a shorter PCM output) and
     // writes the final file in the request's format, applying `gain`. Pure I/O — no
     // engine.
-    private static void Transcode(string tmpPath, string outPath, int sr, in ExportRequest r,
+    internal static void Transcode(string tmpPath, int headerBytes, string outPath, int sr, in ExportRequest r,
                                   float gain, IProgress<double>? progress,
                                   double baseFrac, double spanFrac)
     {
-        const int Header = 44;
         using var fs = new FileStream(tmpPath, FileMode.Open, FileAccess.Read);
-        long totalFrames = Math.Max(0, (fs.Length - Header) / (2 * sizeof(float)));
-        fs.Seek(Header, SeekOrigin.Begin);
+        long totalFrames = (fs.Length - headerBytes) / (2 * sizeof(float));
+        fs.Seek(headerBytes, SeekOrigin.Begin);
 
         var bytes = new byte[Chunk * 2 * sizeof(float)];
         var buf = new float[Chunk * 2];
         ISink? sink = null;
         try
         {
-            sink = OpenSink(outPath, sr, in r, gain);
+            sink = OpenSink(outPath, sr, in r, gain, totalFrames);
             long done = 0;
             int lastPct = -1;
             while (done < totalFrames)
             {
                 int m = (int)Math.Min(Chunk, totalFrames - done);
                 int want = m * 2 * sizeof(float);
-                int got = fs.Read(bytes, 0, want);
-                if (got < want) m = got / (2 * sizeof(float));
-                Buffer.BlockCopy(bytes, 0, buf, 0, m * 2 * sizeof(float));
+                fs.ReadExactly(bytes, 0, want);
+                Buffer.BlockCopy(bytes, 0, buf, 0, want);
                 sink.Write(buf, m);
                 done += m;
                 if (progress is not null && totalFrames > 0)
@@ -250,7 +248,6 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
                     int pct = (int)(100.0 * done / totalFrames);
                     if (pct != lastPct) { lastPct = pct; progress.Report(baseFrac + spanFrac * done / totalFrames); }
                 }
-                if (m == 0) break;
             }
             sink.Dispose();
         }
@@ -318,8 +315,8 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
     private sealed class WavSink : ISink
     {
         private readonly WavWriter _w;
-        public WavSink(string path, int sr, WavBitDepth depth, float gain, bool dither)
-            => _w = new WavWriter(path, sr, 2, depth, gain, dither);
+        public WavSink(string path, int sr, WavBitDepth depth, float gain, bool dither, long frames)
+            => _w = new WavWriter(path, sr, 2, depth, gain, dither, frames);
         public void Write(float[] interleaved, int frames) => _w.WriteFrames(interleaved, frames);
         public void Dispose() => _w.Dispose();
         public void Fail() => _w.Dispose();   // historic WAV behaviour: partial file stays
@@ -340,7 +337,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
         public void Fail() => _e.Discard();      // free without finishing
     }
 
-    private static ISink OpenSink(string path, int sr, in ExportRequest r, float gain)
+    private static ISink OpenSink(string path, int sr, in ExportRequest r, float gain, long frames)
     {
         switch (r.Format)
         {
@@ -352,7 +349,7 @@ public sealed class AudioExporter(Nota.Engine.Engine engine, Action<Action>? run
             case ExportFormat.Mp3:
                 return new NativeSink(AudioEncoder.OpenMp3(path, sr, r.Mp3BitrateKbps), gain);
             default:
-                return new WavSink(path, sr, r.Depth, gain, r.Dither);
+                return new WavSink(path, sr, r.Depth, gain, r.Dither, frames);
         }
     }
 

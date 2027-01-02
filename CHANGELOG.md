@@ -76,6 +76,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Long WAV exports** (#1571). Other programs could read only the start of a long
+  recording. Masters and stems that exceed the RIFF size limit use RF64 so readers
+  that support it can play the whole file.
+
 - **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
   Modular's CV items are back on device parameters there.
 - Nota Remote lists groups when you choose a track (#1597).
