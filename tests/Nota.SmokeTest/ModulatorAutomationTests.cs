@@ -6,6 +6,7 @@
 // Also runnable alone: `dotnet run --project tests/Nota.SmokeTest -- --cv-automation`.
 
 using Nota.Application;
+using Nota.Application.Editing;
 using Nota.Engine;
 using Nota.Infrastructure;
 using Nota.Mcp.Tools;
@@ -151,6 +152,62 @@ internal static class ModulatorAutomationTests
         }
         float rest = Gain(0), driven = Gain(-0.5f);
         yield return (Math.Abs(rest - driven) > 0.1f, $"cv lanes: a parameter drives a cable's depth without any modulator ({rest:G3} to {driven:G3})");
+
+        // A Phase lane is heard whatever unit Phase is shown in, and a move by hand is one undo step there.
+        foreach (int unit in new[] { 0, 1, 2, 3 })
+        {
+            using var eng = new Nota.Engine.Engine();
+            var mods = eng.Tracks.AddAudio().Modulation;
+            int id = mods.AddId(ModulatorKind.Lfo);
+            mods.SetFieldById(id, ModulatorFields.PhaseUnit, unit);
+            var lanes = eng.Tracks.At(0)!.Automation;
+            lanes.SetPoints(lanes.Add(AutomationTarget.ModulatorParameter, id, ModulatorFields.Phase), [new(0, 0.5f)]);
+            eng.Transport.Play();
+            eng.RenderOffline(new float[2 * 480], 480, 48000);
+            double place = mods.ReadCycle(id);
+            yield return (place is > 0.45 and < 0.6, $"cv lanes: a Phase lane plays with Phase in unit {unit} ({place:G3})");
+            eng.Transport.Stop();
+            lanes.Remove(0);
+            float Time() => mods.ReadFieldById(id, unit switch { 0 => ModulatorFields.Phase, 1 => ModulatorFields.PhaseBeats, _ => ModulatorFields.PhaseMs });
+            float was = Time();
+            eng.History.Clear();
+            MixEdit.Step(eng.Mixer, () => mods.SetFieldById(id, ModulatorFields.Phase, 0.25f), MixGestureTarget.ModulatorParameter(eng.Tracks.At(0)!.Id, id, ModulatorFields.Phase));
+            float moved = Time();
+            yield return (Math.Abs(moved - was / 2) < was * 0.01f && eng.History.Undo() && Time() == was && !eng.History.CanUndo,
+                $"modulation: Phase in unit {unit} moves and comes back as one undo step ({was:G4}, {moved:G4}, {Time():G4})");
+        }
+
+        // Rnd is drawn with the values it plays.
+        {
+            using var eng = new Nota.Engine.Engine();
+            var mods = eng.Tracks.AddAudio().Modulation;
+            int id = mods.AddId(ModulatorKind.Lfo);
+            mods.SetFieldById(id, ModulatorFields.Choice, 4);
+            mods.SetFieldById(id, ModulatorFields.Depth, 1);
+            var drawn = new float[8];
+            mods.ReadPreview(id, drawn);
+            eng.Transport.Play();
+            eng.RenderOffline(new float[2 * 480], 480, 48000);
+            float played = mods.GetValueById(id);
+            yield return (drawn.Distinct().Count() > 4 && Math.Abs(drawn[0] - played) < 1e-4f, $"modulation: the Rnd graph shows what plays ({drawn[0]:G3}, {played:G3})");
+        }
+
+        // Tracks copied together: a cable into a rack on another of them goes into that rack's copy.
+        foreach (bool clipboard in new[] { false, true })
+        {
+            using var eng = new Nota.Engine.Engine();
+            var from = eng.Tracks.AddAudio();
+            var to = eng.Tracks.AddAudio();
+            int id = from.Modulation.AddId(ModulatorKind.Lfo);
+            int at = to.Devices.AddAudioEffectIndex(5);
+            var rack = to.Devices.EffectRackAt(at);
+            int chain = rack.AddChain(), slot = rack.AddAudioEffect(chain, 4);
+            int link = from.Modulation.AddNestedCvLink(0, id, -1, -1, -1, -1, 0, to.Id, at, chain, slot, 0);
+            int[] copies = clipboard && eng.Tracks.Copy([from.Id, to.Id]) ? eng.Tracks.PasteAfter(to.Id) : [.. eng.Tracks.Duplicate([from.Id, to.Id]).Select(t => t.Id)];
+            var route = copies.Length == 2 ? eng.Tracks.FindById(copies[0])!.Modulation.GetCvRoute(0)?.Route : null;
+            yield return (link >= 0 && route is { } r && r.TargetTrack == copies[1] && r.TargetChain == chain && r.TargetSlot == slot,
+                $"modulation: a cable into another copied track's rack follows it ({(clipboard ? "paste" : "duplicate")}, {route})");
+        }
 
         using var engine = new Nota.Engine.Engine();
         var owner = engine.Tracks.AddAudio();

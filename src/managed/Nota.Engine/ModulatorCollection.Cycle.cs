@@ -41,12 +41,20 @@ public sealed partial class ModulatorCollection
         NativeMethods.ReplaceModulator(Handle, _track.Id, modulatorId, (int)kind);
 
     /// <summary>What the modulator's graph draws, −1 to 1: an LFO's cycle with its first <paramref name="warps"/>
-    /// warps (-1 = all), eight steps of Random around now, or the pattern of Steps.</summary>
+    /// warps (-1 = all), eight of them around now for random values, or the pattern of Steps.</summary>
     public unsafe int ReadPreview(int modulatorId, Span<float> output, int warps = -1)
     {
         fixed (float* pointer = output)
             return NativeMethods.ModulatorPreview(Handle, _track.Id, modulatorId, warps, pointer, output.Length);
     }
+
+    /// <summary>How many cycles <see cref="ReadPreview"/> spans.</summary>
+    public int PreviewCycles(int modulatorId) => GetKindById(modulatorId) switch
+    {
+        ModulatorKind.Steps => Math.Max(1, (int)ReadFieldById(modulatorId, ModulatorFields.StepCount)),
+        ModulatorKind.Random => 8,
+        _ => (int)ReadFieldById(modulatorId, ModulatorFields.Choice) == 4 ? 8 : 1,
+    };
 
     /// <summary>Cycles so far with the Phase in them: the fraction is the place in the cycle or step.</summary>
     public double ReadCycle(int modulatorId) => NativeMethods.ModulatorCycle(Handle, _track.Id, modulatorId);

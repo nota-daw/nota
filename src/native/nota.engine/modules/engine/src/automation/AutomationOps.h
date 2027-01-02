@@ -256,6 +256,7 @@ class AutomationOps {
     bool automationDeviceRemapSelfTest();                            // lanes follow their device on move/remove
 
     float masterPan() const;
+    double beatsPerSecond() const;
     void applyAutomation(Graph* g, double beat, double beatEnd = -1.0);
     void applyMasterLanes(Graph& graph, double beat);
     static const TrackLane* masterPanLane(const Track& master); // the playing master Pan lane, or null

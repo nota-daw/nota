@@ -25,8 +25,8 @@ CycleFieldSpec cycleField(int32_t field) {
     switch (static_cast<ModField>(field)) {
     case ModField::RateUnit: return {0, 0, 4, true};
     case ModField::PhaseUnit: return {0, 0, 3, true};
-    case ModField::PhaseBeats: return {0, 0, 128, false};
-    case ModField::PhaseMs: return {0, 0, 100000, false};
+    case ModField::PhaseBeats: return {0, 0, 4096, false};
+    case ModField::PhaseMs: return {0, 0, 1e7f, false};
     case ModField::Retrigger: return {3, 0, 3, true};
     case ModField::Min: return {-1, -1, 1, false};
     case ModField::Max: return {1, -1, 1, false};

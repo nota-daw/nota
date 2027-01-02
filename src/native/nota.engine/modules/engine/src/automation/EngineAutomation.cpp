@@ -4,6 +4,7 @@
 // AutomationOps — parameter automation read/apply, plugin param surface, and nested paths.
 
 #include "automation/AutomationOps.h"
+#include "automation/ModCycle.h"
 #include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
@@ -32,8 +33,8 @@ namespace nota::detail {
 // device / plug-in lanes drive the master chain; Tempo plays through the tempo map instead.
 // `beatEnd` is the block's end, for the instruments that read a lane at their own steps
 // (pluginParamLane, specs/100).
-static void applyLaneEndpoint(
-    Track& t, const TrackLane& lane, const RenderRoutingPlan::CompiledParamEndpoint& ep, float v) {
+static void applyLaneEndpoint(Track& t, const TrackLane& lane, const RenderRoutingPlan::CompiledParamEndpoint& ep,
+    float v, double beatsPerSecond) {
     using Kind = RenderRoutingPlan::CompiledParamEndpoint::Kind;
     switch (ep.kind) {
     case Kind::Invalid: return;
@@ -44,8 +45,11 @@ static void applyLaneEndpoint(
     case Kind::Pan: t.setPan(v); return;
     case Kind::Send: t.setSend(ep.paramIndex, std::clamp(v, 0.0f, 1.0f)); return;
     case Kind::ModulatorField:
-        if (ep.modulator)
-            ep.modulator->set(static_cast<ModField>(ep.paramIndex), std::clamp(v, ep.minVal, ep.minVal + ep.spanVal));
+        if (!ep.modulator) return;
+        v = std::clamp(v, ep.minVal, ep.minVal + ep.spanVal);
+        if (static_cast<ModField>(ep.paramIndex) == ModField::Phase) setPhaseTurn(*ep.modulator, v, beatsPerSecond);
+        else
+            ep.modulator->set(static_cast<ModField>(ep.paramIndex), v);
         return;
     case Kind::DeviceGeneric:
         if (ep.device) ep.device->setLiveParam(ep.paramIndex, v);
@@ -87,12 +91,12 @@ static void applyLaneEndpoint(
 }
 
 static void applyCompiledTrackLanes(Track& t, const std::vector<RenderRoutingPlan::CompiledParamEndpoint>& targets,
-    bool hasStepLanes, double beat, double beatEnd) {
+    bool hasStepLanes, double beat, double beatEnd, double beatsPerSecond) {
     const size_t n = std::min(t.automation.size(), targets.size());
     for (size_t i = 0; i < n; ++i) {
         const TrackLane& lane = t.automation[i];
         if (lane.points.empty() || lane.suppressRead || lane.target == AutomationTarget::Tempo) continue;
-        applyLaneEndpoint(t, lane, targets[i], lane.valueAt(beat));
+        applyLaneEndpoint(t, lane, targets[i], lane.valueAt(beat), beatsPerSecond);
     }
     if (!hasStepLanes) return;
     for (size_t i = 0; i < n; ++i) {
@@ -176,9 +180,14 @@ static void applyTrackLanes(Track& t, double beat, double beatEnd) {
     }
 }
 
+double AutomationOps::beatsPerSecond() const {
+    const double spb = rt_.transport_.samplesPerBeat();
+    return spb > 0.0 ? rt_.transport_.sampleRate() / spb : 2.0;
+}
+
 void AutomationOps::applyMasterLanes(Graph& graph, double beat) {
     if (const auto* plan = graph.routingPlan.get())
-        applyCompiledTrackLanes(*graph.masterTrack, plan->masterLaneTargets(), false, beat, beat);
+        applyCompiledTrackLanes(*graph.masterTrack, plan->masterLaneTargets(), false, beat, beat, beatsPerSecond());
     else
         applyTrackLanes(*graph.masterTrack, beat, beat);
 }
@@ -192,11 +201,13 @@ const TrackLane* AutomationOps::masterPanLane(const Track& master) {
 void AutomationOps::applyAutomation(Graph* g, double beat, double beatEnd) {
     if (beatEnd < beat) beatEnd = beat;
     if (const RenderRoutingPlan* plan = g ? g->routingPlan.get() : nullptr) {
+        const double perSecond = beatsPerSecond();
         for (const auto& cat : plan->automatedTracks())
             if (cat.track && !cat.track->off)
-                applyCompiledTrackLanes(*cat.track, cat.laneTargets, cat.hasAnyPluginStepLane, beat, beatEnd);
+                applyCompiledTrackLanes(
+                    *cat.track, cat.laneTargets, cat.hasAnyPluginStepLane, beat, beatEnd, perSecond);
         if (g->masterTrack && !g->masterTrack->automation.empty())
-            applyCompiledTrackLanes(*g->masterTrack, plan->masterLaneTargets(), false, beat, beatEnd);
+            applyCompiledTrackLanes(*g->masterTrack, plan->masterLaneTargets(), false, beat, beatEnd, perSecond);
     } else {
         // Fallback when no routing plan is attached (e.g. unit self-tests).
         for (auto& tptr : g->tracks)

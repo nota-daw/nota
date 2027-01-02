@@ -170,7 +170,11 @@ void AutomationOps::modulatorSet(int32_t trackId, int32_t modId, int32_t field, 
     }
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;
-    if (auto* m = modulatorPtr(*t, modId)) m->set(static_cast<ModField>(field), value);
+    const auto* m = modulatorPtr(*t, modId);
+    if (!m) return;
+    if (static_cast<ModField>(field) == ModField::Phase) setPhaseTurn(*m, value, beatsPerSecond());
+    else
+        m->set(static_cast<ModField>(field), value);
 }
 
 float AutomationOps::modulatorValue(int32_t trackId, int32_t modId) const {

@@ -61,7 +61,7 @@ internal sealed class WaveGraph : CycleGraph
 {
     private readonly float[] _values = new float[192];
     private readonly bool _random;
-    private int _count;
+    private int _count, _span = 1;
 
     public WaveGraph(ModulatorCollection mods, int id) : base(mods, id)
     {
@@ -72,6 +72,7 @@ internal sealed class WaveGraph : CycleGraph
     public override void Update()
     {
         _count = Mods.ReadPreview(Id, _values);
+        _span = Mods.PreviewCycles(Id);
         base.Update();
     }
 
@@ -84,10 +85,9 @@ internal sealed class WaveGraph : CycleGraph
             if (_count < 2) return;
             double min = Live(ModulatorFields.Min), max = Live(ModulatorFields.Max), amount = Live(ModulatorFields.Depth);
             double Y(float v) => 6 + (r.Height - 12) * (0.5 - 0.5 * amount * (min + (v * 0.5 + 0.5) * (max - min)));
-            bool held = _random && Live(ModulatorFields.SlideAfter) <= 0 && Live(ModulatorFields.SlideBefore) <= 0;
+            bool held = _span > 1 && (!_random || (Live(ModulatorFields.SlideAfter) <= 0 && Live(ModulatorFields.SlideBefore) <= 0));
             ctx.DrawGeometry(null, NotaGraph.PrimaryPen, Line(_values.AsSpan(0, _count), Y, r.Width, held));
-            double span = _random ? 8 : 1;
-            Now(ctx, r, Cycle / span - Math.Floor(Cycle / span));
+            Now(ctx, r, Cycle / _span - Math.Floor(Cycle / _span));
         });
     }
 }

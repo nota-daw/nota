@@ -31,6 +31,12 @@ float cycleAt(const Modulator& mod, const CycleStep& step);
 // Phase as a share of a full turn, whatever unit it is set in.
 float phaseTurn(const Modulator& mod, double beatsPerSecond);
 
+// Sets Phase from a share of a turn, and the time it stands for when it is kept as one.
+void setPhaseTurn(const Modulator& mod, float share, double beatsPerSecond);
+
+// How many cycles the graph shows at once: one, or several where each has a value of its own.
+double previewCycles(const Modulator& mod);
+
 // The raw value (-1..1) at a place in the cycle, as the graph draws it. Steps between its pulses are 0.
 float previewAt(const Modulator& mod, double place, int32_t warps, double beatsPerSecond, LfoSmoothed& smoothed);
 

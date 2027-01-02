@@ -359,12 +359,27 @@ void mapChains(const RackCore* from, const RackCore* to, ChainUids& uids) {
         children(source.midiDevices, copy.midiDevices);
     }
 }
+
+// Once all the tracks are copied: a cable from one into a rack on another points into the rack's copy.
+void relinkCopiedCables(const std::vector<std::shared_ptr<Track>>& copies, const ChainUids& chains) {
+    if (chains.empty()) return;
+    for (const auto& t : copies) {
+        if (std::none_of(t->cvLinks.begin(), t->cvLinks.end(), [](const CvLink& l) { return l.targetTrack >= 0; }))
+            continue;
+        for (auto& l : t->cvLinks.write()) {
+            if (l.targetTrack < 0) continue; // its own rack is settled already
+            for (uint64_t* uid : {&l.targetOuterUid, &l.targetChainUid})
+                if (const auto it = chains.find(*uid); it != chains.end()) *uid = it->second;
+        }
+    }
+}
 } // namespace
 
 // Fully independent copy of a track: cloned instrument/MIDI-FX/insert devices (own DSP
 // state), copied clips/automation with fresh warp stretchers, and the UI metadata.
 // withContent = false leaves out what it plays: clips, Session slots and automation.
-std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId, bool withContent) {
+std::shared_ptr<Track> TrackOps::deepCloneTrack(
+    const Track& src, int32_t newId, bool withContent, std::unordered_map<uint64_t, uint64_t>* copiedChains) {
     auto nt = std::make_shared<Track>(newId, src.type());
     nt->setVolume(src.volume());
     nt->setPan(src.pan());
@@ -442,6 +457,7 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
         for (const auto& m : nt->midiEffects)
             if (const uint64_t uid = m->ccDestChainUid()) m->setCcDestNested(chainOf(uid), m->ccDestSlot());
     }
+    if (copiedChains) copiedChains->insert(chains.begin(), chains.end());
     // Its modulators, which its lanes drive, and its cables. One to another track is settled by whoever
     // places the copy.
     nt->nextModId = src.nextModId;
@@ -781,9 +797,10 @@ std::vector<int32_t> TrackOps::insertTrackClones(
         if (s->type() != TrackType::Return) remap[s->id()] = rt_.nextTrackId_++;
     std::vector<std::shared_ptr<Track>> clones;
     std::vector<int32_t> newIds;
+    ChainUids chains;
     for (auto& s : src) {
         if (s->type() == TrackType::Return) continue; // return-bus identity can't be duplicated
-        auto nt = deepCloneTrack(*s, remap[s->id()]);
+        auto nt = deepCloneTrack(*s, remap[s->id()], true, &chains);
         if (!nt) return {};
         AutomationOps::dropCopiedCables(*nt, remap);
         auto it = remap.find(s->groupId());
@@ -806,6 +823,7 @@ std::vector<int32_t> TrackOps::insertTrackClones(
         newIds.push_back(nt->id());
     }
     if (clones.empty()) return newIds;
+    relinkCopiedCables(clones, chains);
 
     auto g = std::make_shared<Graph>();
     inheritGraphLevel(*g, *rt_.authoring_);
@@ -882,11 +900,13 @@ bool TrackOps::copyTracks(const int32_t* ids, int32_t n) {
     if (set.empty()) return false;
     std::vector<std::shared_ptr<Track>> clip;
     clip.reserve(set.size());
+    ChainUids chains;
     for (const auto& t : set) {
-        auto copy = deepCloneTrack(*t, t->id()); // source id kept for re-linking
+        auto copy = deepCloneTrack(*t, t->id(), true, &chains); // source id kept for re-linking
         if (!copy) return false;
         clip.push_back(std::move(copy));
     }
+    relinkCopiedCables(clip, chains);
     trackClipboard_ = std::move(clip);
     trackClipboardBpm_ = rt_.authoring_->flatLayoutBpm();
     return true;

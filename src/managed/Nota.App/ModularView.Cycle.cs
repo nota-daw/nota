@@ -300,7 +300,11 @@ public sealed partial class ModularView
             double Value(double n) => unit == TimeUnit.Note ? CycleUnits.NearestTime(n * Turn(), Turn()).Beats : n * Turn();
             string name = Loc.T("modular.phase");
             return ModulatorRow(id, new ModRow(name, ModulatorFields.Phase, () => Math.Clamp(mods.ReadFieldById(id, field) / Turn(), 0, 1),
-                n => mods.SetFieldById(id, field, (float)Value(n)),
+                n =>
+                {
+                    mods.SetFieldById(id, ModulatorFields.Phase, (float)n); // what its lane records
+                    if (unit == TimeUnit.Note) mods.SetFieldById(id, field, (float)Value(n));
+                },
                 n => unit switch
                 {
                     TimeUnit.Own => NotaNum.Str(n * 360, "0") + "°",
@@ -308,7 +312,7 @@ public sealed partial class ModularView
                     _ => TimeText(unit, n * Turn() / 1000),
                 })
             {
-                Writes = [field], Default = 0,
+                Default = 0,
                 Label = UnitLabel(name, TimeUnitName(unit, "°"), chip =>
                 {
                     double turn = Math.Clamp(mods.ReadFieldById(id, field) / Turn(), 0, 1), seconds = TurnSeconds(mods, id);

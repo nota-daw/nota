@@ -235,6 +235,14 @@ internal static class ModulationChecks
         mods.SetFieldById(lfo.Id, ModulatorFields.Choice, 6); window.Tick(); pump();
         check(window.Graph is { Editable: false }, "a wavetable is shown, not drawn");
         shot(window, "shape-window-wavetable");
+        // With a Waveform lane, a pick here takes the lane over as the node's own control does.
+        var lanes = r.Track.Automation;
+        int lane = lanes.Add(AutomationTarget.ModulatorParameter, lfo.Id, ModulatorFields.Choice);
+        lanes.SetPoints(lane, [new(0, 0)]);
+        window.SetWave(5);
+        check(lanes.IsOverridden(lane) && (int)mods.ReadFieldById(lfo.Id, ModulatorFields.Choice) == 5, "a waveform picked in the shape window takes its lane over");
+        mods.SetFieldById(lfo.Id, ModulatorFields.Choice, 4); window.Tick(); pump();
+        shot(window, "shape-window-random");
         mods.RemoveById(lfo.Id); window.Tick(); pump();
         check(!window.IsVisible, "the window closes with its modulator");
     }

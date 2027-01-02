@@ -6,6 +6,7 @@
 #include "render/RenderTypes.h"
 #include "automation/AutomationOps.h"
 #include "automation/AutomationTypes.h"
+#include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include <nota/math/Constants.h>
 #include <nota/customdevice/CustomDeviceApi.h>
@@ -491,8 +492,17 @@ int32_t EngineRuntime::beginMixGesture(const MixTarget* targets, int32_t count) 
             const auto* rack = racks().coreAt(t.trackId, -1);
             t.deviceIndex = rack ? static_cast<int32_t>(rack->chainBaseUid(t.deviceIndex)) : 0;
         }
-        float v = 0.0f;
-        if (mixValue(t, v)) g.targets.push_back({t.kind, t.trackId, v, v, t.deviceIndex, t.paramIndex});
+        const auto add = [&](int32_t param) {
+            float v = 0.0f;
+            if (mixValue({t.kind, t.trackId, t.deviceIndex, param}, v))
+                g.targets.push_back({t.kind, t.trackId, v, v, t.deviceIndex, param});
+        };
+        add(t.paramIndex);
+        // Phase can be kept as a time, which moves with it (setPhaseTurn).
+        if (t.kind == MixKind::ModulatorParam && t.paramIndex == static_cast<int32_t>(ModField::Phase)) {
+            add(static_cast<int32_t>(ModField::PhaseBeats));
+            add(static_cast<int32_t>(ModField::PhaseMs));
+        }
     }
     if (g.targets.empty()) return 0;
     if (++nextMixGesture_ <= 0) nextMixGesture_ = 1;

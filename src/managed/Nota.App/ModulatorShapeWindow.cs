@@ -80,7 +80,13 @@ internal sealed class ModulatorShapeWindow : NotaWindow
     }
 
     private MixGesture Gesture(int field) => new(_mixer, _history, MixGestureTarget.ModulatorParameter(_track.Id, _lfo.Id, field));
-    private void SetWave(int wave) => Gesture(ModulatorFields.Choice).Change(() => Mods.SetFieldById(_lfo.Id, ModulatorFields.Choice, wave));
+    // As the node's own waveform control: a move by hand takes the lane over.
+    internal void SetWave(int wave)
+    {
+        _track.Automation.BeginWrite(AutomationTarget.ModulatorParameter, _lfo.Id, ModulatorFields.Choice, "");
+        Mods.SetFieldById(_lfo.Id, ModulatorFields.Choice, wave);
+        _track.Automation.EndWrite(AutomationTarget.ModulatorParameter, _lfo.Id, ModulatorFields.Choice, "");
+    }
 
     private void Fill()
     {
@@ -321,7 +327,7 @@ internal sealed class LfoShapeGraph : PointsGraph
         if (_mods.ReadShape(_id) is { } shape) (_warped, Points) = (shape.Warps.Count > 0, _drawn ? shape.Points : []);
         _mods.ReadPreview(_id, _played);
         _mods.ReadPreview(_id, _before, warps: 0);
-        _cycle = _mods.ReadCycle(_id);
+        _cycle = _mods.ReadCycle(_id) / _mods.PreviewCycles(_id);
         InvalidateVisual();
     }
 

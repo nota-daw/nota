@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace nota::dsp {
@@ -127,7 +128,8 @@ class TrackOps {
     void rhythmClearMacros(int32_t trackId);
 
   private:
-    std::shared_ptr<Track> deepCloneTrack(const Track& src, int32_t newId, bool withContent = true);
+    std::shared_ptr<Track> deepCloneTrack(const Track& src, int32_t newId, bool withContent = true,
+        std::unordered_map<uint64_t, uint64_t>* copiedChains = nullptr);
     std::vector<std::shared_ptr<Track>> expandTrackSet(const int32_t* ids, int32_t n) const;
     void compactReturns(Graph& g) const;
     std::vector<int32_t> insertTrackClones(

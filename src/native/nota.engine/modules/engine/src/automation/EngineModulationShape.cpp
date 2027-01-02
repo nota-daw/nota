@@ -226,12 +226,9 @@ int32_t AutomationOps::modulatorPreview(int32_t trackId, int32_t modId, int32_t 
     if (!m || !m->cycles() || out.empty()) return 0;
     const double spb = rt_.transport_.samplesPerBeat();
     const double beatsPerSecond = spb > 0.0 ? rt_.transport_.sampleRate() / spb : 2.0;
-    double first = 0.0, span = 1.0;
-    if (m->kind == ModulatorKind::Random) {
-        span = 8.0;
-        first = std::floor(m->state->place.load(kOrder) / span) * span;
-    } else if (m->kind == ModulatorKind::Steps)
-        span = m->get(ModField::StepCount);
+    const double span = previewCycles(*m);
+    // Steps and a plain wave repeat; random values are shown around now.
+    const double first = m->kind == ModulatorKind::Steps ? 0.0 : std::floor(m->state->place.load(kOrder) / span) * span;
     LfoSmoothed smoothed;
     for (size_t i = 0; i < out.size(); ++i)
         out[i] = previewAt(*m, first + span * static_cast<double>(i) / static_cast<double>(out.size()), warps,

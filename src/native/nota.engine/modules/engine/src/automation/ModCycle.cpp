@@ -97,6 +97,17 @@ bool patternStep(const Modulator& m, double at, double beatsPerSecond, float& ou
     }
 }
 
+// The Rnd waveform: one value a cycle. Phase does not move it, so `cycles` is without it.
+float cycleRandom(const ModulatorState& s, double cycles) {
+    auto n = static_cast<uint32_t>(static_cast<int64_t>(std::floor(cycles)) + s.firstStep.load(kOrder));
+    n ^= n >> 16;
+    n *= 0x7feb352dU;
+    n ^= n >> 15;
+    n *= 0x846ca68bU;
+    n ^= n >> 16;
+    return static_cast<float>(static_cast<double>(n) / 4294967295.0) * 2.0f - 1.0f;
+}
+
 float limited(const Modulator& m, float raw, bool sounding) {
     float lo = m.live(ModField::Min), hi = m.live(ModField::Max);
     if (lo > hi) lo = hi = 0.5f * (lo + hi);
@@ -117,15 +128,7 @@ float valueAt(const Modulator& m, ModulatorState& s, LfoSmoothed& smoothed, doub
         sounding = patternStep(m, at, beatsPerSecond, raw);
     else {
         LfoShape shape = m.lfoShape(true);
-        if (shape.wave == LfoRandom) { // one value a cycle; Phase does not move it
-            auto n = static_cast<uint32_t>(static_cast<int64_t>(std::floor(cycles)) + s.firstStep.load(kOrder));
-            n ^= n >> 16;
-            n *= 0x7feb352dU;
-            n ^= n >> 15;
-            n *= 0x846ca68bU;
-            n ^= n >> 16;
-            shape.random = static_cast<float>(static_cast<double>(n) / 4294967295.0) * 2.0f - 1.0f;
-        }
+        if (shape.wave == LfoRandom) shape.random = cycleRandom(s, cycles);
         raw = lfoShapeAt(shape, static_cast<float>(at - std::floor(at)), smoothed);
     }
     s.raw = raw;
@@ -171,6 +174,21 @@ float phaseTurn(const Modulator& mod, double beatsPerSecond) {
                                : static_cast<double>(mod.get(ModField::PhaseMs)) * 0.001;
     const double at = seconds * perSecond(mod, beatsPerSecond) / turn(mod);
     return static_cast<float>(at - std::floor(at));
+}
+
+void setPhaseTurn(const Modulator& mod, float share, double beatsPerSecond) {
+    mod.set(ModField::Phase, share);
+    const int32_t unit = whole(mod, ModField::PhaseUnit);
+    if (unit == 0) return;
+    const double seconds = static_cast<double>(share) * turn(mod) / std::max(perSecond(mod, beatsPerSecond), 1e-9);
+    if (unit == 1) mod.set(ModField::PhaseBeats, static_cast<float>(seconds * beatsPerSecond));
+    else
+        mod.set(ModField::PhaseMs, static_cast<float>(seconds * 1000.0));
+}
+
+double previewCycles(const Modulator& mod) {
+    if (mod.kind == ModulatorKind::Steps) return turn(mod);
+    return mod.kind == ModulatorKind::Random || whole(mod, ModField::Waveform) == LfoRandom ? 8.0 : 1.0;
 }
 
 void runCycle(const Modulator& mod, const CycleStep& step) {
@@ -241,6 +259,7 @@ float previewAt(const Modulator& mod, double place, int32_t warps, double beatsP
     float raw = 0.0f;
     if (mod.kind == ModulatorKind::Steps) return patternStep(mod, place, beatsPerSecond, raw) ? raw : 0.0f;
     LfoShape shape = mod.lfoShape(true);
+    if (shape.wave == LfoRandom) shape.random = cycleRandom(*mod.state, place - phaseCycles(mod, beatsPerSecond));
     if (warps >= 0) shape.warpCount = std::min(shape.warpCount, warps);
     return lfoShapeAt(shape, static_cast<float>(place - std::floor(place)), smoothed);
 }
