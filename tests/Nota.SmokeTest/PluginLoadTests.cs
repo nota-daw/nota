@@ -203,8 +203,9 @@ internal static class PluginLoadTests
     // then only queued.
     private static void AwaitLoaderTook(Nota.Engine.Engine e, Track track, int device)
     {
-        var sw = Stopwatch.StartNew();
+        // The first service call prepares the plug-in host before it queues the load.
         e.ServicePluginLoads();
+        var sw = Stopwatch.StartNew();
         while (track.Devices.GetPluginLoadStatus(device).State == PluginLoadState.Waiting && sw.ElapsedMilliseconds < 200)
         {
             Thread.Sleep(2);
