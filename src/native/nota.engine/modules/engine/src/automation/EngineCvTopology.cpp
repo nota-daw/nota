@@ -40,6 +40,7 @@ engine::CvPortAddress devicePort(const Track& track, const EngineRuntime& runtim
 ParamOwner parameterOwner(const Track& track, const EngineRuntime& runtime, const engine::CvPortAddress& address) {
     using Kind = engine::CvObjectKind;
     ParamOwner owner;
+    if (address.kind == Kind::Modulator || address.kind == Kind::Cable) return owner;
     if (address.chain < 0) {
         switch (address.kind) {
         case Kind::Instrument: owner.instrument = track.instrument.get(); break;
@@ -91,6 +92,17 @@ int32_t AutomationOps::cvParameterPorts(
         rt_.routingObjectId(address.track, address.rack, address.chain, static_cast<int32_t>(address.kind),
             address.slot) != address.identity.object)
         return 0;
+    if (address.kind == engine::CvObjectKind::Modulator || address.kind == engine::CvObjectKind::Cable) {
+        const bool modulator = address.kind == engine::CvObjectKind::Modulator;
+        const int32_t left = std::max(0, (modulator ? kModFieldCount : 1) - first);
+        const auto fields = std::min(static_cast<size_t>(left), ports.size());
+        const auto kind = static_cast<int32_t>(modulator ? CvTargetKind::Modulator : CvTargetKind::Cable);
+        for (size_t i = 0; i < fields; ++i)
+            ports[i] = targetValid(*track, kind, address.slot, first + static_cast<int32_t>(i))
+                           ? engine::CvParameterInput
+                           : uint8_t{0};
+        return left;
+    }
     const auto owner = parameterOwner(*track, rt_, address);
     const int32_t count = std::max(0, parameterCount(owner) - first);
     const auto n = std::min(static_cast<size_t>(count), ports.size());
@@ -122,6 +134,8 @@ engine::CvTopology AutomationOps::cvTopology() const {
             if (!target) continue;
             const auto kind = link.targetKind == 1   ? Kind::Instrument
                               : link.targetKind == 2 ? Kind::MidiEffect
+                              : link.targetKind == 3 ? Kind::Modulator
+                              : link.targetKind == 4 ? Kind::Cable
                                                      : Kind::AudioEffect;
             const int32_t slot = link.targetChainUid        ? link.targetSlot
                                  : kind == Kind::Instrument ? -1

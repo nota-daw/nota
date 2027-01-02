@@ -562,6 +562,39 @@ bool Engine::Modulator::remove() {
     return p ? p->runtime.automation().removeModulator(trackId_, modId_) : false;
 }
 
+int32_t Engine::Modulator::replace(int32_t kind) {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().replaceModulator(trackId_, modId_, kind) : -1;
+}
+bool Engine::Modulator::shape(engine::ModulatorShape& out) const {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().modulatorShape(trackId_, modId_, out);
+}
+bool Engine::Modulator::setShape(const engine::ModulatorShape& shape, std::span<const int32_t> warpsFrom) {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().setModulatorShape(trackId_, modId_, shape, warpsFrom);
+}
+bool Engine::Modulator::table(engine::ModulatorTable& out) const {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().modulatorTable(trackId_, modId_, out);
+}
+bool Engine::Modulator::setTable(engine::ModulatorTable table) {
+    auto p = impl_.lock();
+    return p && p->runtime.automation().setModulatorTable(trackId_, modId_, std::move(table));
+}
+float Engine::Modulator::live(int32_t field) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().modulatorLive(trackId_, modId_, field) : 0.0f;
+}
+double Engine::Modulator::place() const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().modulatorPlace(trackId_, modId_) : 0.0;
+}
+int32_t Engine::Modulator::preview(int32_t warps, std::span<float> out) const {
+    auto p = impl_.lock();
+    return p ? p->runtime.automation().modulatorPreview(trackId_, modId_, warps, out) : 0;
+}
+
 bool Engine::CvLink::isValid() const noexcept {
     auto p = impl_.lock();
     return p && detail::EngineApiAccess::hasCvLink(p->runtime, trackId_, index_);

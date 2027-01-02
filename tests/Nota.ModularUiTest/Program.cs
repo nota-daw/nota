@@ -141,6 +141,16 @@ if (args.Contains("--controller-holds"))
     if (ran == 0) Console.WriteLine("[FAIL] controller-holds ran no cases");
     return failures == 0 && ran > 0 ? 0 : 1;
 }
+if (args.Contains("--modulation"))
+{
+    int at = Array.IndexOf(args, "--shots");
+    if (args.Contains("--light"))
+        Nota.App.NotaThemeService.Set(new(false, "studio-light", "studio-light", "studio-light"));
+    int ran = ModulationChecks.Run(Check, Pump, at >= 0 && at + 1 < args.Length ? args[at + 1] : null);
+    Console.WriteLine($"modulation: {ran} cases, {failures} failed");
+    if (ran == 0) Console.WriteLine("[FAIL] modulation ran no cases");
+    return failures == 0 && ran > 0 ? 0 : 1;
+}
 if (args.Contains("--modular-gestures"))
 {
     int ran = ModularGestureChecks.Run(Check, Pump);
@@ -2430,6 +2440,7 @@ if (Environment.GetEnvironmentVariable("NOTA_MODULAR_SHOTS") is { Length: > 0 } 
 }
 
 GlobalRoutingChecks.Run(Check, Pump);
+ModulationChecks.Run(Check, Pump, null);
 GlobalPollingChecks.Run(Check, Pump);
 GlobalRoutingChecks.LargeGraph(Check, Pump);
 if (Environment.GetEnvironmentVariable("NOTA_GLOBAL_SHOTS") is { Length: > 0 } globalShots)

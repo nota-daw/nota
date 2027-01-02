@@ -207,6 +207,7 @@ std::shared_ptr<Track> EngineRuntime::cloneTrack(const Track& t) const {
     nt->cvLinks = t.cvLinks;           // CV modulation edges — CoW slice
     nt->ccRoutesDirty = true;          // Arp CC routes (specs/044): rebuilt when published
     nt->nextModId = t.nextModId;
+    nt->nextCvId = t.nextCvId;
     nt->setFrozen(t.frozen()); // M7: freeze state + buffer (shared by pointer)
     nt->frozenBuf = t.frozenBuf;
     nt->frozenSpb = t.frozenSpb;
@@ -546,6 +547,7 @@ void EngineRuntime::publishRaw(std::shared_ptr<Graph> g, bool restored) {
         (!authoring_ || g->masterTrack != authoring_->masterTrack || g->tempoMap != authoring_->tempoMap))
         deriveTempoMap(*g); // specs/099: the master Tempo lane is the tempo
     if (g && !restored) g->flatBpm = authoringBpm_;
+    if (g && !restored) automation().pruneInnerCables(*g); // specs/170: what they led to may be gone
     // Fade flags are derived, not stored. A track this graph shares with the one still
     // playing is the audio thread's — leave it. Any other one an edit just cloned is
     // settled in place. A restored track (undo, redo, take retry) was published before and

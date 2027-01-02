@@ -3,6 +3,7 @@
 
 set(NOTA_DEVICES_PUBLIC_HEADERS
     include/nota/devices/Export.h
+    include/nota/devices/AuroraBanks.h
     include/nota/devices/DeviceIds.h
     include/nota/devices/ExternalMidi.h
     include/nota/devices/Register.h

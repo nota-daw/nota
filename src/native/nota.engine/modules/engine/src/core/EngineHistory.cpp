@@ -6,6 +6,7 @@
 #include "render/RenderTypes.h"
 #include "automation/AutomationOps.h"
 #include "automation/AutomationTypes.h"
+#include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include <nota/math/Constants.h>
 #include <nota/customdevice/CustomDeviceApi.h>
@@ -281,8 +282,7 @@ bool EngineRuntime::redo() {
 
 namespace {
 bool isParamKind(MixKind k) {
-    return k == MixKind::ModulatorParam || k == MixKind::DeviceParam || k == MixKind::MidiDeviceParam ||
-           k == MixKind::PluginParam;
+    return k == MixKind::DeviceParam || k == MixKind::MidiDeviceParam || k == MixKind::PluginParam;
 }
 // The CV-modulation target kind (Engine_Modulation) a parameter value step addresses.
 int32_t cvKindOf(MixKind k) {
@@ -303,10 +303,6 @@ bool EngineRuntime::paramTargetExists(MixKind kind, int32_t trackId, int32_t dev
         auto* m = devices().midiDeviceAt(trackId, deviceIndex);
         return m && paramIndex < m->paramCount();
     }
-    case MixKind::ModulatorParam: {
-        const auto track = findTrackAuthoring(trackId);
-        return track && AutomationOps::modulatorFieldAutomatable(*track, deviceIndex, paramIndex);
-    }
     case MixKind::PluginParam: return paramIndex < automation().pluginParamCount(trackId, deviceIndex);
     default: return false;
     }
@@ -323,16 +319,15 @@ bool EngineRuntime::mixValue(const MixTarget& t, float& v) const {
         v = masterVolume();
         return true;
     }
+    if (t.kind == MixKind::ModulatorParam || t.kind == MixKind::CableDepth)
+        return automation().innerValue(t.trackId, t.kind == MixKind::CableDepth, t.deviceIndex, t.paramIndex, v);
     if (t.kind == MixKind::PadParam) return racks().padValue(t.trackId, t.deviceIndex, t.paramIndex, v);
     if (isParamKind(t.kind)) {
         if (!paramTargetExists(t.kind, t.trackId, t.deviceIndex, t.paramIndex)) return false;
         // A CV-modulated parameter: the user edits (and undo restores) the link's base, not
         // the value the modulation is driving right now.
-        if (t.kind != MixKind::ModulatorParam &&
-            automation().cvBaseValue(cvKindOf(t.kind), t.trackId, t.deviceIndex, t.paramIndex, v))
-            return true;
+        if (automation().cvBaseValue(cvKindOf(t.kind), t.trackId, t.deviceIndex, t.paramIndex, v)) return true;
         switch (t.kind) {
-        case MixKind::ModulatorParam: v = automation().modulatorGet(t.trackId, t.deviceIndex, t.paramIndex); break;
         case MixKind::DeviceParam: v = devices().deviceGetParam(t.trackId, t.deviceIndex, t.paramIndex); break;
         case MixKind::MidiDeviceParam: v = devices().midiEffectGetParam(t.trackId, t.deviceIndex, t.paramIndex); break;
         default: v = automation().pluginParamGet(t.trackId, t.deviceIndex, t.paramIndex); break;
@@ -395,11 +390,12 @@ bool EngineRuntime::applyMix(const MixChange& c, bool after) {
         setMasterVolume(v);
         return true;
     }
+    if (c.kind == MixKind::ModulatorParam || c.kind == MixKind::CableDepth)
+        return automation().setInnerValue(c.trackId, c.kind == MixKind::CableDepth, c.deviceIndex, c.paramIndex, v);
     if (c.kind == MixKind::PadParam) return racks().setPadValue(c.trackId, c.deviceIndex, c.paramIndex, v);
     if (isParamKind(c.kind)) {
         if (!paramTargetExists(c.kind, c.trackId, c.deviceIndex, c.paramIndex)) return false; // gone: skip
         switch (c.kind) { // the user-facing setters: CV bases, PDC and plugin hosts follow
-        case MixKind::ModulatorParam: automation().modulatorSet(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         case MixKind::DeviceParam: devices().deviceSetParam(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         case MixKind::MidiDeviceParam: devices().midiEffectSetParam(c.trackId, c.deviceIndex, c.paramIndex, v); break;
         default: automation().pluginParamSet(c.trackId, c.deviceIndex, c.paramIndex, v); break;
@@ -496,8 +492,17 @@ int32_t EngineRuntime::beginMixGesture(const MixTarget* targets, int32_t count) 
             const auto* rack = racks().coreAt(t.trackId, -1);
             t.deviceIndex = rack ? static_cast<int32_t>(rack->chainBaseUid(t.deviceIndex)) : 0;
         }
-        float v = 0.0f;
-        if (mixValue(t, v)) g.targets.push_back({t.kind, t.trackId, v, v, t.deviceIndex, t.paramIndex});
+        const auto add = [&](int32_t param) {
+            float v = 0.0f;
+            if (mixValue({t.kind, t.trackId, t.deviceIndex, param}, v))
+                g.targets.push_back({t.kind, t.trackId, v, v, t.deviceIndex, param});
+        };
+        add(t.paramIndex);
+        // Phase can be kept as a time, which moves with it (setPhaseTurn).
+        if (t.kind == MixKind::ModulatorParam && t.paramIndex == static_cast<int32_t>(ModField::Phase)) {
+            add(static_cast<int32_t>(ModField::PhaseBeats));
+            add(static_cast<int32_t>(ModField::PhaseMs));
+        }
     }
     if (g.targets.empty()) return 0;
     if (++nextMixGesture_ <= 0) nextMixGesture_ = 1;

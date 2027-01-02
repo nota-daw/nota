@@ -132,6 +132,16 @@ public sealed partial class ModularView
         {
             if (MidiLearn.GetBinding(bound) is not { } binding) return;
             var node = bound.GetSelfAndVisualAncestors().Select(a => view._nodes.FirstOrDefault(n => n.View == a)).FirstOrDefault(n => n is not null);
+            if (node is not null && binding.Target is { Kind: MidiTargetKind.ModulatorParam, ParamIndex: not ModulatorFields.Choice } field)
+            {
+                // Rate is one target in either unit.
+                int into = field.ParamIndex == ModulatorFields.RateSyncBeats ? ModulatorFields.RateHz : field.ParamIndex;
+                menu.Items.Add(new Separator());
+                view.PopulateModulateItems(menu.Items, menu.Hide, bound, view._trackId,
+                    new(ModulatorTarget, field.DeviceIndex, into, view.LocalCvEndpoint(view._trackId, ModulatorTarget, field.DeviceIndex)),
+                    ModularView.CableTargets.ModulatorFieldName(view.CurrentTrack!.Modulation, field.DeviceIndex, into), view._tracks.ReadCvTopology());
+                return;
+            }
             if (node is null || view.ResolveRaw(binding.Target, node) is not { } at || at.Kind == 1) return;   // the instrument is patched by dragging
             menu.Items.Add(new Separator());
             view.PopulateModulateItems(menu.Items, menu.Hide, bound, view._trackId, new(at.Kind, at.Device, at.Param, at.Identity),

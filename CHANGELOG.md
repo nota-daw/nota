@@ -24,6 +24,21 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Modulate the modulators** (#1539, #1249). In Modular, every modulator has a CV input. Drop a cable on any of its rows, such as
+  an LFO's Rate, or on the diamond in the middle of another cable to drive that cable's depth. Modulators may also drive each
+  other in a loop, or themselves.
+  - Several sources on one parameter now add up. Before, only one of them was heard.
+  - A modulated row shows how far its sources reach and where the value is now. The parameter's menu lists the sources
+    with their depth, adds one, or removes them all.
+  - A cable's editor has a **Curve**: Linear, Exp, Log, S, or one you draw.
+- **LFO, redrawn** (#1539, #1250). Draw the shape, or take one from a wavetable, in a window of its own. **Warps** bend, skew,
+  mirror, fold, sync, quantize or smooth it, in any order.
+  - Rate reads in notes, Hz, ms, seconds or as a pitch. Phase takes degrees or a time.
+  - **Retrigger** starts the cycle with the song, with each note, with each note at a random place, or never. Min, Max and Amount set the range.
+- **Random and Steps** (#1539). Two new modulators. Random gives a new value on each step, held or sliding. Steps plays a
+  pattern of up to 32 steps that you draw, as levels, gates or triggers.
+  Both take automation on Rate, Phase and Amount, as LFO does.
+- **Replace a modulator** (#1539). The chip in a modulator's header swaps it for another kind and keeps its cables and, where it can, its settings.
 - **Controller in Nota Remote** (#1622). One screen to play and shape the sound at once: the device's LED display and
   eight knobs, with keys, pads, a scale or chords under them. Hold notes with some fingers and turn several knobs with others.
   - The layout fits the phone upright and on its side, in a browser or from the Home Screen; a tablet shows keys and
@@ -63,6 +78,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- Projects from earlier versions sound as they did (#1539). Where several cables met on one parameter, those that were not heard open
+  at 0 % depth, so raise it to hear them.
 - **Nota Remote has four tabs** (#1622): **Controller**, **Scenes**, **Mixer** and **⋯**. Pads, Keys, XY, CC and Macros are
   in the **⋯** menu, above the settings that were in the header's menu; **Follow the controller** is there too. Several
   knobs on **Macros** can now be turned at once. A phone opens on the screen it showed last, a new one on Controller.

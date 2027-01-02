@@ -36,13 +36,16 @@ std::optional<ModFieldRange> modulatorFieldRange(ModulatorKind kind, ModField fi
     switch (kind) {
     case ModulatorKind::LFO:
         switch (field) {
-        case F::Waveform: return R{0.0f, 4.0f};
+        case F::Waveform: return R{0.0f, 6.0f}; // up to the drawn shape and the wavetable
         case F::RateHz: return R{0.01f, 20.0f};
         case F::RateSyncBeats: return R{0.0625f, 4.0f};
         case F::Depth:
         case F::Phase: return R{0.0f, 1.0f};
         default: return std::nullopt;
         }
+    case ModulatorKind::Random:
+    case ModulatorKind::Steps:
+        return field == F::Waveform ? std::nullopt : modulatorFieldRange(ModulatorKind::LFO, field);
     case ModulatorKind::EnvFollower:
         switch (field) {
         case F::Attack: return R{0.1f, 500.0f};
@@ -94,7 +97,7 @@ void AutomationOps::dropModulatorLanes(Track& nt, int32_t modId) {
 
 void RenderRoutingPlan::compileLfoRates(Track& track, const TempoMap* tempo) {
     for (const Modulator& mod : track.modulators) {
-        if (mod.kind != ModulatorKind::LFO) continue;
+        if (!mod.cycles()) continue;
         CompiledLfoRate entry;
         entry.modulator = &mod;
         for (const TrackLane& lane : track.automation) {
@@ -118,7 +121,8 @@ void AutomationOps::applyLfoRates(const Graph& graph, double beat, double second
     for (const auto& entry : plan->lfoRates()) {
         const bool synced = entry.modulator->tempoSync.load(std::memory_order_relaxed) != 0;
         const auto& curve = synced ? entry.synced : entry.free;
-        entry.modulator->cycles.store(curve ? curve->cyclesAt(beat, seconds) : std::numeric_limits<double>::quiet_NaN(),
+        entry.modulator->state->laneCycles.store(
+            curve ? curve->cyclesAt(beat, seconds) : std::numeric_limits<double>::quiet_NaN(),
             std::memory_order_relaxed);
     }
 }
@@ -210,7 +214,7 @@ bool AutomationOps::modulatorAutomationSelfTest() {
     const auto cycles = [&](int32_t track, int32_t id) {
         const auto t = rt_.findTrackAuthoring(track);
         const auto* m = t ? modulatorPtr(*t, id) : nullptr;
-        return m ? m->cycles.load(std::memory_order_relaxed) : -1.0;
+        return m ? m->state->laneCycles.load(std::memory_order_relaxed) : -1.0;
     };
     play(1.0);
     ok = ok && std::fabs(modulatorValue(tid, macro) - 0.5f) < 1e-4f &&

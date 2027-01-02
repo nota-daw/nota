@@ -4,6 +4,7 @@
 #include "render/RenderRoutingPlan.h"
 #include "core/EnginePrelude.h"
 #include "automation/Modulation.h"
+#include "automation/ModulationInternal.h"
 #include "model/Graph.h"
 #include "model/ParamResolve.h"
 #include "model/Track.h"
@@ -11,6 +12,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <map>
+#include <tuple>
 #include <vector>
 #include <utility>
 #include <memory>
@@ -223,6 +226,48 @@ RenderRoutingPlan::CompiledParamEndpoint RenderRoutingPlan::compileCvTargetParam
     return ep;
 }
 
+void RenderRoutingPlan::groupCvLinks(const Graph& graph) {
+    if (cvLinks_.empty()) return;
+    using Key = std::tuple<const Track*, int32_t, int32_t, int32_t, uint64_t, uint64_t, int32_t>;
+    std::map<Key, size_t> targets;
+    std::vector<std::pair<size_t, size_t>> order; // target, link
+    order.reserve(cvLinks_.size());
+    for (size_t i = 0; i < cvLinks_.size(); ++i) {
+        const auto& e = cvLinks_[i];
+        const auto& link = e.ownerTrack->cvLinks[static_cast<size_t>(e.linkIndex)];
+        const bool instrument = link.targetKind == static_cast<int32_t>(CvTargetKind::Instrument);
+        const bool byUid = link.targetOuterUid || (instrument && !link.targetChainUid);
+        const Key key{e.targetTrack, link.targetKind, byUid ? -1 : link.targetDevice, link.targetParam,
+            link.targetChainUid, link.targetOuterUid, link.targetChainUid ? link.targetSlot : -1};
+        order.emplace_back(targets.try_emplace(key, targets.size()).first->second, i);
+    }
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<CompiledCvLinkEntry> grouped;
+    grouped.reserve(cvLinks_.size());
+    for (size_t i = 0; i < order.size(); ++i) {
+        auto& e = grouped.emplace_back(std::move(cvLinks_[order[i].second]));
+        if (!e.targetTrack) continue;
+        const bool inner = isInnerTarget(e.targetKind);
+        auto& list = inner ? innerCvTargets_ : cvTargets_;
+        if (i > 0 && order[i].first == order[i - 1].first) {
+            if (!list.empty() && list.back().first + list.back().count == i) ++list.back().count;
+            continue;
+        }
+        CompiledCvTarget target{.first = i, .count = 1, .param = e.targetParam};
+        if (inner) {
+            const auto found = innerTarget(*e.targetTrack, e.targetKind, e.targetDevice, e.targetParam);
+            if (!found) continue;
+            target.mod = found.mod;
+            target.cable = found.cable;
+        } else if (e.targetTrack == graph.masterTrack.get()) {
+            e.masterWrite = static_cast<int32_t>(masterCvLinks_.size());
+            masterCvLinks_.push_back(i);
+        }
+        list.push_back(target);
+    }
+    cvLinks_ = std::move(grouped);
+}
+
 std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
     const Graph& graph, const RenderRoutingPlan* previous, size_t maxFrames) {
     auto plan = std::make_shared<RenderRoutingPlan>();
@@ -394,15 +439,12 @@ std::shared_ptr<const RenderRoutingPlan> RenderRoutingPlan::build(
             Track* tgt = owner;
             if (link.targetTrack >= 0) tgt = plan->findTrack(graph, link.targetTrack);
             entry.targetTrack = tgt;
-            if (tgt) entry.destParam = compileCvTargetParam(*tgt, link);
-
-            if (tgt && tgt == graph.masterTrack.get()) {
-                entry.masterWrite = static_cast<int32_t>(plan->masterCvLinks_.size());
-                plan->masterCvLinks_.push_back(plan->cvLinks_.size());
-            }
+            if (tgt && !isInnerTarget(link.targetKind)) entry.destParam = compileCvTargetParam(*tgt, link);
             plan->cvLinks_.push_back(std::move(entry));
         }
     }
+
+    plan->groupCvLinks(graph);
 
     const size_t writes = plan->masterCvLinks_.size();
     const size_t keys = std::popcount(graph.sidechainSlots.masterPre) + std::popcount(graph.sidechainSlots.masterPost);

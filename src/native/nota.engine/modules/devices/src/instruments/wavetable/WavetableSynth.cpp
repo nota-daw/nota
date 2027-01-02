@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
+#include "nota/devices/AuroraBanks.h"
 #include "WavetableSynth.h"
 #include <nota/math/Constants.h>
 #include "WavetableInternals.h"
@@ -982,3 +983,19 @@ void WavetableSynth::reverb(float l, float r, float fb, float damp, float& outL,
 }
 
 } // namespace nota
+
+namespace nota::devices {
+
+std::shared_ptr<const dsp::WavetableAsset> auroraBank(int32_t bank) {
+    static const std::array<std::shared_ptr<const dsp::WavetableAsset>, kAuroraBanks> banks = [] {
+        constexpr std::array<const char*, kAuroraBanks> names{"Analog", "Pulse", "Formant", "Chroma"};
+        std::array<std::shared_ptr<const dsp::WavetableAsset>, kAuroraBanks> built;
+        for (size_t i = 0; i < built.size(); ++i)
+            dsp::WavetableAsset::buildFromFrames(WavetableSynth::bankFrames(static_cast<int>(i)),
+                WavetableSynth::kBankFrames, names[i], dsp::WavetableAsset::WavetableFile, built[i]);
+        return built;
+    }();
+    return bank >= 0 && bank < kAuroraBanks ? banks[static_cast<size_t>(bank)] : nullptr;
+}
+
+} // namespace nota::devices

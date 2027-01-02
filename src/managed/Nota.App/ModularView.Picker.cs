@@ -26,10 +26,16 @@ namespace Nota.App;
 
 public sealed partial class ModularView
 {
-    private readonly record struct TargetRef(int Kind, int Device, int Param, CvEndpointIdentity Identity);
+    internal readonly record struct TargetRef(int Kind, int Device, int Param, CvEndpointIdentity Identity);
 
-    private static CvObjectKind CvDeviceKind(int kind) => kind == 1 ? CvObjectKind.Instrument
-        : kind == 2 ? CvObjectKind.MidiEffect : CvObjectKind.AudioEffect;
+    private static CvObjectKind CvDeviceKind(int kind) => kind switch
+    {
+        1 => CvObjectKind.Instrument,
+        2 => CvObjectKind.MidiEffect,
+        ModulatorTarget => CvObjectKind.Modulator,
+        CableTarget => CvObjectKind.Cable,
+        _ => CvObjectKind.AudioEffect,
+    };
 
     private static CvPortAddress LocalCvPort(int track, TargetRef target) =>
         new(track, -1, -1, CvDeviceKind(target.Kind), target.Device, target.Param, target.Identity);
@@ -39,7 +45,9 @@ public sealed partial class ModularView
             t.GetRoutingObjectId(-1, -1, (int)CvDeviceKind(kind), device)) : default;
 
     private string ParamName(int track, int kind, int device, int param)
-        => TrackOf(track)?.Devices is not { } d ? ""
+        => TrackOf(track) is not { Devices: { } d } owner ? ""
+         : kind == ModulatorTarget ? CableTargets.ModulatorFieldName(owner.Modulation, device, param)
+         : kind == CableTarget ? Loc.T("modular.depth")
          : kind == 2 ? d.GetMidiEffectParameterName(device, param)
          : kind == 1 ? d.GetPluginParameterName(-1, param)
                      : d.GetAudioEffectParameterName(device, param);
@@ -62,7 +70,7 @@ public sealed partial class ModularView
     }
 
     private static (int kind, int device) TargetOf(GNode node)
-        => node.Slot == Slot.MidiFx ? (2, node.SlotIndex) : node.Slot == Slot.Instrument ? (1, -1) : (0, node.SlotIndex);
+        => node.Slot == Slot.Modulator ? (ModulatorTarget, node.ModId) : node.Slot == Slot.MidiFx ? (2, node.SlotIndex) : node.Slot == Slot.Instrument ? (1, -1) : (0, node.SlotIndex);
 
     private bool LinkModulator(ModulatorEndpoint source, int track, TargetRef target) =>
         CommitCv(source.TrackId, new CvRoute(0, source.Id, -1, -1, -1, -1,
@@ -77,7 +85,8 @@ public sealed partial class ModularView
         int t = _trackId;
         var (kind, di) = TargetOf(node);
         var entries = new List<ParamPickerEntry>();
-        AddDeviceEntries(entries, t, kind, di, null, node.CvIdentity);
+        if (kind == ModulatorTarget) _targets.AddModulatorEntries(entries, t, di);
+        else AddDeviceEntries(entries, t, kind, di, null, node.CvIdentity);
         var model = new ParamPickerModel(entries);
         ParamPickerPanel.Show(node.View, node.Title, model, payload =>
         {
@@ -208,28 +217,20 @@ public sealed partial class ModularView
             if (anc == _viewport) break;
             node ??= _nodes.FirstOrDefault(n => n.View == anc);
         }
-        if (node is null || !IsConnectTarget(node) || node.IsMathNode || node.IsScopeNode) return null;
+        if (node is null || !IsConnectTarget(node)) return null;
+        if (node.Slot == Slot.Modulator) return _targets.ModulatorRowAt(hit, node);
         return ModularRegionTargets.FindInAncestors(hit, node.View, _viewport, viewportPoint, tg => ResolveRaw(tg, node)) is { } f
             ? (f.Control, node, new(f.Target.Kind, f.Target.Device, f.Target.Param, f.Target.Identity), f.Target.LocalRect)
             : null;
     }
 
-    /// <summary>While a cable is dragged: outline the parameter control (or sub-region) it would link.</summary>
-    private void TrackParamUnderCable(Point viewportPoint)
-    {
-        _hoverParam = ParamControlAt(viewportPoint);
-        if (_hoverParam is { } f) ModularRegionTargets.PlaceRing(_paramRing, _viewport, f.control, f.localRect, _scale);
-        else _paramRing.IsVisible = false;
-    }
-
-    private void ClearParamUnderCable() { _hoverParam = null; _paramRing.IsVisible = false; }
-
     /// <summary>Links the dragged modulator to a bound control directly. Tests call it with the
     /// control a drop would hit; false when the control drives nothing on its node.</summary>
     internal bool TryLinkAtControl(Control control, int modId) =>
         CurrentTrack is { } track && _nodes.FirstOrDefault(n => control.GetSelfAndVisualAncestors().Contains(n.View)) is { } node
-        && ModularRegionTargets.FindInAncestors(control, node.View, null, default, tg => ResolveRaw(tg, node)) is { } f
-        && LinkModulator(track.Modulation.GetEndpoint(modId), track.Id, new(f.Target.Kind, f.Target.Device, f.Target.Param, f.Target.Identity));
+        && (node.Slot == Slot.Modulator ? _targets.ModulatorRowAt(control, node) is { } row && LinkModulator(track.Modulation.GetEndpoint(modId), track.Id, row.target)
+        : ModularRegionTargets.FindInAncestors(control, node.View, null, default, tg => ResolveRaw(tg, node)) is { } f
+        && LinkModulator(track.Modulation.GetEndpoint(modId), track.Id, new(f.Target.Kind, f.Target.Device, f.Target.Param, f.Target.Identity)));
 
     /// <summary>Links the dragged modulator to the sub-region at <paramref name="localPoint"/> inside
     /// an <see cref="IMidiLearnRegions"/> control.</summary>

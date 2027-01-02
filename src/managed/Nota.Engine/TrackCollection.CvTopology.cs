@@ -69,7 +69,7 @@ public sealed partial class TrackCollection
         address.Parameter, (int)address.Kind);
 }
 
-public enum CvObjectKind { Instrument = 0, AudioEffect = 1, MidiEffect = 2, Modulator = 5 }
+public enum CvObjectKind { Instrument = 0, AudioEffect = 1, MidiEffect = 2, Modulator = 5, Cable = 6 }
 
 [Flags]
 public enum CvParameterPort : byte { None = 0, Input = 1, Output = 2 }

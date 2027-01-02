@@ -32,6 +32,7 @@ namespace nota::detail {
 class EngineRuntime;
 class TempoMap;
 struct CvLink;
+struct CycleStep;
 struct Graph;
 struct Modulator;
 class Track;
@@ -62,6 +63,20 @@ class AutomationOps {
     bool modulatorState(int32_t trackId, int32_t index, engine::ModulatorState& out) const;
     bool removeModulator(int32_t trackId, int32_t modId);
     int32_t modulatorCount(int32_t trackId) const;
+    // Change the kind, keep its id, cables and what the new kind shares. Returns how many cables
+    // went because the new kind has no such field, or -1 when refused (Math and Scope have inputs).
+    int32_t replaceModulator(int32_t trackId, int32_t modId, int32_t kind);
+    bool modulatorShape(int32_t trackId, int32_t modId, engine::ModulatorShape& out) const;
+    // `warpsFrom[i]` is the place warp i had before (-1: new), so cables into its amount follow.
+    bool setModulatorShape(
+        int32_t trackId, int32_t modId, const engine::ModulatorShape& shape, std::span<const int32_t> warpsFrom);
+    bool modulatorTable(int32_t trackId, int32_t modId, engine::ModulatorTable& out) const;
+    bool setModulatorTable(int32_t trackId, int32_t modId, engine::ModulatorTable table);
+    float modulatorLive(int32_t trackId, int32_t modId, int32_t field) const;
+    double modulatorPlace(int32_t trackId, int32_t modId) const; // cycles so far, Phase included
+    // What its graph draws, before Min, Max and Amount: one cycle, eight steps of Random, or the
+    // pattern. `warps` -1 is all of them.
+    int32_t modulatorPreview(int32_t trackId, int32_t modId, int32_t warps, std::span<float> out) const;
     int32_t modulatorIdAt(int32_t trackId, int32_t index) const;
     int32_t modulatorKind(int32_t trackId, int32_t modId) const;
     float modulatorGet(int32_t trackId, int32_t modId, int32_t field) const;
@@ -77,8 +92,14 @@ class AutomationOps {
     bool routingCv(int32_t owner, int32_t index, engine::CvRouteInfo& out) const;
     engine::CvTopology cvTopology() const;
     int32_t cvParameterPorts(const engine::CvPortAddress& address, int32_t first, std::span<uint8_t> ports) const;
-    bool restoreRoutingCv(int32_t owner, const CvRouteSpec& route, float base);
+    bool restoreRoutingCv(int32_t owner, const CvRouteSpec& route, float base, int32_t number = 0);
     bool setRoutingCvLiveSettings(int32_t owner, uint64_t linkId, const float* depth, const int32_t* mode);
+    bool routingCvCurve(int32_t owner, uint64_t linkId, engine::CvCurve& out) const;
+    bool setRoutingCvCurve(int32_t owner, uint64_t linkId, const engine::CvCurve& curve);
+    bool routingCvLive(int32_t owner, uint64_t linkId, engine::CvLive& out) const;
+    // A target by its address in `route`; `owner` stands for its track when that is -1.
+    bool routingCvTarget(int32_t owner, const CvRouteSpec& route, engine::CvTargetState& out) const;
+    int32_t clearRoutingCvTarget(int32_t owner, const CvRouteSpec& route);
     uint64_t routingCvId(int32_t owner, int32_t index) const;
     bool removeRoutingCv(int32_t owner, uint64_t linkId);
     bool setRoutingModInput(int32_t track, int32_t target, int32_t field, int32_t source);
@@ -235,12 +256,18 @@ class AutomationOps {
     bool automationDeviceRemapSelfTest();                            // lanes follow their device on move/remove
 
     float masterPan() const;
+    double beatsPerSecond() const;
     void applyAutomation(Graph* g, double beat, double beatEnd = -1.0);
     void applyMasterLanes(Graph& graph, double beat);
     static const TrackLane* masterPanLane(const Track& master); // the playing master Pan lane, or null
     void renderModulation(Graph* g, double beat, double sample, int32_t frames, double rate);
-    void applyModulation(Graph* g, double beat, double timeSec);
-    void updateModulators(Graph* g, double beat, double timeSec, double dt); // advance stateful + Math
+    void applyModulation(Graph* g);                         // move the targets by what the sources give now
+    void updateModulators(Graph* g, const CycleStep& step); // one control step of every modulator
+    // A modulator's field or a cable's depth, for value undo: the user's own value, not the live one.
+    bool innerValue(int32_t trackId, bool cable, int32_t id, int32_t field, float& out) const;
+    bool setInnerValue(int32_t trackId, bool cable, int32_t id, int32_t field, float value);
+    void pruneInnerCables(Graph& g) const; // drop cables into what is gone
+    static void dropCopiedCables(Track& copy, const std::map<int32_t, int32_t>& tracks);
     void routeCvBaseEdit(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float value);
     void routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value);
     // The base of a modulated parameter inside a rack; false when nothing modulates it.
@@ -279,14 +306,16 @@ class AutomationOps {
     bool tempoMappingFinished_ = false;
 
     void dropLanes(Track& nt, const std::function<bool(const TrackLane&)>& gone);
-    // The cycles of every LFO whose rate is automated, at this control step (audio thread).
+    // The cycles of every modulator whose rate is automated, at this control step (audio thread).
     void applyLfoRates(const Graph& graph, double beat, double seconds);
-    float modOutput(Track& t, int32_t modId, double beat, double timeSec);
     void restoreLinkTarget(int32_t ownerTrack, const CvLink& l); // drive target param back to base
     struct CvLinkSettings {
         float depth, base;
         int32_t mode;
+        int32_t number = 0; // 0: the next free one
     };
+    bool leadsToItself(int32_t owner, const CvLink& cable) const;
+    bool sameRoutingTarget(const CvLink& link, int32_t linkOwner, int32_t owner, const CvRouteSpec& route) const;
     int32_t appendCvLink(const Track& owner, Track& target, CvLink& link, const CvLinkSettings* saved);
     int32_t addCvLinkFull(int32_t trackId, int32_t sourceKind, int32_t modId, int32_t srcDev, int32_t srcParam,
         int32_t targetKind, int32_t targetTrack, int32_t targetDevice, int32_t targetParam,

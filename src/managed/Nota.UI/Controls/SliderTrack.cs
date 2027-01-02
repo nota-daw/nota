@@ -42,6 +42,8 @@ public sealed class SliderTrack : RangedValueControl, IInlineReadout, IResettabl
     private static readonly IBrush LineDim = NotaPalette.TextDisabled;
     private static readonly IBrush Mark = NotaPalette.TextSecondary;   // a live level against the value
     private static readonly IBrush Centre = NotaPalette.BorderStrong;
+    private static readonly IBrush ReachFill = NotaPalette.AccentDeep;  // as far as cables move it
+    private static readonly IBrush Now = NotaPalette.TextPrimary;       // and where it is now
 
     private static readonly IBrush ShellGround = NotaPalette.BgSunken;
     private static readonly IBrush ShellFill = NotaPalette.Derived(() => Mix(NotaPalette.BgSunken.Color, NotaPalette.TextTertiary.Color, 0.4));
@@ -103,6 +105,11 @@ public sealed class SliderTrack : RangedValueControl, IInlineReadout, IResettabl
     /// <summary>A 1px mark at this 0..1 position (a live level against the value); NaN hides it.</summary>
     public double Marker { get => _marker; set { if (value.Equals(_marker)) return; _marker = value; InvalidateVisual(); } }
     private double _marker = double.NaN;
+
+    /// <summary>How far cables move the value, as places on the bar (specs/170): hatched in place of the fill, with
+    /// the value's own line in ink 2 and <see cref="Marker"/> where it stands now.</summary>
+    internal (double Low, double High)? Reach { get => _reach; set { if (value == _reach) return; _reach = value; InvalidateVisual(); } }
+    private (double Low, double High)? _reach;
 
     /// <summary>Restores the default where Default does not say it. ⌥-click types a
     /// value once the row attaches ValueEntry (DeviceCardKit.SliderRow does).</summary>
@@ -199,10 +206,12 @@ public sealed class SliderTrack : RangedValueControl, IInlineReadout, IResettabl
         double a = Bipolar ? Math.Min(w / 2, x) : 0, b = Bipolar ? Math.Max(w / 2, x) : x;
         using (ctx.PushClip(bar))
         {
-            if (b - a > 0.5) FillValue(ctx, _dim ? FillDim : _grab.Held ? FillDrag : _hover ? FillHover : Fill, new Rect(a, ty, b - a, bh));
+            if (_reach is { } reach)
+                Hatch(ctx, _dim ? FillDim : ReachFill, new Rect(Math.Clamp(reach.Low, 0, 1) * w, ty, Math.Max(0, Math.Clamp(reach.High, 0, 1) - Math.Clamp(reach.Low, 0, 1)) * w, bh));
+            else if (b - a > 0.5) FillValue(ctx, _dim ? FillDim : _grab.Held ? FillDrag : _hover ? FillHover : Fill, new Rect(a, ty, b - a, bh));
             if (Bipolar) ctx.FillRectangle(Centre, new Rect(Math.Round(w / 2) - 0.5, ty + 3, 1, bh - 6));
             if (!double.IsNaN(_marker) && !_dim)
-                ctx.FillRectangle(Mark, new Rect(Math.Round(Math.Clamp(_marker, 0, 1) * (w - 1)), ty, 1, bh));
+                ctx.FillRectangle(_reach is null ? Mark : Now, new Rect(Math.Round(Math.Clamp(_marker, 0, 1) * (w - 1)), ty, _reach is null ? 1 : 1.5, bh));
             double lx = Math.Clamp(x, LineW / 2, w - LineW / 2) - LineW / 2;
             ctx.FillRectangle(_dim ? LineDim : _ink ?? Line, new Rect(lx, ty, LineW, bh));
         }
@@ -213,7 +222,12 @@ public sealed class SliderTrack : RangedValueControl, IInlineReadout, IResettabl
     {
         if (!Modulation) { ctx.FillRectangle(ink, r); return; }
         if (_vertical) for (double y = r.Bottom - 2; y > r.Y - 2; y -= 4) ctx.FillRectangle(ink, new Rect(r.X, Math.Max(r.Y, y), r.Width, Math.Min(2, y + 2 - Math.Max(r.Y, y))));
-        else for (double x = r.X; x < r.Right; x += 4) ctx.FillRectangle(ink, new Rect(x, r.Y, Math.Min(2, r.Right - x), r.Height));
+        else Hatch(ctx, ink, r);
+    }
+
+    private static void Hatch(DrawingContext ctx, IBrush ink, Rect r)
+    {
+        for (double x = r.X; x < r.Right; x += 4) ctx.FillRectangle(ink, new Rect(x, r.Y, Math.Min(2, r.Right - x), r.Height));
     }
 
     private void RenderShell(DrawingContext ctx, double w, double h)

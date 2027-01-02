@@ -78,6 +78,7 @@ int64_t AudioClip::effectiveLength() const {
 }
 
 void Track::updateMidiCv(const MidiEv* evs, int n) {
+    int struck = 0;
     int held = midiHeld_.load(std::memory_order_relaxed);
     float vel = midiVel_.load(std::memory_order_relaxed);
     float note = midiNote_.load(std::memory_order_relaxed);
@@ -86,9 +87,11 @@ void Track::updateMidiCv(const MidiEv* evs, int n) {
             vel = evs[i].vel;
             note = static_cast<float>(evs[i].pitch) / 127.0f;
             ++held;
+            ++struck;
         } else if (held > 0)
             --held;
     }
+    if (struck) liveHeld->noteOns.fetch_add(struck, std::memory_order_relaxed);
     midiHeld_.store(held < 0 ? 0 : held, std::memory_order_relaxed);
     midiVel_.store(vel, std::memory_order_relaxed);
     midiNote_.store(note, std::memory_order_relaxed);

@@ -181,7 +181,7 @@ int32_t nota_routing_cv_info(const NotaEngine* e, int32_t owner, int32_t index, 
         {route.source_kind, route.source_mod, route.source_device, route.source_chain, route.source_slot,
             route.source_param, route.target_kind, route.target_track, route.target_device, route.target_chain,
             route.target_slot, route.target_param, route.depth, route.mode},
-        info.base};
+        info.base, info.number};
     return 1;
 }
 int32_t nota_routing_restore_cv(NotaEngine* e, int32_t owner, const NotaCvRoute* route, float base) {

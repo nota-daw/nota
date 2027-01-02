@@ -103,6 +103,11 @@ set(NOTA_ENGINE_SOURCES
     src/automation/EngineAutomationClipMaster.cpp
     src/automation/EngineAutomationLaneIds.cpp
     src/automation/EngineAutomationWrite.cpp
+    src/automation/EngineModulationShape.cpp
+    src/automation/EngineModulationTick.cpp
+    src/automation/ModCycle.cpp
+    src/automation/ModFields.cpp
+    src/automation/ModShape.cpp
     src/automation/EngineModulation.cpp
     src/automation/EngineCvTopology.cpp
     src/automation/EngineModulationApply.cpp

@@ -5,6 +5,7 @@
 
 #include "nota/engine/Engine.h"
 #include "nota/engine/Export.h"
+#include "nota/engine/ModulationTypes.h"
 
 #include <cstdint>
 #include <memory>
@@ -51,6 +52,16 @@ class NOTA_ENGINE_CORE_API Engine::Modulator {
     engine::ScopeTraceInfo scopeTrace(
         std::span<double> x, std::span<float> y, const engine::ScopeHistoryView* held = nullptr) const;
     bool remove();
+
+    // specs/170
+    int32_t replace(int32_t kind); // cables lost, or -1 when refused
+    bool shape(engine::ModulatorShape& out) const;
+    bool setShape(const engine::ModulatorShape& shape, std::span<const int32_t> warpsFrom);
+    bool table(engine::ModulatorTable& out) const;
+    bool setTable(engine::ModulatorTable table);
+    float live(int32_t field) const; // as its cables move it
+    double place() const;            // cycles so far
+    int32_t preview(int32_t warps, std::span<float> out) const;
 
   private:
     std::weak_ptr<Engine::Impl> impl_;

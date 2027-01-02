@@ -43,12 +43,13 @@ public sealed partial class ModularView
     internal ScopeSnapshot? ScopeHeld(ModulatorEndpoint scope) => _scopeFrozen.GetValueOrDefault(scope);
 
     /// <summary>A new or reopened project reuses track and modulator ids: drop the held traces
-    /// and close the Scope windows, which belong to the old project.</summary>
+    /// and close the Scope and shape windows, which belong to the old project.</summary>
     public void ForgetScopes()
     {
         _scopeFrozen.Clear();
         foreach (var w in new List<ScopeWindow>(_scopeWindows.Values)) w.Close();
         _scopeWindows.Clear();
+        foreach (var w in new List<ModulatorShapeWindow>(_cycles._shapeWindows.Values)) w.Close();
     }
 
     private void SetScopeFrozen(ModulatorCollection mods, ModulatorEndpoint scope, bool on)

@@ -42,7 +42,9 @@ int32_t nota_track_modulator_state(const NotaEngine* e, int32_t track_id, int32_
     const auto& s = state.settings;
     *out = {state.id, state.kind,
         {s.waveform, s.tempoSync, s.rateHz, s.rateSyncBeats, s.depth, s.phase, s.attack, s.release, s.decay, s.sustain,
-            s.mathOffset, s.scopeWindowMs, s.scopeSync, s.scopeWindowBeats, s.scopeZoom, s.scopeTrigger, s.scopeHeight},
+            s.mathOffset, s.scopeWindowMs, s.scopeSync, s.scopeWindowBeats, s.scopeZoom, s.scopeTrigger, s.scopeHeight,
+            s.rateUnit, s.phaseUnit, s.phaseBeats, s.phaseMs, s.retrigger, s.min, s.max, s.slideAfter, s.slideAfterUnit,
+            s.slideBefore, s.slideBeforeUnit, s.stepCount, s.stepMode, s.gateLength, s.wavePosition, s.seed},
         state.inputA, state.inputB};
     return 1;
 }
@@ -51,7 +53,9 @@ int32_t nota_track_restore_modulator(NotaEngine* e, int32_t track_id, int32_t ki
     if (!e || !s) return -1;
     const nota::engine::ModulatorSettings settings{s->waveform, s->tempo_sync != 0, s->rate_hz, s->rate_sync_beats,
         s->depth, s->phase, s->attack, s->release, s->decay, s->sustain, s->math_offset, s->scope_window_ms,
-        s->scope_sync != 0, s->scope_window_beats, s->scope_zoom, s->scope_trigger, s->scope_height};
+        s->scope_sync != 0, s->scope_window_beats, s->scope_zoom, s->scope_trigger, s->scope_height, s->rate_unit,
+        s->phase_unit, s->phase_beats, s->phase_ms, s->retrigger, s->min, s->max, s->slide_after, s->slide_after_unit,
+        s->slide_before, s->slide_before_unit, s->step_count, s->step_mode, s->gate_length, s->wave_position, s->seed};
     return nota::c_abi::trackHandle(nota::c_abi::eng(e), track_id).addModulator(kind, settings);
 }
 

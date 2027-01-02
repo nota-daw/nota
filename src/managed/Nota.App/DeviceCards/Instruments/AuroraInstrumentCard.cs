@@ -64,7 +64,7 @@ internal sealed class AuroraInstrumentCard : IInstrumentCard
 
     private static readonly string[] TabNames = { "Osc", "Filter", "Env", "LFO", "Mod", "FX" };
     private static readonly string[] RailTabs = { "Global", "Macros" };
-    private static readonly string[] Banks = { "Analog", "Pulse", "Formant", "Chroma" };
+    internal static readonly string[] Banks = { "Analog", "Pulse", "Formant", "Chroma" };
     private static readonly string[] BankWords = { "analog", "pulse", "formant", "chroma" };
     private static readonly string[] WarpModes = { "Off", "Sync", "Bend", "PWM", "Fold" };
     private static readonly string[] FiltTypes = { "LP", "HP", "BP", "Notch", "Morph" };

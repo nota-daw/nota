@@ -174,12 +174,12 @@ internal static class ModularTimelineChecks
         ShowLane(MidiTarget.ModulatorParam(track.Id, lfo, ModulatorFields.Depth));
         timeline.Show(new(track.Id, EngineTarget.ModulatorParameter, lfo, ModulatorFields.Choice, ""));
         pump();
-        check(arrangement.AutoSteps(timeline.Shown[^1]) == 5 && arrangement.AutoStepText(timeline.Shown[^1], 2) == "Saw", "Waveform is a stepped lane with named levels");
+        check(arrangement.AutoSteps(timeline.Shown[^1]) == 7 && arrangement.AutoStepText(timeline.Shown[^1], 2) == "Saw", "Waveform is a stepped lane with named levels");
 
         // A choice, picked by hand and by its lane.
         int wave = timeline.Shown.Count - 1;
         timeline.Plot.BringIntoView(new Rect(0, wave * LaneH, 10, LaneH)); pump();
-        mouse.DoubleClick(P(wave, 2, 0.52));
+        mouse.DoubleClick(P(wave, 2, 0.35));
         check(Points(lfo, ModulatorFields.Choice) is [{ Value: 2 }], $"a point on it lands on a level ({string.Join(", ", Points(lfo, ModulatorFields.Choice))})");
         Shot("crowded");
 

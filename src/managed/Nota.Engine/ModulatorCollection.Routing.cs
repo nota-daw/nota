@@ -50,7 +50,7 @@ public sealed partial class ModulatorCollection
         var route = info.Route;
         return new(info.Identity, new(route.SourceKind, route.SourceMod, route.SourceDevice, route.SourceChain,
             route.SourceSlot, route.SourceParam, route.TargetKind, route.TargetTrack, route.TargetDevice,
-            route.TargetChain, route.TargetSlot, route.TargetParam, route.Depth, route.Mode), info.Base);
+            route.TargetChain, route.TargetSlot, route.TargetParam, route.Depth, route.Mode), info.Base, info.Number);
     }
 
     /// <summary>Restore a saved route and its base value, including targets that are still loading.</summary>
@@ -154,7 +154,7 @@ public readonly record struct CvRoute(int SourceKind, int SourceMod, int SourceD
 
 public readonly record struct CvEndpointIdentity(ulong Track, ulong Object);
 
-public readonly record struct CvRouteInfo(ulong Identity, CvRoute Route, float Base);
+public readonly record struct CvRouteInfo(ulong Identity, CvRoute Route, float Base, int Number = 0);
 
 public enum CvRouteStatus { Changed, Unchanged, Invalid, Duplicate, Stale }
 

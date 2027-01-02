@@ -264,8 +264,38 @@ public sealed class ModulatorDto
     public int ScopeZoom { get; set; } = 1;
     public int ScopeTrigger { get; set; }
     public float ScopeHeight { get; set; } = 76f;
+    // The cycle of LFO, Random and Steps (v45, specs/170).
+    public int RateUnit { get; set; }
+    public int PhaseUnit { get; set; }
+    public float PhaseBeats { get; set; }
+    public float PhaseMs { get; set; }
+    public int Retrigger { get; set; } = 3;
+    public float Min { get; set; } = -1f;
+    public float Max { get; set; } = 1f;
+    public float SlideAfter { get; set; }
+    public int SlideAfterUnit { get; set; }
+    public float SlideBefore { get; set; }
+    public int SlideBeforeUnit { get; set; }
+    public int StepCount { get; set; } = 16;
+    public int StepMode { get; set; }
+    public float GateLength { get; set; } = 0.5f;
+    public float WavePosition { get; set; }
+    public int Seed { get; set; }
+    public ModulatorShapeDto? Shape { get; set; }
+    /// <summary>The LFO's wavetable: one of Aurora's banks, or a table of its own. Null = none picked.</summary>
+    public int? WavetableBank { get; set; }
+    public WavetableDto? Wavetable { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>Points as x, y, x, y…; warps in order with their amounts; the step values (v45).</summary>
+public sealed class ModulatorShapeDto
+{
+    public float[] Points { get; set; } = [];
+    public int[] Warps { get; set; } = [];
+    public float[] Amounts { get; set; } = [];
+    public float[] Steps { get; set; } = [];
 }
 
 /// <summary>A CV modulation edge: modulator (Source id) → built-in device param.
@@ -276,7 +306,7 @@ public sealed class CvLinkDto
     public int SourceKind { get; set; }             // 0 = modulator, 1 = parameter
     public int SourceDevice { get; set; } = -1;     // param source: device/param on the owner track
     public int SourceParam { get; set; } = -1;
-    public int TargetKind { get; set; }             // 0 device, 1 instrument, 2 MIDI-FX
+    public int TargetKind { get; set; }             // 0 device, 1 instrument, 2 MIDI-FX, 3 modulator (Device = its id), 4 cable (Device = its Number)
     /// <summary>Target track as a doc-list index (survives id reassignment); -1 = own track, -2 = Master (v37).</summary>
     public int TargetTrack { get; set; } = -1;
     public int Device { get; set; } = -1;
@@ -291,6 +321,11 @@ public sealed class CvLinkDto
     public int Mode { get; set; }
     /// <summary>Modulation centre (base) value — the device param value the link swings around.</summary>
     public float Base { get; set; }
+    /// <summary>Names the cable on its track, for cables into its depth (v45). 0 = none saved.</summary>
+    public int Number { get; set; }
+    /// <summary>0 linear, 1 exp, 2 log, 3 S, 4 drawn through CurvePoints (x, y, x, y…).</summary>
+    public int Curve { get; set; }
+    public float[]? CurvePoints { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
@@ -499,6 +534,8 @@ public sealed class WavetableDto
     public int Frames { get; set; }
     public bool UseCustom { get; set; } = true;
     public bool Missing { get; set; }
+    /// <summary>A modulator's: the frame it plays (float samples), for when the file is missing.</summary>
+    public byte[]? Frame { get; set; }
 }
 
 public sealed class VoiceSampleDto

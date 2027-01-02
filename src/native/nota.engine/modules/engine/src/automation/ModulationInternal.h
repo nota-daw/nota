@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "automation/ModCycle.h"
+#include "automation/ModFields.h"
 #include "automation/Modulation.h"
 #include "model/ParamResolve.h"
 #include "model/Track.h"
@@ -50,9 +52,43 @@ inline ParamOwner cvNested(const Track& t, int32_t host, uint64_t chain, int32_t
     return result;
 }
 
+// A target inside the modulation system: a modulator's field or a cable's depth (specs/170). Its own
+// value stays in the modulator or cable; cables move a live copy of it (ModulatorState, CableState).
+struct InnerTarget {
+    const Modulator* mod = nullptr;
+    const CvLink* cable = nullptr;
+    ModulationRange range;
+    explicit operator bool() const { return mod || cable; }
+    float own(int32_t field, double beatsPerSecond) const {
+        if (cable) return cable->depth.load(std::memory_order_relaxed);
+        const auto f = static_cast<ModField>(field);
+        if (f == ModField::RateHz)
+            return rateToShare(mod->synced(), mod->get(mod->synced() ? ModField::RateSyncBeats : ModField::RateHz));
+        return f == ModField::Phase ? phaseTurn(*mod, beatsPerSecond) : mod->get(f);
+    }
+};
+inline InnerTarget innerTarget(const Track& t, int32_t kind, int32_t dev, int32_t param) {
+    InnerTarget target;
+    if (kind == static_cast<int32_t>(CvTargetKind::Modulator)) {
+        for (const auto& m : t.modulators)
+            if (m.id == dev) {
+                if (const auto range = modulationRange(m, param)) target = {&m, nullptr, *range};
+                break;
+            }
+    } else if (kind == static_cast<int32_t>(CvTargetKind::Cable) && param == 0) {
+        for (const auto& l : t.cvLinks)
+            if (l.number == dev) {
+                target = {nullptr, &l, {-1.0f, 1.0f}};
+                break;
+            }
+    }
+    return target;
+}
+
 inline ParamOwner targetOwner(Track& t, int32_t kind, int32_t dev, uint64_t uid, int32_t slot, uint64_t outer = 0) {
     if (uid != 0) return cvNested(t, dev, uid, slot, outer);
     ParamOwner o;
+    if (isInnerTarget(kind)) return o;
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument)) o.instrument = t.instrument.get();
     else if (kind == static_cast<int32_t>(CvTargetKind::MidiFx)) {
         if (dev >= 0 && dev < static_cast<int32_t>(t.midiEffects.size()))
@@ -64,6 +100,7 @@ inline ParamOwner targetOwner(Track& t, int32_t kind, int32_t dev, uint64_t uid,
 
 inline bool targetValid(
     Track& t, int32_t kind, int32_t dev, int32_t param, uint64_t uid = 0, int32_t slot = -1, uint64_t outer = 0) {
+    if (isInnerTarget(kind)) return static_cast<bool>(innerTarget(t, kind, dev, param));
     const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     if (param < 0) return false;
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument))
@@ -84,6 +121,13 @@ inline float targetGet(Track& t, int32_t kind, int32_t dev, int32_t param, float
     int32_t slot = -1, uint64_t outer = 0) {
     mn = 0.0f;
     mx = 1.0f;
+    if (isInnerTarget(kind)) {
+        const auto inner = innerTarget(t, kind, dev, param);
+        if (!inner) return 0.0f;
+        mn = inner.range.min;
+        mx = inner.range.max;
+        return inner.own(param, 2.0);
+    }
     const ParamOwner o = targetOwner(t, kind, dev, uid, slot, outer);
     if (kind == static_cast<int32_t>(CvTargetKind::Instrument))
         return o.instrument ? o.instrument->pluginParamGet(param) : 0.0f;

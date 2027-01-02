@@ -4,6 +4,7 @@
 // AutomationOps — CV modulator CRUD, CV link routing, and device-edit fix-ups.
 
 #include "automation/AutomationOps.h"
+#include "automation/ModCycle.h"
 #include "automation/Modulation.h"
 #include "automation/ModulationInternal.h"
 #include "core/EnginePrelude.h"
@@ -15,6 +16,7 @@
 #include "nota/engine/ModulationTypes.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <climits>
 #include <cmath>
@@ -38,13 +40,15 @@ const Modulator* AutomationOps::modulatorPtr(const Track& t, int32_t modId) {
 
 int32_t AutomationOps::addModulator(int32_t trackId, int32_t kind, const engine::ModulatorSettings* settings) {
     auto old = rt_.findTrackAuthoring(trackId);
-    if (!old) return -1;
+    if (!old || kind < 0 || kind >= kModulatorKinds) return -1;
     auto nt = rt_.cloneTrack(*old);
     Modulator m;
     m.id = nt->nextModId++;
     m.kind = static_cast<ModulatorKind>(kind);
     if (m.kind == ModulatorKind::Scope) m.scope = std::make_shared<ScopeHistory>();
     if (settings) m.applySettings(*settings);
+    else
+        m.startAs(m.kind);
     const int32_t id = m.id;
     nt->modulators.write().push_back(m);
     rt_.republishWithTrack(trackId, nt);
@@ -166,18 +170,26 @@ void AutomationOps::modulatorSet(int32_t trackId, int32_t modId, int32_t field, 
     }
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return;
-    if (auto* m = modulatorPtr(*t, modId)) m->set(static_cast<ModField>(field), value);
+    const auto* m = modulatorPtr(*t, modId);
+    if (!m) return;
+    if (static_cast<ModField>(field) == ModField::Phase) setPhaseTurn(*m, value, beatsPerSecond());
+    else
+        m->set(static_cast<ModField>(field), value);
 }
 
 float AutomationOps::modulatorValue(int32_t trackId, int32_t modId) const {
     auto t = rt_.findTrackAuthoring(trackId);
     if (!t) return 0.0f;
-    const double spb = rt_.transport_.samplesPerBeat();
-    const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
-    const double samples = static_cast<double>(rt_.transport_.playheadSamples());
-    const double beat = spb > 0 ? samples / spb : 0.0;
     for (auto& m : t->modulators)
-        if (m.id == modId) return m.eval(beat, samples / sr);
+        if (m.id == modId) {
+            if (!m.cycles() || m.state->ran.load(std::memory_order_relaxed)) return m.output();
+            const double sr = rt_.transport_.sampleRate() > 0 ? rt_.transport_.sampleRate() : 44100.0;
+            const double spb = rt_.transport_.samplesPerBeat();
+            const double samples = static_cast<double>(rt_.transport_.playheadSamples());
+            return cycleAt(m, {.beat = spb > 0 ? samples / spb : 0.0,
+                                  .time = samples / sr,
+                                  .beatsPerSecond = spb > 0 ? sr / spb : 2.0});
+        }
     return 0.0f;
 }
 
@@ -202,7 +214,7 @@ static bool sameCvSource(const CvLink& a, const CvLink& b) {
 bool AutomationOps::buildRoutingCv(int32_t owner, const CvRouteSpec& r, CvLink& result) const {
     auto source = rt_.findTrackAuthoring(owner),
          target = rt_.findTrackAuthoring(r.target_track < 0 ? owner : r.target_track);
-    if (!source || !target || (r.source_kind != 0 && r.source_kind != 1) || r.target_kind < 0 || r.target_kind > 2 ||
+    if (!source || !target || (r.source_kind != 0 && r.source_kind != 1) || r.target_kind < 0 || r.target_kind > 4 ||
         r.source_chain < -1 || r.target_chain < -1 || !std::isfinite(r.depth) || r.depth < -1 || r.depth > 1 ||
         r.mode < 0 || r.mode > 2)
         return false;
@@ -251,6 +263,7 @@ bool AutomationOps::buildRoutingCv(int32_t owner, const CvRouteSpec& r, CvLink& 
     float mn, mx;
     float base = targetGet(*target, result.targetKind, result.targetDevice, result.targetParam, mn, mx,
         result.targetChainUid, result.targetSlot, result.targetOuterUid);
+    if (isInnerTarget(result.targetKind)) result.targetChainUid = result.targetOuterUid = 0;
     // A second source uses the target's established centre, not its current
     // modulated atomic value. Each owner stores self as -1, normalize for comparison.
     for (const auto& track : rt_.authoring_->allTracks())
@@ -279,7 +292,7 @@ engine::CvRouteStatus AutomationOps::editRoutingCv(int32_t owner, uint64_t linkI
     engine::CvEndpointIdentity source, engine::CvEndpointIdentity target, const CvRouteSpec* expected) {
     using Status = engine::CvRouteStatus;
     if ((linkId != 0) != (expected != nullptr) || route.source_kind < 0 || route.source_kind > 1 ||
-        route.target_kind < 0 || route.target_kind > 2 || route.source_chain < -1 || route.target_chain < -1)
+        route.target_kind < 0 || route.target_kind > 4 || route.source_chain < -1 || route.target_chain < -1)
         return Status::Invalid;
     const int targetTrack = route.target_track < 0 ? owner : route.target_track;
     if (!source.track || !target.track || rt_.routingObjectId(owner, -1, -1, 4, -1) != source.track ||
@@ -290,7 +303,8 @@ engine::CvRouteStatus AutomationOps::editRoutingCv(int32_t owner, uint64_t linkI
                               ? rt_.routingObjectId(owner, -1, -1, 5, route.source_mod)
                               : rt_.routingObjectId(owner, route.source_device, route.source_chain, 1,
                                     route.source_chain < 0 ? route.source_device : route.source_slot);
-    const int targetKind = route.target_kind == 0 ? 1 : route.target_kind == 1 ? 0 : 2;
+    constexpr std::array<int32_t, 5> objectKinds{1, 0, 2, 5, 6}; // CvObjectKind of each CvTargetKind
+    const int targetKind = objectKinds[static_cast<size_t>(route.target_kind)];
     int targetSlot = route.target_chain < 0 ? route.target_device : route.target_slot;
     if (targetKind == 0) targetSlot = -1;
     if (targetKind == 2 && route.target_chain >= 0) {
@@ -315,6 +329,23 @@ engine::CvRouteStatus AutomationOps::editRoutingCv(int32_t owner, uint64_t linkI
         route.target_param, {&port, 1});
     if (!(port & engine::CvParameterInput)) return Status::Invalid;
     return applyRoutingCv(owner, linkId, route, expected).status;
+}
+
+// Whether a cable would move its own depth, straight or through the depths of other cables.
+bool AutomationOps::leadsToItself(int32_t owner, const CvLink& cable) const {
+    const CvLink* at = &cable;
+    int32_t from = owner;
+    for (int32_t hops = 0; at && at->targetKind == static_cast<int32_t>(CvTargetKind::Cable); ++hops) {
+        from = at->targetTrack < 0 ? from : at->targetTrack;
+        if ((from == owner && at->targetDevice == cable.number) || hops > 64) return true;
+        const auto track = rt_.findTrackAuthoring(from);
+        const CvLink* next = nullptr;
+        if (track)
+            for (const auto& l : track->cvLinks)
+                if (l.number == at->targetDevice) next = &l;
+        at = next; // the published graph keeps it alive
+    }
+    return false;
 }
 
 AutomationOps::CvRouteChange AutomationOps::applyRoutingCv(
@@ -348,9 +379,13 @@ AutomationOps::CvRouteChange AutomationOps::applyRoutingCv(
         }
     }
     auto track = rt_.cloneTrack(*old);
+    next.number = index >= 0 ? old->cvLinks[static_cast<size_t>(index)].number : track->nextCvId++;
+    if (leadsToItself(owner, next)) return {Status::Invalid};
     if (index >= 0) {
         const auto& before = old->cvLinks[static_cast<size_t>(index)];
         next.identity = before.identity;
+        next.curve = before.curve;
+        next.state = before.state;
         if (sameCvTarget(before, next))
             next.base.store(before.base.load(std::memory_order_relaxed), std::memory_order_relaxed);
         else
@@ -370,7 +405,13 @@ bool AutomationOps::routingCv(int32_t owner, int32_t index, engine::CvRouteInfo&
     const auto& link = track->cvLinks[static_cast<size_t>(index)];
     auto& route = out.route;
     out.identity = link.identity;
+    out.number = link.number;
     out.base = link.base.load(std::memory_order_relaxed);
+    if (isInnerTarget(link.targetKind))
+        if (const auto target = rt_.findTrackAuthoring(link.targetTrack < 0 ? owner : link.targetTrack)) {
+            float min, max;
+            out.base = targetGet(*target, link.targetKind, link.targetDevice, link.targetParam, min, max);
+        }
     route.source_kind = link.sourceKind;
     route.source_mod = link.sourceModId;
     route.source_device = cvLinkSourceDevice(owner, index);
@@ -447,8 +488,8 @@ bool AutomationOps::removeRoutingCv(int32_t owner, uint64_t linkId) {
     return false;
 }
 
-bool AutomationOps::restoreRoutingCv(int32_t owner, const CvRouteSpec& route, float base) {
-    const CvLinkSettings saved{route.depth, base, route.mode};
+bool AutomationOps::restoreRoutingCv(int32_t owner, const CvRouteSpec& route, float base, int32_t number) {
+    const CvLinkSettings saved{route.depth, base, route.mode, number};
     if (route.source_chain >= 0 || route.target_chain >= 0) return addNestedCvLink(owner, route, &saved) >= 0;
     const bool parameter = route.source_kind == static_cast<int32_t>(CvSourceKind::Param);
     const auto kind = parameter ? CvSourceKind::Param : CvSourceKind::Modulator;
@@ -471,6 +512,11 @@ int32_t AutomationOps::appendCvLink(const Track& owner, Track& target, CvLink& l
     }
     auto track = rt_.cloneTrack(owner);
     auto& links = track->cvLinks.write();
+    link.number = saved ? saved->number : 0;
+    if (link.number <= 0 ||
+        std::any_of(links.begin(), links.end(), [&](const CvLink& l) { return l.number == link.number; }))
+        link.number = track->nextCvId;
+    track->nextCvId = std::max(track->nextCvId, link.number + 1);
     const int32_t index = static_cast<int32_t>(links.size());
     links.push_back(link);
     rt_.republishWithTrack(owner.id(), std::move(track));

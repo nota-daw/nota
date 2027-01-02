@@ -23,6 +23,8 @@ public static class ModularCatalog
     public static IReadOnlyList<ModularNode> All { get; } = new ModularNode[]
     {
         new("LFO", 0, Loc.T("palette.modular.modulator"), D("lfo oscillator wobble", Loc.T("palette.modular.a_low_frequency_oscillator_free"))),
+        new("Random", 7, Loc.T("palette.modular.modulator"), D("random sample hold s&h drift chaos noise", Loc.T("palette.modular.a_new_random_value_each_step"))),
+        new("Steps", 8, Loc.T("palette.modular.modulator"), D("steps step sequencer pattern gate trigger", Loc.T("palette.modular.a_pattern_of_up_to_32_steps"))),
         new("Envelope Follower", 1, Loc.T("palette.modular.modulator"), D("envelope follower env sidechain peak controller ducking duck pump loudness level volume", Loc.T("palette.modular.turns_the_tracks_loudness_into"))),
         new("MIDI → CV", 2, Loc.T("palette.modular.converter"), D("midi cv velocity note pitch", Loc.T("palette.modular.turns_notes_velocity_and_controllers"))),
         new("ADSR", 3, Loc.T("palette.modular.modulator"), D("adsr envelope", Loc.T("palette.modular.an_attack_decay_sustain_release"))),

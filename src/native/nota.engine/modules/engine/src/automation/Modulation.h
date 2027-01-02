@@ -5,34 +5,48 @@
 // living on a track (Phase 3 ships the LFO); a CvLink wires one to a built-in
 // device parameter on the same track with a signed depth and a combine mode.
 //
-// Modulators are deliberately *stateless*: an LFO's output is a pure function of
-// the transport (the beat when tempo-synced, elapsed seconds when free-running),
-// so there is no runtime phase to advance and the struct copies trivially across
-// graph snapshots. Config fields are atomics so the UI can tweak rate/depth/etc.
-// without republishing the graph (like device params).
+// Settings are atomics so the UI can tweak rate/depth/etc. without republishing the graph
+// (like device params); shapes, patterns, tables and curves are immutable and replaced with the
+// snapshot. What a modulator or cable remembers between control steps lives in a running state
+// that every snapshot of it shares (specs/170).
 
 #pragma once
 
+#include "automation/ModFields.h"
+#include "automation/ModShape.h"
+#include "nota/engine/ModulationTypes.h"
+
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
 
-namespace nota::engine {
-struct ModulatorSettings;
-}
-
 namespace nota::detail {
 
 // LFO, envelope follower (AR, follows audio level), MIDI→CV (velocity/gate/note),
-// and ADSR (gated by MIDI notes). Env / MIDI / ADSR output the smoothed `envValue`;
-// the LFO is stateless.
+// and ADSR (gated by MIDI notes). Env / MIDI / ADSR output the smoothed `envValue`.
+// LFO, Random (a new value each step) and Steps (a pattern) share one cycle (specs/170).
 // Macro (kind 4): a manual knob; output = its `depth` value. Math (kind 5): two CV
 // inputs (other modulators) combined by an op.
 // Scope (kind 6): a monitor — samples a CV input into a rolling history buffer for
 // the UI to draw; passes the input through as its output.
-enum class ModulatorKind : int32_t { LFO = 0, EnvFollower = 1, MidiToCv = 2, Adsr = 3, Macro = 4, Math = 5, Scope = 6 };
+enum class ModulatorKind : int32_t {
+    LFO = 0,
+    EnvFollower = 1,
+    MidiToCv = 2,
+    Adsr = 3,
+    Macro = 4,
+    Math = 5,
+    Scope = 6,
+    Random = 7,
+    Steps = 8
+};
+inline constexpr int32_t kModulatorKinds = 9;
+enum class ModRetrigger : int32_t { Off = 0, Note = 1, NoteRandom = 2, Song = 3 };
+enum class StepMode : int32_t { Hold = 0, Gate = 1, Trigger = 2 };
 
 // Scope history (specs/047): one (value, time step) pair per audio block. 8192 blocks hold
 // the longest 8 s window down to 64-frame blocks at 48 kHz.
@@ -50,30 +64,6 @@ struct ScopeHistory {
 enum class CvMode : int32_t { Add = 0, Multiply = 1, Override = 2 };
 enum class MathOp : int32_t { Add = 0, Subtract = 1, Multiply = 2, Invert = 3, Scale = 4, Min = 5, Max = 6 };
 
-// Field selector for the generic modulator get/set (keeps the C ABI small).
-enum class ModField : int32_t {
-    Waveform = 0,
-    TempoSync = 1,
-    RateHz = 2,
-    RateSyncBeats = 3,
-    Depth = 4,
-    Phase = 5,
-    Attack = 6,
-    Release = 7, // env follower + ADSR (ms)
-    Decay = 8,
-    Sustain = 9, // ADSR
-    InputA = 10,
-    InputB = 11,
-    MathOffset = 12, // Math (op = Waveform field; gain = Depth field)
-    // Scope view settings (specs/047): read by the UI only; the engine just stores them.
-    ScopeWindowMs = 13,    // 50..8000 ms
-    ScopeSync = 14,        // 1 = the window is ScopeWindowBeats at the tempo
-    ScopeWindowBeats = 15, // 0.25..32 beats
-    ScopeZoom = 16,        // 1, 2, 4 or 8
-    ScopeTrigger = 17,     // 0 free · 1 rising edge through 0
-    ScopeHeight = 18,      // trace height in the node, 76..320 px
-};
-
 // What an automation lane may drive on a node, over the range of the node's own control (specs/164).
 // Empty for a field that only shows, wires or picks the clock.
 struct ModFieldRange {
@@ -87,6 +77,45 @@ inline uint64_t nextModulationIdentity() {
     static std::atomic<uint64_t> next{1};
     return next.fetch_add(1, std::memory_order_relaxed);
 }
+
+// What a modulator remembers between control steps. Only the render writes it; the atomics are what
+// the UI reads too.
+struct ModulatorState {
+    std::atomic<uint64_t> moved{0}; // one bit for each field cables drive
+    uint64_t nextMoved = 0;
+    bool ratePushed = false; // a cable that is not silent drives the rate
+    std::array<std::atomic<float>, kModFieldCount> live{};
+    std::atomic<float> out{0.0f};
+    std::atomic<double> place{0.0}; // cycles so far, Phase included
+    std::atomic<bool> ran{false};
+
+    // The cycles at this step when a lane drives the rate (specs/164); NaN: its own clock.
+    std::atomic<double> laneCycles{std::numeric_limits<double>::quiet_NaN()};
+    double laneOffset = 0.0; // how far cables have moved the cycle off the lane; until the song starts again
+
+    std::array<float, kModFieldCount> next{};
+    // cycles = anchor + (position - anchorAt) * rate, or / rate when synced: unchanged, a plain
+    // function of the position; re-anchored when the rate changes, so the cycle carries on.
+    double anchor = 0.0, anchorAt = 0.0, beat = 0.0, time = 0.0;
+    float rate = 0.0f;
+    bool synced = false;
+    double cycles = 0.0;                // when it does not follow the song
+    std::atomic<int64_t> firstStep{0};  // added to the step number, so each retrigger brings new random values
+    std::atomic<int64_t> glideStep{-1}; // the step that glides from glideFrom, not from the step before it
+    std::atomic<float> glideFrom{0.0f};
+    float raw = 0.0f;
+    uint32_t hits = 0;
+    int32_t notes = 0;
+    LfoSmoothed smoothed;
+};
+
+struct CableState {
+    std::atomic<bool> moved{false};
+    std::atomic<bool> pushed{false}; // a cable that is not silent drives the depth
+    std::atomic<float> depth{0.0f}, source{0.0f};
+    float next = 0.0f;
+    bool nextMoved = false;
+};
 
 struct Modulator {
     uint64_t identity = nextModulationIdentity();
@@ -107,10 +136,8 @@ struct Modulator {
     mutable std::atomic<int32_t> prevGate{0};       // runtime: last gate (edge detection)
     mutable std::atomic<int32_t> inputA{-1};        // Math: source modulator ids
     mutable std::atomic<int32_t> inputB{-1};
-    mutable std::atomic<float> mathOffset{0.0f}; // Math: Scale offset
-    mutable std::atomic<float> outValue{0.0f};   // runtime: this block's output (read by links + Math)
-    // runtime: an LFO's cycles at this block when its rate is automated (specs/164); NaN = its own clock
-    mutable std::atomic<double> cycles{std::numeric_limits<double>::quiet_NaN()};
+    mutable std::atomic<float> mathOffset{0.0f};       // Math: Scale offset
+    mutable std::atomic<float> outValue{0.0f};         // runtime: this block's output (read by links + Math)
     mutable std::atomic<float> scopeWindowMs{1000.0f}; // Scope view settings (UI-only, saved)
     mutable std::atomic<int32_t> scopeSync{0};
     mutable std::atomic<float> scopeWindowBeats{4.0f};
@@ -121,6 +148,10 @@ struct Modulator {
     // shared by the track's snapshot copies (so the trace survives a republish). The
     // audio thread only writes into it.
     std::shared_ptr<ScopeHistory> scope;
+    mutable std::array<std::atomic<float>, kModFieldCount - kFirstCycleField> cycle; // fields 19 and up
+    std::shared_ptr<const engine::ModulatorShape> shape;                             // null: the plain one
+    engine::ModulatorTable table;
+    std::shared_ptr<ModulatorState> state;
 
     void pushScope(float v, float dt) const {
         if (!scope) return;
@@ -132,7 +163,24 @@ struct Modulator {
     // returns the count written (at most cap, and at most what has been recorded).
     int32_t readScope(float* values, float* dts, int32_t cap) const;
 
-    Modulator() = default;
+    bool cycles() const {
+        return kind == ModulatorKind::LFO || kind == ModulatorKind::Random || kind == ModulatorKind::Steps;
+    }
+    const engine::ModulatorShape& shapeData() const { return shape ? *shape : plainShape(); }
+    void startAs(ModulatorKind k); // the settings a new one of this kind has
+    void detach();                 // a copy that shares nothing with what it was copied from
+    bool synced() const { return tempoSync.load(std::memory_order_relaxed) != 0; }
+    // A field as its cables move it, or its own value.
+    float live(ModField f) const {
+        const auto i = static_cast<size_t>(f);
+        return state->moved.load(std::memory_order_relaxed) >> i & 1 ? state->live[i].load(std::memory_order_relaxed)
+                                                                     : get(f);
+    }
+    float rate() const;                           // Hz, or beats when synced
+    void outputRange(float& lo, float& hi) const; // what the output can reach
+    LfoShape lfoShape(bool moving) const;         // moving: with what cables do to it
+
+    Modulator();
     Modulator(const Modulator& o) { *this = o; }
     Modulator& operator=(const Modulator& o);
 
@@ -152,20 +200,25 @@ struct Modulator {
     // envelope attacks, on its falling edge it releases. Exponential stage approaches.
     void updateAdsr(bool gate, double dt) const;
 
-    // LFO: bipolar output in [-depth, +depth]. Env / MIDI→CV / ADSR: unipolar
-    // envValue*depth (they update envValue outside eval).
-    float eval(double beat, double timeSec) const;
+    // Env / MIDI→CV / ADSR: unipolar envValue*depth. Macro: its knob. The rest: what the last
+    // control step left.
+    float output() const;
 };
 
 // CV source kind for a link: a modulator, or another parameter's value (param → param
 // cross-automation). Param sources live on the link's owner track (same-track for now).
 enum class CvSourceKind : int32_t { Modulator = 0, Param = 1 };
 // What the link modulates: a built-in insert-effect param, the instrument (plugin
-// param, targetDevice = -1), or a MIDI-FX param (targetDevice = chain index).
-enum class CvTargetKind : int32_t { Device = 0, Instrument = 1, MidiFx = 2 };
+// param, targetDevice = -1), a MIDI-FX param (targetDevice = chain index), a modulator's field
+// (targetDevice = its id, targetParam = ModField) or a cable's depth (targetDevice = its number).
+enum class CvTargetKind : int32_t { Device = 0, Instrument = 1, MidiFx = 2, Modulator = 3, Cable = 4 };
+constexpr bool isInnerTarget(int32_t kind) {
+    return kind >= static_cast<int32_t>(CvTargetKind::Modulator);
+}
 
 struct CvLink {
     uint64_t identity = nextModulationIdentity();
+    int32_t number = 0;        // the track's name for it: saved, and what a cable into it points at
     int32_t sourceKind = 0;    // CvSourceKind
     int32_t sourceModId = 0;   // Modulator source
     int32_t sourceDevice = -1; // Param source: device + param on the owner track
@@ -187,8 +240,15 @@ struct CvLink {
     // The target param's *base* value (the centre the modulation swings around). The
     // device atomic holds the live modulated value; the UI edits this base instead.
     mutable std::atomic<float> base{0.0f};
+    std::shared_ptr<const engine::CvCurve> curve; // null: linear
+    std::shared_ptr<CableState> state;
 
-    CvLink() = default;
+    void detach();
+    float liveDepth() const {
+        return (state->moved.load(std::memory_order_relaxed) ? state->depth : depth).load(std::memory_order_relaxed);
+    }
+
+    CvLink();
     CvLink(const CvLink& o) { *this = o; }
     CvLink& operator=(const CvLink& o);
 };

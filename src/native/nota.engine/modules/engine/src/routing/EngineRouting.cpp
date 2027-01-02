@@ -791,6 +791,10 @@ uint64_t EngineRuntime::routingObjectId(
             for (const auto& m : t->modulators)
                 if (m.id == slot) return m.identity;
             return 0;
+        case 6:
+            for (const auto& l : t->cvLinks)
+                if (l.number == slot) return l.identity;
+            return 0;
         case 0: return t->instrument ? t->instrument->uid() : 0;
         case 1:
             return slot >= 0 && slot < static_cast<int32_t>(t->devices.size()) && t->devices[slot]

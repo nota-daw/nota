@@ -72,7 +72,9 @@ public sealed class ProjectService
     /// which an older build would hand to the plug-in as they are.
     /// v43 (specs/164) adds automation lanes on CV nodes, which an older build cannot place.
     /// v44 (specs/166) plays send lanes and adds Overridden on them: an older build would not play them.
-    public const int CurrentFormatVersion = 44;
+    /// v45 (specs/170) adds up the cables into one parameter, and adds cables into modulators and cables,
+    /// Random, Steps and the settings of a cycle.
+    public const int CurrentFormatVersion = 45;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -483,7 +485,7 @@ public sealed class ProjectService
             // Automation lanes (M9-A4; plugin-param lanes carry a stable id, M9-B4).
             t.Automation.AddRange(AutomationLaneState.Capture(track, idToIndex));
 
-            CaptureCv(track, master.Id, idToIndex, out var modulators, out var cvLinks);
+            var (modulators, cvLinks) = ModulationState.Capture(doc, track, master.Id, idToIndex);
             t.Modulators = modulators; t.CvLinks = cvLinks;
             SaveNestedLinks(track, t, idToIndex);
 
@@ -495,7 +497,7 @@ public sealed class ProjectService
             System.Array.ConvertAll(mixer.GetMasterVolumeAutomation(), AutomationPointDto.FromEngine));
 
         // Master effect chain + its name/colour.
-        CaptureCv(master, master.Id, idToIndex, out var masterMods, out var masterCv);
+        var (masterMods, masterCv) = ModulationState.Capture(doc, master, master.Id, idToIndex);
         doc.Master = new MasterDto
         {
             Name = master.Name is { Length: > 0 } mName ? mName : null,
@@ -509,103 +511,6 @@ public sealed class ProjectService
         };
 
         return doc;
-    }
-
-    // CV sources are owned identically by ordinary tracks and the Master.
-    private static void RestoreCvSources(Track owner, List<ModulatorDto> modulators,
-        List<CvLinkDto> links, List<(Track owner, CvLinkDto dto, int modId)> cvLinkDeferred, AutomationLaneState lanes, List<string> warnings)
-    {
-        var mod = owner.Modulation;
-        var modIdMap = new Dictionary<int, int>();
-        foreach (var m in modulators)
-        {
-            var settings = new ModulatorSettings(m.Waveform, m.TempoSync, m.RateHz, m.RateSyncBeats, m.Depth, m.Phase,
-                m.Attack, m.Release, m.Decay, m.Sustain, m.MathOffset, m.ScopeWindowMs, m.ScopeSync,
-                m.ScopeWindowBeats, m.ScopeZoom, m.ScopeTrigger, m.ScopeHeight);
-            int newId = mod.RestoreModulator((ModulatorKind)m.Kind, settings);
-            if (newId < 0) { warnings.Add("Couldn't recreate a modulator."); continue; }
-            modIdMap[m.Id] = newId;
-        }
-        lanes.UseModulators(owner, modIdMap);
-        // Math/Scope inputs reference other modulators by id → remap after all exist.
-        foreach (var m in modulators)
-        {
-            var kind = (ModulatorKind)m.Kind;
-            if (!modIdMap.TryGetValue(m.Id, out int target)) continue;
-            if (kind is ModulatorKind.Math or ModulatorKind.Scope)
-                mod.SetModulatorInput(target, ModulatorInput.A, modIdMap.GetValueOrDefault(m.InputA, -1));
-            if (kind == ModulatorKind.Math)
-                mod.SetModulatorInput(target, ModulatorInput.B, modIdMap.GetValueOrDefault(m.InputB, -1));
-        }
-        // Links are deferred: a cross-track target may be a track created later. Param
-        // sources need no modulator; modulator sources remap the saved id.
-        foreach (var l in links)
-            if (l.SourceKind == 1) cvLinkDeferred.Add((owner, l, -1));
-            else if (modIdMap.TryGetValue(l.Source, out int src)) cvLinkDeferred.Add((owner, l, src));
-    }
-
-
-    private static void CaptureCv(Track owner, int masterId, Dictionary<int, int> idToIndex,
-        out List<ModulatorDto> modulators, out List<CvLinkDto> links)
-    {
-        var mod = owner.Modulation;
-        modulators = new(); links = new();
-        int modCount = mod.Count;
-        for (int m = 0; m < modCount; m++)
-        {
-            if (mod.GetModulatorState(m) is not { } state) continue;
-            var s = state.Settings;
-            modulators.Add(new ModulatorDto
-            {
-                Id = state.Id,
-                Kind = (int)state.Kind,
-                Waveform = s.Waveform,
-                TempoSync = s.TempoSync,
-                RateHz = s.RateHz,
-                RateSyncBeats = s.RateSyncBeats,
-                Depth = s.Depth,
-                Phase = s.Phase,
-                Attack = s.Attack,
-                Release = s.Release,
-                Decay = s.Decay,
-                Sustain = s.Sustain,
-                InputA = state.InputA,
-                InputB = state.InputB,
-                MathOffset = s.MathOffset,
-                ScopeWindowMs = s.ScopeWindowMs,
-                ScopeSync = s.ScopeSync,
-                ScopeWindowBeats = s.ScopeWindowBeats,
-                ScopeZoom = s.ScopeZoom,
-                ScopeTrigger = s.ScopeTrigger,
-                ScopeHeight = s.ScopeHeight,
-            });
-        }
-        int cvCount = mod.CvLinkCount;
-        for (int c = 0; c < cvCount; c++)
-        {
-            if (mod.GetCvRoute(c) is not { } link) continue;
-            var route = link.Route;
-            int tgtId = route.TargetTrack;   // -1 = self
-            links.Add(new CvLinkDto
-            {
-                SourceChain = route.SourceChain >= 0 ? route.SourceChain : null,
-                SourceSlot = route.SourceChain >= 0 ? route.SourceSlot : null,
-                TargetChain = route.TargetChain >= 0 ? route.TargetChain : null,
-                TargetSlot = route.TargetChain >= 0 ? route.TargetSlot : null,
-                Source = route.SourceMod,
-                SourceKind = route.SourceKind,
-                SourceDevice = route.SourceDevice,
-                SourceParam = route.SourceParam,
-                TargetKind = route.TargetKind,
-                TargetTrack = tgtId == masterId ? -2 : tgtId >= 0 && idToIndex.TryGetValue(tgtId, out var tix) ? tix : -1,
-                Device = route.TargetDevice,
-                Param = route.TargetParam,
-                Depth = route.Depth,
-                Mode = route.Mode,
-                Base = link.Base,
-            });
-        }
-
     }
 
     // Capture a track's device chain (built-in params / plugin identity+state / rack blob,
@@ -865,7 +770,7 @@ public sealed class ProjectService
         var midiFromDeferred = new List<(Track track, List<int> sourceDocIndices)>();
         var mainOutputDeferred = new List<(Track track, int destination)>();
         // CV links resolved after all tracks exist (cross-track targets are doc-indices).
-        var cvLinkDeferred = new List<(Track owner, CvLinkDto dto, int modId)>();
+        var modulation = new ModulationState(warnings);
 
         // Project MIDI output roles first (specs/115): External MIDI tracks that follow one take its port.
         if (doc.MidiOutputRoles is { Count: > 0 } docRoles)
@@ -1248,7 +1153,7 @@ public sealed class ProjectService
                             new SlotLandingRuleInfo((TakeLandingAction)lr.Action, lr.TargetScene, lr.QuantBeats)))
                         warnings.Add($"Scene {lr.Scene + 1}: a Session slot's landing rule couldn't be restored.");
 
-            RestoreCvSources(track, t.Modulators, t.CvLinks, cvLinkDeferred, laneState, warnings);
+            laneState.UseModulators(track, modulation.Restore(track, t.Modulators, t.CvLinks, bundleDir));
         }
 
         // Automation lanes (M9-A4), now that every device is rebuilt and every return a send lane
@@ -1264,7 +1169,7 @@ public sealed class ProjectService
             if (md.ColorIndex >= 0) master.ColorIndex = md.ColorIndex;
             mixer.SetMasterPan(md.Pan is { } mp && float.IsFinite(mp) ? mp : 0f);
             ApplyDevices(master, md.Devices, bundleDir, scDeferred, warnings, "Master");
-            RestoreCvSources(master, md.Modulators ?? new(), md.CvLinks ?? new(), cvLinkDeferred, laneState, warnings);
+            laneState.UseModulators(master, modulation.Restore(master, md.Modulators ?? new(), md.CvLinks ?? new(), bundleDir));
             foreach (var n in md.NestedSidechains ?? new())
                 if (n.Source >= 0) nestedScDeferred.Add((master, n));
             // Master lanes other than Tempo (applied first, above), now that its devices exist.
@@ -1274,14 +1179,7 @@ public sealed class ProjectService
 
         // CV links (Phase 3/5/14) — resolved after every track exists so cross-track
         // targets (a doc-index into the track list) map to their created ids.
-        foreach (var (owner, l, modId) in cvLinkDeferred)
-        {
-            int targetTrack = l.TargetTrack == -2 ? master.Id : l.TargetTrack >= 0 && l.TargetTrack < newTracks.Count && newTracks[l.TargetTrack] is { } tt ? tt.Id : -1;
-            var route = new CvRoute(l.SourceKind, modId, l.SourceDevice, l.SourceChain ?? -1, l.SourceSlot ?? -1,
-                l.SourceParam, l.TargetKind, targetTrack, l.Device, l.TargetChain ?? -1, l.TargetSlot ?? -1,
-                l.Param, l.Depth, l.Mode);
-            if (!owner.Modulation.RestoreCvRoute(route, l.Base)) warnings.Add("Couldn't recreate a CV link.");
-        }
+        modulation.Finish(master, newTracks);
 
         // Sidechain wiring, now that every track exists (Phase B). Source is a doc index.
         // A key may name a part of its source's instrument (specs/050); the route pool is shared,
@@ -1558,6 +1456,15 @@ public sealed class ProjectService
         return list;
     }
 
+    internal static AuroraWavetable? ReadTable(string bundleDir, WavetableDto w)
+    {
+        if (w.Sample.Length == 0 || w.Frames is <= 0 or > 256) return null;
+        string path = ResolveInBundle(bundleDir, w.Sample);
+        float[]? mono = File.Exists(path) ? Nota.Engine.AudioMedia.DecodeMono(path, 60.0, out _) : null;
+        return mono is not null && mono.Length == w.Frames * 2048
+               && AuroraWavetable.FromFrames(mono, w.Frames, w.Name, w.Origin, out var table) == AuroraWavetableResult.Ok ? table : null;
+    }
+
     // Puts each saved table back (no undo step: this is a load). A table that cannot be read
     // leaves its oscillator on the built-in bank, marked missing under the name it had.
     private static void RestoreWavetables(Track track, string bundleDir, List<WavetableDto> tables,
@@ -1568,18 +1475,11 @@ public sealed class ProjectService
         {
             if (w.Osc is < 0 or > 1) continue;
             bool ok = false;
-            if (!w.Missing && w.Sample.Length > 0 && w.Frames is > 0 and <= 256)
+            if (!w.Missing && ReadTable(bundleDir, w) is { } table)
             {
-                string path = ResolveInBundle(bundleDir, w.Sample);
-                float[]? mono = File.Exists(path) ? Nota.Engine.AudioMedia.DecodeMono(path, 60.0, out _) : null;
-                if (mono is not null && mono.Length == w.Frames * 2048
-                    && AuroraWavetable.FromFrames(mono, w.Frames, w.Name, w.Origin, out var table) == AuroraWavetableResult.Ok
-                    && table is not null)
-                {
-                    using (table)
-                        ok = aurora.SetTable(w.Osc, table, undoable: false);
-                    if (ok) aurora.SetSource(w.Osc, w.UseCustom);
-                }
+                using (table)
+                    ok = aurora.SetTable(w.Osc, table, undoable: false);
+                if (ok) aurora.SetSource(w.Osc, w.UseCustom);
             }
             if (ok) continue;
             warnings.Add($"Track {trackNo}: Aurora Osc {w.Osc + 1} table \"{w.Name}\" is missing — it plays its built-in table.");

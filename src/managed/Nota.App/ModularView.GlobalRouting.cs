@@ -58,7 +58,7 @@ public sealed partial class ModularView
         e.Pointer.Capture(_viewport);
         foreach (var n in _nodes) PaintOutline(n);
         _status.Text = GlobalPatchHint(_globalConnectKind);
-        _edges.InvalidateVisual();
+        RedrawCables();
     }
 
     private void CancelGlobalMain()
@@ -67,12 +67,13 @@ public sealed partial class ModularView
         _globalConnectFrom = null;
         _globalConnectPort = null;
         _connecting = false;
+        _targets.ClearParamUnderCable();
         var pointer = _globalConnectPointer;
         _globalConnectPointer = null;
         pointer?.Capture(null);
         _status.Text = Loc.T("modular.global_patch_cancelled");
         foreach (var n in _nodes) PaintOutline(n);
-        _edges.InvalidateVisual();
+        RedrawCables();
     }
 
     private (GNode Node, GlobalPort Port)? GlobalInputAt(Point screen)
@@ -101,8 +102,10 @@ public sealed partial class ModularView
         var kind = _globalConnectKind;
         var output = _globalConnectPort;
         var target = GlobalInputAt(e.GetPosition(_viewport));
+        var onCable = kind == GlobalRouteKind.Cv && target is null ? _targets.CableAt(e.GetPosition(_viewport)) : null;
         CancelGlobalMain();
         if (from is null) return;
+        if (onCable is not null && output is not null) { ConnectGlobalDepth(from, output, onCable); return; }
         if (target is not { } hit) { _status.Text = Loc.T("modular.global_patch_cancelled"); return; }
         if (kind == GlobalRouteKind.Cv && output is not null) ConnectGlobalCv(from, output, hit.Node, hit.Port);
         else if (output is not null && hit.Port.Purpose == GlobalRouteKind.Sidechain) ConnectGlobalSidechain(from, output, hit.Node, hit.Port);

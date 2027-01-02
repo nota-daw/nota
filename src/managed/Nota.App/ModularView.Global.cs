@@ -154,6 +154,17 @@ public sealed partial class ModularView
                 ModInput = route.ModInput,
                 Tip = $"{route.From.Owner} / {route.From.Title} ({outputs[from].Label}) → {route.To.Owner} / {route.To.Title} ({inputs[to].Label})",
             };
+            if (route.Kind == GlobalRouteKind.Cv && route.ModInput is null && TrackOf(route.From.Address.Track) is { } cableOwner)
+            {
+                (edge.LinkOwner, edge.LinkIdentity) = (route.From.Address.Track, route.Identity);
+                edge.LinkNumber = cableOwner.Modulation.GetCvRoute(route.RouteIndex)?.Number ?? -1;
+            }
+            if (route.OnCable != 0)
+            {
+                edge.ToCable = _edgeList.Find(e => e.LinkOwner == route.OnCableTrack && e.LinkIdentity == route.OnCable);
+                if (edge.ToCable is null) continue;
+                edge.Tip = route.From.Owner + " / " + route.From.Title + " → " + Loc.F("modular.target_depth", edge.ToCable.Tip);
+            }
             _edgeList.Add(edge);
         }
         _status.Text = Loc.F("modular.global_graph_status",
@@ -163,7 +174,7 @@ public sealed partial class ModularView
         ApplyGlobalFilters();
         PollGlobalActivity();
         if (_globalNeedsFit) { _globalNeedsFit = false; FitToScreen(); }
-        _grid.InvalidateVisual(); _edges.InvalidateVisual(); _mini.InvalidateVisual();
+        _grid.InvalidateVisual(); RedrawCables(); _mini.InvalidateVisual();
     }
 
     private Border GlobalHeader(GNode node, GlobalNode descriptor)
@@ -303,7 +314,8 @@ public sealed partial class ModularView
         return _globalTools;
     }
     private bool GlobalSignalVisible(PortKind kind) => kind switch { PortKind.Audio => _showGlobalAudio, PortKind.Midi => _showGlobalMidi, _ => _showGlobalCv };
-    private bool GlobalEdgeVisible(GEdge edge) => edge.Global is null || edge.From.View.IsVisible && edge.To.View.IsVisible && GlobalSignalVisible(edge.FromKind);
+    private bool GlobalEdgeVisible(GEdge edge) => edge.Global is null || edge.From.View.IsVisible && edge.To.View.IsVisible && GlobalSignalVisible(edge.FromKind)
+        && (edge.ToCable is null || GlobalEdgeVisible(edge.ToCable));
 
     private void ApplyGlobalFilters()
     {
@@ -329,7 +341,7 @@ public sealed partial class ModularView
         foreach (var node in _nodes)
             if (node.Global is { } g) node.View.IsVisible = (_globalPathNodes is null || _globalPathNodes.Contains(g))
                 && g.Ports.Any(p => GlobalSignalVisible(p.Signal));
-        _edges.InvalidateVisual(); _mini.InvalidateVisual();
+        RedrawCables(); _mini.InvalidateVisual();
     }
     private void SearchGlobal()
     {

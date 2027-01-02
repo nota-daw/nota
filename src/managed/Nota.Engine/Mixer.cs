@@ -217,8 +217,11 @@ public enum MixTargetKind
     PluginParameter = 5,
     PresetTag = 6,
     TrackSend = 8,
+    /// <summary>A modulator's field: the device index is its id.</summary>
     ModulatorParameter = 11,
     PadParameter = 12,
+    /// <summary>A cable's depth: the device index is its number.</summary>
+    CableDepth = 13,
 }
 /// <summary>A Drum Rack pad's own controls, as a <see cref="MixGestureTarget.Pad"/> names them.</summary>
 public enum PadControl { Gain = -2, Pan = -3, Tune = -4, Decay = -5 }
@@ -234,9 +237,9 @@ public readonly record struct MixGestureTarget(MixTargetKind Kind, int TrackId, 
         new(MixTargetKind.MidiDeviceParameter, trackId, index, parameterIndex);
     public static MixGestureTarget PluginParameter(int trackId, int deviceIndex, int parameterIndex) =>
         new(MixTargetKind.PluginParameter, trackId, deviceIndex, parameterIndex);
-    /// <summary>A CV node's field (specs/164), by the node's id.</summary>
     public static MixGestureTarget ModulatorParameter(int trackId, int modulatorId, int field) =>
         new(MixTargetKind.ModulatorParameter, trackId, modulatorId, field);
+    public static MixGestureTarget CableDepth(int trackId, int number) => new(MixTargetKind.CableDepth, trackId, number, 0);
     /// <summary>A control of a Drum Rack's pad (specs/167), by its chain. The step stays with the pad if it moves.</summary>
     public static MixGestureTarget Pad(int trackId, int chainIndex, PadControl control) =>
         new(MixTargetKind.PadParameter, trackId, chainIndex, (int)control);

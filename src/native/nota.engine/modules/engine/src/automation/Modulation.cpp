@@ -3,11 +3,11 @@
 
 #include "automation/Modulation.h"
 #include "nota/engine/ModulationTypes.h"
-#include <nota/math/Constants.h>
 #include <cstdint>
 #include <cstddef>
 #include <cmath>
 #include <atomic>
+#include <memory>
 #include <algorithm>
 
 namespace nota::detail {
@@ -26,6 +26,36 @@ int32_t Modulator::readScope(float* values, float* dts, int32_t cap) const {
         if (dts) dts[i] = sample.deltaSeconds;
     }
     return scope->write.load(std::memory_order_acquire) - w < kScopeLen - n ? n : 0;
+}
+
+Modulator::Modulator() : state(std::make_shared<ModulatorState>()) {
+    for (size_t i = 0; i < cycle.size(); ++i)
+        cycle[i].store(cycleField(kFirstCycleField + static_cast<int32_t>(i)).initial, std::memory_order_relaxed);
+}
+
+CvLink::CvLink() : state(std::make_shared<CableState>()) {}
+
+void Modulator::startAs(ModulatorKind k) {
+    if (k == ModulatorKind::Random) {
+        rateSyncBeats.store(0.5f, std::memory_order_relaxed);
+        set(ModField::Seed, static_cast<float>(identity * 2654435761ULL >> 7 & 0xffffff));
+    } else if (k == ModulatorKind::Steps) {
+        rateSyncBeats.store(0.25f, std::memory_order_relaxed);
+        set(ModField::Min, 0.0f);
+    } else
+        return;
+    tempoSync.store(1, std::memory_order_relaxed);
+}
+
+void Modulator::detach() {
+    identity = nextModulationIdentity();
+    state = std::make_shared<ModulatorState>();
+    if (scope) scope = std::make_shared<ScopeHistory>();
+}
+
+void CvLink::detach() {
+    identity = nextModulationIdentity();
+    state = std::make_shared<CableState>();
 }
 
 Modulator& Modulator::operator=(const Modulator& o) {
@@ -49,7 +79,6 @@ Modulator& Modulator::operator=(const Modulator& o) {
     inputB.store(o.inputB.load(std::memory_order_relaxed), std::memory_order_relaxed);
     mathOffset.store(o.mathOffset.load(std::memory_order_relaxed), std::memory_order_relaxed);
     outValue.store(o.outValue.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    cycles.store(o.cycles.load(std::memory_order_relaxed), std::memory_order_relaxed);
     scopeWindowMs.store(o.scopeWindowMs.load(std::memory_order_relaxed), std::memory_order_relaxed);
     scopeSync.store(o.scopeSync.load(std::memory_order_relaxed), std::memory_order_relaxed);
     scopeWindowBeats.store(o.scopeWindowBeats.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -57,6 +86,11 @@ Modulator& Modulator::operator=(const Modulator& o) {
     scopeTrigger.store(o.scopeTrigger.load(std::memory_order_relaxed), std::memory_order_relaxed);
     scopeHeight.store(o.scopeHeight.load(std::memory_order_relaxed), std::memory_order_relaxed);
     scope = o.scope; // shared: snapshot copies keep recording into the same history
+    for (size_t i = 0; i < cycle.size(); ++i)
+        cycle[i].store(o.cycle[i].load(std::memory_order_relaxed), std::memory_order_relaxed);
+    shape = o.shape;
+    table = o.table;
+    state = o.state; // shared: a snapshot carries on where the last one was
     return *this;
 }
 
@@ -81,14 +115,39 @@ float Modulator::get(ModField f) const {
     case ModField::ScopeZoom: return static_cast<float>(scopeZoom.load(std::memory_order_relaxed));
     case ModField::ScopeTrigger: return static_cast<float>(scopeTrigger.load(std::memory_order_relaxed));
     case ModField::ScopeHeight: return scopeHeight.load(std::memory_order_relaxed);
+    default: break;
     }
-    return 0.0f;
+    const int32_t i = static_cast<int32_t>(f) - kFirstCycleField;
+    return i >= 0 && static_cast<size_t>(i) < cycle.size()
+               ? cycle[static_cast<size_t>(i)].load(std::memory_order_relaxed)
+               : 0.0f;
 }
 
 void Modulator::set(ModField f, float v) const {
+    if (const int32_t i = static_cast<int32_t>(f) - kFirstCycleField; i >= 0) {
+        if (static_cast<size_t>(i) >= cycle.size() || !std::isfinite(v)) return;
+        const auto spec = cycleField(static_cast<int32_t>(f));
+        v = std::clamp(spec.whole ? std::round(v) : v, spec.min, spec.max);
+        const auto at = [&](ModField other) -> std::atomic<float>& {
+            return cycle[static_cast<size_t>(static_cast<int32_t>(other) - kFirstCycleField)];
+        };
+        cycle[static_cast<size_t>(i)].store(v, std::memory_order_relaxed);
+        // Min and Max push each other along.
+        if (f == ModField::Min && at(ModField::Max).load(std::memory_order_relaxed) < v)
+            at(ModField::Max).store(v, std::memory_order_relaxed);
+        if (f == ModField::Max && at(ModField::Min).load(std::memory_order_relaxed) > v)
+            at(ModField::Min).store(v, std::memory_order_relaxed);
+        if (f == ModField::RateUnit) tempoSync.store(v < 0.5f ? 1 : 0, std::memory_order_relaxed);
+        return;
+    }
     switch (f) {
     case ModField::Waveform: waveform.store(static_cast<int32_t>(std::lround(v)), std::memory_order_relaxed); break;
-    case ModField::TempoSync: tempoSync.store(v > 0.5f ? 1 : 0, std::memory_order_relaxed); break;
+    case ModField::TempoSync: {
+        const bool sync = v > 0.5f;
+        tempoSync.store(sync ? 1 : 0, std::memory_order_relaxed);
+        if (sync != (get(ModField::RateUnit) < 0.5f)) cycle[0].store(sync ? 0.0f : 1.0f, std::memory_order_relaxed);
+        break;
+    }
     case ModField::RateHz: rateHz.store(v, std::memory_order_relaxed); break;
     case ModField::RateSyncBeats: rateSyncBeats.store(v, std::memory_order_relaxed); break;
     case ModField::Depth: // a Math node's gain runs 0..2; every other depth 0..1 (#92)
@@ -114,11 +173,13 @@ void Modulator::set(ModField f, float v) const {
     }
     case ModField::ScopeTrigger: scopeTrigger.store(v > 0.5f ? 1 : 0, std::memory_order_relaxed); break;
     case ModField::ScopeHeight: scopeHeight.store(std::clamp(v, 76.0f, 320.0f), std::memory_order_relaxed); break;
+    default: break;
     }
 }
 
 engine::ModulatorSettings Modulator::settings() const {
     const auto order = std::memory_order_relaxed;
+    const auto whole = [this](ModField f) { return static_cast<int32_t>(get(f)); };
     return {.waveform = waveform.load(order),
         .tempoSync = tempoSync.load(order) != 0,
         .rateHz = rateHz.load(order),
@@ -135,7 +196,23 @@ engine::ModulatorSettings Modulator::settings() const {
         .scopeWindowBeats = scopeWindowBeats.load(order),
         .scopeZoom = scopeZoom.load(order),
         .scopeTrigger = scopeTrigger.load(order),
-        .scopeHeight = scopeHeight.load(order)};
+        .scopeHeight = scopeHeight.load(order),
+        .rateUnit = whole(ModField::RateUnit),
+        .phaseUnit = whole(ModField::PhaseUnit),
+        .phaseBeats = get(ModField::PhaseBeats),
+        .phaseMs = get(ModField::PhaseMs),
+        .retrigger = whole(ModField::Retrigger),
+        .min = get(ModField::Min),
+        .max = get(ModField::Max),
+        .slideAfter = get(ModField::SlideAfter),
+        .slideAfterUnit = whole(ModField::SlideAfterUnit),
+        .slideBefore = get(ModField::SlideBefore),
+        .slideBeforeUnit = whole(ModField::SlideBeforeUnit),
+        .stepCount = whole(ModField::StepCount),
+        .stepMode = whole(ModField::StepMode),
+        .gateLength = get(ModField::GateLength),
+        .wavePosition = get(ModField::WavePosition),
+        .seed = whole(ModField::Seed)};
 }
 
 void Modulator::applySettings(const engine::ModulatorSettings& s) const {
@@ -150,6 +227,22 @@ void Modulator::applySettings(const engine::ModulatorSettings& s) const {
     set(ModField::Decay, s.decay);
     set(ModField::Sustain, s.sustain);
     if (kind == ModulatorKind::Math) set(ModField::MathOffset, s.mathOffset);
+    if (!s.tempoSync) set(ModField::RateUnit, static_cast<float>(std::max(1, s.rateUnit)));
+    set(ModField::PhaseUnit, static_cast<float>(s.phaseUnit));
+    set(ModField::PhaseBeats, s.phaseBeats);
+    set(ModField::PhaseMs, s.phaseMs);
+    set(ModField::Retrigger, static_cast<float>(s.retrigger));
+    set(ModField::Min, s.min);
+    set(ModField::Max, s.max);
+    set(ModField::SlideAfterUnit, static_cast<float>(s.slideAfterUnit));
+    set(ModField::SlideAfter, s.slideAfter);
+    set(ModField::SlideBeforeUnit, static_cast<float>(s.slideBeforeUnit));
+    set(ModField::SlideBefore, s.slideBefore);
+    set(ModField::StepCount, static_cast<float>(s.stepCount));
+    set(ModField::StepMode, static_cast<float>(s.stepMode));
+    set(ModField::GateLength, s.gateLength);
+    set(ModField::WavePosition, s.wavePosition);
+    set(ModField::Seed, static_cast<float>(s.seed));
     if (kind != ModulatorKind::Scope) return;
     set(ModField::ScopeWindowMs, s.scopeWindowMs);
     set(ModField::ScopeSync, s.scopeSync ? 1.0f : 0.0f);
@@ -160,7 +253,7 @@ void Modulator::applySettings(const engine::ModulatorSettings& s) const {
 }
 
 float Modulator::mathEval(float a, float b) const {
-    const float gain = depth.load(std::memory_order_relaxed), off = mathOffset.load(std::memory_order_relaxed);
+    const float gain = live(ModField::Depth), off = live(ModField::MathOffset);
     switch (waveform.load(std::memory_order_relaxed)) {
     case 1: return a - b;          // Subtract
     case 2: return a * b;          // Multiply
@@ -175,8 +268,7 @@ float Modulator::mathEval(float a, float b) const {
 void Modulator::updateEnv(float level, double dt) const {
     const float target = std::clamp(level, 0.0f, 1.0f);
     const float cur = envValue.load(std::memory_order_relaxed);
-    const float tc =
-        (target > cur ? attackMs.load(std::memory_order_relaxed) : releaseMs.load(std::memory_order_relaxed)) * 0.001f;
+    const float tc = live(target > cur ? ModField::Attack : ModField::Release) * 0.001f;
     const float a = tc <= 1e-6f ? 1.0f : static_cast<float>(1.0 - std::exp(-dt / tc));
     envValue.store(cur + (target - cur) * a, std::memory_order_relaxed);
 }
@@ -194,19 +286,19 @@ void Modulator::updateAdsr(bool gate, double dt) const {
         return tc <= 1e-6 ? 1.0f : static_cast<float>(1.0 - std::exp(-dt / tc));
     };
     float v = envValue.load(std::memory_order_relaxed);
-    const float s = sustain.load(std::memory_order_relaxed);
+    const float s = live(ModField::Sustain);
     switch (stage) {
     case 1:
-        v += (1.0f - v) * coeff(attackMs.load(std::memory_order_relaxed));
+        v += (1.0f - v) * coeff(live(ModField::Attack));
         if (v >= 0.99f) stage = 2;
         break; // attack → 1
     case 2:
-        v += (s - v) * coeff(decayMs.load(std::memory_order_relaxed));
+        v += (s - v) * coeff(live(ModField::Decay));
         if (std::fabs(v - s) < 1e-3f) stage = 3;
         break;            // decay → sustain
     case 3: v = s; break; // sustain
     case 4:
-        v += (0.0f - v) * coeff(releaseMs.load(std::memory_order_relaxed));
+        v += (0.0f - v) * coeff(live(ModField::Release));
         if (v < 1e-3f) {
             v = 0.0f;
             stage = 0;
@@ -218,45 +310,57 @@ void Modulator::updateAdsr(bool gate, double dt) const {
     adsrStage.store(stage, std::memory_order_relaxed);
 }
 
-float Modulator::eval(double beat, double timeSec) const {
-    if (kind == ModulatorKind::Math || kind == ModulatorKind::Scope)
-        return outValue.load(std::memory_order_relaxed); // precomputed each block (Scope = pass-through)
-    if (kind == ModulatorKind::Macro) return depth.load(std::memory_order_relaxed); // manual knob value 0..1
-    if (kind == ModulatorKind::EnvFollower || kind == ModulatorKind::MidiToCv || kind == ModulatorKind::Adsr)
-        return envValue.load(std::memory_order_relaxed) * depth.load(std::memory_order_relaxed);
-    double cyc = cycles.load(std::memory_order_relaxed);
-    if (!std::isnan(cyc)) {
-        // the rate is automated: how far it has run is already worked out
-    } else if (tempoSync.load(std::memory_order_relaxed)) {
-        const float rb = rateSyncBeats.load(std::memory_order_relaxed);
-        cyc = rb > 1e-6f ? beat / static_cast<double>(rb) : 0.0;
+float Modulator::output() const {
+    switch (kind) {
+    case ModulatorKind::Macro: return live(ModField::Depth); // manual knob value 0..1
+    case ModulatorKind::EnvFollower:
+    case ModulatorKind::MidiToCv:
+    case ModulatorKind::Adsr: return envValue.load(std::memory_order_relaxed) * live(ModField::Depth);
+    case ModulatorKind::Math:
+    case ModulatorKind::Scope: return outValue.load(std::memory_order_relaxed);
+    default: return state->out.load(std::memory_order_relaxed);
+    }
+}
+
+float Modulator::rate() const {
+    if (state->moved.load(std::memory_order_relaxed) >> static_cast<int32_t>(ModField::RateHz) & 1)
+        return shareToRate(synced(), live(ModField::RateHz));
+    return (synced() ? rateSyncBeats : rateHz).load(std::memory_order_relaxed);
+}
+
+void Modulator::outputRange(float& lo, float& hi) const {
+    const float amount = live(ModField::Depth);
+    if (cycles()) {
+        lo = std::min(live(ModField::Min), live(ModField::Max)) * amount;
+        hi = std::max(live(ModField::Min), live(ModField::Max)) * amount;
+    } else if (kind == ModulatorKind::Math || kind == ModulatorKind::Scope) {
+        lo = -1.0f;
+        hi = 1.0f;
     } else {
-        cyc = timeSec * static_cast<double>(rateHz.load(std::memory_order_relaxed));
+        lo = 0.0f;
+        hi = kind == ModulatorKind::Macro ? 1.0f : amount;
     }
-    double p = cyc + static_cast<double>(phase01.load(std::memory_order_relaxed));
-    p -= std::floor(p); // [0,1)
-    float w;
-    switch (waveform.load(std::memory_order_relaxed)) {
-    case 1: w = 1.0f - 4.0f * std::fabs(static_cast<float>(p) - 0.5f); break; // triangle
-    case 2: w = 2.0f * static_cast<float>(p) - 1.0f; break;                   // saw
-    case 3: w = p < 0.5 ? 1.0f : -1.0f; break;                                // square
-    case 4: {                                                                 // random (sample & hold)
-        uint32_t n = static_cast<uint32_t>(static_cast<int64_t>(std::floor(cyc)));
-        n ^= n >> 16;
-        n *= 0x7feb352dU;
-        n ^= n >> 15;
-        n *= 0x846ca68bU;
-        n ^= n >> 16;
-        w = static_cast<float>(static_cast<double>(n) / 4294967295.0) * 2.0f - 1.0f;
-        break;
-    }
-    default: w = std::sin(static_cast<float>(p) * nota::math::tau<float>); break; // sine
-    }
-    return w * depth.load(std::memory_order_relaxed);
+}
+
+LfoShape Modulator::lfoShape(bool moving) const {
+    const auto value = [&](int32_t f) {
+        return moving ? live(static_cast<ModField>(f)) : get(static_cast<ModField>(f));
+    };
+    LfoShape s{.wave = waveform.load(std::memory_order_relaxed),
+        .data = &shapeData(),
+        .table = table.table.get(),
+        .position = value(static_cast<int32_t>(ModField::WavePosition)),
+        .warpCount = shapeData().warpCount};
+    for (int32_t i = 0; i < s.warpCount; ++i)
+        s.amounts[static_cast<size_t>(i)] = value(static_cast<int32_t>(ModField::WarpAmount) + i);
+    return s;
 }
 
 CvLink& CvLink::operator=(const CvLink& o) {
     identity = o.identity;
+    number = o.number;
+    curve = o.curve;
+    state = o.state; // shared, as a modulator's
     sourceOuterUid = o.sourceOuterUid;
     targetOuterUid = o.targetOuterUid;
     sourceKind = o.sourceKind;

@@ -140,6 +140,7 @@ enum class MixKind : int32_t {
     // A control of one chain of the track's rack, a Drum Rack's pad (specs/167): deviceIndex = the chain's uid
     // (beginMixGesture takes its place), paramIndex = a PadControl, or a parameter of its instrument from 0.
     PadParam = 12,
+    CableDepth = 13, // deviceIndex = the cable's number
 };
 enum class PadControl : int32_t { Gain = -2, Pan = -3, Tune = -4, Decay = -5 };
 struct MixTarget {
