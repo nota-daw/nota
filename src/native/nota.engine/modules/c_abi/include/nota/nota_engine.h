@@ -476,8 +476,8 @@ NOTA_API NotaResult nota_track_set_automation_lane_id(
 NOTA_API int32_t nota_engine_next_automation_lane_id(const NotaEngine* engine);
 NOTA_API void nota_engine_set_next_automation_lane_id(NotaEngine* engine, int32_t next_id);
 /* A Send lane (target 5) is bound to its return's track id; lane_info's device_index is that
- * return's position now. Project load: add (or reuse) one; -1 when the id isn't a return. The
- * lane doesn't move the send level. lane_return is -1 for any other lane. */
+ * return's position now. Adds (or reuses) one; -1 when the id isn't a return, or the send would feed
+ * back into itself. lane_return is -1 for any other lane. */
 NOTA_API int32_t nota_track_add_send_automation_lane(NotaEngine* engine, int32_t track_id, int32_t return_track_id);
 NOTA_API int32_t nota_track_automation_lane_return(const NotaEngine* engine, int32_t track_id, int32_t lane_index);
 /* A lane on a device grouped into a rack (specs/044): its device_index (lane_info) is the rack's
@@ -755,9 +755,13 @@ NOTA_API int32_t nota_engine_automation_override_count(const NotaEngine* engine)
 NOTA_API int32_t nota_engine_automation_override_at(
     const NotaEngine* engine, int32_t index, int32_t* out_track_id, int32_t* out_lane_index);
 /* Hand one overridden lane back to playback; other overrides stay. Returns 1 if the lane
- * was overridden, 0 otherwise. Removing a lane (nota_track_remove_automation_lane) also
+ * was overridden, 0 otherwise, also when a send lane would feed back into itself. Removing a lane (nota_track_remove_automation_lane) also
  * drops its override and moves the overrides of later lanes down one index. */
 NOTA_API int32_t nota_track_reenable_automation_lane(NotaEngine* engine, int32_t track_id, int32_t lane_index);
+/* nota_track_add_send_automation_lane for a project load: the lane starts overridden, so it connects
+ * nothing and may be part of a loop (specs/166). Re-enabling it is refused while it would feed back. */
+NOTA_API int32_t nota_track_add_silent_send_automation_lane(
+    NotaEngine* engine, int32_t track_id, int32_t return_track_id);
 
 /* ---- DSP load (Phase 11) -------------------------------------------------
  * Smoothed real-time render load, 0..1 (render time / audio block budget).
@@ -1610,16 +1614,21 @@ NOTA_API void nota_engine_clear_undo_history(NotaEngine* engine);
 #define NOTA_MIX_MIDI_DEVICE_PARAM 4 /* MIDI effect: device_index = MIDI-FX chain position */
 #define NOTA_MIX_PLUGIN_PARAM 5      /* normalized 0..1; device_index -1 = the instrument */
 #define NOTA_MIX_PRESET_TAG                                                                                            \
-    6 /* a device's preset tag (specs/048): device_index as the
+    6                         /* a device's preset tag (specs/048): device_index as the
                                          * surface needs, param_index = the surface (below) */
-#define NOTA_MIX_TRACK_SEND                                                                                            \
-    8 /* rejected (specs/069): a send level is not an undo step.
-                                         * A gesture that names this kind records nothing. */
+#define NOTA_MIX_TRACK_SEND 8 /* device_index = the bus now; the step keeps its return (specs/166) */
+/* A Drum Rack's pad (specs/167): device_index = its chain now; the step keeps the chain wherever it
+ * moves. param_index = one of the controls below, or a parameter of the pad's instrument from 0. */
+#define NOTA_MIX_PAD_PARAM 12
+#define NOTA_MIX_PAD_GAIN (-2)
+#define NOTA_MIX_PAD_PAN (-3)
+#define NOTA_MIX_PAD_TUNE (-4)
+#define NOTA_MIX_PAD_DECAY (-5)
 
 typedef struct NotaMixTarget {
     int32_t kind;         /* NOTA_MIX_* */
     int32_t track_id;     /* ignored for NOTA_MIX_MASTER_VOLUME; the master chain = master id */
-    int32_t device_index; /* parameter kinds only (-1 otherwise) */
+    int32_t device_index; /* parameter kinds, the bus of a send, a pad's chain (-1 otherwise) */
     int32_t param_index;  /* parameter kinds only (-1 otherwise) */
 } NotaMixTarget;
 

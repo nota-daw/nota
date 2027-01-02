@@ -1126,7 +1126,7 @@ if (args.Length >= 1 && args[0] == "--user-dirs")
     return failures == 0 ? 0 : 1;
 }
 
-// Sends stay out of undo and automation: `--sends` (specs/069). Also part of the full run.
+// Sends in undo and automation: `--sends` (specs/166). Also part of the full run.
 if (args.Length >= 1 && args[0] == "--sends")
 {
     Console.WriteLine("-- sends --");
@@ -10794,6 +10794,8 @@ Check(engine.Session.RunSessionAudioRecordSelfTest(), "session audio slot captur
     Check(exRms > 0.001, $"exported WAV is audible (rms={exRms:F4})");
     File.Delete(exPath);
 }
+
+foreach (var (ok, label) in WavSizeTests.Run()) Check(ok, label);
 
 // -- export options: gain / TPDF dither (device-free WavWriter) --------------
 {

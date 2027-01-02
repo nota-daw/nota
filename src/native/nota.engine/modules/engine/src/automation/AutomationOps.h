@@ -16,6 +16,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -135,10 +137,17 @@ class AutomationOps {
     bool setAutomationLaneId(int32_t trackId, int32_t laneIndex, int32_t laneId);
     int32_t nextAutomationLaneId() const;
     void setNextAutomationLaneId(int32_t next); // never below an id in use
-    // A Send lane is bound to its return's track id. It doesn't move the level (specs/069).
-    int32_t addSendAutomationLane(int32_t trackId, int32_t returnTrackId);
+    // A Send lane is bound to its return's track id. -1 also when the send would feed back into itself.
+    // `silent` (a project load): it starts overridden, so it connects nothing and may be part of a loop.
+    int32_t addSendAutomationLane(int32_t trackId, int32_t returnTrackId, bool silent = false);
     int32_t automationLaneReturn(int32_t trackId, int32_t laneIndex) const; // -1 = not a Send lane
     int32_t returnOnBus(int32_t bus) const;
+    // specs/166. `edited` holds the tracks an edit has changed and not published yet.
+    using EditedTracks = std::map<int32_t, std::shared_ptr<Track>>;
+    bool sendClosesLoop(int32_t trackId, int32_t returnTrackId, const EditedTracks* edited = nullptr) const;
+    // Whether the first points on this lane would close a feedback loop: a send lane connects its
+    // return once it has points, so an empty one is checked before it gets any (specs/166).
+    bool firstPointsCloseLoop(int32_t trackId, const TrackLane& lane) const;
 
     // Master-volume automation (graph-level, not tied to a track). One lane applied
     // to the master gain in applyAutomation; persisted in `.nota` v5.
@@ -220,9 +229,10 @@ class AutomationOps {
     int32_t overrideCount() const;
     bool overrideAt(int32_t index, int32_t* trackId, int32_t* laneIndex) const;
     bool reenableAutomationLane(int32_t trackId, int32_t laneIndex);
-    bool automationWriteSelfTest();       // device-free: touch, latch, override/re-enable
-    bool perLaneOverrideSelfTest();       // part of the above (specs/138)
-    bool automationDeviceRemapSelfTest(); // lanes follow their device on move/remove
+    bool overrideAutomationLane(int32_t trackId, int32_t laneIndex); // as a hand move does; project load
+    bool automationWriteSelfTest();                                  // device-free: touch, latch, override/re-enable
+    bool perLaneOverrideSelfTest();                                  // part of the above (specs/138)
+    bool automationDeviceRemapSelfTest();                            // lanes follow their device on move/remove
 
     float masterPan() const;
     void applyAutomation(Graph* g, double beat, double beatEnd = -1.0);
@@ -233,6 +243,8 @@ class AutomationOps {
     void updateModulators(Graph* g, double beat, double timeSec, double dt); // advance stateful + Math
     void routeCvBaseEdit(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float value);
     void routeNestedCvBaseEdit(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float value);
+    // The base of a modulated parameter inside a rack; false when nothing modulates it.
+    bool nestedCvBaseValue(int32_t trackId, int32_t rack, int32_t chain, int32_t slot, int32_t param, float& out) const;
     bool cvBaseValue(int32_t targetKind, int32_t trackId, int32_t device, int32_t param, float& out) const;
     void restoreRemovedCvTargets(const Graph& next);
     bool buildRoutingCv(int32_t owner, const CvRouteSpec& route, CvLink& result) const;
@@ -288,7 +300,9 @@ class AutomationOps {
         int32_t index = -1;
     };
     CvRouteChange applyRoutingCv(int32_t owner, uint64_t linkId, const CvRouteSpec& route, const CvRouteSpec* expected);
-    void setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress); // raw republish
+    // Raw republish. False, with no change, when a send lane that starts playing again would feed back.
+    bool setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress);
+    void endLaneWrite(const ActiveWrite& aw);
     float currentTargetValue(const Track& t, int32_t target, int32_t deviceIndex, int32_t paramIndex) const;
     void recordAutomationClick(const ActiveWrite& aw, double beat); // a discrete edit's step (specs/100)
     void beginParamTouch(

@@ -17,7 +17,7 @@ internal sealed class TruePeakScanner
 
     private float _l0, _l1, _l2;   // last three left samples (l2 = newest)
     private float _r0, _r1, _r2;
-    private int _seen;             // samples fed so far (per channel)
+    private int _seen;             // history samples per channel, capped at three
     private float _peak;
 
     public float Peak => _peak;
@@ -41,10 +41,13 @@ internal sealed class TruePeakScanner
                 Interp(_l0, _l1, _l2, l);
                 Interp(_r0, _r1, _r2, r);
             }
+            else
+            {
+                _seen++;
+            }
 
             _l0 = _l1; _l1 = _l2; _l2 = l;
             _r0 = _r1; _r1 = _r2; _r2 = r;
-            _seen++;
         }
     }
 

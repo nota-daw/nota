@@ -156,11 +156,15 @@ public static class ProjectMigrations
         new Migration(41, _ => { }),
         // v42 -> v43 (specs/164): a new automation target, CV nodes. Older projects have none — no-op.
         new Migration(42, _ => { }),
+        // v43 -> v44 (specs/166): send lanes play. Saved ones never did, so they stay silent until the
+        // user re-enables them, and the project sounds as it was.
+        new Migration(43, SilenceSendLanes),
     };
+
+    private static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue(out int x) ? x : -1;
 
     private static void MigrateSendLanes(JsonObject root)
     {
-        static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue(out int x) ? x : -1;
         if (root["tracks"] is not JsonArray tracks) return;
         var returns = new Dictionary<int, int>(); // position among the returns -> document index
         for (int i = 0; i < tracks.Count; i++)
@@ -171,6 +175,14 @@ public static class ProjectMigrations
             if (returns.TryGetValue(Int(lane, "deviceIndex"), out int index)) lane["returnTrack"] = index;
             lane["deviceIndex"] = -1;
         }
+    }
+
+    private static void SilenceSendLanes(JsonObject root)
+    {
+        if (root["tracks"] is not JsonArray tracks) return;
+        foreach (var lane in tracks.OfType<JsonObject>().Select(t => t["automation"]).OfType<JsonArray>()
+                     .SelectMany(lanes => lanes.OfType<JsonObject>()).Where(l => Int(l, "target") == 5))
+            if (lane["points"] is JsonArray { Count: > 0 }) lane["overridden"] = true;
     }
 
     private static void MigrateTempoPoints(JsonObject root)

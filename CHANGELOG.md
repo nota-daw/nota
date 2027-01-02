@@ -24,6 +24,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Added
 
+- **Controller in Nota Remote** (#1622). One screen to play and shape the sound at once: the device's LED display and
+  eight knobs, with keys, pads, a scale or chords under them. Hold notes with some fingers and turn several knobs with others.
+  - The layout fits the phone upright and on its side, in a browser or from the Home Screen; a tablet shows keys and
+    pads together, each with its own octave or bank buttons. A button hides the list of screens for larger keys.
+  - Pitch and modulation wheels and sustain, recorded into the take. They are let go when the track changes, when you
+    leave the screen and when the phone disconnects.
+  - A track with no instrument gives the whole screen to the display and the knobs.
+  - Two knobs of one drum pad turned at once are an undo step each, here and on the on-screen controller.
 - **Nota.UI Showcase on Android and iOS** (#1557). The gallery of Nota's shared controls now also builds for phones.
   On a touch screen, a finger on a knob, slider or fader changes its value and no longer scrolls the page.
 - **A pad's wave on the LED display** (#1597). A Drum Rack opens on a **Pad** page in Nota Remote's Macros and on the
@@ -31,6 +39,14 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turning stays for two seconds after you let go. A pad with a synth or an effect chain shows its sound as it plays.
 - **Tracks and groups on the LED display** (#1597). Every track has an entry of its own before its devices, with volume, pan and
   sends on the knobs. An audio track shows the wave of the clip that plays, a group the sound of its tracks.
+- **Send automation** (#637). Every track and group has an automation lane for each return: choose **Send A · Reverb**
+  after **Pan** in the lane's target menu. Its lane is in Modular's **Timeline** too.
+  - Draw it, or record it by moving a send in a track header, the Mixer, the Session mixer or the **Sends** card. A hand
+    move overrides the lane until you re-enable it, as with volume.
+  - A lane stays with its return when another return is deleted, and plays the same in an export.
+  - Send lanes already saved in an older project stay silent, so it sounds as it did. Right-click the send and choose
+    **Re-enable automation** to hear one.
+  - The assistant and MCP clients can add, read, write and remove send lanes.
 - **Automation in Modular** (#1607). The **Timeline** under the graph shows the selected track's clips and a lane for every
   automated parameter. Edit them there as in the Arrangement, or right-click a control on a node for **Show automation**.
 - **Automate CV nodes** (#1607). LFO, envelope follower, MIDI→CV, ADSR, Macro and Math take automation on every control that
@@ -47,6 +63,11 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Changed
 
+- **Nota Remote has four tabs** (#1622): **Controller**, **Scenes**, **Mixer** and **⋯**. Pads, Keys, XY, CC and Macros are
+  in the **⋯** menu, above the settings that were in the header's menu; **Follow the controller** is there too. Several
+  knobs on **Macros** can now be turned at once. A phone opens on the screen it showed last, a new one on Controller.
+- **Moving a send is one undo step** (#637), from every control that shows it, a MIDI controller and MCP. A recorded move
+  and its level undo together.
 - **LED screens redrawn for every built-in device** (#1597). Nearly every knob now changes the picture above it, the values read
   as on the device's card, and names no longer overlap or repeat. A line under the picture shows all eight knobs.
   - Nota Twin has eight new pages, and Delay's are split into Main, Time and More.
@@ -54,6 +75,10 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - Pages you edited yourself stay as they are.
 
 ### Fixed
+
+- **Long WAV exports** (#1571). Other programs could read only the start of a long
+  recording. Masters and stems that exceed the RIFF size limit use RF64 so readers
+  that support it can play the whole file.
 
 - **Slice to New MIDI Track** and **Convert Drums** now assign the generated notes to the Drum Rack pads
   so the new track plays immediately and after reopening the project (#1078).

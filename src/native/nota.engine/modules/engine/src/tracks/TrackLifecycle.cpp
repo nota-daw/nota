@@ -3,6 +3,7 @@
 //
 // EngineRuntime — tracks, mixer strips, send/return buses, arrangement clips (geometry + move/trim/split/duplicate/delete), MIDI clips & notes, and audio-clip/sample persistence.
 
+#include "automation/AutomationOps.h"
 #include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "clips/ClipOps.h"
@@ -114,7 +115,7 @@ int32_t TrackOps::readTrackMix(engine::TrackMixInfo* out, int32_t cap) const {
             const auto& edges = g.mainAudio->nodes[*it].edges;
             if (!passes[*it]) continue; // one that plays nowhere passes nothing on
             passes[*it] = std::any_of(edges.begin(), edges.end(), [&](const auto& edge) {
-                return (edge.sendBus < 0 || g.tracks[*it]->send(edge.sendBus) != 0.0f) &&
+                return (edge.sendBus < 0 || (edge.to < n && sendConnected(*g.tracks[*it], *g.tracks[edge.to]))) &&
                        (edge.to >= n || passes[edge.to]);
             });
         }
@@ -222,10 +223,12 @@ int32_t TrackOps::addReturnTrack() {
 void TrackOps::setTrackSend(int32_t id, int32_t bus, float level) {
     if (!std::isfinite(level) || bus < 0 || bus >= kMaxReturns) return;
     if (auto t = rt_.findTrackAuthoring(id)) {
-        // Levels remain undo-free. A zero/nonzero membership change prepares a new DAG
+        // The plain setter makes no undo step (a mix gesture does). A zero/nonzero membership change prepares a new DAG
         // for advanced routing and checks cycles before publication. Default leaf sends
         // retain their atomic fader path.
-        if ((level != 0) != (t->send(bus) != 0) &&
+        // A send with a lane stays connected at any level (specs/166).
+        const bool laned = hasSendLane(*t, rt_.automation().returnOnBus(bus));
+        if (!laned && (level != 0) != (t->send(bus) != 0) &&
             (rt_.authoring_->mainAudio || t->type() == TrackType::Group || t->type() == TrackType::Return)) {
             auto nt = rt_.cloneTrack(*t);
             nt->setSend(bus, level);

@@ -40,6 +40,7 @@ public sealed partial class ArrangementView
         AutomationTarget.PluginParameter => a with { ParamIndex = -1 },
         AutomationTarget.DeviceParameter or AutomationTarget.MidiEffectParameter or AutomationTarget.ModulatorParameter => a with { ParamId = "" },
         AutomationTarget.MidiController => a with { DeviceIndex = -1, ParamId = "" },
+        AutomationTarget.Send => a with { ParamIndex = -1, ParamId = "" },
         _ => a with { DeviceIndex = -1, ParamIndex = -1, ParamId = "" },
     };
 
@@ -198,7 +199,7 @@ public sealed partial class ArrangementView
         public void Show(AutomationAddress address)
         {
             var key = LaneKey(address);
-            if (key.TrackId != _trackId || key.Target == AutomationTarget.Send) return;
+            if (key.TrackId != _trackId) return;
             if (_rows.Find(r => LaneKey(r.AutoAddress) == key) is not { } row)
             {
                 _rows.Add(row = NewRow(address, a => Show(a)));
@@ -267,7 +268,7 @@ public sealed partial class ArrangementView
             FollowDevices(track);
             var live = new Dictionary<AutomationAddress, AutomationAddress>();
             foreach (var l in LaneSnapshot.Read(track.Automation))
-                if (l.Info.PointCount > 0 && l.Info.Target != AutomationTarget.Send)
+                if (l.Info.PointCount > 0)
                 {
                     AutomationAddress a = new(_trackId, l.Info.Target, l.Info.DeviceIndex, l.Info.ParameterIndex, l.ParamId ?? "", l.Chain, l.Slot);
                     live.TryAdd(LaneKey(a), a);
@@ -343,6 +344,12 @@ public sealed partial class ArrangementView
                 ulong id = _deviceOf.GetValueOrDefault(row);
                 var a = row.AutoAddress;
                 if (id == 0 || DeviceId(track, a) == id) continue;
+                if (a.Target == AutomationTarget.Send)   // its return moved to another bus, or is gone
+                {
+                    int bus = _o._engine!.Tracks.GetReturnIndex((int)id);
+                    if (bus < 0) _rows.Remove(row); else row.AutoDeviceIndex = bus;
+                    continue;
+                }
                 bool midiRack = a.IsNested && a.DeviceIndex <= -1000;
                 int count = midiRack || !a.IsNested && a.Target == AutomationTarget.MidiEffectParameter ? track.Devices.MidiEffectCount : track.Devices.AudioEffectCount;
                 int at = Enumerable.Range(0, count).Select(i => midiRack ? -1000 - i : i)
@@ -352,8 +359,8 @@ public sealed partial class ArrangementView
             foreach (var gone in _deviceOf.Keys.Except(_rows).ToList()) _deviceOf.Remove(gone);
         }
 
-        // The device an address names, or 0 when it names none.
-        private static ulong DeviceId(Nota.Engine.Track track, AutomationAddress a)
+        // The device an address names (a send: its return's track), or 0 when it names none.
+        private ulong DeviceId(Nota.Engine.Track track, AutomationAddress a)
         {
             if (a.IsNested)
                 return a.Slot <= -1000 ? track.GetRoutingObjectId(a.DeviceIndex, a.Chain, 2, -1000 - a.Slot)
@@ -362,6 +369,7 @@ public sealed partial class ArrangementView
             {
                 AutomationTarget.MidiEffectParameter => track.GetRoutingObjectId(-1, -1, 2, a.DeviceIndex),
                 AutomationTarget.DeviceParameter or AutomationTarget.PluginParameter => track.GetRoutingObjectId(-1, -1, a.DeviceIndex < 0 ? 0 : 1, a.DeviceIndex),
+                AutomationTarget.Send => (ulong)Math.Max(0, SendControl.ReturnOnBus(_o._engine!.Tracks, a.DeviceIndex)),
                 _ => 0,
             };
         }

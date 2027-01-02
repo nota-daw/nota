@@ -5,6 +5,7 @@
 
 #include "render/RenderGraphExecutor.h"
 #include "render/RenderAutomationClock.h"
+#include "render/RenderMixerAutomation.h"
 #include "render/RenderParameterAutomation.h"
 #include "render/RenderGraphContext.h"
 
@@ -509,9 +510,12 @@ void RenderGraphExecutor::classifyLeaves(MixContext& ctx, int32_t* slotLeaf, int
         w.route = routeSlot >= 0 ? eng.routeBusNext_[static_cast<size_t>(routeSlot)].data() : nullptr;
         w.anySend = false;
         const int nRet = std::min(ctx.numReturns, kMaxReturns);
+        w.sendLanes = {};
+        if (!t.automation.empty())
+            w.sendLanes = render_detail::playingSendLanes(*ctx.g, static_cast<int32_t>(li), ctx.automationClock);
         for (int b = 0; b < nRet; ++b) {
             w.sends[b] = t.send(b);
-            if (w.sends[b] != 0.0f) w.anySend = true;
+            if (w.sends[b] != 0.0f || w.sendLanes[static_cast<size_t>(b)]) w.anySend = true;
         }
         w.tapRec = recSource;
         if (destSlot >= 0 && gw[static_cast<size_t>(destSlot)].mute && !gw[static_cast<size_t>(destSlot)].feedMute) {

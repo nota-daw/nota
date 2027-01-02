@@ -163,6 +163,7 @@ struct NOTA_CACHE_ALIGNED LeafWork {
     int8_t destSlot = -1;
     float* route = nullptr;
     float sends[kMaxReturns] = {};
+    std::array<const TrackLane*, kMaxReturns> sendLanes{}; // playing now, by bus (specs/166)
     bool anySend = false;
     bool tapRec = false;
     uint32_t keyNeeds = 0;

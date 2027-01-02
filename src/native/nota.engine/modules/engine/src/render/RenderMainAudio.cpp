@@ -595,6 +595,9 @@ void EngineRuntime::mixMainAudio(
                         for (int32_t f = 0; f < frames; ++f)
                             if (!internalQueue_.push(InputFrame{mixTmp_[f * 2], mixTmp_[f * 2 + 1]})) ++dropped;
                     if (dropped) inputDroppedFrames_.fetch_add(dropped, std::memory_order_relaxed);
+                    const auto sendLanes = t.automation.empty() ? render_detail::SendLanes{}
+                                                                : render_detail::playingSendLanes(
+                                                                      *g, static_cast<int32_t>(li), mixerClock);
                     for (const auto& edge : node.edges) {
                         bool outsideCuedAncestor = false;
                         for (int parent = slotOf(t.groupId()), hops = 0; parent >= 0 && hops < kMaxGroups; ++hops) {
@@ -615,7 +618,13 @@ void EngineRuntime::mixMainAudio(
                         const float gain = !emit ? 0.0f : edge.sendBus < 0 ? 1.0f : t.send(edge.sendBus);
                         // Always clock a prepared delay (also at level zero) so reopening a
                         // connection cannot replay audio held from before it was disconnected.
-                        simd_audio::scaleStereo(scratch_.data(), mixTmp_.data(), gain, gain, frames);
+                        const TrackLane* lane =
+                            emit && edge.sendBus >= 0 ? sendLanes[static_cast<size_t>(edge.sendBus)] : nullptr;
+                        if (lane)
+                            render_detail::renderSendLane(
+                                *lane, mixerClock, mixTmp_.data(), scratch_.data(), frames, false);
+                        else
+                            simd_audio::scaleStereo(scratch_.data(), mixTmp_.data(), gain, gain, frames);
                         if (edge.delay) edge.delay->process(scratch_.data(), frames);
                         float* destination = edge.to == ntracks ? out : leafBase(edge.to, stride) + stride;
                         if (emit) simd_audio::addStereoScaled(destination, scratch_.data(), 1.0f, 1.0f, frames);

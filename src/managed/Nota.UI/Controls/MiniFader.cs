@@ -122,7 +122,6 @@ public sealed class MiniFader : Fader, IInlineReadout, IResettableControl
     /// <inheritdoc/>
     public override void Render(DrawingContext ctx)
     {
-        ControlMark.Draw(ctx, this);   // automated / overridden (specs/138)
         double w = Bounds.Width, h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
         double bh = Math.Min(BarH, h), ty = (h - bh) / 2;
@@ -144,5 +143,6 @@ public sealed class MiniFader : Fader, IInlineReadout, IResettableControl
                 _textRect = new Rect(tx, ty, t.Width, bh);
             }
         }
+        ControlMark.Draw(ctx, this);   // automated / overridden (specs/138); last, or the ground covers it
     }
 }

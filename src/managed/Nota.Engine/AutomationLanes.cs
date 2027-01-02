@@ -38,6 +38,10 @@ public sealed class AutomationLanes
     /// Returns its current index, or -1 when <paramref name="returnTrackId"/> is not a return.</summary>
     public int AddSend(int returnTrackId) => NativeMethods.AddSendAutomationLane(Handle, _track.Id, returnTrackId);
 
+    /// <summary><see cref="AddSend"/> for a saved lane that did not play: it starts overridden and connects
+    /// nothing, so it is not refused for a feedback loop. <see cref="Reenable"/> is, while there is one.</summary>
+    public int AddSilentSend(int returnTrackId) => NativeMethods.AddSilentSendAutomationLane(Handle, _track.Id, returnTrackId);
+
     /// <summary>The lane's id: it names this lane for the life of the project, wherever the lane
     /// moves in the list, and is never given to another. 0 when there is no such lane.</summary>
     public int GetId(int index) => NativeMethods.AutomationLaneId(Handle, _track.Id, index);
@@ -62,7 +66,8 @@ public sealed class AutomationLanes
         return false;
     }
 
-    /// <summary>Hand this one lane back to playback; other overrides stay. False if it wasn't overridden.</summary>
+    /// <summary>Hand this one lane back to playback; other overrides stay. False if it wasn't
+    /// overridden, or is a send that would feed back into itself: it stays overridden.</summary>
     public bool Reenable(int index) => NativeMethods.ReenableAutomationLane(Handle, _track.Id, index) != 0;
 
     public bool TryGetInfo(int index, out AutomationLaneInfo info)
