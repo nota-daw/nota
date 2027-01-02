@@ -58,9 +58,45 @@ internal static class TrackTemplateMediaTests
             "templates: retrying with copy mode restores the unsaved take in a fresh project");
     }
 
+    private static IEnumerable<(bool, string)> MissingRecording(string root)
+    {
+        string song = Path.Combine(root, "missing-recording.nota");
+        string path = Path.Combine(root, "guide.wav");
+        WavWriter.WriteSine(path, 1, 330, 44100);
+        using var engine = new Nota.Engine.Engine();
+        var project = engine.Project();
+        engine.Tracks.AddAudio().Clips.AddAudio(path, 0);
+        ProjectService.Save(ProjectService.Capture(project, new TransportState(120, 0, false, false), []), song, engine.Audio);
+        string sample = Directory.GetFiles(Path.Combine(song, "samples")).Single();
+        File.Move(sample, sample + ".away");
+        ProjectService.Apply(ProjectService.Load(song), project, song);
+        var store = new TrackTemplateStore(project, Path.Combine(root, "missing-library"));
+        var request = new SaveTrackTemplate([engine.Tracks.At(0)!.Id], Guid.Empty, "Guide");
+        var setup = Value(store.SaveAsync(request, default));
+        var result = store.SaveAsync(request with { Replace = setup.Key, IncludeContent = true }, default)
+            .GetAwaiter().GetResult();
+        yield return (result is TemplateResult<TrackTemplateEntry>.Failure { Error.Kind: TemplateFailure.MissingDependency } failure &&
+            failure.Error.Resource?.Contains(Path.GetFileName(sample)) == true &&
+            Value(store.ListAsync(default)).Entries.Single().Key == setup.Key,
+            "templates: a missing recording cannot replace a saved template with silence");
+        File.Move(sample + ".away", sample);
+        var stillMissing = store.SaveAsync(request with { Replace = setup.Key, IncludeContent = true }, default)
+            .GetAwaiter().GetResult();
+        yield return (stillMissing is TemplateResult<TrackTemplateEntry>.Failure { Error.Kind: TemplateFailure.MissingDependency },
+            "templates: a returning file cannot turn the loaded stand-in into a recording before reopen");
+        ProjectService.Apply(ProjectService.Load(song), project, song);
+        var retry = request with { TrackIds = [engine.Tracks.At(0)!.Id], Replace = setup.Key, IncludeContent = true };
+        var saved = Value(store.SaveAsync(retry, default));
+        using var dest = new Nota.Engine.Engine();
+        Value(new TrackTemplateStore(dest.Project(), store.LibraryDirectory)
+            .InsertAsync(saved.Key, new TemplatePlacement.Append(), default));
+        yield return (Audible(dest), "templates: reopening with the missing recording restored copies audible audio");
+    }
+
     internal static IEnumerable<(bool, string)> Run(string root)
     {
         foreach (var check in UnsavedTake(root)) yield return check;
+        foreach (var check in MissingRecording(root)) yield return check;
         string path = Path.Combine(root, "nested-kit.wav");
         WavWriter.WriteSine(path, 1, 220, 44100);
         using var source = new Nota.Engine.Engine();

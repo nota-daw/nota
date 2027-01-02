@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using Nota.Application;
+using Nota.Application.Localization;
 using Nota.Engine;
 
 namespace Nota.Infrastructure;
@@ -17,6 +18,10 @@ internal static class TemplateMedia
         {
             cancellation.ThrowIfCancellationRequested();
             if (generation != target.Tracks.ProjectGeneration) throw new StaleTemplateException();
+            // Project recovery can give a missing recording a playable, silent stand-in.
+            // The engine keeps that buffer until the project is reopened.
+            if (BundleSamples.IsMissing(id, out var missing))
+                throw new FileNotFoundException(Loc.F("track_templates.missing_recording", missing.Path), missing.Path);
             using var reader = target.Audio.OpenSampleReader(id);
             paths[relative] = await Task.Run(() => Copy(reader, directory, relative, cancellation), cancellation);
         }

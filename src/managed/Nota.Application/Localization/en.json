@@ -499,6 +499,7 @@
     "track_templates.folder": "New folder",
     "track_templates.name": "Template name",
     "track_templates.include": "Include track content",
+    "track_templates.missing_recording": "Cannot copy missing audio from {0}. Restore the file and reopen the project before saving the template.",
     "track_templates.no_source": "No persistent source. Enable Copy media into template.",
     "track_templates.copy": "Copy media into template",
     "track_templates.replace": "Replace “{0}”?",
