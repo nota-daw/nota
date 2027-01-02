@@ -72,10 +72,9 @@ public static class SamplerDrumRackExport
             for (int i = 0; i < slices.Length; i++)
             {
                 var slice = slices[i];
-                int chain = rack.AddSamplerChain(loadPath, slice.Note, false);
+                int chain = rack.AddSamplerPad(loadPath, slice.Note);
                 if (chain < 0) continue;
 
-                rack.SetChainTriggerNote(chain, slice.Note);
                 rack.SetChainName(chain, $"{baseName} {i + 1}");
                 rack.SetChainInstrumentStateUndoable(chain, padState);
                 if (rack.GetChainInstrumentTarget(chain)?.Instrument is not { } instrument) continue;

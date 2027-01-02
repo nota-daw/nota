@@ -80,6 +80,8 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   recording. Masters and stems that exceed the RIFF size limit use RF64 so readers
   that support it can play the whole file.
 
+- **Slice to New MIDI Track** and **Convert Drums** now assign the generated notes to the Drum Rack pads
+  so the new track plays immediately and after reopening the project (#1078).
 - **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
   Modular's CV items are back on device parameters there.
 - Nota Remote lists groups when you choose a track (#1597).

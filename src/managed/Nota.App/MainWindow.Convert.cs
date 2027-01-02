@@ -285,7 +285,7 @@ public partial class MainWindow
         try
         {
             using (var w = new WavWriter(path, (int)Math.Round(sr), 1, WavBitDepth.Float32)) w.WriteFrames(buf, len);
-            return Engine.Tracks.FindById(drumTrack)?.Rack.AddSamplerChain(path, note, false) ?? -1;
+            return Engine.Tracks.FindById(drumTrack)?.Rack.AddSamplerPad(path, note) ?? -1;
         }
         finally { try { File.Delete(path); } catch { /* best-effort */ } }
     }
