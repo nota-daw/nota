@@ -66,6 +66,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 - **Nota Remote has four tabs** (#1622): **Controller**, **Scenes**, **Mixer** and **⋯**. Pads, Keys, XY, CC and Macros are
   in the **⋯** menu, above the settings that were in the header's menu; **Follow the controller** is there too. Several
   knobs on **Macros** can now be turned at once. A phone opens on the screen it showed last, a new one on Controller.
+- The Piano Roll checks the selection once per draw when previewing a large paste (#1614).
 - **Moving a send is one undo step** (#637), from every control that shows it, a MIDI controller and MCP. A recorded move
   and its level undo together.
 - **LED screens redrawn for every built-in device** (#1597). Nearly every knob now changes the picture above it, the values read
