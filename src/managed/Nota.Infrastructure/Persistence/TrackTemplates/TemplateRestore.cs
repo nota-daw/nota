@@ -68,8 +68,7 @@ internal static class TemplateRestore
         if (resources is not null)
         {
             if (custom is null) throw new FileNotFoundException(Loc.T("track_templates.custom_unavailable"));
-            custom.ApplySamples(resources.Samples);
-            custom.Apply(resources.Scripts);
+            custom.ApplyTracks(ids.ToHashSet(), resources);
         }
         edit.Commit();
         target.Samples.MergeFrom(staged.Samples);

@@ -126,7 +126,8 @@ internal static class TrackTemplateMediaTests
             });
             """;
         TemplateRevision key;
-        string program, sample;
+        string program, sample, effect;
+        byte[] state, effectState;
         using (var engine = new Nota.Engine.Engine())
         {
             var custom = new CustomDeviceService(engine.CustomDevices, engine.Tracks, new TrustStore(trust));
@@ -136,13 +137,19 @@ internal static class TrackTemplateMediaTests
                 throw new InvalidOperationException("Custom device fixture failed");
             custom.Apply(track.Id, -1, script);
             if (custom.LoadSample(track.Id, 0, path) is { } error) throw new InvalidOperationException(error);
+            int slot = track.Devices.AddAudioEffectIndex(CustomDeviceKinds.Audio);
+            if (!custom.Apply(track.Id, slot, CustomDeviceService.StarterScript).Ok)
+                throw new InvalidOperationException("Custom effect fixture failed");
+            effectState = track.Devices.GetPluginState(slot);
+            effect = engine.CustomDevices.GetFingerprint(track.Id, slot);
+            state = track.Devices.GetPluginState(-1);
             program = engine.CustomDevices.GetFingerprint(track.Id, -1);
             sample = engine.CustomDevices.GetSampleFingerprint(track.Id, -1, 0);
             var store = new TrackTemplateStore(engine.Project(), library, customDevices: () => custom);
             key = Value(store.SaveAsync(new([track.Id], Guid.Empty, "Custom"), default)).Key;
             var files = Directory.GetFiles(Value(store.LocateAsync(key)), "*.js", SearchOption.AllDirectories);
-            yield return (files.Length == 1 && Path.GetFileNameWithoutExtension(files[0]) == program,
-                "templates: only the selected Custom program is bundled");
+            yield return (files.Select(Path.GetFileNameWithoutExtension).ToHashSet().SetEquals([program, effect]),
+                "templates: only the selected Custom programs are bundled");
         }
         File.Delete(path);
         foreach (bool trusted in new[] { true, false })
@@ -151,10 +158,31 @@ internal static class TrackTemplateMediaTests
             var custom = new CustomDeviceService(engine.CustomDevices, engine.Tracks,
                 new TrustStore(trusted ? trust : Path.Combine(root, "other-trust")));
             var store = new TrackTemplateStore(engine.Project(), library, customDevices: () => custom);
+            // A project can name the same program and sample without carrying either file.
+            var existing = engine.Tracks.AddInstrument(InstrumentKind.Custom);
+            existing.Devices.SetPluginState(-1, state);
+            int slot = existing.Devices.AddAudioEffectIndex(CustomDeviceKinds.Audio);
+            existing.Devices.SetPluginState(slot, effectState);
+            custom.Sync();
+            bool StillMissing() => engine.CustomDevices.GetFingerprint(existing.Id, -1) == program &&
+                engine.CustomDevices.GetFingerprint(existing.Id, -1, running: true) != program &&
+                engine.CustomDevices.GetFingerprint(existing.Id, slot) == effect &&
+                engine.CustomDevices.GetFingerprint(existing.Id, slot, running: true) != effect &&
+                engine.CustomDevices.GetSampleFingerprint(existing.Id, -1, 0, loaded: true) != sample;
+            if (!StillMissing()) throw new InvalidOperationException("Expected unresolved Custom resources");
+            engine.History.Clear();
             var result = Value(store.InsertAsync(key, new TemplatePlacement.Append(), default));
+            yield return (StillMissing(), "templates: inserting a Custom sound leaves the existing device unresolved");
+            bool undone = engine.History.Undo();
+            custom.Sync();
+            yield return (undone && StillMissing(), "templates: undo and global sync leave the existing device unchanged");
+            bool redone = engine.History.Redo();
+            custom.Sync();
+            yield return (redone && StillMissing(), "templates: redo restores only the inserted Custom sound");
             var track = engine.Tracks.FindById(result.TrackIds.Single())!;
             track.Clips.SetNotes(track.Clips.AddMidi(0, 4), [new MidiNote(60, 0, 2, 0.8f)]);
             yield return (engine.CustomDevices.GetFingerprint(track.Id, -1, running: true) == program &&
+                engine.CustomDevices.GetFingerprint(track.Id, slot, running: true) == effect &&
                 engine.CustomDevices.GetSampleFingerprint(track.Id, -1, 0, loaded: true) == sample &&
                 custom.NeedsTrust(track.Id, -1) == !trusted && Audible(engine) == trusted,
                 $"templates: fresh Custom instrument restores its sample and respects trust (trusted={trusted})");

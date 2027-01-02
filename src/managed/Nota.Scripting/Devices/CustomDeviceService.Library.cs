@@ -35,7 +35,7 @@ public sealed partial class CustomDeviceService : ISavedDevices
     public SavedDeviceInfo? Save(int trackId, int deviceIndex, int chain)
     {
         if (SavedLibrary is not { } lib || SourceOf(trackId, deviceIndex, chain) is not { } source) return null;
-        return Kept(() => lib.Save(source, SlotsOf(trackId, deviceIndex, chain)));
+        return Kept(() => lib.Save(source, SaveSlots(trackId, deviceIndex, chain)));
     }
 
     // A write the data folder refused (full, read-only) saves nothing: the caller says so.
@@ -44,6 +44,16 @@ public sealed partial class CustomDeviceService : ISavedDevices
         try { return Info(save()); }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
+    }
+
+    // Template samples become library assets only on an explicit device save.
+    private string[]? SaveSlots(int trackId, int deviceIndex, int chain)
+    {
+        var slots = SlotsOf(trackId, deviceIndex, chain);
+        if (slots is not null && TemplateFor(trackId) is { } resources)
+            foreach (string fp in slots)
+                if (resources.Samples.TryGetValue(fp, out var wav)) KeepSample(fp, wav);
+        return slots;
     }
 
     // An instrument's samples by slot ("" for an empty one); null for none or another kind.
@@ -65,7 +75,7 @@ public sealed partial class CustomDeviceService : ISavedDevices
         // The device takes the new name first (one undo step), so its card and its next Save follow.
         // Renaming allows nothing: text that was not allowed still waits for Allow.
         bool allowed = _trust.IsAllowed(Fingerprint.Of(source));
-        if (Kept(() => lib.Save(renamed, SlotsOf(trackId, deviceIndex, chain))) is not { } saved) return null;
+        if (Kept(() => lib.Save(renamed, SaveSlots(trackId, deviceIndex, chain))) is not { } saved) return null;
         if (renamed != source && !Apply(trackId, deviceIndex, renamed, checkpoint: true, chain, allow: allowed).Ok)
         {
             lib.Delete(saved.Id);   // the device kept its name, so no copy under the new one
@@ -114,7 +124,7 @@ public sealed partial class CustomDeviceService : ISavedDevices
         var device = SavedLibrary?.Named(KindAt(deviceIndex, chain), name) is { } known && known.Source == source
             ? known : new LibraryDevice(Guid.NewGuid(), KindAt(deviceIndex, chain), name, source);
         device = device with { Samples = SlotsOf(trackId, deviceIndex, chain) };   // the samples it has now
-        try { DeviceLibrary.Export(device, path, SampleFor); return null; }
+        try { DeviceLibrary.Export(device, path, fp => SampleFor(fp, trackId)); return null; }
         catch (IOException e) { return e.Message; }
         catch (UnauthorizedAccessException e) { return e.Message; }
     }
