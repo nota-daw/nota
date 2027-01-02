@@ -460,7 +460,7 @@ class EngineRuntime {
     static bool articulationsCurrent(const Track& t); // specs/085
     static void settleArticulations(Track& t);
     void publish(std::shared_ptr<Graph> g); // checkpoints (undo), then publishRaw
-    void publishRaw(std::shared_ptr<Graph> g, bool restored = false);
+    void publishRaw(std::shared_ptr<Graph> g, bool restored = false, bool inserted = false);
     // specs/153: works out Track::off for a graph about to be published. Returns whether a track
     // went off or came back since the graph now playing. `own` copies a restored graph first.
     template <class Own> bool settleTrackActivity(std::shared_ptr<Graph>& g, bool restored, Own&& own);

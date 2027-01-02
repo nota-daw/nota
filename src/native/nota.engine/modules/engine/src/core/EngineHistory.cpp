@@ -74,7 +74,8 @@ bool EngineRuntime::commitTrackInsertion() {
     if (authoring_->tracks.size() <= insertionBase_->tracks.size() || !mainAudioOrder(*authoring_, order)) return false;
     auto candidate = authoring_;
     abortTrackInsertion();
-    publish(std::move(candidate));
+    pushUndo();
+    publishRaw(std::move(candidate), /*restored=*/false, /*inserted=*/true);
     return true;
 }
 

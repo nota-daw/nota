@@ -407,6 +407,9 @@ int32_t DeviceOps::trackLatencySamples(int32_t trackId) const {
 
 // Delay every track by (maxLatency - itsOwnLatency) so all outputs stay aligned.
 void DeviceOps::recomputePdc(bool resetChangedDelays) {
+    // The candidate shares delay lines with tracks still playing in the live graph.
+    // Only the final, validated graph may change their compensation.
+    if (rt_.insertionBase_) return;
     if (rt_.authoring_->mainAudio || rt_.needsMainAudioPlan(*rt_.authoring_)) {
         auto g = std::make_shared<Graph>(*rt_.authoring_);
         rt_.prepareMainAudio(*g);

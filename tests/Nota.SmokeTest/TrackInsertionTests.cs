@@ -5,6 +5,32 @@ namespace Nota.SmokeTest;
 
 internal static class TrackInsertionTests
 {
+    private static float[] RenderGuide(string path, bool insert, bool commit)
+    {
+        using var engine = new Nota.Engine.Engine();
+        engine.Tracks.AddAudio().Clips.AddAudio(path, 0);
+        engine.RenderOffline(new float[2], 1, 44100);
+        engine.Transport.Play();
+        engine.RenderOffline(new float[2048]);
+        var during = new float[2048];
+        var after = new float[2048];
+        using (var edit = insert ? engine.Tracks.BeginInsertion() : null)
+        {
+            if (insert)
+            {
+                var chain = engine.Tracks.AddAudio().Devices;
+                int compressor = chain.AddAudioEffectIndex(1);
+                chain.SetAudioEffectParameter(compressor, 7, 5f); // 5 ms lookahead
+                if (chain.LatencySamples <= 0) throw new InvalidOperationException("Expected compressor latency");
+                engine.Tracks.AddAudio(); // Trigger another graph edit after restoring the parameters.
+            }
+            engine.RenderOffline(during);
+            if (commit) edit!.Commit();
+        }
+        engine.RenderOffline(after);
+        return [.. during, .. after];
+    }
+
     public static IEnumerable<(bool, string)> Run()
     {
         using var engine = new Nota.Engine.Engine();
@@ -39,6 +65,14 @@ internal static class TrackInsertionTests
         try
         {
             WavWriter.WriteSine(path, 1, 220, 44100);
+            var reference = RenderGuide(path, false, false);
+            var aborted = RenderGuide(path, true, false);
+            var committed = RenderGuide(path, true, true);
+            yield return (reference.Any(s => Math.Abs(s) > 0.001f) && aborted.SequenceEqual(reference),
+                "track insertion: staged lookahead leaves guide audio unchanged during restore and after abort");
+            yield return (committed.Take(2048).SequenceEqual(reference.Take(2048)) &&
+                !committed.Skip(2048).SequenceEqual(reference.Skip(2048)),
+                "track insertion: lookahead compensation starts only at commit");
             engine.RenderOffline(new float[2], 1, 44100);
             Nota.Engine.Track staged;
             long sampleId;
