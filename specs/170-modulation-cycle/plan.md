@@ -14,7 +14,7 @@ A CV cable gets two new kinds of target, a modulator's field and another cable's
 
 **Primary Dependencies**: none new
 
-**Storage**: project format v43: cable ids and curves, cycle settings, shape, steps and wavetables (as `samples/` files, like Nota Aurora)
+**Storage**: project format v45: cable ids and curves, cycle settings, shape, steps and wavetables (as `samples/` files, like Nota Aurora)
 
 **Audio-Thread Impact**: no allocation, lock or I/O. Scalars are relaxed atomics. Shapes, steps, warps, curves and wavetables are immutable data in the published graph snapshot (AR-5). Running state is allocated when a modulator or cable is made and shared by its snapshots, as the Scope history is.
 
@@ -46,13 +46,13 @@ Re-checked after design: no violations.
 
 ## Order with #1607
 
-Automation in Modular is in progress elsewhere and not committed. This branch starts from `develop` and:
+Automation in Modular (#1607, specs/164) and send automation (specs/166) landed first, with formats 43 and 44. This branch is merged with them:
 
-- leaves every existing field, kind and enum number as it is and appends; the new fields start at 19;
-- leaves `AutomationTarget` 8 and `MixKind` 11 to #1607's meaning: `MixKind::ModulatorParam` here has the same number and the same address (modulator id, field);
-- keeps a modulator's own value apart from its value now, so a lane can set the first while cables move around it.
-
-Whoever lands second takes the next format version and moves automated rates onto the cycle clock described in [research.md](research.md) § 3.
+- the format here is 45;
+- a lane on Rate gives the exact place in the cycle for every position (`LfoRateCurve`), and LFO, Random and Steps play from it in Song; a cable on top of the lane moves the rate from step to step, on the clock of [research.md](research.md) § 3;
+- a lane sets a modulator's own value, and cables move around it;
+- Random and Steps take the lanes LFO has, without Waveform. The other new fields take cables but no lanes. A lane on Rate keeps the range of specs/164, up to one bar a cycle;
+- Replace removes the lanes that the new modulator has no value for.
 
 ## Project Structure
 
@@ -72,7 +72,7 @@ src/native/nota.engine/modules/
 src/managed/
 ├── Nota.Engine/                     # ModulatorCollection.Cycle.cs, Interop
 ├── Nota.Application/Modulation/     # units and rates
-├── Nota.Infrastructure/Persistence/ # v43
+├── Nota.Infrastructure/Persistence/ # v45
 └── Nota.App/                        # ModularView.Cycle/.Cable/.Targets, ModulatorShapeWindow
 tests/                               # engine_cpp, SmokeTest, UnitTests, ModularUiTest
 ```

@@ -112,7 +112,7 @@ public sealed partial class ModularView
         {
             if (target.Kind != CvObjectKind.Cable)
                 return view.TrackOf(target.Track) is not { } owner ? ""
-                    : ModularGlobalGraph.ParamName(owner, new(target.Track, target.Rack, target.Chain, (GlobalNodeKind)target.Kind, target.Slot), target.Parameter);
+                    : ModularGlobalGraph.ParamName(owner, new(target.Track, target.Rack, target.Chain, ModularGlobalGraph.NodeKindOf(target.Kind), target.Slot), target.Parameter);
             var on = view._tracks.ReadCvTopology().Links.FirstOrDefault(l => l.Source.Track == target.Track && l.Identity == target.Identity.Object);
             return on.Identity == 0 ? Loc.T("modular.depth") : Loc.F("modular.target_depth", CableName(on));
         }

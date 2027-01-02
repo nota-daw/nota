@@ -4,6 +4,7 @@
 // AutomationOps — write/record, lane CRUD, device index remapping, and self-tests.
 
 #include "automation/AutomationOps.h"
+#include "automation/Modulation.h"
 #include "core/EnginePrelude.h"
 #include "core/EngineRuntime.h"
 #include "tracks/TrackOps.h"
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -36,9 +38,10 @@ bool sameTarget(int32_t t0, int32_t d0, int32_t p0, const std::string& id0, int3
     if (t0 != t1) return false;
     switch (static_cast<AutomationTarget>(t0)) {
     case AutomationTarget::DeviceParam:
+    case AutomationTarget::ModulatorParam:
     case AutomationTarget::MidiDeviceParam: return d0 == d1 && p0 == p1;
     case AutomationTarget::PluginParam: return d0 == d1 && id0 == id1;
-    case AutomationTarget::Send: return d0 == d1;           // the bus
+    case AutomationTarget::Send: return d0 == d1;           // the return's track id
     case AutomationTarget::MidiController: return p0 == p1; // the controller
     default: return true;                                   // Volume / Pan
     }
@@ -50,7 +53,7 @@ float AutomationOps::currentTargetValue(const Track& t, int32_t target, int32_t 
     case AutomationTarget::Tempo: return static_cast<float>(TempoMap::clampBpm(rt_.authoringBpm_)); // specs/146
     case AutomationTarget::Volume: return t.volume();
     case AutomationTarget::Pan: return t.pan();
-    case AutomationTarget::Send: return t.send(deviceIndex);
+    case AutomationTarget::Send: return t.send(rt_.tracks().trackReturnIndex(deviceIndex)); // the return's id
     case AutomationTarget::MidiController: { // the hardware's value on the inputs the track listens to;
         if (paramIndex < 0 || paramIndex >= kCtlCount) return 0.0f; // untouched, what the instrument has
         uint32_t moved = 0;
@@ -59,6 +62,10 @@ float AutomationOps::currentTargetValue(const Track& t, int32_t target, int32_t 
         const float v =
             t.instrument ? t.instrument->deliveredCtl[paramIndex].load(std::memory_order_relaxed) : kCtlRest;
         return std::isnan(v) ? kCtlRest : v;
+    }
+    case AutomationTarget::ModulatorParam: {
+        const auto* mod = modulatorPtr(t, deviceIndex);
+        return mod ? mod->get(static_cast<ModField>(paramIndex)) : 0.0f;
     }
     case AutomationTarget::DeviceParam:
         if (deviceIndex >= 0 && deviceIndex < static_cast<int32_t>(t.devices.size()))
@@ -77,16 +84,21 @@ float AutomationOps::currentTargetValue(const Track& t, int32_t target, int32_t 
     return 0.0f;
 }
 
-void AutomationOps::setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress) {
+bool AutomationOps::setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool suppress) {
     auto old = rt_.findTrackAuthoring(trackId);
-    if (!old || laneIndex < 0 || laneIndex >= static_cast<int32_t>(old->automation.size())) return;
-    if (old->automation[static_cast<size_t>(laneIndex)].suppressRead == suppress) return;
+    if (!old || laneIndex < 0 || laneIndex >= static_cast<int32_t>(old->automation.size())) return true;
+    const TrackLane& lane = old->automation[static_cast<size_t>(laneIndex)];
+    if (lane.suppressRead == suppress) return true;
+    // A send lane connects its return only while it plays (specs/166).
+    if (!suppress && lane.target == AutomationTarget::Send && !lane.points.empty() &&
+        sendClosesLoop(trackId, lane.returnId))
+        return false;
     const bool tempo = old->automation[static_cast<size_t>(laneIndex)].target == AutomationTarget::Tempo;
     auto nt = rt_.cloneTrack(*old);
     nt->automation.write()[static_cast<size_t>(laneIndex)].suppressRead = suppress;
     if (!tempo) {
         rt_.republishWithTrackRaw(trackId, nt); // transient flag — never an undo step
-        return;
+        return true;
     }
     // specs/146: the tempo changes hands. Warped clips re-stretch in the background
     // (warpBuildPoll); a hand on the BPM field must not wait for them.
@@ -96,6 +108,7 @@ void AutomationOps::setLaneSuppressRead(int32_t trackId, int32_t laneIndex, bool
     rt_.republishWithTrackRaw(trackId, nt);
     rt_.recorder().placeTakesForTempo();
     rt_.clips().setDeferWarpBuild(deferred);
+    return true;
 }
 
 void AutomationOps::setAutomationRecord(bool on) {
@@ -105,14 +118,15 @@ void AutomationOps::setAutomationRecord(bool on) {
 
 // Find an existing lane for a target without creating one (used by the override
 // path, which must not litter the project with empty lanes).
-// `returnId` is the return a Send target names.
-static int32_t findLaneFor(const Track& t, int32_t target, int32_t deviceIndex, int32_t paramIndex,
-    const std::string& paramId, int32_t returnId) {
+// For a Send target `deviceIndex` is the return's track id.
+static int32_t findLaneFor(
+    const Track& t, int32_t target, int32_t deviceIndex, int32_t paramIndex, const std::string& paramId) {
     for (size_t i = 0; i < t.automation.size(); ++i) {
         const TrackLane& l = t.automation[i];
         if (l.nested() || l.target != static_cast<AutomationTarget>(target)) continue; // specs/044
         switch (l.target) {
         case AutomationTarget::DeviceParam:
+        case AutomationTarget::ModulatorParam:
         case AutomationTarget::MidiDeviceParam:
             if (l.deviceIndex != deviceIndex || l.paramIndex != paramIndex) continue;
             break;
@@ -120,7 +134,7 @@ static int32_t findLaneFor(const Track& t, int32_t target, int32_t deviceIndex, 
             if (l.deviceIndex != deviceIndex || l.paramId != paramId) continue;
             break;
         case AutomationTarget::Send:
-            if (l.returnId != returnId) continue;
+            if (l.returnId != deviceIndex) continue;
             break;
         case AutomationTarget::MidiController:
             if (l.paramIndex != paramIndex) continue;
@@ -142,6 +156,7 @@ void AutomationOps::beginParamTouch(
     switch (static_cast<AutomationTarget>(target)) {
     case AutomationTarget::DeviceParam: kind = MixKind::DeviceParam; break;
     case AutomationTarget::MidiDeviceParam: kind = MixKind::MidiDeviceParam; break;
+    case AutomationTarget::ModulatorParam: kind = MixKind::ModulatorParam; break;
     case AutomationTarget::PluginParam:
         kind = MixKind::PluginParam;
         paramIndex = pluginParamIndexOfId(trackId, deviceIndex, id);
@@ -175,6 +190,11 @@ void AutomationOps::endParamTouch(
 void AutomationOps::beginAutomationWrite(
     int32_t trackId, int32_t target, int32_t deviceIndex, int32_t paramIndex, const char* paramId, bool latch) {
     const std::string id = paramId ? paramId : "";
+    // A send is named by its bus now; the write keeps the return, whose bus can change (specs/166).
+    if (static_cast<AutomationTarget>(target) == AutomationTarget::Send) {
+        deviceIndex = returnOnBus(deviceIndex);
+        if (deviceIndex < 0) return;
+    }
     // Open the undo gesture first, so a checkpoint the write pushes below (recording) merges
     // into it and the lane edit and the value undo as one step.
     if (!latch) beginParamTouch(trackId, target, deviceIndex, paramIndex, id);
@@ -192,12 +212,9 @@ void AutomationOps::beginAutomationWrite(
         // in which case the hand takes over (override) until reenableAutomation().
         auto t = rt_.findTrackAuthoring(trackId);
         if (!t) return;
-        const int32_t lane = findLaneFor(*t, target, deviceIndex, paramIndex, id, returnOnBus(deviceIndex));
+        const int32_t lane = findLaneFor(*t, target, deviceIndex, paramIndex, id);
         if (lane < 0 || t->automation[static_cast<size_t>(lane)].points.empty()) return;
-        for (auto& o : rt_.overrides_)
-            if (o.trackId == trackId && o.laneIndex == lane) return;
-        setLaneSuppressRead(trackId, lane, true);
-        rt_.overrides_.push_back({trackId, lane});
+        overrideAutomationLane(trackId, lane);
         return;
     }
 
@@ -207,14 +224,20 @@ void AutomationOps::beginAutomationWrite(
     EngineRuntime::TakePushScope takePush(rt_);
 
     // Resolve (or create) the target's lane. PluginParam resolves paramIndex by id.
+    const auto pushes = rt_.undoPushCount_;
     int32_t laneIndex, resolvedParam = paramIndex;
     if (static_cast<AutomationTarget>(target) == AutomationTarget::PluginParam) {
         laneIndex = addPluginAutomationLane(trackId, deviceIndex, id.c_str());
         resolvedParam = pluginParamIndexOfId(trackId, deviceIndex, id);
+    } else if (static_cast<AutomationTarget>(target) == AutomationTarget::Send) {
+        laneIndex = addSendAutomationLane(trackId, deviceIndex);
     } else {
         laneIndex = addAutomationLane(trackId, target, deviceIndex, paramIndex);
     }
     if (laneIndex < 0) return;
+    if (const auto t = rt_.findTrackAuthoring(trackId);
+        !t || firstPointsCloseLoop(trackId, t->automation[static_cast<size_t>(laneIndex)]))
+        return;
     // Recording this lane supersedes any hand override of it.
     for (size_t i = 0; i < rt_.overrides_.size(); ++i)
         if (rt_.overrides_[i].trackId == trackId && rt_.overrides_[i].laneIndex == laneIndex) {
@@ -222,8 +245,8 @@ void AutomationOps::beginAutomationWrite(
             break;
         }
     // Checkpoint the clean pre-write state once per write session (concurrent
-    // targets share one undo step); subsequent grows are raw.
-    if (rt_.activeWrites_.empty()) rt_.pushUndo();
+    // targets share one undo step); subsequent grows are raw. A lane added above already did.
+    if (rt_.activeWrites_.empty() && rt_.undoPushCount_ == pushes) rt_.pushUndo();
     setLaneSuppressRead(trackId, laneIndex, true);
     const double beat = rt_.transport_.uiPositionBeats();
     ActiveWrite aw{trackId, target, deviceIndex, resolvedParam, id, laneIndex, beat, latch};
@@ -238,6 +261,7 @@ void AutomationOps::endAutomationWrite(
     // A released mouse gesture stops writing here; a latched one (hardware control)
     // keeps writing its last value until the transport stops (finishAllWrites).
     const std::string id = paramId ? paramId : "";
+    if (static_cast<AutomationTarget>(target) == AutomationTarget::Send) deviceIndex = returnOnBus(deviceIndex);
     endParamTouch(trackId, target, deviceIndex, paramIndex, id); // the value-undo step (specs/016)
     for (size_t i = 0; i < rt_.activeWrites_.size(); ++i) {
         auto& aw = rt_.activeWrites_[i];
@@ -248,27 +272,43 @@ void AutomationOps::endAutomationWrite(
             // poll() samples it, so it would leave the lane as it was. Record it at the playhead.
             if (!aw.sampled && rt_.autoRecord_.load(std::memory_order_relaxed) && rt_.transport_.uiIsPlaying())
                 recordAutomationClick(aw, rt_.transport_.uiPositionBeats());
-            setLaneSuppressRead(aw.trackId, aw.laneIndex, false);
+            endLaneWrite(aw);
             rt_.activeWrites_.erase(rt_.activeWrites_.begin() + static_cast<std::ptrdiff_t>(i));
             return;
         }
     }
 }
 
+// The lane plays again. One that would now feed back stays overridden instead.
+void AutomationOps::endLaneWrite(const ActiveWrite& aw) {
+    if (!setLaneSuppressRead(aw.trackId, aw.laneIndex, false)) rt_.overrides_.push_back({aw.trackId, aw.laneIndex});
+}
+
 void AutomationOps::finishAllWrites() {
-    for (auto& aw : rt_.activeWrites_) setLaneSuppressRead(aw.trackId, aw.laneIndex, false);
+    for (auto& aw : rt_.activeWrites_) endLaneWrite(aw);
     rt_.activeWrites_.clear();
 }
 
 void AutomationOps::reenableAutomation() {
-    for (auto& o : rt_.overrides_) setLaneSuppressRead(o.trackId, o.laneIndex, false);
-    rt_.overrides_.clear();
+    // A send lane that would feed back stays overridden.
+    std::erase_if(
+        rt_.overrides_, [&](const OverrideTarget& o) { return setLaneSuppressRead(o.trackId, o.laneIndex, false); });
+}
+
+bool AutomationOps::overrideAutomationLane(int32_t trackId, int32_t laneIndex) {
+    const auto t = rt_.findTrackAuthoring(trackId);
+    if (!t || laneIndex < 0 || laneIndex >= static_cast<int32_t>(t->automation.size())) return false;
+    for (auto& o : rt_.overrides_)
+        if (o.trackId == trackId && o.laneIndex == laneIndex) return true;
+    setLaneSuppressRead(trackId, laneIndex, true);
+    rt_.overrides_.push_back({trackId, laneIndex});
+    return true;
 }
 
 bool AutomationOps::reenableAutomationLane(int32_t trackId, int32_t laneIndex) {
     for (size_t i = 0; i < rt_.overrides_.size(); ++i)
         if (rt_.overrides_[i].trackId == trackId && rt_.overrides_[i].laneIndex == laneIndex) {
-            setLaneSuppressRead(trackId, laneIndex, false);
+            if (!setLaneSuppressRead(trackId, laneIndex, false)) return false;
             rt_.overrides_.erase(rt_.overrides_.begin() + static_cast<std::ptrdiff_t>(i));
             return true;
         }
@@ -291,6 +331,8 @@ void AutomationOps::sampleAutomationWritesAt(double beat) {
     for (auto& aw : rt_.activeWrites_) {
         auto old = rt_.findTrackAuthoring(aw.trackId);
         if (!old || aw.laneIndex < 0 || aw.laneIndex >= static_cast<int32_t>(old->automation.size())) continue;
+        // Asked again here: another lane may have got its first points since the write began.
+        if (firstPointsCloseLoop(aw.trackId, old->automation[static_cast<size_t>(aw.laneIndex)])) continue;
         const float v = currentTargetValue(*old, aw.target, aw.deviceIndex, aw.paramIndex);
         auto nt = rt_.cloneTrack(*old);
         auto& pts = nt->automation.write()[static_cast<size_t>(aw.laneIndex)].points;
@@ -324,6 +366,7 @@ void AutomationOps::sampleAutomationWritesAt(double beat) {
 void AutomationOps::recordAutomationClick(const ActiveWrite& aw, double beat) {
     auto old = rt_.findTrackAuthoring(aw.trackId);
     if (!old || aw.laneIndex < 0 || aw.laneIndex >= static_cast<int32_t>(old->automation.size())) return;
+    if (firstPointsCloseLoop(aw.trackId, old->automation[static_cast<size_t>(aw.laneIndex)])) return;
     const float v = currentTargetValue(*old, aw.target, aw.deviceIndex, aw.paramIndex);
     const auto& was = old->automation[static_cast<size_t>(aw.laneIndex)].points;
     auto nt = rt_.cloneTrack(*old);
@@ -470,12 +513,13 @@ int32_t AutomationOps::addAutomationLane(int32_t trackId, int32_t target, int32_
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old) return -1;
     const auto tgt = static_cast<AutomationTarget>(target);
-    if (target < 0 || target > static_cast<int32_t>(AutomationTarget::MidiController)) return -1;
+    if (target < 0 || target > static_cast<int32_t>(AutomationTarget::ModulatorParam)) return -1;
+    if (tgt == AutomationTarget::ModulatorParam && !modulatorFieldAutomatable(*old, deviceIndex, paramIndex)) return -1;
     // specs/020: a MIDI controller lane is on an instrument track, for a controller a clip can hold.
     if (tgt == AutomationTarget::MidiController &&
         (old->type() != TrackType::Instrument || trackId == kMasterTrackId || ctlIsReserved(paramIndex)))
         return -1;
-    if (tgt == AutomationTarget::Send) return -1; // specs/069: not a target; a saved lane: addSendAutomationLane
+    if (tgt == AutomationTarget::Send) return -1; // a bus does not name a return for good: addSendAutomationLane
     if (tgt == AutomationTarget::Tempo && trackId != kMasterTrackId) return -1; // specs/099: master only
     // specs/099: the master's Volume is the graph-level masterVolume lane; it has no MIDI chain.
     if (trackId == kMasterTrackId && (tgt == AutomationTarget::Volume || tgt == AutomationTarget::MidiDeviceParam))
@@ -484,7 +528,8 @@ int32_t AutomationOps::addAutomationLane(int32_t trackId, int32_t target, int32_
         const auto* device = rt_.devices().deviceAt(trackId, deviceIndex);
         if (device && device->isLatencyConfigurationParam(paramIndex)) return -1;
     }
-    const bool usesDev = tgt == AutomationTarget::DeviceParam || tgt == AutomationTarget::MidiDeviceParam;
+    const bool usesDev = tgt == AutomationTarget::DeviceParam || tgt == AutomationTarget::MidiDeviceParam ||
+                         tgt == AutomationTarget::ModulatorParam;
     const bool usesParam = usesDev || tgt == AutomationTarget::MidiController;
     // Reuse an existing lane on the same target (no snapshot) — one lane per target.
     for (size_t i = 0; i < old->automation.size(); ++i) {
@@ -578,6 +623,10 @@ void AutomationOps::dropInstrumentLanes(Track& nt) {
     auto onInstrument = [](const TrackLane& l) {
         return l.nested() ? l.deviceIndex == -1 : l.target == AutomationTarget::PluginParam && l.deviceIndex < 0;
     };
+    dropLanes(nt, onInstrument);
+}
+
+void AutomationOps::dropLanes(Track& nt, const std::function<bool(const TrackLane&)>& gone) {
     std::vector<int32_t> laneMap(nt.automation.size());
     std::vector<TrackLane> kept;
     kept.reserve(nt.automation.size());
@@ -585,7 +634,7 @@ void AutomationOps::dropInstrumentLanes(Track& nt) {
         auto& autos = nt.automation.write();
         for (size_t i = 0; i < autos.size(); ++i) {
             TrackLane& l = autos[i];
-            if (onInstrument(l)) {
+            if (gone(l)) {
                 laneMap[i] = -1;
                 continue;
             }
@@ -714,7 +763,9 @@ bool AutomationOps::setAutomationPointsImpl(
     int32_t trackId, int32_t laneIndex, const AutomationPointData* pts, int32_t count, bool undoCheckpoint) {
     auto old = rt_.findTrackAuthoring(trackId);
     if (!old || laneIndex < 0 || laneIndex >= static_cast<int32_t>(old->automation.size())) return false;
-    const bool tempo = old->automation[static_cast<size_t>(laneIndex)].target == AutomationTarget::Tempo;
+    const TrackLane& was = old->automation[static_cast<size_t>(laneIndex)];
+    const bool tempo = was.target == AutomationTarget::Tempo;
+    if (count > 0 && !was.suppressRead && firstPointsCloseLoop(trackId, was)) return false;
     // The limit is on the compiled map, not the lane: a jump is two lane points on one beat,
     // so a migrated #568 map of kMaxPoints steps becomes about twice as many lane points.
     if (tempo && count > 2 * static_cast<int32_t>(TempoMap::kMaxPoints)) return false;

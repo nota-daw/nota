@@ -33,7 +33,7 @@ Paths: `E/` is `src/native/nota.engine/modules/engine/src/`, `M/` is `src/manage
 
 - [x] T018 `M/Nota.Engine/ModulatorCollection.Cycle.cs`, interop
 - [x] T019 [P] Units and rates in `M/Nota.Application/Modulation/`
-- [x] T020 Format v43: save, load, tables, migration in `M/Nota.Infrastructure/Persistence/`
+- [x] T020 Format v45: save, load, tables, migration in `M/Nota.Infrastructure/Persistence/`
 - [x] T021 Unit tests: migration, units; smoke tests: round trip, equal exports, legacy sound
 
 ## Phase 4: Modular UI, per the mockup

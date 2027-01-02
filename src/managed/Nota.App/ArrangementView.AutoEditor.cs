@@ -41,8 +41,10 @@ public sealed partial class ArrangementView
         private readonly ArrangementView _o;
         private readonly IAutoRows _rows;
         private readonly Control _owner;
+        private readonly LaneAxis _axis;
         private readonly AutoRangeMove _range;   // a selected range moving up or down (#264)
-        public AutoEditor(ArrangementView o, IAutoRows rows) { _o = o; _rows = rows; _owner = rows.Owner; _range = new AutoRangeMove(o, rows, this); }
+        internal LaneAxis Axis => _axis;
+        public AutoEditor(ArrangementView o, IAutoRows rows, LaneAxis? axis = null) { _o = o; _rows = rows; _owner = rows.Owner; _axis = axis ?? o._axis; _range = new AutoRangeMove(o, rows, this); }
 
         /// <summary>A point drag, curve bend or range selection is live.</summary>
         private bool _timeMapping;
@@ -92,7 +94,8 @@ public sealed partial class ArrangementView
                 Typeface.Default, 9, NotaPalette.TextPrimary);
             return Math.Clamp(Math.Ceiling(ft.Width) + 12, 34, 180);
         }
-        internal bool OnPill(int row, Point p) => PillRect(row, PillWidth(_rows.TrackAt(row).AutoLabel)).Contains(p);
+        // A lane with a header of its own (Modular's timeline) picks its target there.
+        internal bool OnPill(int row, Point p) => !_rows.TrackAt(row).OwnLane && PillRect(row, PillWidth(_rows.TrackAt(row).AutoLabel)).Contains(p);
         private Rect PillRect(int i, double w) => new(4, _rows.Top(i) + 3, w, PillH);
         private double ValueToY(TrackVM t, int row, float v)
         {
@@ -110,8 +113,14 @@ public sealed partial class ArrangementView
         }
         // A stepped target (specs/100) takes only its levels: a point snaps to the nearest one when
         // it is placed or moved (a curve bend reads the pointer height unsnapped).
-        private float Level(TrackVM t, float v) => _o.AutoSteps(t) is var n and >= 2 ? Quantize(v, n) : v;
-        private static float Quantize(float v, int n) => (float)(Math.Round(Math.Clamp(v, 0f, 1f) * (n - 1), MidpointRounding.AwayFromZero) / (n - 1));   // as the engine rounds (lround)
+        private float Level(TrackVM t, float v) => _o.AutoSteps(t) is var n and >= 2 ? Quantize(v, StepsOf(t, n)) : v;
+        private readonly record struct Steps(float Min, float Max, int Count)
+        {
+            public float At(int k) => Min + (Max - Min) * k / (Count - 1);
+            public int Of(float v) => (int)Math.Round((Math.Clamp(v, Min, Max) - Min) / (Max - Min) * (Count - 1), MidpointRounding.AwayFromZero);   // as the engine rounds (lround)
+        }
+        private Steps StepsOf(TrackVM t, int n) { var (min, max) = _o.AutoRange(t); return new(min, max, n); }
+        private static float Quantize(float v, Steps s) => s.At(s.Of(v));
 
         // --- automation editing (M9-A3) ------------------------------------
         internal void AutoPointerPressed(PointerPressedEventArgs e)
@@ -137,7 +146,7 @@ public sealed partial class ArrangementView
 
             if (_range.Press(e, t, i, pos)) return;
 
-            double curBeat = Math.Max(0, _o.SnapMaybe(_o.XToBeat(pos.X), e.KeyModifiers));
+            double curBeat = Math.Max(0, _axis.SnapMaybe(_axis.XToBeat(pos.X), e.KeyModifiers));
 
             // Point under the cursor? (7px grab radius). Detected first so Shift can mean
             // "fine-drag this point" (req 8.2.2) rather than always starting a range select.
@@ -193,7 +202,7 @@ public sealed partial class ArrangementView
                     // Single click: behave like the arrangement — move the playhead when stopped, the
                     // edit cursor while playing. Points come from double-clicking, never a single click.
                     _o.ClearAutoSelection();
-                    _o.EditCursor.Click(_o.XToBeat(pos.X), e.KeyModifiers);
+                    _o.EditCursor.Click(_axis.XToBeat(pos.X), e.KeyModifiers, _axis.Snap);
                     return;
                 }
             }
@@ -216,7 +225,7 @@ public sealed partial class ArrangementView
         }
 
         /// <summary>Where a point is drawn.</summary>
-        internal Point PointOf(TrackVM t, int row, AutoPt p) => new(_o.BeatToX(p.Beat), ValueToY(t, row, p.Value));
+        internal Point PointOf(TrackVM t, int row, AutoPt p) => new(_axis.BeatToX(p.Beat), ValueToY(t, row, p.Value));
 
         // The point within the 7 px grab radius, or null.
         private AutoPt? PointAt(TrackVM t, int row, Point pos)
@@ -234,10 +243,10 @@ public sealed partial class ArrangementView
             {
                 // A smooth target: the hit test every curve editor shares (SegmentBend, FR-028b).
                 var pts = ordered.ConvertAll(q => new Nota.Application.Editing.BendPoint(q.Beat, q.Value, q.Curve));
-                int s = Nota.Application.Editing.SegmentBend.Hit(pts, pos.X, pos.Y, _o.BeatToX, _o.XToBeat, v => ValueToY(t, row, (float)v));
+                int s = Nota.Application.Editing.SegmentBend.Hit(pts, pos.X, pos.Y, _axis.BeatToX, _axis.XToBeat, v => ValueToY(t, row, (float)v));
                 return s >= 0 ? (ordered[s], ordered[s + 1]) : null;
             }
-            double beat = _o.XToBeat(pos.X);
+            double beat = _axis.XToBeat(pos.X);
             for (int k = 1; k < ordered.Count; k++)
             {
                 var a = ordered[k - 1]; var b = ordered[k];
@@ -246,13 +255,14 @@ public sealed partial class ArrangementView
                 if (span <= 0) return null;
                 double tt = (beat - a.Beat) / span;
                 double vy = a.Value + (b.Value - a.Value) * Shape(tt, a.Curve);
-                if (_o.AutoSteps(t) is var n and >= 2 && a.Value != b.Value)
+                if (_o.AutoSteps(t) is var levels and >= 2 && a.Value != b.Value)
                 {
+                    var n = StepsOf(t, levels);
                     // A stepped target: the stair under the pointer, or one of its risers.
                     if (Math.Abs(ValueToY(t, row, Quantize((float)vy, n)) - pos.Y) <= 6) return (a, b);
                     foreach (var (ct, from, to) in Risers(a, b, n))
                     {
-                        double x = _o.BeatToX(a.Beat + (b.Beat - a.Beat) * ct), y0 = ValueToY(t, row, from), y1 = ValueToY(t, row, to);
+                        double x = _axis.BeatToX(a.Beat + (b.Beat - a.Beat) * ct), y0 = ValueToY(t, row, from), y1 = ValueToY(t, row, to);
                         if (Math.Abs(x - pos.X) <= 6 && pos.Y >= Math.Min(y0, y1) - 6 && pos.Y <= Math.Max(y0, y1) + 6) return (a, b);
                     }
                     return null;
@@ -306,10 +316,10 @@ public sealed partial class ArrangementView
             }
         }
 
-        private IBrush ScrimFor(TrackVM t) => _o.AutoShown.Shows(t.Id) ? AutoScrim : Brushes.Transparent;   // a hidden lane leaves its clips bright
+        private IBrush ScrimFor(TrackVM t) => !t.OwnLane && _o.AutoShown.Shows(t.Id) ? AutoScrim : Brushes.Transparent;   // a hidden lane leaves its clips bright
 
         /// <summary>The row under <paramref name="p"/> shows its lane (specs/138: per track).</summary>
-        internal bool ShowsAt(Point p) => _rows.RowAtY(p.Y) is var i and >= 0 && _o.AutoShown.Shows(_rows.TrackAt(i).Id);
+        internal bool ShowsAt(Point p) => _rows.RowAtY(p.Y) is var i and >= 0 && _o.ShowsLane(_rows.TrackAt(i));
 
         /// <summary>This pointer event is the lane's: a gesture is live or the row under it shows
         /// its lane. Otherwise the clips take it, and a hover left from a shown row clears.</summary>
@@ -347,7 +357,7 @@ public sealed partial class ArrangementView
             if (_range.Moved(e)) return;
             if (_rangeTrack is not null)
             {
-                double beat = Math.Max(0, _o.Snap(_o.XToBeat(e.GetPosition(_owner).X)));
+                double beat = Math.Max(0, _axis.Snap(_axis.XToBeat(e.GetPosition(_owner).X)));
                 _o.SetAutoSelection(_rangeTrack, _rangeAnchor, beat);
                 return;
             }
@@ -370,7 +380,7 @@ public sealed partial class ArrangementView
             if (i < 0) return;
             var pos = e.GetPosition(_owner);
             // Time: snapped (Alt bypasses), clamped between neighbour points — no reordering (8.2.3).
-            double cand = Math.Max(0, _o.SnapMaybe(_o.XToBeat(pos.X), e.KeyModifiers));
+            double cand = Math.Max(0, _axis.SnapMaybe(_axis.XToBeat(pos.X), e.KeyModifiers));
             _autoDrag.Beat = Math.Clamp(cand, _autoDragLo, _autoDragHi);
             // Value: free, but Shift = fine-mode (quarter sensitivity, anchored at the grab value, 8.2.2).
             float full = YToValue(_autoDragTrack, i, pos.Y);
@@ -399,7 +409,7 @@ public sealed partial class ArrangementView
         // The pressed row can be a replaced one, whose address is out of date: ask the track's current row.
         private bool StillShown(TrackVM t)
         {
-            var row = _rows.IndexOf(t) >= 0 ? t : _o._tracks.Concat(_o._returns).FirstOrDefault(r => r.Id == t.Id);
+            var row = _rows.IndexOf(t) >= 0 ? t : t.OwnLane ? null : _o._tracks.Concat(_o._returns).FirstOrDefault(r => r.Id == t.Id);
             return row is not null && Hold.Holds(row.AutoAddress);
         }
 
@@ -463,7 +473,7 @@ public sealed partial class ArrangementView
             var flyout = new MenuFlyout();
             var copy = MenuKit.Item(Loc.T("arrangement.auto_editor.copy_automation"), GlyphKind.Copy, () => _o.CopyAutoSelection(), MenuKit.CopyKey, hasSel);
             var cut = MenuKit.Item(Loc.T("arrangement.auto_editor.cut_automation"), GlyphKind.Cut, () => _o.CutAutoSelection(), MenuKit.CutKey, hasSel);
-            var paste = MenuKit.Item(Loc.T("arrangement.auto_editor.paste_automation"), GlyphKind.Paste, () => _o.PasteAutoAt(t, _o.Snap(beat)), MenuKit.PasteKey, _o.HasAutoClip);
+            var paste = MenuKit.Item(Loc.T("arrangement.auto_editor.paste_automation"), GlyphKind.Paste, () => _o.PasteAutoAt(t, _axis.Snap(beat)), MenuKit.PasteKey, _o.HasAutoClip);
             var del = MenuKit.Danger(Loc.T("arrangement.auto_editor.delete_automation"), GlyphKind.Trash, () => _o.DeleteAutoSelection(), MenuKit.DeleteKey, hasSel);
             MenuKit.AddGroups(flyout.Items, new Control[] { copy, cut, paste }, new Control[] { del });
             flyout.ShowAt(_owner, showAtPointer: true);
@@ -477,9 +487,10 @@ public sealed partial class ArrangementView
         {
             double gap = (_rows.Height(row) - 16) / (n - 1);
             bool named = gap >= 9;
+            var steps = StepsOf(t, n);
             for (int k = 0; k < n; k++)
             {
-                double y = ValueToY(t, row, k / (float)(n - 1));
+                double y = ValueToY(t, row, steps.At(k));
                 ctx.DrawLine(AutoLevelPen, new Point(0, y), new Point(w, y));
                 if (!named || _o.AutoStepText(t, k) is not { Length: > 0 } label) continue;
                 var ft = new NotaFormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
@@ -491,13 +502,13 @@ public sealed partial class ArrangementView
         // A segment of a stepped target as it plays: the engine interpolates the points and the
         // instrument takes the nearest level, so the line holds a level and jumps where the
         // interpolated value crosses half-way to the next one.
-        private void DrawStairs(DrawingContext ctx, IPen pen, TrackVM t, int row, AutoPt a, AutoPt b, double ax, double bx, int n)
+        private void DrawStairs(DrawingContext ctx, IPen pen, TrackVM t, int row, AutoPt a, AutoPt b, double ax, double bx, Steps n)
         {
             double x0 = ax, y0 = ValueToY(t, row, Quantize(a.Value, n));
             foreach (var (ct, _, to) in Risers(a, b, n))
             {
                 // In beats, then to X: on a tempo axis (specs/099) X isn't even in beats.
-                double x = _o.BeatToX(a.Beat + (b.Beat - a.Beat) * ct), y = ValueToY(t, row, to);
+                double x = _axis.BeatToX(a.Beat + (b.Beat - a.Beat) * ct), y = ValueToY(t, row, to);
                 ctx.DrawLine(pen, new Point(x0, y0), new Point(x, y0));
                 ctx.DrawLine(pen, new Point(x, y0), new Point(x, y));
                 x0 = x; y0 = y;
@@ -508,16 +519,15 @@ public sealed partial class ArrangementView
         // Where a segment between two levels of an n-level target changes level: the interpolated
         // value crosses half-way between neighbouring levels at most n − 1 times, at a fraction the
         // curve's inverse gives directly — so a long segment costs its crossings, not its length.
-        private static IEnumerable<(double t, float from, float to)> Risers(AutoPt a, AutoPt b, int n)
+        private static IEnumerable<(double t, float from, float to)> Risers(AutoPt a, AutoPt b, Steps n)
         {
-            int qa = (int)Math.Round(Math.Clamp(a.Value, 0f, 1f) * (n - 1), MidpointRounding.AwayFromZero);
-            int qb = (int)Math.Round(Math.Clamp(b.Value, 0f, 1f) * (n - 1), MidpointRounding.AwayFromZero);
+            int qa = n.Of(a.Value), qb = n.Of(b.Value);
             int dir = Math.Sign(qb - qa);
             for (int q = qa; q != qb; q += dir)
             {
-                double mid = (q + dir * 0.5) / (n - 1);   // the value where q gives way to q + dir
+                double mid = (n.At(q) + n.At(q + dir)) / 2.0;   // the value where q gives way to q + dir
                 double frac = (mid - a.Value) / (b.Value - a.Value);
-                yield return (Nota.Application.Editing.AutomationCurve.InverseShape(frac, a.Curve), q / (float)(n - 1), (q + dir) / (float)(n - 1));
+                yield return (Nota.Application.Editing.AutomationCurve.InverseShape(frac, a.Curve), n.At(q), n.At(q + dir));
             }
         }
         private static readonly IPen AutoLevelPen = new Pen(NotaPalette.Wash(NotaPalette.TextTertiary, 0x33), 1);
@@ -543,7 +553,7 @@ public sealed partial class ArrangementView
         private void DrawSegment(DrawingContext ctx, IPen pen, TrackVM t, int row, AutoPt a, AutoPt b)
         {
             Point from = PointOf(t, row, a), to = PointOf(t, row, b);
-            if (_o.AutoSteps(t) is var levels and >= 2 && a.Value != b.Value) { DrawStairs(ctx, pen, t, row, a, b, from.X, to.X, levels); return; }
+            if (_o.AutoSteps(t) is var levels and >= 2 && a.Value != b.Value) { DrawStairs(ctx, pen, t, row, a, b, from.X, to.X, StepsOf(t, levels)); return; }
             // A lane moves evenly in beats; on a tempo axis X is seconds, so even a straight
             // segment bends on screen (specs/099) — sample it in beats like a curve.
             bool timeAxis = _o.TempoAxis;
@@ -554,7 +564,7 @@ public sealed partial class ArrangementView
             {
                 double tt = s / (double)steps;
                 double value = a.Value + (b.Value - a.Value) * Shape(tt, a.Curve);
-                double x = timeAxis ? _o.BeatToX(a.Beat + (b.Beat - a.Beat) * tt) : from.X + (to.X - from.X) * tt;
+                double x = timeAxis ? _axis.BeatToX(a.Beat + (b.Beat - a.Beat) * tt) : from.X + (to.X - from.X) * tt;
                 var cur = new Point(x, ValueToY(t, row, (float)value));
                 ctx.DrawLine(pen, prev, cur);
                 prev = cur;
@@ -592,6 +602,7 @@ public sealed partial class ArrangementView
                 }
 
                 _range.Draw(ctx, t, i, w);
+                if (t.OwnLane) continue;
 
                 // Target-selector pill (top-left) — width fits the label, text centred.
                 double pillW = PillWidth(t.AutoLabel);

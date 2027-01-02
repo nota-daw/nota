@@ -55,7 +55,7 @@ internal sealed class ModulatorShapeWindow : NotaWindow
     }
 
     private ModulatorCollection Mods => _track.Modulation;
-    private int Wave => (int)Mods.ReadFieldById(_lfo.Id, ModulatorField.Waveform);
+    private int Wave => (int)Mods.ReadFieldById(_lfo.Id, ModulatorFields.Choice);
     private bool IsCurrent => _track.IsAvailable && Mods.GetEndpoint(_lfo.Id) == _lfo && Mods.GetKindById(_lfo.Id) == ModulatorKind.Lfo;
 
     internal void Tick()
@@ -80,7 +80,7 @@ internal sealed class ModulatorShapeWindow : NotaWindow
     }
 
     private MixGesture Gesture(int field) => new(_mixer, _history, MixGestureTarget.ModulatorParameter(_track.Id, _lfo.Id, field));
-    private void SetWave(int wave) => Gesture(ModulatorField.Waveform).Change(() => Mods.SetFieldById(_lfo.Id, ModulatorField.Waveform, wave));
+    private void SetWave(int wave) => Gesture(ModulatorFields.Choice).Change(() => Mods.SetFieldById(_lfo.Id, ModulatorFields.Choice, wave));
 
     private void Fill()
     {
@@ -179,7 +179,7 @@ internal sealed class ModulatorShapeWindow : NotaWindow
             flyout.ShowAt(chip);
         }));
         line.Children.Add(Quiet(Loc.T("modular.position")));
-        var bar = Bar(ModulatorField.WavePosition, bipolar: false);
+        var bar = Bar(ModulatorFields.WavePosition, bipolar: false);
         bar.Width = 170;
         line.Children.Add(bar);
         if (_note.Length > 0) line.Children.Add(Quiet(_note));
@@ -229,7 +229,7 @@ internal sealed class ModulatorShapeWindow : NotaWindow
         };
         ToolTip.SetTip(grip, Loc.T("modular.warp_order_tip"));
         var kind = ModularView.CycleNodes.PickChip(ModularView.CycleNodes.WarpKindName(warps[at].Kind), 20, chip => ModularView.CycleNodes.ShowWarpKinds(chip, (int)warps[at].Kind, k => ChangeKind(at, k)), stretch: true);
-        var bar = Bar(ModulatorField.WarpAmount + at, ModularView.CycleNodes.IsBipolar(warps[at].Kind));
+        var bar = Bar(ModulatorFields.WarpAmount + at, ModularView.CycleNodes.IsBipolar(warps[at].Kind));
         var bin = ModularView.HeaderGlyph(GlyphKind.Trash, NotaPalette.TextTertiary, Loc.T("modular.remove_warp"), () => ModularView.CycleNodes.RemoveWarp(Mods, _lfo.Id, at, Edited));
         var row = new Grid { Height = RowH, ColumnDefinitions = new ColumnDefinitions("14,110,*,18"), ColumnSpacing = 8, Background = Brushes.Transparent };
         Control[] cells = [grip, kind, bar, bin];
@@ -316,7 +316,7 @@ internal sealed class LfoShapeGraph : PointsGraph
 
     public void Update()
     {
-        _drawn = (int)_mods.ReadFieldById(_id, ModulatorField.Waveform) == 5;
+        _drawn = (int)_mods.ReadFieldById(_id, ModulatorFields.Choice) == 5;
         Editable = _drawn;
         if (_mods.ReadShape(_id) is { } shape) (_warped, Points) = (shape.Warps.Count > 0, _drawn ? shape.Points : []);
         _mods.ReadPreview(_id, _played);

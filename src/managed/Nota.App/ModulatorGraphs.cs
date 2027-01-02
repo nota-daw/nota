@@ -82,9 +82,9 @@ internal sealed class WaveGraph : CycleGraph
         {
             Guides(ctx, r);
             if (_count < 2) return;
-            double min = Live(ModulatorField.Min), max = Live(ModulatorField.Max), amount = Live(ModulatorField.Amount);
+            double min = Live(ModulatorFields.Min), max = Live(ModulatorFields.Max), amount = Live(ModulatorFields.Depth);
             double Y(float v) => 6 + (r.Height - 12) * (0.5 - 0.5 * amount * (min + (v * 0.5 + 0.5) * (max - min)));
-            bool held = _random && Live(ModulatorField.SlideAfter) <= 0 && Live(ModulatorField.SlideBefore) <= 0;
+            bool held = _random && Live(ModulatorFields.SlideAfter) <= 0 && Live(ModulatorFields.SlideBefore) <= 0;
             ctx.DrawGeometry(null, NotaGraph.PrimaryPen, Line(_values.AsSpan(0, _count), Y, r.Width, held));
             double span = _random ? 8 : 1;
             Now(ctx, r, Cycle / span - Math.Floor(Cycle / span));
@@ -107,7 +107,7 @@ internal sealed class StepsGraph : CycleGraph
 
     public override void Update()
     {
-        _count = Math.Clamp((int)Mods.ReadFieldById(Id, ModulatorField.StepCount), 1, _steps.Length);
+        _count = Math.Clamp((int)Mods.ReadFieldById(Id, ModulatorFields.StepCount), 1, _steps.Length);
         if (!_drawing && Mods.ReadShape(Id) is { } shape)
             for (int i = 0; i < _steps.Length; i++) _steps[i] = i < shape.Steps.Count ? shape.Steps[i] : 0;
         base.Update();

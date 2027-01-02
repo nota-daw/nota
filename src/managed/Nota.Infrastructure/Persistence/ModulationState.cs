@@ -118,7 +118,8 @@ internal sealed class ModulationState(List<string> warnings)
             && AuroraWavetable.FromFrames(samples, 1, name, w.Origin, out var table) == AuroraWavetableResult.Ok ? table : null;
     }
 
-    public void Restore(Track owner, List<ModulatorDto> modulators, List<CvLinkDto> links, string bundleDir)
+    /// <summary>Returns the new id of each saved modulator.</summary>
+    public Dictionary<int, int> Restore(Track owner, List<ModulatorDto> modulators, List<CvLinkDto> links, string bundleDir)
     {
         var mod = owner.Modulation;
         var ids = _ids[owner.Id] = new Dictionary<int, int>();
@@ -150,6 +151,7 @@ internal sealed class ModulationState(List<string> warnings)
         foreach (var l in links)
             if (l.SourceKind == 1) _cables.Add((owner, l, -1));
             else if (ids.TryGetValue(l.Source, out int source)) _cables.Add((owner, l, source));
+        return ids;
     }
 
     private void RestoreWavetable(ModulatorCollection mod, int id, ModulatorDto m, string bundleDir)

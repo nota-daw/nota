@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 //
-// Settings engine undo does not cover — mute, solo, arm, sends, bypass, monitoring and the
+// Settings engine undo does not cover — mute, solo, arm, bypass, monitoring and the
 // transport (research R4). Before a run first writes one, the old value is kept; a reverted
 // run writes it back. A listener's journal (step 2, research R5) also keeps the values it moves —
-// volume, pan, device parameters, macros — and the value it last wrote, so Restore on stop can
+// volume, pan, sends, device parameters, macros — and the value it last wrote, so Restore on stop can
 // leave alone a target the user moved meanwhile (FR-013a); a track's colour and name are kept the
 // same way, so a listener may recolour or rename on selection. UI thread only.
 
@@ -35,14 +35,14 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     /// <summary>The catalogue operations whose effect this journal keeps (by MCP name).</summary>
     public static readonly IReadOnlySet<string> Covered = new HashSet<string>(StringComparer.Ordinal)
     {
-        "set_track_mute", "set_track_solo", "set_track_arm", "set_send", "set_device_bypass",
+        "set_track_mute", "set_track_solo", "set_track_arm", "set_device_bypass",
         "set_track_monitor", "play", "stop", "set_loop", "set_tempo",
     };
 
     /// <summary>Also kept for a listener's Restore on stop: values engine undo would cover in a
     /// run, but a listener's edits leave no undo step.</summary>
     public static readonly IReadOnlySet<string> Restorable = new HashSet<string>(Covered.Concat(
-        ["set_track_volume", "set_track_pan", "set_device_params", "set_macro", "set_master_volume",
+        ["set_track_volume", "set_track_pan", "set_send", "set_device_params", "set_macro", "set_master_volume",
             "set_track_color", "rename_track"]), StringComparer.Ordinal);
 
     public bool IsEmpty => _order.Count == 0;
@@ -86,8 +86,11 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
                 KeepValue(("arm", trackId, 0), () => Info(track)?.IsArmed == true ? 1f : 0f, v => track!.SetArmed(v != 0)); break;
             case "set_send" when track is not null:
             {
-                int bus = Int(args, "returnBus");
-                KeepValue(("send", trackId, bus), () => track.GetSend(bus), v => track.SetSend(bus, v));
+                // By its return, whose bus can change before the value goes back (specs/166).
+                int returnId = ReturnOnBus(Int(args, "returnBus"));
+                if (returnId < 0) break;
+                KeepValue(("send", trackId, returnId), () => track.GetSend(tracks.GetReturnIndex(returnId)),
+                    v => { if (tracks.GetReturnIndex(returnId) is >= 0 and var bus) track.SetSend(bus, v); });
                 break;
             }
             case "set_device_bypass" when track is not null:
@@ -238,6 +241,13 @@ public sealed class EditJournal(TrackCollection tracks, Transport transport, Mix
     }
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    private int ReturnOnBus(int bus)
+    {
+        for (int i = 0; i < tracks.Count; i++)
+            if (tracks.TryGetSnapshot(i, out var t) && t.Kind == TrackKind.Return && tracks.GetReturnIndex(t.Id) == bus) return t.Id;
+        return -1;
+    }
 
     private static TrackSnapshot? Info(Track? track) =>
         track is not null && track.TryGetSnapshot(out var info) ? info : null;

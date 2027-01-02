@@ -47,10 +47,18 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
             if (!_touchedMix.Contains(key)) m.Poll(nowMs);
     }
 
-    private void MixTouch(MixGestureTarget target, Action set)
+    private void MixTouch(MixGestureTarget target, Action set) => Movement(target).Touch(set, Environment.TickCount64);
+
+    private MixMovement Movement(MixGestureTarget target)
     {
         if (!_mixUndo.TryGetValue(target, out var m)) _mixUndo[target] = m = new MixMovement(engine.Mixer, target, MixPause);
-        m.Touch(set, Environment.TickCount64);
+        return m;
+    }
+
+    // Before an automation write starts: the lane it makes and the level are then one undo step.
+    private void OpenMovement(MidiTarget t)
+    {
+        if (MixKey(t) is { } k) Movement(k).Begin(Environment.TickCount64);
     }
 
     // Motor faders held by their touch sensor (FR-024): the touch is the movement — automation
@@ -64,8 +72,9 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
         RefreshProject();
         if (!_touched.Add(t)) return;
         if (MixKey(t) is { } k) _touchedMix.Add(k);
+        OpenMovement(t);
         if (Lane(t) is { } lane && engine.Tracks.FindById(t.TrackId) is { } track)
-            engine.Automation.BeginWrite(track, lane, -1, -1, "", latch: false);
+            engine.Automation.BeginWrite(track, lane, LaneDevice(t), -1, "", latch: false);
     }
 
     /// <summary>The fader was let go: the automation write and the undo step end now.</summary>
@@ -74,7 +83,7 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
         RefreshProject();
         if (!_touched.Remove(t)) return;
         if (Lane(t) is { } lane && engine.Tracks.FindById(t.TrackId) is { } track)
-            engine.Automation.EndWrite(track, lane, -1, -1, "");
+            engine.Automation.EndWrite(track, lane, LaneDevice(t), -1, "");
         if (MixKey(t) is { } k)
         {
             _touchedMix.Remove(k);
@@ -86,6 +95,7 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
     {
         MidiTargetKind.TrackVolume => MixGestureTarget.Volume(t.TrackId),
         MidiTargetKind.TrackPan => MixGestureTarget.Pan(t.TrackId),
+        MidiTargetKind.TrackSend => MixGestureTarget.Send(t.TrackId, t.ParamIndex),
         MidiTargetKind.MasterVolume => MixGestureTarget.Master,
         _ => null,
     };
@@ -94,8 +104,12 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
     {
         MidiTargetKind.TrackVolume => AutomationTarget.Volume,
         MidiTargetKind.TrackPan => AutomationTarget.Pan,
+        MidiTargetKind.TrackSend => AutomationTarget.Send,
         _ => null,
     };
+
+    // A send's lane is named by its bus.
+    private static int LaneDevice(MidiTarget t) => t.Kind == MidiTargetKind.TrackSend ? t.ParamIndex : -1;
 
     /// <summary>Drive a continuous target to <paramref name="norm"/> (0..1 of its travel).</summary>
     public void SetNormalized(MidiTarget t, double norm)
@@ -114,6 +128,7 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
         }
         if (engine.Tracks.FindById(t.TrackId) is not { } track) return;
         var devices = track.Devices;
+        OpenMovement(t);
         if (!_touched.Contains(t)) BeginLatchWrite(track, t);   // a hardware move is a latching automation gesture
 
         switch (t.Kind)
@@ -140,6 +155,10 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
                     () => devices.SetMidiEffectParameter(t.DeviceIndex, t.ParamIndex, (float)(min + outv * (max - min))));
                 break;
             }
+            case MidiTargetKind.ModulatorParam when ModulatorFields.TryGet(track.Modulation.GetKindById(t.DeviceIndex), t.ParamIndex, out var f):
+                MixTouch(MixGestureTarget.ModulatorParameter(t.TrackId, t.DeviceIndex, t.ParamIndex),
+                    () => track.Modulation.SetFieldById(t.DeviceIndex, t.ParamIndex, (float)(f.Min + outv * (f.Max - f.Min))));
+                break;
             case MidiTargetKind.TrackVolume:
                 MixTouch(MixGestureTarget.Volume(t.TrackId), () => track.SetVolume((float)(outv * VolumeMax)));
                 break;
@@ -218,9 +237,13 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
                 return Math.Clamp((t.DeviceIndex < 0 ? track.Rack.GetChainGain(t.ParamIndex)
                     : track.Devices.EffectRackAt(t.DeviceIndex).GetChainGain(t.ParamIndex)) / RackGainMax, 0, 1);
             default:
-                return null;
+                return ModulatorNormalized(track, t);
         }
     }
+
+    private static double? ModulatorNormalized(Track track, MidiTarget t)
+        => t.Kind == MidiTargetKind.ModulatorParam && ModulatorFields.TryGet(track.Modulation.GetKindById(t.DeviceIndex), t.ParamIndex, out var f)
+            ? Math.Clamp((track.Modulation.ReadFieldById(t.DeviceIndex, t.ParamIndex) - f.Min) / (f.Max - f.Min), 0, 1) : null;
 
     // Moving a hardware control (knob, fader, stick, trigger) is a latching automation
     // gesture: while the transport is recording it writes this parameter's lane and keeps
@@ -241,6 +264,9 @@ public sealed class ControlApplier(Nota.Engine.Engine engine)
             case MidiTargetKind.PluginParam:
                 engine.Automation.BeginWrite(track, AutomationTarget.PluginParameter, t.DeviceIndex, -1,
                     track.Devices.GetPluginParameterId(t.DeviceIndex, t.ParamIndex), latch: true);
+                break;
+            case MidiTargetKind.ModulatorParam:
+                engine.Automation.BeginWrite(track, AutomationTarget.ModulatorParameter, t.DeviceIndex, t.ParamIndex, "", latch: true);
                 break;
             case MidiTargetKind.TrackVolume:
                 engine.Automation.BeginWrite(track, AutomationTarget.Volume, -1, -1, "", latch: true);

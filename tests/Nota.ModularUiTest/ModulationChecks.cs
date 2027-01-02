@@ -56,6 +56,15 @@ internal static class ModulationChecks
             check(Modulator(r, kind).View.GetVisualDescendants().OfType<CycleGraph>().Count() == 1, $"the node of kind {kind} shows its graph");
         shot(r.Host, "nodes");
 
+        // A wavetable is none of the shapes on the node.
+        var wave = Modulator(r, Lfo).ModEndpoint;
+        r.Track.Modulation.SetWavetableBank(wave.Id, 0);
+        r.Track.Modulation.SetFieldById(wave.Id, ModulatorFields.Choice, 6);
+        r.View.Refresh(); pump();
+        var shapes = Modulator(r, Lfo).View.GetVisualDescendants().OfType<Nota.UI.Segments>().First();
+        check((int)r.Track.Modulation.ReadFieldById(wave.Id, ModulatorFields.Choice) == 6 && shapes.SelectedIndex == -1, $"an LFO on a wavetable shows no shape as picked ({shapes.SelectedIndex}, waveform {r.Track.Modulation.ReadFieldById(wave.Id, ModulatorFields.Choice)})");
+        r.Track.Modulation.SetFieldById(wave.Id, ModulatorFields.Choice, 0); r.View.Refresh(); pump();
+
         // Drawing steps is one edit.
         var steps = Modulator(r, Steps);
         var graph = steps.View.GetVisualDescendants().OfType<StepsGraph>().Single();
@@ -94,10 +103,10 @@ internal static class ModulationChecks
 
         // Replace keeps the cables that still have a place.
         var lfo = Modulator(r, Lfo).ModEndpoint;
-        r.Track.Modulation.SetFieldById(lfo.Id, ModulatorField.RateHz, 3.5f);
+        r.Track.Modulation.SetFieldById(lfo.Id, ModulatorFields.RateHz, 3.5f);
         r.View._cycles.ReplaceModulator(lfo, ModulatorKind.Random); pump();
         check(r.Track.Modulation.GetKindById(lfo.Id) == ModulatorKind.Random, "Replace changes the kind");
-        check(Math.Abs(r.Track.Modulation.ReadFieldById(lfo.Id, ModulatorField.RateHz) - 3.5f) < 0.001, "and keeps the rate");
+        check(Math.Abs(r.Track.Modulation.ReadFieldById(lfo.Id, ModulatorFields.RateHz) - 3.5f) < 0.001, "and keeps the rate");
     }
 
     private static ModularView.GEdge Cable(ModularGestureChecks.Rig r, int i = 0) => r.View.EdgeList.Where(e => e.LinkIdentity != 0).ElementAt(i);
@@ -163,6 +172,9 @@ internal static class ModulationChecks
         Link(r, lfo, 0); pump();
         ulong identity = Cable(r).LinkIdentity;
         var mods = r.Track.Modulation;
+        mods.SetCvRoute(0, new(0, lfo, -1, -1, -1, -1, 3, -1, lfo, -1, -1, ModulatorFields.Phase, 0.25f, 0)); r.View.Refresh(); pump();
+        var phase = r.Engine.Tracks.ReadCvTopology().Links.First(l => l.Target.Kind == CvObjectKind.Modulator);
+        check(r.View._cables.TargetName(phase.Target) == "Phase", $"a cable into a modulator is named after the value it drives ({r.View._cables.TargetName(phase.Target)})");
         r.View._cables.ShowLinkEditor(r.View.Nodes.First(n => n.IsChainDevice).View, r.Track.Id, identity, false);
         pump();
         var panel = (Panel)r.View._cables.LinkEditor!.Content!;
@@ -202,7 +214,7 @@ internal static class ModulationChecks
         using var r = new ModularGestureChecks.Rig(pump, global: false);
         var lfo = Modulator(r, Lfo).ModEndpoint;
         var mods = r.Track.Modulation;
-        mods.SetFieldById(lfo.Id, ModulatorField.Waveform, 5);
+        mods.SetFieldById(lfo.Id, ModulatorFields.Choice, 5);
         mods.SetShape(lfo.Id, new([new(0, 0), new(0.25f, 1), new(0.6f, 0.3f), new(1, 0)], [new(ModulatorWarpKind.Bend, 0.4f), new(ModulatorWarpKind.Fold, 0.3f)], mods.ReadShape(lfo.Id)!.Steps));
         r.View.Refresh(); pump();
         shot(r.Host, "lfo-warps");
@@ -211,16 +223,16 @@ internal static class ModulationChecks
         check(window.Graph is { Editable: true } g && g.Points.Count == 4, "the shape window shows the drawn points");
         shot(window, "shape-window");
         // A cable into a warp goes with it.
-        int second = ModulatorField.WarpAmount + 1;
+        int second = ModulatorFields.WarpAmount + 1;
         mods.SetCvRoute(0, new(0, lfo.Id, -1, -1, -1, -1, 3, -1, lfo.Id, -1, -1, second, 0.25f, 0));
         string WarpText() => string.Join(",", mods.ReadShape(lfo.Id)!.Warps) + string.Join(",", r.Engine.Tracks.ReadCvTopology().Links.Select(l => l.Target.Parameter));
         string was = WarpText();
         window.MoveWarp(1, 0); pump();
         check(mods.ReadShape(lfo.Id)!.Warps[0].Kind == ModulatorWarpKind.Fold, "a warp can be moved");
-        check(r.Engine.Tracks.ReadCvTopology().Links.Any(l => l.Target.Parameter == ModulatorField.WarpAmount), "with the cable that drives it");
+        check(r.Engine.Tracks.ReadCvTopology().Links.Any(l => l.Target.Parameter == ModulatorFields.WarpAmount), "with the cable that drives it");
         check(OneStep(r, WarpText, was), "as one undo step");
-        mods.SetWavetableBank(lfo.Id, 2); mods.SetFieldById(lfo.Id, ModulatorField.WavePosition, 0.4f);
-        mods.SetFieldById(lfo.Id, ModulatorField.Waveform, 6); window.Tick(); pump();
+        mods.SetWavetableBank(lfo.Id, 2); mods.SetFieldById(lfo.Id, ModulatorFields.WavePosition, 0.4f);
+        mods.SetFieldById(lfo.Id, ModulatorFields.Choice, 6); window.Tick(); pump();
         check(window.Graph is { Editable: false }, "a wavetable is shown, not drawn");
         shot(window, "shape-window-wavetable");
         mods.RemoveById(lfo.Id); window.Tick(); pump();
@@ -235,7 +247,7 @@ internal static class ModulationChecks
         var on = r.Engine.Tracks.ReadCvTopology().Links.Single();
         int number = r.Track.Modulation.GetCvRoute(on.Index)!.Value.Number;
         r.Track.Modulation.SetCvRoute(0, new(0, random, -1, -1, -1, -1, 4, -1, number, -1, -1, 0, 0.5f, 0));
-        r.Track.Modulation.SetCvRoute(0, new(0, random, -1, -1, -1, -1, 3, -1, lfo, -1, -1, ModulatorField.Phase, 0.5f, 0));
+        r.Track.Modulation.SetCvRoute(0, new(0, random, -1, -1, -1, -1, 3, -1, lfo, -1, -1, ModulatorFields.Phase, 0.5f, 0));
         r.View.Refresh(); pump();
         check(r.View.EdgeList.Count(e => e.ToCable is not null) == 1, "Global shows a cable into a cable");
         check(r.View.EdgeList.Any(e => e.ToCable is null && e.LinkIdentity != 0 && e.To.Global?.Address is { Kind: GlobalNodeKind.Modulator } a && a.Slot == lfo), "and a cable into a modulator");

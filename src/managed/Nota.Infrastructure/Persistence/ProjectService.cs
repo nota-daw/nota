@@ -70,7 +70,11 @@ public sealed class ProjectService
     /// v41 (specs/153) adds Active on tracks: an older build would play the ones that are off.
     /// v42 (specs/155) adds AraVersion on audio clips and takes, and ARA edits in a plug-in's state,
     /// which an older build would hand to the plug-in as they are.
-    public const int CurrentFormatVersion = 43;
+    /// v43 (specs/164) adds automation lanes on CV nodes, which an older build cannot place.
+    /// v44 (specs/166) plays send lanes and adds Overridden on them: an older build would not play them.
+    /// v45 (specs/170) adds up the cables into one parameter, and adds cables into modulators and cables,
+    /// Random, Steps and the settings of a cycle.
+    public const int CurrentFormatVersion = 45;
 
     /// <summary>Manifest file name inside the bundle folder.</summary>
     public const string ManifestName = "project.json";
@@ -1149,7 +1153,7 @@ public sealed class ProjectService
                             new SlotLandingRuleInfo((TakeLandingAction)lr.Action, lr.TargetScene, lr.QuantBeats)))
                         warnings.Add($"Scene {lr.Scene + 1}: a Session slot's landing rule couldn't be restored.");
 
-            modulation.Restore(track, t.Modulators, t.CvLinks, bundleDir);
+            laneState.UseModulators(track, modulation.Restore(track, t.Modulators, t.CvLinks, bundleDir));
         }
 
         // Automation lanes (M9-A4), now that every device is rebuilt and every return a send lane
@@ -1165,7 +1169,7 @@ public sealed class ProjectService
             if (md.ColorIndex >= 0) master.ColorIndex = md.ColorIndex;
             mixer.SetMasterPan(md.Pan is { } mp && float.IsFinite(mp) ? mp : 0f);
             ApplyDevices(master, md.Devices, bundleDir, scDeferred, warnings, "Master");
-            modulation.Restore(master, md.Modulators ?? new(), md.CvLinks ?? new(), bundleDir);
+            laneState.UseModulators(master, modulation.Restore(master, md.Modulators ?? new(), md.CvLinks ?? new(), bundleDir));
             foreach (var n in md.NestedSidechains ?? new())
                 if (n.Source >= 0) nestedScDeferred.Add((master, n));
             // Master lanes other than Tempo (applied first, above), now that its devices exist.

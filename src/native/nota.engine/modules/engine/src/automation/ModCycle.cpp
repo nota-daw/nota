@@ -62,7 +62,7 @@ float slide(const Modulator& m, ModField value, ModField unit, double beatsPerSe
 float randomStep(const Modulator& m, const ModulatorState& s, double at, double beatsPerSecond) {
     const int32_t seed = whole(m, ModField::Seed);
     const double first = std::floor(at);
-    const auto step = static_cast<int64_t>(first) + s.firstStep;
+    const auto step = static_cast<int64_t>(first) + s.firstStep.load(kOrder);
     const auto f = static_cast<float>(at - first);
     float after = slide(m, ModField::SlideAfter, ModField::SlideAfterUnit, beatsPerSecond);
     float before = slide(m, ModField::SlideBefore, ModField::SlideBeforeUnit, beatsPerSecond);
@@ -74,8 +74,9 @@ float randomStep(const Modulator& m, const ModulatorState& s, double at, double 
     const float here = randomAt(seed, step), length = after + before;
     if (length < 1e-6f) return here;
     if (f < after) {
-        const float from = step == s.glideStep ? s.glideFrom : randomAt(seed, step - 1);
-        return from + (here - from) * (step == s.glideStep ? f / after : (f + before) / length);
+        const bool restarted = step == s.glideStep.load(kOrder);
+        const float from = restarted ? s.glideFrom.load(kOrder) : randomAt(seed, step - 1);
+        return from + (here - from) * (restarted ? f / after : (f + before) / length);
     }
     if (f > 1.0f - before) return here + (randomAt(seed, step + 1) - here) * (f - (1.0f - before)) / length;
     return here;
@@ -117,7 +118,7 @@ float valueAt(const Modulator& m, ModulatorState& s, LfoSmoothed& smoothed, doub
     else {
         LfoShape shape = m.lfoShape(true);
         if (shape.wave == LfoRandom) { // one value a cycle; Phase does not move it
-            auto n = static_cast<uint32_t>(static_cast<int64_t>(std::floor(cycles)) + s.firstStep);
+            auto n = static_cast<uint32_t>(static_cast<int64_t>(std::floor(cycles)) + s.firstStep.load(kOrder));
             n ^= n >> 16;
             n *= 0x7feb352dU;
             n ^= n >> 15;
@@ -148,7 +149,7 @@ double songCycles(const Modulator& m, ModulatorState& s, const CycleStep& step) 
 
 void restart(ModulatorState& s, float glideFrom, double at) {
     s.cycles = at;
-    s.glideFrom = glideFrom;
+    s.glideFrom.store(glideFrom, kOrder);
 }
 
 } // namespace
@@ -184,31 +185,37 @@ void runCycle(const Modulator& mod, const CycleStep& step) {
         s.synced = mod.synced();
         s.beat = step.beat;
         s.time = step.time;
-        s.firstStep = 0;
-        s.glideStep = -1;
+        s.firstStep.store(0, kOrder);
+        s.glideStep.store(-1, kOrder);
         s.hits = 0;
         s.ran.store(true, kOrder);
     }
+    // A lane on the rate has its own exact place for every position. Cables on top of it change the
+    // rate at every step, so then the cycle runs on from step to step.
+    const double lane = s.laneCycles.load(kOrder);
+    const bool onLane =
+        song && !std::isnan(lane) && !(s.moved.load(kOrder) >> static_cast<int32_t>(ModField::RateHz) & 1);
     double at;
-    if (song) {
+    if (song && !onLane) {
         at = s.cycles = songCycles(mod, s, step);
     } else {
-        if (!reset && !step.settling) {
+        if (onLane) s.cycles = lane;
+        else if (!reset && !step.settling) {
             s.cycles += step.seconds * perSecond(mod, step.beatsPerSecond);
             if (note && step.notes - s.notes > 0) {
                 // A new step for Random, so a run of notes does not repeat one value.
                 const double phase = phaseCycles(mod, step.beatsPerSecond);
-                const auto last = static_cast<int64_t>(std::floor(s.cycles + phase)) + s.firstStep;
+                const auto last = static_cast<int64_t>(std::floor(s.cycles + phase)) + s.firstStep.load(kOrder);
                 restart(s, s.raw,
                     mode == ModRetrigger::NoteRandom
                         ? (randomAt(whole(mod, ModField::Seed) ^ 0x5bd1e995, ++s.hits) * 0.5 + 0.5) * 0.999999 *
                               turn(mod)
                         : 0.0);
-                s.glideStep = last + 1;
-                s.firstStep = s.glideStep - static_cast<int64_t>(std::floor(s.cycles + phase));
+                s.glideStep.store(last + 1, kOrder);
+                s.firstStep.store(last + 1 - static_cast<int64_t>(std::floor(s.cycles + phase)), kOrder);
             }
         }
-        // Kept for a later switch to Song, which then carries on from here.
+        // Kept for its own clock in Song, which then carries on from here.
         s.anchor = s.cycles;
         s.rate = mod.rate();
         s.synced = mod.synced();

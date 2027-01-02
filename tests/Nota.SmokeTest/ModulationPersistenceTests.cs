@@ -115,16 +115,16 @@ internal static class ModulationPersistenceTests
             macro = mod.AddId(ModulatorKind.Macro);
         foreach (var (field, value) in new (int, float)[]
                  {
-                     (ModulatorField.Waveform, 5), (ModulatorField.RateUnit, 2), (ModulatorField.RateHz, 7),
-                     (ModulatorField.PhaseUnit, 2), (ModulatorField.PhaseMs, 20), (ModulatorField.Retrigger, 1),
-                     (ModulatorField.Min, -0.5f), (ModulatorField.Max, 0.75f),
+                     (ModulatorFields.Choice, 5), (ModulatorFields.RateUnit, 2), (ModulatorFields.RateHz, 7),
+                     (ModulatorFields.PhaseUnit, 2), (ModulatorFields.PhaseMs, 20), (ModulatorFields.Retrigger, 1),
+                     (ModulatorFields.Min, -0.5f), (ModulatorFields.Max, 0.75f),
                  }) mod.SetFieldById(lfo, field, value);
         mod.SetShape(lfo, new([new(0, 0), new(0.3f, 1), new(1, 0.25f)],
             [new(ModulatorWarpKind.Fold, 0.4f), new(ModulatorWarpKind.Bend, -0.3f)], mod.ReadShape(lfo)!.Steps));
-        mod.SetFieldById(random, ModulatorField.SlideAfter, 0.4f);
-        mod.SetFieldById(steps, ModulatorField.StepCount, 5);
-        mod.SetFieldById(steps, ModulatorField.StepMode, 1);
-        mod.SetFieldById(steps, ModulatorField.GateLength, 0.3f);
+        mod.SetFieldById(random, ModulatorFields.SlideAfter, 0.4f);
+        mod.SetFieldById(steps, ModulatorFields.StepCount, 5);
+        mod.SetFieldById(steps, ModulatorFields.StepMode, 1);
+        mod.SetFieldById(steps, ModulatorFields.GateLength, 0.3f);
         var pattern = mod.ReadShape(steps)!;
         mod.SetShape(steps, pattern with { Steps = [1, 0.5f, 0.25f, 0.75f, 0.1f, .. pattern.Steps.Skip(5)] });
 
@@ -134,9 +134,9 @@ internal static class ModulationPersistenceTests
         ulong shaped = mod.GetRoutingCvId(0);
         int number = mod.GetCvRoute(0)!.Value.Number;
         made &= mod.RestoreCvRoute(From(steps, 0, gain, 0, 0.2f), -6, 0)
-            && mod.RestoreCvRoute(From(random, 3, lfo, ModulatorField.RateHz, 0.3f), mod.ReadFieldById(lfo, ModulatorField.RateHz), 0)
+            && mod.RestoreCvRoute(From(random, 3, lfo, ModulatorFields.RateHz, 0.3f), mod.ReadFieldById(lfo, ModulatorFields.RateHz), 0)
             && mod.RestoreCvRoute(From(macro, 4, number, 0, 0.25f), 0.5f, 0)
-            && mod.RestoreCvRoute(From(lfo, 3, lfo, ModulatorField.WarpAmount + 1, 0.2f), -0.3f, 0)
+            && mod.RestoreCvRoute(From(lfo, 3, lfo, ModulatorFields.WarpAmount + 1, 0.2f), -0.3f, 0)
             && mod.SetCvCurve(shaped, new(CvCurveKind.Drawn, [new(0, 0), new(0.5f, 0.9f), new(1, 1)]));
 
         var document = Capture(original);
@@ -154,14 +154,14 @@ internal static class ModulationPersistenceTests
             && back.Modulators[1].SlideAfter == 0.4f && back.Modulators[1].Seed == was.Modulators[1].Seed
             && back.Modulators[2] is { StepCount: 5, StepMode: 1, GateLength: 0.3f }
             && back.Modulators[2].Shape!.Steps.SequenceEqual(was.Modulators[2].Shape!.Steps),
-            $"v43 keeps the cycle fields, shape, warps and steps ({string.Join("; ", warnings)})");
+            $"a save keeps the cycle fields, shape, warps and steps ({string.Join("; ", warnings)})");
         int lfoId = reopened.Tracks.At(0)!.Modulation.GetIdAt(0);
         var depthCable = back.CvLinks.FirstOrDefault(l => l.TargetKind == 4);
         var drawn = back.CvLinks.FirstOrDefault(l => l.Curve == (int)CvCurveKind.Drawn);
         yield return (depthCable is not null && drawn is not null && depthCable.Device == drawn.Number
             && drawn.CurvePoints!.SequenceEqual(new[] { 0f, 0, 0.5f, 0.9f, 1, 1 })
             && back.CvLinks.Count(l => l.TargetKind == 3 && l.Device == lfoId) == 2,
-            "v43 keeps the curve, and the cables into a modulator and into another cable's depth");
+            "a save keeps the curve, and the cables into a modulator and into another cable's depth");
 
         var reference = Render(original, false, 4096);
         float delta = reference.Zip(Render(reopened, false, 4096), (a, b) => Math.Abs(a - b)).Max();
@@ -192,8 +192,8 @@ internal static class ModulationPersistenceTests
         }
         AuroraWavetable.FromFrames(frames, 3, "Mine", 0, out var table);
         using (table) mod.SetWavetable(lfo, table!);
-        mod.SetFieldById(lfo, ModulatorField.Waveform, 6);
-        mod.SetFieldById(lfo, ModulatorField.WavePosition, 0.7f);
+        mod.SetFieldById(lfo, ModulatorFields.Choice, 6);
+        mod.SetFieldById(lfo, ModulatorFields.WavePosition, 0.7f);
         mod.RestoreCvRoute(new(0, lfo, -1, -1, -1, -1, 0, -1, gain, -1, -1, 0, 0.3f), -6, 0);
 
         string bundle = Path.Combine(directory, "table.nota");
@@ -216,7 +216,7 @@ internal static class ModulationPersistenceTests
         }
     }
 
-    // Before v43 only the last cable into a parameter was heard.
+    // Before v45 only the last cable into a parameter was heard.
     private static IEnumerable<(bool, string)> CheckSharedTargetMigration(string directory)
     {
         string wave = Path.Combine(directory, "shared.wav");
@@ -227,7 +227,7 @@ internal static class ModulationPersistenceTests
         int gain = track.Devices.AddAudioEffectIndex(4);
         var mod = track.Modulation;
         int first = mod.AddId(ModulatorKind.Lfo), second = mod.AddId(ModulatorKind.Lfo);
-        mod.SetFieldById(second, ModulatorField.RateBeats, 0.25f);
+        mod.SetFieldById(second, ModulatorFields.RateSyncBeats, 0.25f);
         CvRoute Into(int source, int parameter, float depth) => new(0, source, -1, -1, -1, -1, 0, -1, gain, -1, -1, parameter, depth);
         mod.RestoreCvRoute(Into(first, 0, 0.5f), -3, 0);
         mod.RestoreCvRoute(Into(second, 0, 0.25f), -9, 0);
@@ -245,10 +245,24 @@ internal static class ModulationPersistenceTests
         float delta = Render(original, false, 4096).Zip(Render(reopened, false, 4096), (a, b) => Math.Abs(a - b)).Max();
         yield return (delta < 1e-6f, $"and it sounds as that cable alone did ({delta:G3})");
 
+        // The last cable held the parameter at its base while its own track was off.
+        var off = original.Tracks.AddAudio();
+        int lfo = off.Modulation.AddId(ModulatorKind.Lfo);
+        off.Modulation.RestoreCvRoute(new(0, lfo, -1, -1, -1, -1, 0, track.Id, gain, -1, -1, 0, 0.4f), -6, 0);
+        var mixed = Capture(original);
+        mixed.Tracks[1].Active = false;
+        mixed.FormatVersion = 42;
+        string offBundle = Path.Combine(directory, "shared-off.nota");
+        ProjectService.Save(mixed, offBundle, original.Audio);
+        var loaded = ProjectService.Load(offBundle);
+        var all = loaded.Tracks.SelectMany(t => t.CvLinks).ToList();
+        yield return (all.Count >= 2 && all[..^1].All(l => l.Depth == 0) && all[^1].Depth == 0.4f && all.All(l => l.Base == -6),
+            $"a last cable from a switched-off track keeps the others silent ({string.Join(", ", all.Select(l => l.Depth))})");
+
         document.FormatVersion = ProjectService.CurrentFormatVersion;
         ProjectService.Save(document, bundle, original.Audio);
         yield return (ProjectService.Load(bundle).Tracks[0].CvLinks.Select(l => l.Depth).SequenceEqual(new[] { 0.5f, 0.25f }),
-            "a v43 project keeps both depths");
+            "a v45 project keeps both depths");
     }
 
     private static ProjectDocument Capture(Nota.Engine.Engine engine) =>

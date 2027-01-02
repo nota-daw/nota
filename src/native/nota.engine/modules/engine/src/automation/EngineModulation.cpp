@@ -80,6 +80,7 @@ bool AutomationOps::removeModulator(int32_t trackId, int32_t modId) {
         if (fedBy(l)) restoreLinkTarget(trackId, l);
     auto& links = nt->cvLinks.write();
     links.erase(std::remove_if(links.begin(), links.end(), fedBy), links.end());
+    dropModulatorLanes(*nt, modId);
     rt_.republishWithTrack(trackId, nt);
     return true;
 }

@@ -126,14 +126,6 @@ public sealed partial class ModulatorCollection
 }
 
 /// <summary>The modulator fields that native code names by number (see nota_engine.h).</summary>
-public static class ModulatorField
-{
-    public const int Waveform = 0, TempoSync = 1, RateHz = 2, RateBeats = 3, Amount = 4, Phase = 5;
-    public const int RateUnit = 19, PhaseUnit = 20, PhaseBeats = 21, PhaseMs = 22, Retrigger = 23, Min = 24, Max = 25;
-    public const int SlideAfter = 26, SlideAfterUnit = 27, SlideBefore = 28, SlideBeforeUnit = 29;
-    public const int StepCount = 30, StepMode = 31, GateLength = 32, WavePosition = 33, Seed = 34, WarpAmount = 40;
-}
-
 public readonly record struct ShapePoint(float X, float Y);
 public enum ModulatorWarpKind { Bend, Skew, Mirror, Fold, Sync, Quantize, Smooth }
 public readonly record struct ModulatorWarp(ModulatorWarpKind Kind, float Amount);

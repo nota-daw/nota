@@ -61,6 +61,7 @@ if ($Part -ne '2') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --generate-audio
   Write-Host "==> Headless automation menu, markers and per-track lanes"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --automation-discoverability
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --send-automation
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --tempo-hand
   Write-Host "==> Headless Arrangement clip copy and group move"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --arrangement-clip-copy
@@ -78,6 +79,7 @@ if ($Part -ne '2') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --track-solo
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --edit-cursor
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --preset-panel
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --plugin-controls
   Write-Host "==> Headless Mixer Devices section (#478)"
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-devices
   Write-Host "==> Headless Arrangement and clip editor regressions"
@@ -120,6 +122,7 @@ if ($Part -ne '1') {
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --session-grid
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --mixer-hosts
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-gestures
+  dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --modular-timeline
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --controller-holds
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --generic-feedback
   dotnet run --project tests/Nota.ModularUiTest -c Release --no-build -- --held-input

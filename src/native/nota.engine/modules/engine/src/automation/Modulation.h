@@ -20,7 +20,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <optional>
 
 namespace nota::detail {
 
@@ -62,6 +64,13 @@ struct ScopeHistory {
 enum class CvMode : int32_t { Add = 0, Multiply = 1, Override = 2 };
 enum class MathOp : int32_t { Add = 0, Subtract = 1, Multiply = 2, Invert = 3, Scale = 4, Min = 5, Max = 6 };
 
+// What an automation lane may drive on a node, over the range of the node's own control (specs/164).
+// Empty for a field that only shows, wires or picks the clock.
+struct ModFieldRange {
+    float min = 0.0f, max = 1.0f;
+};
+std::optional<ModFieldRange> modulatorFieldRange(ModulatorKind kind, ModField field);
+
 // Process-local identities survive structural copies/undo. The owning track's
 // boundary identity distinguishes duplication/reset; never serialize these ids.
 inline uint64_t nextModulationIdentity() {
@@ -69,8 +78,8 @@ inline uint64_t nextModulationIdentity() {
     return next.fetch_add(1, std::memory_order_relaxed);
 }
 
-// What a modulator remembers between control steps. Only the render writes it; the atomics are for
-// the UI.
+// What a modulator remembers between control steps. Only the render writes it; the atomics are what
+// the UI reads too.
 struct ModulatorState {
     std::atomic<uint64_t> moved{0}; // one bit for each field cables drive
     uint64_t nextMoved = 0;
@@ -79,16 +88,20 @@ struct ModulatorState {
     std::atomic<double> place{0.0}; // cycles so far, Phase included
     std::atomic<bool> ran{false};
 
+    // The cycles at this step when a lane drives the rate (specs/164); NaN: its own clock.
+    std::atomic<double> laneCycles{std::numeric_limits<double>::quiet_NaN()};
+
     std::array<float, kModFieldCount> next{};
     // cycles = anchor + (position - anchorAt) * rate, or / rate when synced: unchanged, a plain
     // function of the position; re-anchored when the rate changes, so the cycle carries on.
     double anchor = 0.0, anchorAt = 0.0, beat = 0.0, time = 0.0;
     float rate = 0.0f;
     bool synced = false;
-    double cycles = 0.0;    // when it does not follow the song
-    int64_t firstStep = 0;  // added to the step number, so each retrigger brings new random values
-    int64_t glideStep = -1; // the step that glides from glideFrom, not from the step before it
-    float glideFrom = 0.0f, raw = 0.0f;
+    double cycles = 0.0;                // when it does not follow the song
+    std::atomic<int64_t> firstStep{0};  // added to the step number, so each retrigger brings new random values
+    std::atomic<int64_t> glideStep{-1}; // the step that glides from glideFrom, not from the step before it
+    std::atomic<float> glideFrom{0.0f};
+    float raw = 0.0f;
     uint32_t hits = 0;
     int32_t notes = 0;
     LfoSmoothed smoothed;

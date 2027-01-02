@@ -264,7 +264,7 @@ public sealed class ModulatorDto
     public int ScopeZoom { get; set; } = 1;
     public int ScopeTrigger { get; set; }
     public float ScopeHeight { get; set; } = 76f;
-    // The cycle of LFO, Random and Steps (v43, specs/170).
+    // The cycle of LFO, Random and Steps (v45, specs/170).
     public int RateUnit { get; set; }
     public int PhaseUnit { get; set; }
     public float PhaseBeats { get; set; }
@@ -289,7 +289,7 @@ public sealed class ModulatorDto
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
-/// <summary>Points as x, y, x, y…; warps in order with their amounts; the step values (v43).</summary>
+/// <summary>Points as x, y, x, y…; warps in order with their amounts; the step values (v45).</summary>
 public sealed class ModulatorShapeDto
 {
     public float[] Points { get; set; } = [];
@@ -321,7 +321,7 @@ public sealed class CvLinkDto
     public int Mode { get; set; }
     /// <summary>Modulation centre (base) value — the device param value the link swings around.</summary>
     public float Base { get; set; }
-    /// <summary>Names the cable on its track, for cables into its depth (v43). 0 = none saved.</summary>
+    /// <summary>Names the cable on its track, for cables into its depth (v45). 0 = none saved.</summary>
     public int Number { get; set; }
     /// <summary>0 linear, 1 exp, 2 log, 3 S, 4 drawn through CurvePoints (x, y, x, y…).</summary>
     public int Curve { get; set; }
@@ -373,6 +373,9 @@ public sealed class AutomationLaneDto
     /// <summary>A send lane's return, by index in <see cref="ProjectDocument.Tracks"/> (format v40);
     /// null for any other lane.</summary>
     public int? ReturnTrack { get; set; }
+    /// <summary>A send lane that is not playing (format v44, specs/166): overridden by hand, or saved
+    /// before send lanes played. Null when it plays, and for any other lane.</summary>
+    public bool? Overridden { get; set; }
     public int Target { get; set; }
     public int DeviceIndex { get; set; } = -1;
     public int ParamIndex { get; set; } = -1;

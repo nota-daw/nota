@@ -510,10 +510,13 @@ internal sealed class ModularGlobalGraph
 
     private GlobalNode? CvNode(CvPortAddress port)
     {
-        var kind = port.Kind == CvObjectKind.Modulator ? GlobalNodeKind.Modulator : (GlobalNodeKind)port.Kind;
+        var kind = NodeKindOf(port.Kind);
         return _addressed.TryGetValue(new(port.Track, port.Rack, port.Chain, kind, port.Slot), out var node)
             && node.TrackId == port.Identity.Track && node.ObjectId == port.Identity.Object ? node : null;
     }
+
+    /// <summary>The node a cable's end sits on; the two enums number modulators differently.</summary>
+    internal static GlobalNodeKind NodeKindOf(CvObjectKind kind) => kind == CvObjectKind.Modulator ? GlobalNodeKind.Modulator : (GlobalNodeKind)kind;
 
     private void AddModInput(GlobalNode target, ModulatorInput port, ModulatorEndpoint source)
     {

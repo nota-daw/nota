@@ -154,11 +154,17 @@ public static class ProjectMigrations
         new Migration(40, _ => { }),
         // v41 -> v42 (specs/155): audio clips and takes gain AraVersion. Absent = no ARA edits — no-op.
         new Migration(41, _ => { }),
-        // v42 -> v43 (specs/170): several cables into one parameter add up; until now the last one won.
-        // The ones nobody heard go to 0 % and share the last one's base. New modulator and cable
-        // fields read their defaults.
-        new Migration(42, MigrateSharedCvTargets),
+        // v42 -> v43 (specs/164): a new automation target, CV nodes. Older projects have none — no-op.
+        new Migration(42, _ => { }),
+        // v43 -> v44 (specs/166): send lanes play. Saved ones never did, so they stay silent until the
+        // user re-enables them, and the project sounds as it was.
+        new Migration(43, SilenceSendLanes),
+        // v44 -> v45 (specs/170): several cables into one parameter add up; until now the last one won.
+        // The others go to 0 % and share its base. New modulator and cable fields read their defaults.
+        new Migration(44, MigrateSharedCvTargets),
     };
+
+    private static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue(out int x) ? x : -1;
 
     private static void MigrateSharedCvTargets(JsonObject root)
     {
@@ -166,26 +172,25 @@ public static class ProjectMigrations
         const int masterIndex = -2;
         var owners = (root["tracks"] as JsonArray ?? []).Select((node, i) => (Node: node as JsonObject, Index: i))
             .Append((Node: root["master"] as JsonObject, Index: masterIndex));
-        var targets = new Dictionary<(int, int, int, int, int, int), List<(JsonObject Cable, bool Heard)>>();
+        var targets = new Dictionary<(int, int, int, int, int, int), List<JsonObject>>();
         foreach (var (owner, index) in owners)
         {
             if (owner?["cvLinks"] is not JsonArray cables) continue;
-            // A switched-off track's cables were silent, so they never took the parameter over.
-            bool heard = !(owner["active"] is JsonValue active && active.TryGetValue(out bool on) && !on);
             foreach (var cable in cables.OfType<JsonObject>())
             {
                 int track = Int(cable, "targetTrack", -1), kind = Int(cable, "targetKind", 0);
                 var key = (track == -1 ? index : track, kind, kind == 1 ? -1 : Int(cable, "device", -1), Int(cable, "param", -1),
                     Int(cable, "targetChain", -1), Int(cable, "targetSlot", -1));
                 if (!targets.TryGetValue(key, out var into)) targets[key] = into = new();
-                into.Add((cable, heard));
+                into.Add(cable);
             }
         }
         foreach (var into in targets.Values.Where(c => c.Count > 1))
         {
-            var wins = into.Any(c => c.Heard) ? into.Last(c => c.Heard).Cable : into[^1].Cable;
+            // Also when its track is switched off: it then held the parameter at its base.
+            var wins = into[^1];
             float value = wins["base"] is JsonValue b && b.TryGetValue(out float x) ? x : 0f;
-            foreach (var (cable, _) in into)
+            foreach (var cable in into)
             {
                 cable["base"] = value;
                 if (cable != wins) cable["depth"] = 0f;
@@ -195,7 +200,6 @@ public static class ProjectMigrations
 
     private static void MigrateSendLanes(JsonObject root)
     {
-        static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue(out int x) ? x : -1;
         if (root["tracks"] is not JsonArray tracks) return;
         var returns = new Dictionary<int, int>(); // position among the returns -> document index
         for (int i = 0; i < tracks.Count; i++)
@@ -206,6 +210,14 @@ public static class ProjectMigrations
             if (returns.TryGetValue(Int(lane, "deviceIndex"), out int index)) lane["returnTrack"] = index;
             lane["deviceIndex"] = -1;
         }
+    }
+
+    private static void SilenceSendLanes(JsonObject root)
+    {
+        if (root["tracks"] is not JsonArray tracks) return;
+        foreach (var lane in tracks.OfType<JsonObject>().Select(t => t["automation"]).OfType<JsonArray>()
+                     .SelectMany(lanes => lanes.OfType<JsonObject>()).Where(l => Int(l, "target") == 5))
+            if (lane["points"] is JsonArray { Count: > 0 }) lane["overridden"] = true;
     }
 
     private static void MigrateTempoPoints(JsonObject root)

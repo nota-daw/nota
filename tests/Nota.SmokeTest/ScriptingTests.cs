@@ -238,6 +238,14 @@ internal static partial class ScriptingTests
         var outer = Run(s, "nota.user_mute_nested(); throw new Error('outer');");
         e.Tracks.TryGetSnapshot(e.Tracks.Count - 1, out info);
         yield return (outer.Error == "outer" && !info.IsMuted, $"scripting: outer rollback includes nested mute ({outer.Error})");
+        var ret = e.Tracks.AddReturn()!;
+        int bus = e.Tracks.GetReturnIndex(ret.Id);
+        track.SetSend(bus, 0.25f);
+        e.History.Clear();
+        var send = Run(s, $"nota.set_send({{ trackId: {id}, returnBus: {bus}, level: 0.9 }});\nthrow new Error('no');");
+        yield return (!send.Ok && Math.Abs(track.GetSend(bus) - 0.25f) < 1e-6f && !e.History.CanUndo,
+            $"scripting: a reverted run puts a send back ({track.GetSend(bus)})");
+        e.Tracks.Remove(ret);
         s.Delete(nested);
         e.Tracks.Remove(track);
         e.History.Clear();

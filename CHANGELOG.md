@@ -37,6 +37,7 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   - **Retrigger** starts the cycle with the song, with each note, with each note at a random place, or never. Min, Max and Amount set the range.
 - **Random and Steps** (#1539). Two new modulators. Random gives a new value on each step, held or sliding. Steps plays a
   pattern of up to 32 steps that you draw, as levels, gates or triggers.
+  Both take automation on Rate, Phase and Amount, as LFO does.
 - **Replace a modulator** (#1539). The chip in a modulator's header swaps it for another kind and keeps its cables and, where it can, its settings.
 - **Nota.UI Showcase on Android and iOS** (#1557). The gallery of Nota's shared controls now also builds for phones.
   On a touch screen, a finger on a knob, slider or fader changes its value and no longer scrolls the page.
@@ -45,11 +46,34 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
   turning stays for two seconds after you let go. A pad with a synth or an effect chain shows its sound as it plays.
 - **Tracks and groups on the LED display** (#1597). Every track has an entry of its own before its devices, with volume, pan and
   sends on the knobs. An audio track shows the wave of the clip that plays, a group the sound of its tracks.
+- **Send automation** (#637). Every track and group has an automation lane for each return: choose **Send A · Reverb**
+  after **Pan** in the lane's target menu. Its lane is in Modular's **Timeline** too.
+  - Draw it, or record it by moving a send in a track header, the Mixer, the Session mixer or the **Sends** card. A hand
+    move overrides the lane until you re-enable it, as with volume.
+  - A lane stays with its return when another return is deleted, and plays the same in an export.
+  - Send lanes already saved in an older project stay silent, so it sounds as it did. Right-click the send and choose
+    **Re-enable automation** to hear one.
+  - The assistant and MCP clients can add, read, write and remove send lanes.
+- **Automation in Modular** (#1607). The **Timeline** under the graph shows the selected track's clips and a lane for every
+  automated parameter. Edit them there as in the Arrangement, or right-click a control on a node for **Show automation**.
+- **Automate CV nodes** (#1607). LFO, envelope follower, MIDI→CV, ADSR, Macro and Math take automation on every control that
+  shapes their signal, in Modular and in the Arrangement. These controls also take MIDI Learn.
+  - A duplicated track now keeps its CV nodes and the links inside the track, those into a rack included.
+    Lanes and arpeggiator targets inside a rack also work in the copy.
+- **Sidechain source on the small plug-in card** (#551). The Sidechain line on an S card is now a list: pick None, a track or one
+  of its pads, chains or voices without switching the card to L. Picking a source, on S or L, can now be undone.
+- **Turn plug-in formats on and off** (#306). Preferences → Plug-ins → **Formats** has a switch for each format. One that is off
+  isn't scanned, and its plug-ins are hidden when adding devices; saved projects still load them. Turning a format on
+  scans only that format.
+- **Nudge clips by samples** (#339). Ctrl+Alt+← / → (⌘⌥ on macOS) moves the selected clips by 10 samples, with Shift by
+  1 sample. The keys can be changed in Settings → Shortcuts.
 
 ### Changed
 
 - Projects from earlier versions sound as they did (#1539). Where several cables met on one parameter, those that were not heard open
   at 0 % depth, so raise it to hear them.
+- **Moving a send is one undo step** (#637), from every control that shows it, a MIDI controller and MCP. A recorded move
+  and its level undo together.
 - **LED screens redrawn for every built-in device** (#1597). Nearly every knob now changes the picture above it, the values read
   as on the device's card, and names no longer overlap or repeat. A line under the picture shows all eight knobs.
   - Nota Twin has eight new pages, and Delay's are split into Main, Time and More.
@@ -58,8 +82,12 @@ Entry categories: `Added`, `Changed`, `Fixed`, `Removed`.
 
 ### Fixed
 
+- **Right-click menus on controls** (#1607). **Type value…** is back in the menu of every control that takes automation, and
+  Modular's CV items are back on device parameters there.
 - Nota Remote lists groups when you choose a track (#1597).
 - Editing cursors on macOS are no longer twice their intended size on Retina displays.
+- Saving a project no longer stores zeros or extra bytes when a plug-in's state
+  changes size while Nota reads it (#1608).
 - **A project with missing audio keeps its clips and its recordings** (#1573). When a file isn't there, for example
   because iCloud or Dropbox hasn't downloaded it, what plays it is silent and a message names the file. Saving keeps
   the clip, take, Session clip or sample, and no longer deletes the file when it arrives. Open the project again to

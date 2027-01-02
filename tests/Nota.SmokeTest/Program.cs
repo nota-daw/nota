@@ -212,6 +212,13 @@ if (args.Contains("--device-interface"))
     return failures == 0 ? 0 : 1;
 }
 
+// The sample nudge (specs/165) alone: `--sample-nudge`. Also part of the full run.
+if (args.Contains("--sample-nudge"))
+{
+    foreach (var (ok, label) in SampleNudgeTests.Run()) Check(ok, label);
+    return failures == 0 ? 0 : 1;
+}
+
 // The factory catalog (specs/160) alone: `--factory-presets`. Also part of the full run.
 if (args.Contains("--factory-presets"))
 {
@@ -1125,7 +1132,7 @@ if (args.Length >= 1 && args[0] == "--user-dirs")
     return failures == 0 ? 0 : 1;
 }
 
-// Sends stay out of undo and automation: `--sends` (specs/069). Also part of the full run.
+// Sends in undo and automation: `--sends` (specs/166). Also part of the full run.
 if (args.Length >= 1 && args[0] == "--sends")
 {
     Console.WriteLine("-- sends --");
@@ -1187,6 +1194,14 @@ if (args.Length >= 1 && args[0] == "--loop")
     Console.WriteLine("-- loop persistence --");
     foreach (var (ok, label) in LoopPersistenceTests.Run()) Check(ok, label);
     Console.WriteLine(failures == 0 ? "LOOP PASSED" : $"LOOP FAILED ({failures})");
+    return failures == 0 ? 0 : 1;
+}
+// Lanes on CV nodes alone: `--cv-automation`. Also part of the full run.
+if (args.Length >= 1 && args[0] == "--cv-automation")
+{
+    using (var cvEngine = new Nota.Engine.Engine()) Check(ModulatorCollection.RunSelfTest(cvEngine), "modulation self-test");
+    foreach (var (ok, label) in ModulatorAutomationTests.Run()) Check(ok, label);
+    Console.WriteLine(failures == 0 ? "CV AUTOMATION PASSED" : $"CV AUTOMATION FAILED ({failures})");
     return failures == 0 ? 0 : 1;
 }
 // Device-parameter and section undo alone: `--paramundo`. Also part of the full run.
@@ -17733,6 +17748,7 @@ Console.WriteLine("-- mix undo --");
 foreach (var (ok, label) in MixUndoTests.Run()) Check(ok, label);
 
 Console.WriteLine("-- param + section undo --");
+foreach (var (ok, label) in ModulatorAutomationTests.Run()) Check(ok, label);
 foreach (var (ok, label) in ParamSectionUndoTests.Run()) Check(ok, label);
 Console.WriteLine("-- section names --");
 foreach (var (ok, label) in SectionNamingTests.Run()) Check(ok, label);
@@ -17798,6 +17814,7 @@ foreach (var (ok, label) in RecentInstrumentsTests.Run()) Check(ok, label);
 Console.WriteLine("-- get plug-ins: registry store --");
 foreach (var (ok, label) in PluginStoreTests.Run()) Check(ok, label);
 foreach (var (ok, label) in PluginAvailabilityTests.Run()) Check(ok, label);
+foreach (var (ok, label) in SampleNudgeTests.Run()) Check(ok, label);
 
 // --- get samples: sample registry index, pack install/uninstall from local archives ---
 Console.WriteLine("-- get samples: sample registry store --");

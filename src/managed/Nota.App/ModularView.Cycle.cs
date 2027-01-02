@@ -54,15 +54,30 @@ public sealed partial class ModularView
             int t = track.Id;
             var target = new TargetRef(ModulatorTarget, modId, r.Field, view.LocalCvEndpoint(t, ModulatorTarget, modId));
             bool modulated = r.Target && view._targets.TargetState(t, target) is not null;
-            var gesture = FieldGesture(t, modId, r.Writes ?? [r.Field]);
-            var row = view.ParamRow(r.Name, r.Get(), r.Default, r.Text, v => gesture.Change(v, r.Set), gesture.Begin, gesture.End, r.Get, out var bar,
+            int[] writes = r.Writes ?? [r.Field];
+            bool lane = writes.Length == 1 && ModulatorFields.TryGet(track.Modulation.GetKindById(modId), writes[0], out _);
+            var (set, begin, end) = lane ? LaneWriter(modId, writes[0], r.Set) : Undoable(FieldGesture(t, modId, writes), r.Set);
+            var row = view.ParamRow(r.Name, r.Get(), r.Default, r.Text, set, begin, end, r.Get, out var bar,
                 labelInk: modulated ? Text2 : null, modulated: modulated, labelControl: r.Label, labelWidth: r.LabelWidth, valueWidth: CycleValueW,
                 context: r.Target ? c => view.ShowModulateMenu(c, ModulatorTarget, modId, r.Field, r.Name, more: r.Menu) : null);
             bar.Bipolar = r.Bipolar;
+            if (lane) MidiLearn.Bind(bar, MidiTarget.ModulatorParam(t, modId, writes[0]), r.Name);
             if (!r.Target) return row;
             view._targets._rowTargets[row] = target;
             view._targets.FollowCables(bar, t, target, r.Place);
             return row;
+        }
+
+        private static (Action<double> Set, Action Begin, Action End) Undoable(MixGesture gesture, Action<double> set) =>
+            (v => gesture.Change(v, set), gesture.Begin, gesture.End);
+
+        // A field with an automation lane: a move by hand takes the lane over, and is its own undo step.
+        private (Action<double> Set, Action Begin, Action End) LaneWriter(int modId, int field, Action<double> set)
+        {
+            bool open = false;
+            void Begin() { open = true; view.Fields.Begin(modId, field); }
+            void End() { view.Fields.End(modId, field); open = false; }
+            return (v => { if (open) { set(v); return; } Begin(); set(v); End(); }, Begin, End);
         }
 
         internal MixGesture FieldGesture(int track, int modId, int[] fields) =>
@@ -91,14 +106,14 @@ public sealed partial class ModularView
 
         /// <summary>Steps or cycles a second, as its own Rate says.</summary>
         internal double StepsPerSecond(ModulatorCollection mods, int id) => RateUnitOf(mods, id) == RateUnit.Note
-            ? BeatsPerSecond / Math.Max(mods.ReadFieldById(id, ModulatorField.RateBeats), 1e-6)
-            : Math.Max(mods.ReadFieldById(id, ModulatorField.RateHz), 1e-6);
+            ? BeatsPerSecond / Math.Max(mods.ReadFieldById(id, ModulatorFields.RateSyncBeats), 1e-6)
+            : Math.Max(mods.ReadFieldById(id, ModulatorFields.RateHz), 1e-6);
 
         /// <summary>What a full turn of Phase is, in seconds: a cycle, a step, or the whole pattern of Steps.</summary>
         internal double TurnSeconds(ModulatorCollection mods, int id) =>
-            (mods.GetKindById(id) == ModulatorKind.Steps ? Math.Max(1, mods.ReadFieldById(id, ModulatorField.StepCount)) : 1) / StepsPerSecond(mods, id);
+            (mods.GetKindById(id) == ModulatorKind.Steps ? Math.Max(1, mods.ReadFieldById(id, ModulatorFields.StepCount)) : 1) / StepsPerSecond(mods, id);
 
-        internal static RateUnit RateUnitOf(ModulatorCollection mods, int id) => (RateUnit)(int)mods.ReadFieldById(id, ModulatorField.RateUnit);
+        internal static RateUnit RateUnitOf(ModulatorCollection mods, int id) => (RateUnit)(int)mods.ReadFieldById(id, ModulatorFields.RateUnit);
 
         internal static string TimeText(TimeUnit unit, double seconds) => unit == TimeUnit.Milliseconds
             ? NotaNum.Unit(seconds * 1000, "0", "ms") : NotaNum.Unit(seconds, "0.00", "s");
@@ -117,25 +132,25 @@ public sealed partial class ModularView
             var kind = mods.GetKindById(id);
             double Of(double min, double max) => min + share * (max - min);
             string Ms(double max, double min = 0.1) => NotaNum.Unit(Of(min, max), "0", "ms");
-            if (field >= ModulatorField.WarpAmount)
+            if (field >= ModulatorFields.WarpAmount)
             {
                 var warps = mods.ReadShape(id)?.Warps;
-                int at = field - ModulatorField.WarpAmount;
+                int at = field - ModulatorFields.WarpAmount;
                 return warps is not null && at < warps.Count && IsBipolar(warps[at].Kind) ? CableTargets.SignedPercent(Of(-1, 1)) : Percent(share);
             }
             switch (field)
             {
-                case ModulatorField.RateHz:
+                case ModulatorFields.RateHz:
                     var unit = RateUnitOf(mods, id);
                     return RateText(unit, CycleUnits.RateAt(unit == RateUnit.Note, share));
-                case ModulatorField.Phase: return NotaNum.Str(share * 360, "0") + "°";
-                case ModulatorField.Min or ModulatorField.Max: return Percent(Of(-1, 1));
-                case ModulatorField.Amount: return kind == ModulatorKind.Math ? NotaNum.Str(Of(0, 2), "0.00") : Percent(share);
+                case ModulatorFields.Phase: return NotaNum.Str(share * 360, "0") + "°";
+                case ModulatorFields.Min or ModulatorFields.Max: return Percent(Of(-1, 1));
+                case ModulatorFields.Depth: return kind == ModulatorKind.Math ? NotaNum.Str(Of(0, 2), "0.00") : Percent(share);
                 case 6: return Ms(kind == ModulatorKind.Adsr ? 2000 : 500);
                 case 7: return Ms(kind == ModulatorKind.Adsr ? 4000 : 2000, 1);
                 case 8: return Ms(2000, 1);
                 case 12: return NotaNum.Str(Of(-1, 1), "0.00");
-                case ModulatorField.SlideAfter or ModulatorField.SlideBefore:
+                case ModulatorFields.SlideAfter or ModulatorFields.SlideBefore:
                     return (TimeUnit)(int)mods.ReadFieldById(id, field + 1) switch
                     {
                         TimeUnit.Own => Percent(share),
@@ -169,21 +184,20 @@ public sealed partial class ModularView
             col.Children.Add(graph);
 
             var rows = new List<Control>();
-            int wave = (int)mods.ReadFieldById(modId, ModulatorField.Waveform);
+            int wave = (int)mods.ReadFieldById(modId, ModulatorFields.Choice);
             if (!folded && kind == ModulatorKind.Lfo)
             {
-                col.Children.Add(CycleSegments([.. WaveNames, Loc.T("modular.draw")], () => Math.Min((int)mods.ReadFieldById(modId, ModulatorField.Waveform), 5),
-                    i => SetFields(modId, (ModulatorField.Waveform, i))));
-                if (wave == 6) rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.position"), ModulatorField.WavePosition, 0, 1, Percent) with { Default = 0 }));
+                col.Children.Add(WaveRow(mods, modId));
+                if (wave == 6) rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.position"), ModulatorFields.WavePosition, 0, 1, Percent) with { Default = 0 }));
             }
             if (!folded && kind == ModulatorKind.Steps)
             {
-                bool gate = (int)mods.ReadFieldById(modId, ModulatorField.StepMode) == 1;
+                bool gate = (int)mods.ReadFieldById(modId, ModulatorFields.StepMode) == 1;
                 col.Children.Add(CycleSegments([Loc.T("modular.hold"), Loc.T("common.gate"), Loc.T("modular.trigger")],
-                    () => (int)mods.ReadFieldById(modId, ModulatorField.StepMode), i => SetFields(modId, (ModulatorField.StepMode, i))));
-                rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.steps"), ModulatorField.StepCount, 1, ModulatorShape.MaxSteps,
+                    () => (int)mods.ReadFieldById(modId, ModulatorFields.StepMode), i => SetFields(modId, (ModulatorFields.StepMode, i))));
+                rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.steps"), ModulatorFields.StepCount, 1, ModulatorShape.MaxSteps,
                     v => NotaNum.Str(v, "0")) with { Target = false, Default = 15.0 / 31 }));
-                var length = ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.gate_length"), ModulatorField.GateLength, 0, 1, Percent) with { Default = 0.5 });
+                var length = ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.gate_length"), ModulatorFields.GateLength, 0, 1, Percent) with { Default = 0.5 });
                 if (!gate) TurnOff(length);
                 rows.Add(length);
             }
@@ -193,16 +207,16 @@ public sealed partial class ModularView
                 rows.Add(PhaseRow(mods, modId));
                 rows.Add(RetriggerRow(mods, modId));
                 double min = kind == ModulatorKind.Steps ? 0.5 : 0;
-                rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("common.min"), ModulatorField.Min, -1, 1, Percent)
-                    with { Default = min, Writes = [ModulatorField.Min, ModulatorField.Max] }));
-                rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.max"), ModulatorField.Max, -1, 1, Percent)
-                    with { Default = 1, Writes = [ModulatorField.Max, ModulatorField.Min] }));
+                rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("common.min"), ModulatorFields.Min, -1, 1, Percent)
+                    with { Default = min, Writes = [ModulatorFields.Min, ModulatorFields.Max] }));
+                rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.max"), ModulatorFields.Max, -1, 1, Percent)
+                    with { Default = 1, Writes = [ModulatorFields.Max, ModulatorFields.Min] }));
             }
-            rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.amount"), ModulatorField.Amount, 0, 1, Percent) with { Default = 1 }));
+            rows.Add(ModulatorRow(modId, LinearRow(mods, modId, Loc.T("modular.amount"), ModulatorFields.Depth, 0, 1, Percent) with { Default = 1 }));
             if (!folded && kind == ModulatorKind.Random)
             {
-                rows.Add(SlideRow(mods, modId, Loc.T("modular.slide_after"), ModulatorField.SlideAfter));
-                rows.Add(SlideRow(mods, modId, Loc.T("modular.slide_before"), ModulatorField.SlideBefore));
+                rows.Add(SlideRow(mods, modId, Loc.T("modular.slide_after"), ModulatorFields.SlideAfter));
+                rows.Add(SlideRow(mods, modId, Loc.T("modular.slide_before"), ModulatorFields.SlideBefore));
             }
             if (!folded && kind == ModulatorKind.Lfo)
             {
@@ -212,6 +226,18 @@ public sealed partial class ModularView
             }
             col.Children.Add(Ruled(ParamList([.. rows])));
             view.WrapFrame(n, col, head);
+        }
+
+        // A wavetable is picked in the shape window and is none of these.
+        private Control WaveRow(ModulatorCollection mods, int modId)
+        {
+            int Wave() => (int)mods.ReadFieldById(modId, ModulatorFields.Choice);
+            int Shown() => Wave() is var wave and <= 5 ? wave : -1;
+            var strip = (Segments)DeviceCardKit.Segments([.. WaveNames, Loc.T("modular.draw")], Shown, i => { view.Fields.Set(modId, i); view.QueueRebuild(); },
+                out var sync, fill: true, padX: 2);
+            view._liveKnobs.Add(() => { if (strip.SelectedIndex != Shown()) sync(); });
+            MidiLearn.Bind(strip, MidiTarget.ModulatorParam(view._trackId, modId, ModulatorFields.Choice), Loc.T("modular.waveform"));
+            return new Border { Padding = new Thickness(10, 0, 10, 6), Child = strip };
         }
 
         internal static Control CycleSegments(string[] names, Func<int> current, Action<int> pick) => new Border
@@ -233,9 +259,9 @@ public sealed partial class ModularView
         {
             var unit = RateUnitOf(mods, id);
             bool synced = unit == RateUnit.Note;
-            int field = synced ? ModulatorField.RateBeats : ModulatorField.RateHz;
+            int field = synced ? ModulatorFields.RateSyncBeats : ModulatorFields.RateHz;
             string name = Loc.T("modular.rate");
-            return ModulatorRow(id, new ModRow(name, ModulatorField.RateHz, () => CycleUnits.RateShare(synced, mods.ReadFieldById(id, field)),
+            return ModulatorRow(id, new ModRow(name, ModulatorFields.RateHz, () => CycleUnits.RateShare(synced, mods.ReadFieldById(id, field)),
                 n => mods.SetFieldById(id, field, (float)CycleUnits.Snap(unit, CycleUnits.RateAt(synced, n))),
                 n => RateText(unit, CycleUnits.Snap(unit, CycleUnits.RateAt(synced, n))))
             {
@@ -260,20 +286,20 @@ public sealed partial class ModularView
                 RateText(u, u == RateUnit.Note ? beats : hz))), (int)now, i =>
             {
                 var unit = (RateUnit)i;
-                SetFields(id, (ModulatorField.RateUnit, i), unit == RateUnit.Note
-                    ? (ModulatorField.RateBeats, CycleUnits.Nearest(beats).Beats) : (ModulatorField.RateHz, CycleUnits.Snap(unit, hz)));
+                SetFields(id, (ModulatorFields.RateUnit, i), unit == RateUnit.Note
+                    ? (ModulatorFields.RateSyncBeats, CycleUnits.Nearest(beats).Beats) : (ModulatorFields.RateHz, CycleUnits.Snap(unit, hz)));
             });
         }
 
         internal Control PhaseRow(ModulatorCollection mods, int id)
         {
-            var unit = (TimeUnit)(int)mods.ReadFieldById(id, ModulatorField.PhaseUnit);
-            int field = unit == TimeUnit.Own ? ModulatorField.Phase : unit == TimeUnit.Note ? ModulatorField.PhaseBeats : ModulatorField.PhaseMs;
+            var unit = (TimeUnit)(int)mods.ReadFieldById(id, ModulatorFields.PhaseUnit);
+            int field = unit == TimeUnit.Own ? ModulatorFields.Phase : unit == TimeUnit.Note ? ModulatorFields.PhaseBeats : ModulatorFields.PhaseMs;
             // A turn can change with Rate or the tempo while the row is shown, so it is read each time.
             double Turn() => unit switch { TimeUnit.Own => 1, TimeUnit.Note => TurnSeconds(mods, id) * BeatsPerSecond, _ => TurnSeconds(mods, id) * 1000 };
             double Value(double n) => unit == TimeUnit.Note ? CycleUnits.NearestTime(n * Turn(), Turn()).Beats : n * Turn();
             string name = Loc.T("modular.phase");
-            return ModulatorRow(id, new ModRow(name, ModulatorField.Phase, () => Math.Clamp(mods.ReadFieldById(id, field) / Turn(), 0, 1),
+            return ModulatorRow(id, new ModRow(name, ModulatorFields.Phase, () => Math.Clamp(mods.ReadFieldById(id, field) / Turn(), 0, 1),
                 n => mods.SetFieldById(id, field, (float)Value(n)),
                 n => unit switch
                 {
@@ -287,11 +313,11 @@ public sealed partial class ModularView
                 {
                     double turn = Math.Clamp(mods.ReadFieldById(id, field) / Turn(), 0, 1), seconds = TurnSeconds(mods, id);
                     ShowTimeUnits(chip, Loc.T("modular.degrees"), NotaNum.Str(turn * 360, "0") + "°", turn * seconds, unit, picked => SetFields(id,
-                        (ModulatorField.PhaseUnit, (int)picked), picked switch
+                        (ModulatorFields.PhaseUnit, (int)picked), picked switch
                         {
-                            TimeUnit.Own => (ModulatorField.Phase, turn),
-                            TimeUnit.Note => (ModulatorField.PhaseBeats, turn * seconds * BeatsPerSecond),
-                            _ => (ModulatorField.PhaseMs, turn * seconds * 1000),
+                            TimeUnit.Own => (ModulatorFields.Phase, turn),
+                            TimeUnit.Note => (ModulatorFields.PhaseBeats, turn * seconds * BeatsPerSecond),
+                            _ => (ModulatorFields.PhaseMs, turn * seconds * 1000),
                         }));
                 }),
             });
@@ -399,14 +425,14 @@ public sealed partial class ModularView
 
         internal Control RetriggerRow(ModulatorCollection mods, int id)
         {
-            int now = (int)mods.ReadFieldById(id, ModulatorField.Retrigger);
+            int now = (int)mods.ReadFieldById(id, ModulatorFields.Retrigger);
             (string Name, string Note)[] modes =
             [
                 (Loc.T("common.off"), Loc.T("modular.retrigger_off")), (Loc.T("modular.note"), Loc.T("modular.retrigger_note")),
                 (Loc.T("modular.note_random_phase"), Loc.T("modular.retrigger_random")), (Loc.T("modular.song"), Loc.T("modular.retrigger_song")),
             ];
             var pick = PickChip(modes[Math.Clamp(now, 0, 3)].Name, ParamRowH,
-                chip => ShowPicks(chip, modes, now, i => { if (i != now) SetFields(id, (ModulatorField.Retrigger, i)); }), stretch: true);
+                chip => ShowPicks(chip, modes, now, i => { if (i != now) SetFields(id, (ModulatorFields.Retrigger, i)); }), stretch: true);
             var grid = new Grid { Height = ParamRowH, ColumnDefinitions = new ColumnDefinitions("62,*"), ColumnSpacing = 8 };
             grid.Children.Add(new TextBlock { Text = Loc.T("modular.retrigger"), FontSize = NotaType.RowLabel, Foreground = Text3, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(pick, 1);
@@ -442,7 +468,7 @@ public sealed partial class ModularView
         internal Control WarpRow(ModulatorCollection mods, int id, IReadOnlyList<ModulatorWarp> warps, int at)
         {
             bool bipolar = IsBipolar(warps[at].Kind);
-            return ModulatorRow(id, LinearRow(mods, id, WarpName(warps, at), ModulatorField.WarpAmount + at, bipolar ? -1 : 0, 1, bipolar ? CableTargets.SignedPercent : Percent) with
+            return ModulatorRow(id, LinearRow(mods, id, WarpName(warps, at), ModulatorFields.WarpAmount + at, bipolar ? -1 : 0, 1, bipolar ? CableTargets.SignedPercent : Percent) with
             {
                 Bipolar = bipolar, Default = bipolar ? 0.5 : 0,
                 Menu = items =>

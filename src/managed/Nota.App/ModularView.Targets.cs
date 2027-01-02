@@ -40,28 +40,28 @@ public sealed partial class ModularView
         internal static string ModulatorFieldName(ModulatorCollection mods, int id, int field)
         {
             var kind = mods.GetKindById(id);
-            if (field >= ModulatorField.WarpAmount)
+            if (field >= ModulatorFields.WarpAmount)
             {
                 var warps = mods.ReadShape(id)?.Warps;
-                int at = field - ModulatorField.WarpAmount;
+                int at = field - ModulatorFields.WarpAmount;
                 return warps is null || at >= warps.Count ? "" : CycleNodes.WarpName(warps, at);
             }
             return field switch
             {
-                ModulatorField.RateHz or ModulatorField.RateBeats => Loc.T("modular.rate"),
-                ModulatorField.Phase => Loc.T("modular.phase"),
-                ModulatorField.Amount => AmountName(kind),
+                ModulatorFields.RateHz or ModulatorFields.RateSyncBeats => Loc.T("modular.rate"),
+                ModulatorFields.Phase => Loc.T("modular.phase"),
+                ModulatorFields.Depth => AmountName(kind),
                 6 => kind == ModulatorKind.MidiToCv ? Loc.T("modular.smooth") : Loc.T("common.attack"),
                 7 => Loc.T("common.release"),
                 8 => Loc.T("common.decay"),
                 9 => Loc.T("common.sustain"),
                 12 => Loc.T("modular.offset"),
-                ModulatorField.Min => Loc.T("common.min"),
-                ModulatorField.Max => Loc.T("modular.max"),
-                ModulatorField.SlideAfter => Loc.T("modular.slide_after"),
-                ModulatorField.SlideBefore => Loc.T("modular.slide_before"),
-                ModulatorField.GateLength => Loc.T("modular.gate_length"),
-                ModulatorField.WavePosition => Loc.T("modular.position"),
+                ModulatorFields.Min => Loc.T("common.min"),
+                ModulatorFields.Max => Loc.T("modular.max"),
+                ModulatorFields.SlideAfter => Loc.T("modular.slide_after"),
+                ModulatorFields.SlideBefore => Loc.T("modular.slide_before"),
+                ModulatorFields.GateLength => Loc.T("modular.gate_length"),
+                ModulatorFields.WavePosition => Loc.T("modular.position"),
                 _ => "",
             };
         }
@@ -222,8 +222,8 @@ public sealed partial class ModularView
         // In the order of the node's rows, the warps under a heading of their own.
         internal static readonly int[] PickerOrder =
         [
-            ModulatorField.RateHz, 6, 8, 9, 7, ModulatorField.WavePosition, ModulatorField.GateLength, ModulatorField.Phase, ModulatorField.Min,
-            ModulatorField.Max, ModulatorField.Amount, 12, ModulatorField.SlideAfter, ModulatorField.SlideBefore,
+            ModulatorFields.RateHz, 6, 8, 9, 7, ModulatorFields.WavePosition, ModulatorFields.GateLength, ModulatorFields.Phase, ModulatorFields.Min,
+            ModulatorFields.Max, ModulatorFields.Depth, 12, ModulatorFields.SlideAfter, ModulatorFields.SlideBefore,
         ];
 
         /// <param name="heading">Names the modulator in a list of several; its warps then get no heading of their own.</param>
@@ -244,7 +244,7 @@ public sealed partial class ModularView
             foreach (int field in PickerOrder) if (Open(field)) Add(field, heading);
             string warps = Loc.T("modular.warp");
             bool headed = false;
-            for (int field = ModulatorField.WarpAmount; field < ports.Length; field++)
+            for (int field = ModulatorFields.WarpAmount; field < ports.Length; field++)
             {
                 if (!Open(field)) continue;
                 if (!headed && heading is null) into.Add(ParamPickerEntry.Heading(warps));

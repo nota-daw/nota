@@ -508,7 +508,8 @@ bool EngineRuntime::repairRoutingFeedback(Graph& graph, const UndoEntry& target,
             };
             visit(mainTo[at]);
             for (int bus = 0; bus < kMaxReturns; ++bus)
-                if (graph.tracks[at]->send(bus) != 0) visit(returns[bus]);
+                if (returns[bus] < n && sendConnected(*graph.tracks[at], *graph.tracks[returns[bus]]))
+                    visit(returns[bus]);
         }
         return false;
     };
@@ -585,8 +586,7 @@ bool EngineRuntime::mainAudioOrder(const Graph& graph, std::vector<size_t>& read
         {
             for (size_t r = 0; r < tracks.size(); ++r) {
                 const auto& rt = *tracks[r];
-                if (rt.type() == TrackType::Return && rt.returnIndex() >= 0 && t.send(rt.returnIndex()) != 0)
-                    edges[i].push_back(r);
+                if (sendConnected(t, rt)) edges[i].push_back(r);
             }
         }
     }
@@ -608,9 +608,11 @@ bool EngineRuntime::needsMainAudioPlan(const Graph& graph) const {
     for (const auto& t : graph.tracks) {
         if (t->mainOutput() != Track::kMainLegacy) return true;
         hasPrintedLatency |= t->frozen() && t->frozenBuf && t->frozenRoutingLatency >= 0;
-        if (t->type() == TrackType::Group || t->type() == TrackType::Return)
+        if (t->type() == TrackType::Group || t->type() == TrackType::Return) {
             for (int bus = 0; bus < kMaxReturns; ++bus)
                 if (t->send(bus) != 0) return true;
+            if (hasSendLane(*t)) return true;
+        }
     }
     if (!hasPrintedLatency) return false; // ordinary graphs do not walk their device chains here
     int32_t maxLatency = 0;
@@ -658,8 +660,7 @@ void EngineRuntime::prepareMainAudio(Graph& graph) const {
         if (output == kMasterTrackId || target < tracks.size()) node.edges.push_back({target});
         for (size_t r = 0; r < tracks.size(); ++r) {
             const auto& ret = *tracks[r];
-            if (ret.type() == TrackType::Return && ret.returnIndex() >= 0 && t.send(ret.returnIndex()) != 0)
-                node.edges.push_back({r, ret.returnIndex()});
+            if (sendConnected(t, ret)) node.edges.push_back({r, ret.returnIndex()});
         }
     }
     for (size_t i : plan->order) {

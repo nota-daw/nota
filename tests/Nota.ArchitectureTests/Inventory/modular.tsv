@@ -10,6 +10,7 @@ src/managed/Nota.App/ModularGlobalGraph.cs	ModularGlobalGraph	049-modular	seed	v
 src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets	049-modular	added	verified	ModularRegionTargets	ModularUiTest (region links)	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
 src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets.Entry	049-modular	added	verified	ModularRegionTargets	ModularUiTest (region links)	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
 src/managed/Nota.App/ModularRegionTargets.cs	ModularRegionTargets.Hit	049-modular	added	verified	ModularRegionTargets	ModularUiTest (region links)	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
+src/managed/Nota.App/ModularTimelineWiring.cs	ModularTimelineWiring	164-modular-automation	added	verified	ModularTimelineWiring	ModularTimelineChecks	specs/164-modular-automation/plan.md	retained
 src/managed/Nota.App/ModularView.Cable.cs	ModularView	049-modular	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ModularView.Cable.cs	ModularView.DepthMarks	049-modular	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ModularView.Cards.cs	ModularNodeSize	049-modular	seed	verified	ModularView, RackEditorContext	CardContextChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
@@ -31,6 +32,7 @@ src/managed/Nota.App/ModularView.Scope.cs	ModularView	049-modular	seed	verified	
 src/managed/Nota.App/ModularView.Scope.cs	ModularView.ScopeSnapshot	049-modular	seed	verified	ModularView (ForgetScopes)	ScopeViewTests, GlobalPollingChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
 src/managed/Nota.App/ModularView.Scope.cs	ModularView.ScopeViz	049-modular	seed	verified	ModularView (ForgetScopes)	ScopeViewTests, GlobalPollingChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	retained
 src/managed/Nota.App/ModularView.Targets.cs	ModularView	049-modular	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ModularView.Timeline.cs	ModularView	164-modular-automation	added	verified	ModularView	ModularTimelineChecks	specs/164-modular-automation/plan.md	retained
 src/managed/Nota.App/ModularView.cs	ModularView	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
 src/managed/Nota.App/ModularView.cs	ModularView.EdgeLayer	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
 src/managed/Nota.App/ModularView.cs	ModularView.GEdge	049-modular	seed	verified	ModularView, NodeDrag	ModularGestureChecks, ModularUiTest	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
@@ -50,5 +52,6 @@ src/managed/Nota.App/ModulatorGraphs.cs	StepsGraph	049-modular	added	unreviewed	
 src/managed/Nota.App/ModulatorGraphs.cs	WaveGraph	049-modular	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ModulatorShapeWindow.cs	LfoShapeGraph	049-modular	added	unreviewed	-	-	-	-
 src/managed/Nota.App/ModulatorShapeWindow.cs	ModulatorShapeWindow	049-modular	added	unreviewed	-	-	-	-
+src/managed/Nota.App/ModulatorText.cs	ModulatorText	164-modular-automation	added	verified	ModulatorText	ModularTimelineChecks	specs/164-modular-automation/plan.md	retained
 src/managed/Nota.App/VisibleViews.cs	VisibleViews	049-modular	added	verified	VisibleViews	ModularGestureChecks, MixerChecks	specs/128-avalonia-ui-refactor/evidence/modular.md	extracted
 src/managed/Nota.Presentation/ModularBrowserItems.cs	ModularBrowserItems	049-modular	seed	verified	ModularBrowserItems	ModularBrowserTests	specs/128-avalonia-ui-refactor/evidence/modular.md	retained

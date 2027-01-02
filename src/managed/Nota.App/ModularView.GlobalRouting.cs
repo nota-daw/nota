@@ -243,18 +243,19 @@ public sealed partial class ModularView
             var level = new SliderTrack { Norm = Math.Clamp(srcTrack.GetSend(bus), 0, 1), Height = 28 };
             var valueText = new TextBlock();
             ToolTip.SetTip(level, Loc.T("modular.global_send_level"));
+            // A move is one undo step and can record or override the send's lane (specs/166).
+            var gesture = new SendGesture(_tracks, _mixer, srcTrack, bus);
+            level.GestureBegin += gesture.Begin;
             level.Changed += value =>
             {
                 if (!ReferenceEquals(_globalRouteInspector, flyout)) return;
                 if (!CurrentGlobalTrack(route.From) || !CurrentGlobalTrack(route.To)) { flyout.Hide(); return; }
-                int currentBus = _tracks.GetReturnIndex(route.To.Address.Track);
-                if (currentBus < 0) { flyout.Hide(); return; }
-                srcTrack.SetSend(currentBus, (float)value);
-                float actual = srcTrack.GetSend(currentBus);
+                if (!gesture.Set(value)) { flyout.Hide(); return; }
+                float actual = gesture.Level;
                 if (Math.Abs(actual - value) > 1e-6) { level.Norm = actual; _status.Text = Loc.T("modular.global_audio_cycle"); }
                 valueText.Text = Loc.F("modular.global_send_level_value", (int)Math.Round(actual * 100));
             };
-            level.GestureEnd += () => Changed?.Invoke();
+            level.GestureEnd += () => { gesture.End(); Changed?.Invoke(); };
             void RefreshLevel()
             {
                 if (!CurrentGlobalTrack(route.From) || !CurrentGlobalTrack(route.To)) { flyout.Hide(); return; }

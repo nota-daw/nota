@@ -4,7 +4,7 @@
 
 - **Decision**: the render plan keeps cables to one target next to each other. For a target with own value `b`, each cable gives `v = mode(b, depth, curve(source))`; the target gets `clamp(b + Σ(v − b))`, summed in double. One active cable takes today's path, unchanged.
 - **Rationale**: order does not matter, and a single cable stays bit-identical.
-- **Migration**: the last cable of a target, in track order with the Master last, is the one heard before v43. The others get depth 0, and all get its own value.
+- **Migration**: the last cable of a target, in track order with the Master last, is the one heard before v45. The others get depth 0, and all get its own value.
 
 ## 2. Modulated modulators and loops
 

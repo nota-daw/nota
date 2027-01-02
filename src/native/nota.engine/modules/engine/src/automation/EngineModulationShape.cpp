@@ -103,8 +103,14 @@ int32_t AutomationOps::replaceModulator(int32_t trackId, int32_t modId, int32_t 
         m.tempoSync.store(sync, kOrder);
     }
     if (next == ModulatorKind::MidiToCv && m.waveform.load(kOrder) > 2) m.waveform.store(0, kOrder);
+    const size_t lanes = track->automation.size();
+    dropLanes(*track, [&](const TrackLane& l) {
+        return !l.nested() && l.target == AutomationTarget::ModulatorParam && l.deviceIndex == modId &&
+               !modulatorFieldRange(next, static_cast<ModField>(l.paramIndex));
+    });
+    const auto dropped = static_cast<int32_t>(lanes - track->automation.size());
     rt_.republishWithTrack(trackId, std::move(track));
-    return cables - countCables(*rt_.authoring_);
+    return dropped + cables - countCables(*rt_.authoring_);
 }
 
 bool AutomationOps::modulatorShape(int32_t trackId, int32_t modId, engine::ModulatorShape& out) const {

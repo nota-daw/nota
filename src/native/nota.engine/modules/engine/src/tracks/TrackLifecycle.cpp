@@ -14,6 +14,7 @@
 #include "model/Graph.h"
 #include "model/MainAudioPlan.h"
 #include "nota/devices/ExternalMidi.h"
+#include "nota/devices/racks/RackCore.h"
 #include "render/RenderTypes.h"
 #include "render/SoloSpread.h"
 
@@ -26,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <vector>
 #include <utility>
 
@@ -113,7 +115,7 @@ int32_t TrackOps::readTrackMix(engine::TrackMixInfo* out, int32_t cap) const {
             const auto& edges = g.mainAudio->nodes[*it].edges;
             if (!passes[*it]) continue; // one that plays nowhere passes nothing on
             passes[*it] = std::any_of(edges.begin(), edges.end(), [&](const auto& edge) {
-                return (edge.sendBus < 0 || g.tracks[*it]->send(edge.sendBus) != 0.0f) &&
+                return (edge.sendBus < 0 || (edge.to < n && sendConnected(*g.tracks[*it], *g.tracks[edge.to]))) &&
                        (edge.to >= n || passes[edge.to]);
             });
         }
@@ -221,10 +223,12 @@ int32_t TrackOps::addReturnTrack() {
 void TrackOps::setTrackSend(int32_t id, int32_t bus, float level) {
     if (!std::isfinite(level) || bus < 0 || bus >= kMaxReturns) return;
     if (auto t = rt_.findTrackAuthoring(id)) {
-        // Levels remain undo-free. A zero/nonzero membership change prepares a new DAG
+        // The plain setter makes no undo step (a mix gesture does). A zero/nonzero membership change prepares a new DAG
         // for advanced routing and checks cycles before publication. Default leaf sends
         // retain their atomic fader path.
-        if ((level != 0) != (t->send(bus) != 0) &&
+        // A send with a lane stays connected at any level (specs/166).
+        const bool laned = hasSendLane(*t, rt_.automation().returnOnBus(bus));
+        if (!laned && (level != 0) != (t->send(bus) != 0) &&
             (rt_.authoring_->mainAudio || t->type() == TrackType::Group || t->type() == TrackType::Return)) {
             auto nt = rt_.cloneTrack(*t);
             nt->setSend(bus, level);
@@ -332,6 +336,31 @@ bool TrackOps::deleteClip(int32_t trackId, int32_t clipIndex) {
     return true;
 }
 
+namespace {
+// A copied rack has chains of its own: from each source chain's uid to its copy's, racks inside
+// racks included.
+using ChainUids = std::unordered_map<uint64_t, uint64_t>;
+void mapChains(const RackCore* from, const RackCore* to, ChainUids& uids) {
+    const auto* a = from ? from->live() : nullptr;
+    const auto* b = to ? to->live() : nullptr;
+    if (!a || !b) return;
+    const auto child = [&uids](const auto& source, const auto& copy) {
+        if (source && copy) mapChains(std::as_const(*source).asRack(), std::as_const(*copy).asRack(), uids);
+    };
+    const auto children = [&child](const auto& sources, const auto& copies) {
+        for (size_t i = 0; i < std::min(sources.size(), copies.size()); ++i) child(sources[i], copies[i]);
+    };
+    for (size_t i = 0; i < std::min(a->chains.size(), b->chains.size()); ++i) {
+        const auto& source = a->chains[i];
+        const auto& copy = b->chains[i];
+        uids[source.uid] = copy.uid;
+        child(source.instrument, copy.instrument);
+        children(source.devices, copy.devices);
+        children(source.midiDevices, copy.midiDevices);
+    }
+}
+} // namespace
+
 // Fully independent copy of a track: cloned instrument/MIDI-FX/insert devices (own DSP
 // state), copied clips/automation with fresh warp stretchers, and the UI metadata.
 // withContent = false leaves out what it plays: clips, Session slots and automation.
@@ -395,7 +424,26 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
         if (!copy) return nullptr;
         nt->devices.push_back(std::move(copy));
     }
-    // Its modulators and cables. A cable to another track is settled by whoever places the copy.
+    // What points into a rack points into the copy's.
+    ChainUids chains;
+    if (src.instrument)
+        mapChains(std::as_const(*src.instrument).asRack(), std::as_const(*nt->instrument).asRack(), chains);
+    for (size_t i = 0; i < src.midiEffects.size(); ++i)
+        mapChains(src.midiEffects[i]->asRack(), nt->midiEffects[i]->asRack(), chains);
+    for (size_t i = 0; i < src.devices.size(); ++i)
+        mapChains(src.devices[i]->asRack(), nt->devices[i]->asRack(), chains);
+    const auto chainOf = [&chains](uint64_t uid) {
+        const auto it = chains.find(uid);
+        return it == chains.end() ? uid : it->second;
+    };
+    if (!chains.empty()) {
+        if (!nt->automation.empty())
+            for (auto& l : nt->automation.write()) l.chainUid = chainOf(l.chainUid);
+        for (const auto& m : nt->midiEffects)
+            if (const uint64_t uid = m->ccDestChainUid()) m->setCcDestNested(chainOf(uid), m->ccDestSlot());
+    }
+    // Its modulators, which its lanes drive, and its cables. One to another track is settled by whoever
+    // places the copy.
     nt->nextModId = src.nextModId;
     nt->nextCvId = src.nextCvId;
     if (!src.modulators.empty()) {
@@ -404,7 +452,12 @@ std::shared_ptr<Track> TrackOps::deepCloneTrack(const Track& src, int32_t newId,
     }
     if (!src.cvLinks.empty()) {
         nt->cvLinks = src.cvLinks;
-        for (auto& l : nt->cvLinks.write()) l.detach();
+        for (auto& l : nt->cvLinks.write()) {
+            l.detach();
+            if (l.targetTrack == src.id()) l.targetTrack = -1;
+            for (uint64_t* uid : {&l.sourceOuterUid, &l.sourceChainUid, &l.targetOuterUid, &l.targetChainUid})
+                *uid = chainOf(*uid);
+        }
     }
     // Warped clips must not share a stretcher across tracks — rebuild per clip.
     const double spb = rt_.transport_.samplesPerBeat(), devSR = rt_.transport_.sampleRate();

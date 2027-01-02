@@ -203,6 +203,7 @@ void AutomationOps::updateModulators(Graph* g, const CycleStep& step) {
                 if (m.kind == ModulatorKind::Math || m.kind == ModulatorKind::Scope) m.outValue.store(0.0f, kOrder);
             }
         });
+    applyLfoRates(*g, step.beat, step.time);
     const auto run = [&](const CycleStep& at) {
         moveInnerTargets(*plan, at.beatsPerSecond);
         eachModulatedTrack(*g, *plan, [&](const Track& t) {

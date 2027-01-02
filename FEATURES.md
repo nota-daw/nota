@@ -88,11 +88,11 @@ plug-ins, groups and returns sleep until they have something to play.
   moving or stretching it. MIDI follows the mapped grid, and the edit undoes in one step.
 
 - **Project**: create / open / save (`.nota`), autosaves, undo/redo for every editing
-  operation — including volume, pan and master-volume moves and the parameters of effects,
+  operation — including volume, pan, send and master-volume moves and the parameters of effects,
   MIDI effects, instruments and plug-ins, from any source (device cards, Mixer, track
   headers, Session mixer, **MST**, Nota Remote, a MIDI controller, MCP), one step per move,
   and every arrangement section edit; a recorded automation pass undoes with its value.
-  Mute, solo, sends and devices inside racks are not in the history; automation playback,
+  Mute, solo and devices inside racks are not in the history; automation playback,
   opening a project and freezing add no steps.
 - **New project template**: a new project (and the workspace Nota opens with) starts with an
   instrument track (Nota Volt), an audio track and two returns — **Reverb** (Nota Reverb)
@@ -180,7 +180,8 @@ own window — see
   recording into the arrangement (audio and MIDI); split at the cursor or across a
   selection (Cmd/Ctrl+E cuts every track in the selection); clip scrubbing on the ruler.
   ⌘A selects every clip; moving several selected clips is one undo step. ← / → nudge the
-  selected clips by the grid step (⌥← / ⌥→ by a 64th), ⌥↑ / ⌥↓ move them to the next track
+  selected clips by the grid step (⌥← / ⌥→ by a 64th, ⌘⌥← / ⌘⌥→ by 10 samples, with ⇧ by
+  1 sample), ⌥↑ / ⌥↓ move them to the next track
   that takes them; clips dropped below the last track make a **New track** per source track,
   with the same instrument, devices and mix.
   Command-drag (Ctrl-drag on Windows and Linux) on a clip body previews independent copies
@@ -245,8 +246,8 @@ own window — see
   - **Sends in the track headers** — a track at the Large height (128 px) or taller shows one
     small knob per return (A–D) under volume and pan with its level; hover names the
     return, double-click turns the send off, ⌥-click types a value. The level is the same
-    one the Mixer and the Sends card show, and it is not an undo step. A shorter row has no
-    knobs.
+    one the Mixer and the Sends card show, one move is one undo step, and right-click opens
+    the send's automation. A shorter row has no knobs.
   - **Rename in place** — double-click a track name in the Arrangement to edit it; Enter
     renames the track, ⇧Enter also gives its clips the new name, Esc cancels.
   - **Track headers left or right** — View ▸ Track headers on the right (or Settings →
@@ -361,6 +362,11 @@ own window — see
   header opens the group's effect chain (Tracks in → effects → out), patched like any
   track's. **Show in Modular** in the arrangement's and Session's track menus opens a track
   here.
+  Under the graph, the **Timeline** shows the track's ruler, its clips and a lane for every
+  automated parameter, several at once, edited as in the Arrangement with a zoom of its own.
+  The plus button or a right-click on a node's control adds a lane; **Node** shows only the
+  selected node's. Every control that shapes a CV node's signal takes automation: LFO
+  waveform, rate, phase and depth, the envelope times, a Macro, a Math operation.
 
 ---
 
@@ -1043,7 +1049,8 @@ own window — see
 ## Automation
 
 - **Automation lanes** on tracks and returns, with curved segments (Alt+drag) and points
-  (double-click to add, double-click a point to remove). A track lane drives Volume, Pan or a
+  (double-click to add, double-click a point to remove). A track lane drives Volume, Pan, the send
+  to one return (it stays with that return when another is deleted) or a
   device parameter. A return's lane (Volume, Pan or a
   device on its chain) is edited in its footer row. The Master row's lane drives the master's
   Volume, Tempo, Pan or a parameter of a device on the master chain.
@@ -1064,7 +1071,7 @@ own window — see
   its header; a click shows or hides that track's lane alone, the other rows keep their clips
   editable. The toolbar toggle still means every track. Saved with the project.
 - **Automation from any control** — right-click an automatable knob, fader, slider or switch
-  (devices, mixer volume and pan) for **Show automation** (opens its lane in the Arrangement),
+  (devices, mixer volume and pan) for **Show automation** (opens its lane in the Arrangement, or in Modular's timeline),
   **Re-enable automation** (while overridden), **Reset to default** and **Delete automation**,
   above the Controller submenu. An automated control wears a small orange dot, an overridden
   one a hollow grey ring.
@@ -1800,7 +1807,8 @@ audio effects after it keep running and keep their settings; saved with the proj
   Removing a downloaded device skill brings back the built-in one.
 - **Plugin device card** in two sizes: the small card shows vendor, format, parameter count
   and latency with Open editor (a toggle: Close editor while the window is open; a window
-  that fails to open is reported in the status bar) and Save preset; the full card adds every parameter as a knob
+  that fails to open is reported in the status bar), Save preset and, where the plugin has
+  a sidechain, its source; the full card adds every parameter as a knob
   (with filter and pages, the plugin's own value text, double-click for its default) and a
   sidechain source where the plugin has one. Once the plugin's window has been open, the
   card stands on a picture of it (the whole small card, the info column of the full one),
@@ -2311,10 +2319,10 @@ Coverage:
   device (a Nota Chamber impulse response) and read its resource text (IR names).
 - **MIDI clips and notes**: piano roll — add a clip, read/write/append/clear notes, move
   and split; read and write a clip's controller curves (sustain, wheels, any CC).
-- **Automation**: create a lane (volume, pan, a device, plug-in or instrument parameter, a
+- **Automation**: create a lane (volume, pan, a send by its return's track id, a device, plug-in or instrument parameter, a
   MIDI controller with `target: "midi_cc"`), read and write points — on the master too (tempo, pan, master device parameters;
   `set_master_pan` sets its pan). A lane is named by its id, which stays the same for the life of
-  the project, or by its target with the device and parameter. A send is not a lane target.
+  the project, or by its target with the device and parameter.
   `list_automation` marks
   lanes a hand move has overridden; `reenable_automation` gives one lane or all back.
 - **MIDI effects** and engine status.

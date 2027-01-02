@@ -260,10 +260,12 @@ internal static class OnScreenControllerChecks
         window.MouseUp(EdgePoint(), MouseButton.Left);
         pump();
         double dragged = panel.Bounds.Height;
-        window.MouseDown(EdgePoint(), MouseButton.Left);
-        window.MouseUp(EdgePoint(), MouseButton.Left);
-        window.MouseDown(EdgePoint(), MouseButton.Left);
-        window.MouseUp(EdgePoint(), MouseButton.Left);
+        using (ClickClock.Hold(window))
+            for (int press = 0; press < 2; press++)
+            {
+                window.MouseDown(EdgePoint(), MouseButton.Left);
+                window.MouseUp(EdgePoint(), MouseButton.Left);
+            }
         pump();
         check(Math.Abs(dragged - 290) < 3 && Math.Abs(panel.Bounds.Height - 390) < 2, $"C12 Its edge sizes it and a double-click restores it ({dragged:0} → {panel.Bounds.Height:0})");
         Point EdgePoint() => panel.TranslatePoint(new Point(400, 0), window)!.Value;

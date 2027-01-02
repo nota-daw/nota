@@ -15,6 +15,7 @@ internal sealed class AutomationLaneState
     private readonly TrackCollection _tracks;
     private readonly List<string> _warnings;
     private readonly int _next;
+    private readonly Dictionary<int, Dictionary<int, int>> _modulators = [];   // track id -> saved node id -> its id now
 
     /// <summary>Starts a load. New lanes take ids past every saved one, so none is in the way when a
     /// lane gets its own back.</summary>
@@ -29,6 +30,9 @@ internal sealed class AutomationLaneState
 
     /// <summary>Every lane is back: the next new one takes the id it would have taken before the save.</summary>
     public void Finish() => _tracks.NextAutomationLaneId = _next;
+
+    /// <summary>CV nodes get new ids on load: their lanes follow them (specs/164).</summary>
+    public void UseModulators(Track track, Dictionary<int, int> savedToNew) => _modulators[track.Id] = savedToNew;
 
     /// <param name="track">The track, or the master.</param>
     /// <param name="idToIndex">Live track id to document index.</param>
@@ -50,6 +54,8 @@ internal sealed class AutomationLaneState
                 Target = (int)info.Target,
                 DeviceIndex = send ? -1 : info.DeviceIndex,
                 ReturnTrack = send && idToIndex.TryGetValue(automation.GetReturnId(l), out int ret) ? ret : null,
+                // A send lane from an older project stays silent until the user turns it on (specs/166).
+                Overridden = send && automation.IsOverridden(l) ? true : null,
                 ParamIndex = info.ParameterIndex,
                 PluginParamId = info.Target == AutomationTarget.PluginParameter ? automation.GetParameterId(l) : null,
                 Points = System.Array.ConvertAll(automation.GetPoints(l), AutomationPointDto.FromEngine),
@@ -77,7 +83,7 @@ internal sealed class AutomationLaneState
             else if ((AutomationTarget)lane.Target == AutomationTarget.Send)
             {
                 li = lane.ReturnTrack is int r && r >= 0 && r < (loaded?.Count ?? 0) && loaded![r] is { } ret
-                    ? automation.AddSend(ret.Id) : -1;
+                    ? lane.Overridden == true ? automation.AddSilentSend(ret.Id) : automation.AddSend(ret.Id) : -1;
                 if (li < 0) { _warnings.Add("Couldn't recreate a send automation lane: its return is missing."); continue; }
             }
             else if ((AutomationTarget)lane.Target == AutomationTarget.PluginParameter)
@@ -90,6 +96,12 @@ internal sealed class AutomationLaneState
                 if (!PluginParamExists(devices, lane.DeviceIndex, pid))
                     _warnings.Add($"Plugin parameter \"{pid}\" not found — its automation was kept but is inactive.");
             }
+            else if ((AutomationTarget)lane.Target == AutomationTarget.ModulatorParameter)
+            {
+                li = _modulators.GetValueOrDefault(track.Id)?.TryGetValue(lane.DeviceIndex, out int node) == true
+                    ? automation.Add(AutomationTarget.ModulatorParameter, node, lane.ParamIndex) : -1;
+                if (li < 0) { _warnings.Add("Couldn't recreate an automation lane on a CV node."); continue; }
+            }
             else
             {
                 li = automation.Add((AutomationTarget)lane.Target, lane.DeviceIndex, lane.ParamIndex);
@@ -98,7 +110,13 @@ internal sealed class AutomationLaneState
             // An older project has no ids: its lanes keep the ones they were just given.
             if (lane.Id is > 0 and int id) automation.RestoreId(li, id);
             if (lane.Points.Length > 0)
-                automation.SetPoints(li, System.Array.ConvertAll(lane.Points, p => p.ToEnginePoint()));
+                try { automation.SetPoints(li, System.Array.ConvertAll(lane.Points, p => p.ToEnginePoint())); }
+                catch (EngineException) when ((AutomationTarget)lane.Target == AutomationTarget.Send)
+                {
+                    automation.Remove(li);
+                    _warnings.Add("Left out a send automation lane: the send would feed back into itself.");
+                    continue;
+                }
         }
     }
 

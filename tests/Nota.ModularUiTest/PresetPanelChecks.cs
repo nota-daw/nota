@@ -58,12 +58,13 @@ internal static class PresetPanelChecks
             on.BringIntoView();
             pump();
             var at = on.TranslatePoint(new Point(Math.Min(20, on.Bounds.Width / 2), on.Bounds.Height / 2), top)!.Value;
-            for (int i = 0; i < times; i++)
-            {
-                top.MouseMove(at);
-                top.MouseDown(at, MouseButton.Left);
-                top.MouseUp(at, MouseButton.Left);
-            }
+            using (ClickClock.Hold(top))
+                for (int i = 0; i < times; i++)
+                {
+                    top.MouseMove(at);
+                    top.MouseDown(at, MouseButton.Left);
+                    top.MouseUp(at, MouseButton.Left);
+                }
             pump();
         }
         void Key(PhysicalKey key, RawInputModifiers keys = RawInputModifiers.None)
