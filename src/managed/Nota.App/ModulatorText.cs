@@ -12,7 +12,7 @@ namespace Nota.App;
 
 internal static class ModulatorText
 {
-    public static readonly string[] Waves = { Loc.T("modular.sine"), Loc.T("modular.tri"), Loc.T("modular.saw"), Loc.T("modular.sqr"), Loc.T("modular.rnd") };
+    public static readonly string[] Waves = { Loc.T("modular.sine"), Loc.T("modular.tri"), Loc.T("modular.saw"), Loc.T("modular.sqr"), Loc.T("modular.rnd"), Loc.T("modular.draw"), Loc.T("modular.wavetable") };
     public static readonly string[] MidiSources = { Loc.T("modular.vel"), Loc.T("common.gate"), Loc.T("modular.note") };
     public static readonly string[] MathOps = { Loc.T("modular.add_2"), Loc.T("modular.subtract"), Loc.T("modular.multiply"), Loc.T("modular.invert"), Loc.T("modular.scale"), Loc.T("common.min"), Loc.T("modular.max") };
 

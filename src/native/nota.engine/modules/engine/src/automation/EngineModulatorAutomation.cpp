@@ -36,7 +36,7 @@ std::optional<ModFieldRange> modulatorFieldRange(ModulatorKind kind, ModField fi
     switch (kind) {
     case ModulatorKind::LFO:
         switch (field) {
-        case F::Waveform: return R{0.0f, 4.0f};
+        case F::Waveform: return R{0.0f, 6.0f}; // up to the drawn shape and the wavetable
         case F::RateHz: return R{0.01f, 20.0f};
         case F::RateSyncBeats: return R{0.0625f, 4.0f};
         case F::Depth:

@@ -191,10 +191,10 @@ void runCycle(const Modulator& mod, const CycleStep& step) {
         s.ran.store(true, kOrder);
     }
     // A lane on the rate has its own exact place for every position. Cables on top of it change the
-    // rate at every step, so then the cycle runs on from step to step.
+    // rate at every step, so then the cycle runs on from step to step. Silent ones change nothing.
     const double lane = s.laneCycles.load(kOrder);
-    const bool onLane =
-        song && !std::isnan(lane) && !(s.moved.load(kOrder) >> static_cast<int32_t>(ModField::RateHz) & 1);
+    const bool pushed = s.ratePushed && (s.moved.load(kOrder) >> static_cast<int32_t>(ModField::RateHz) & 1);
+    const bool onLane = song && !std::isnan(lane) && !pushed;
     double at;
     if (song && !onLane) {
         at = s.cycles = songCycles(mod, s, step);

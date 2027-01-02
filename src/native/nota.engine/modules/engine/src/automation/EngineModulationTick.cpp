@@ -51,6 +51,18 @@ bool readParameter(const RenderRoutingPlan::CompiledCvLinkEntry& e, const CvLink
     return true;
 }
 
+// Whether any cable of the target can move it. One whose depth is only passing through zero counts.
+bool isPushed(const RenderRoutingPlan& plan, const RenderRoutingPlan::CompiledCvTarget& target) {
+    for (size_t i = target.first; i < target.first + target.count; ++i) {
+        const auto& e = plan.cvLinks()[i];
+        const CvLink& link = linkOf(e);
+        if (!e.ownerTrack->off &&
+            (link.depth.load(kOrder) != 0.0f || (link.state->moved.load(kOrder) && link.state->pushed.load(kOrder))))
+            return true;
+    }
+    return false;
+}
+
 void moveInnerTargets(const RenderRoutingPlan& plan, double beatsPerSecond) {
     for (const auto& target : plan.innerCvTargets()) {
         const InnerTarget inner{target.mod, target.cable,
@@ -63,9 +75,12 @@ void moveInnerTargets(const RenderRoutingPlan& plan, double beatsPerSecond) {
         if (target.cable) {
             target.cable->state->next = value;
             target.cable->state->nextMoved = true;
+            target.cable->state->pushed.store(isPushed(plan, target), kOrder);
         } else {
             target.mod->state->next[static_cast<size_t>(target.param)] = value;
             target.mod->state->nextMoved |= uint64_t{1} << target.param;
+            if (target.param == static_cast<int32_t>(ModField::RateHz))
+                target.mod->state->ratePushed = isPushed(plan, target);
         }
     }
     // Only now, so no target has read another's new value.
@@ -179,7 +194,9 @@ void AutomationOps::renderModulation(Graph* g, double beat, double sample, int32
         step.time = rt_.cvControlSample_ / rate;
         step.seconds = EngineRuntime::kCvControlFrames / rate;
     }
-    if (g->hasModulators && (!g->hasCvLinks || rt_.cvFramesRemaining_ == EngineRuntime::kCvControlFrames)) {
+    // A parameter can drive a cable's depth with no modulator in the project.
+    const bool inner = g->hasCvLinks && g->routingPlan && !g->routingPlan->innerCvTargets().empty();
+    if ((g->hasModulators || inner) && (!g->hasCvLinks || rt_.cvFramesRemaining_ == EngineRuntime::kCvControlFrames)) {
         const double spb = rt_.transport_.samplesPerBeat();
         step.beatsPerSecond = spb > 0.0 ? rate / spb : 2.0;
         step.jumped = rt_.chaseNotes_;

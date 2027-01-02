@@ -233,7 +233,7 @@ public sealed partial class ModularView
         {
             int Wave() => (int)mods.ReadFieldById(modId, ModulatorFields.Choice);
             int Shown() => Wave() is var wave and <= 5 ? wave : -1;
-            var strip = (Segments)DeviceCardKit.Segments([.. WaveNames, Loc.T("modular.draw")], Shown, i => { view.Fields.Set(modId, i); view.QueueRebuild(); },
+            var strip = (Segments)DeviceCardKit.Segments(WaveNames[..6], Shown, i => { view.Fields.Set(modId, i); view.QueueRebuild(); },
                 out var sync, fill: true, padX: 2);
             view._liveKnobs.Add(() => { if (strip.SelectedIndex != Shown()) sync(); });
             MidiLearn.Bind(strip, MidiTarget.ModulatorParam(view._trackId, modId, ModulatorFields.Choice), Loc.T("modular.waveform"));

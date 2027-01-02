@@ -57,7 +57,7 @@ internal static class ModulatorAutomationTests
     {
         foreach (var kind in new[] { ModulatorKind.Lfo, ModulatorKind.Random, ModulatorKind.Steps })
         {
-            float[] Play(Action<Track, int> rate)
+            float[] Play(Action<Track, int> rate, double from = 0)
             {
                 using var eng = new Nota.Engine.Engine();
                 var track = eng.Tracks.AddAudio();
@@ -68,6 +68,7 @@ internal static class ModulatorAutomationTests
                 track.Modulation.SetFieldById(id, ModulatorFields.RateHz, 2);
                 rate(track, id);
                 track.Modulation.RestoreCvRoute(new(0, id, -1, -1, -1, -1, 0, -1, pan, -1, -1, 0, 0.5f), 0, 0);
+                eng.Transport.Seek(from);
                 eng.Transport.Play();
                 var block = new float[2 * 480];
                 var seen = new float[200];
@@ -89,10 +90,44 @@ internal static class ModulatorAutomationTests
                 t.Modulation.RestoreCvRoute(new(0, macro, -1, -1, -1, -1, 3, -1, id, -1, -1, ModulatorFields.RateHz, depth), 0, 0);
             }
             var resting = Play((t, id) => { Lane(t, id, new AutomationPoint(0, 2)); Push(t, id, 0); });
+            void Rising(Track t, int id) => Lane(t, id, new AutomationPoint(0, 2), new AutomationPoint(4, 12));
+            var alone = Play(Rising, 3);
+            var silent = Play((t, id) => { Rising(t, id); Push(t, id, 0); }, 3);
+            yield return (alone.Max() - alone.Min() > 0.3f && Apart(alone, silent) < 1e-3f,
+                $"cv lanes: a cable at 0 % leaves {kind} where its rate lane puts it ({Apart(alone, silent):G3})");
             var pushed = Play((t, id) => { Lane(t, id, new AutomationPoint(0, 2)); Push(t, id, 0.3f); });
             yield return (Apart(still, resting) < 2e-2f && Apart(still, pushed) > 0.3f,
                 $"cv lanes: a cable moves the rate on top of {kind}'s lane (at 0 % {Apart(still, resting):G3}, at 30 % {Apart(still, pushed):G3})");
         }
+
+        foreach (float shape in new[] { 5f, 6f })
+        {
+            using var eng = new Nota.Engine.Engine();
+            var track = eng.Tracks.AddAudio();
+            int id = track.Modulation.AddId(ModulatorKind.Lfo);
+            track.Automation.SetPoints(track.Automation.Add(AutomationTarget.ModulatorParameter, id, ModulatorFields.Choice), [new(0, shape)]);
+            eng.Transport.Play();
+            eng.RenderOffline(new float[2 * 480], 480, 48000);
+            float now = track.Modulation.ReadFieldById(id, ModulatorFields.Choice);
+            yield return (now == shape, $"cv lanes: a Waveform lane plays shape {shape} ({now})");
+        }
+
+        // A parameter drives the depth of another parameter's cable, with no modulator anywhere.
+        float Gain(float depth)
+        {
+            using var eng = new Nota.Engine.Engine();
+            var track = eng.Tracks.AddAudio();
+            int from = track.Devices.AddAudioEffectIndex(4), to = track.Devices.AddAudioEffectIndex(4);
+            track.Devices.SetAudioEffectParameter(from, 0, track.Devices.GetAudioEffectParameterMax(from, 0));
+            track.Modulation.SetCvRoute(0, new(1, -1, from, -1, -1, 0, 0, -1, to, -1, -1, 0, 0));
+            int number = track.Modulation.GetCvRoute(0)!.Value.Number;
+            track.Modulation.SetCvRoute(0, new(1, -1, from, -1, -1, 0, 4, -1, number, -1, -1, 0, depth));
+            eng.Transport.Play();
+            for (int i = 0; i < 8; i++) eng.RenderOffline(new float[2 * 480], 480, 48000);
+            return track.Modulation.CvLinkCount == 2 ? track.Devices.GetAudioEffectParameter(to, 0) : float.NaN;
+        }
+        float rest = Gain(0), driven = Gain(-0.5f);
+        yield return (Math.Abs(rest - driven) > 0.1f, $"cv lanes: a parameter drives a cable's depth without any modulator ({rest:G3} to {driven:G3})");
 
         using var engine = new Nota.Engine.Engine();
         var owner = engine.Tracks.AddAudio();

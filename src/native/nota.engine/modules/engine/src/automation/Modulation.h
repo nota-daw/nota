@@ -83,6 +83,7 @@ inline uint64_t nextModulationIdentity() {
 struct ModulatorState {
     std::atomic<uint64_t> moved{0}; // one bit for each field cables drive
     uint64_t nextMoved = 0;
+    bool ratePushed = false; // a cable that is not silent drives the rate
     std::array<std::atomic<float>, kModFieldCount> live{};
     std::atomic<float> out{0.0f};
     std::atomic<double> place{0.0}; // cycles so far, Phase included
@@ -109,6 +110,7 @@ struct ModulatorState {
 
 struct CableState {
     std::atomic<bool> moved{false};
+    std::atomic<bool> pushed{false}; // a cable that is not silent drives the depth
     std::atomic<float> depth{0.0f}, source{0.0f};
     float next = 0.0f;
     bool nextMoved = false;

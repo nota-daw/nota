@@ -21,7 +21,7 @@ public static class ModulatorFields
 
     private static readonly ModulatorField[] Lfo =
     [
-        new(Choice, "Waveform", 0, 4, 5), new(RateHz, "Rate (Hz)", 0.01f, 20), new(RateSyncBeats, "Rate (sync)", 0.0625f, 4),
+        new(Choice, "Waveform", 0, 6, 7), new(RateHz, "Rate (Hz)", 0.01f, 20), new(RateSyncBeats, "Rate (sync)", 0.0625f, 4),
         new(Depth, "Depth", 0, 1), new(Phase, "Phase", 0, 1),
     ];
     private static readonly ModulatorField[] Cycle = Lfo[1..];   // Random and Steps have no waveform
