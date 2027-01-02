@@ -7,7 +7,8 @@ using Nota.Engine;
 
 namespace Nota.Infrastructure;
 
-public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<string?>? projectDirectory = null)
+public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<string?>? projectDirectory = null,
+    Func<IProjectCustomDevices?>? customDevices = null)
     : ITrackTemplateStore
 {
     public long ProjectGeneration => target.Tracks.ProjectGeneration;
@@ -72,7 +73,8 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
             cancellation.ThrowIfCancellationRequested();
             long generation = request.ProjectGeneration ?? ProjectGeneration;
             if (generation != ProjectGeneration) throw new StaleTemplateException();
-            var (document, metadata) = TemplateCapture.Capture(target, request, projectDirectory?.Invoke(), LibraryDirectory);
+            var (document, metadata) = TemplateCapture.Capture(target, request, projectDirectory?.Invoke(),
+                LibraryDirectory, customDevices?.Invoke());
             var revision = Guid.NewGuid();
             string directory = _library.DirectoryFor(revision);
             bool committed = false;
@@ -112,7 +114,7 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
                 throw new StaleTemplateException();
         }
         var directory = await Task.Run(() => _library.Locate(key), cancellation);
-        var (document, metadata, missing) = await LibraryWork(() => Read(key, directory), cancellation);
+        var (document, metadata, missing, resources) = await LibraryWork(() => Read(key, directory), cancellation);
         if (missing.Count > 0)
         {
             var paths = missing.Select(k => metadata.References[k]).Distinct().Order().ToArray();
@@ -121,7 +123,7 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
             CheckDestination();
             if (!await confirmMissing(paths)) throw new OperationCanceledException();
             // The catalogue or media may have changed while the dialog was open.
-            (document, metadata, missing) = await LibraryWork(() => Read(key, directory), cancellation);
+            (document, metadata, missing, resources) = await LibraryWork(() => Read(key, directory), cancellation);
             if (missing.Any(k => !paths.Contains(metadata.References[k]))) throw new StaleTemplateException();
             TemplateMedia.OmitMissing(document, missing);
         }
@@ -130,10 +132,11 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
         cancellation.ThrowIfCancellationRequested();
         CheckDestination();
         if (_library.Locate(key) != directory) throw new StaleTemplateException();
-        return TemplateRestore.Insert(target, document, metadata, directory, placement);
+        return TemplateRestore.Insert(target, document, metadata, directory, placement,
+            customDevices?.Invoke(), resources);
     });
 
-    private (ProjectDocument, TemplateDocument, HashSet<string>) Read(TemplateRevision key, string directory)
+    private (ProjectDocument, TemplateDocument, HashSet<string>, CustomDeviceSources?) Read(TemplateRevision key, string directory)
     {
         using var lease = _library.AcquireReader();
         var metadata = JsonSerializer.Deserialize<TemplateDocument>(File.ReadAllBytes(Path.Combine(directory, Metadata)))
@@ -146,6 +149,15 @@ public sealed class TrackTemplateStore(ProjectTarget target, string root, Func<s
         var doc = ProjectService.Load(directory);
         TemplateValidation.Validate(doc, metadata);
         if (!_library.Read().Entries.Any(e => e.Key == key)) throw new StaleTemplateException();
-        return (doc, metadata, missing);
+        CustomDeviceSources? resources = null;
+        if (doc.Scripting is { } scripting)
+        {
+            var scripts = ProjectStore.ReadCustomDevices(doc, directory);
+            var samples = ProjectStore.ReadCustomSamples(doc, directory);
+            if (scripts.Count != (scripting.Devices?.Count ?? 0) || samples.Count != (scripting.Samples?.Count ?? 0))
+                throw new InvalidDataException(ProjectService.ManifestName);
+            resources = new(scripts, samples);
+        }
+        return (doc, metadata, missing, resources);
     }
 }

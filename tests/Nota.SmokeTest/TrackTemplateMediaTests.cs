@@ -4,6 +4,8 @@
 using Nota.Application;
 using Nota.Engine;
 using Nota.Infrastructure;
+using Nota.Scripting.Devices;
+using Nota.Scripting.Trust;
 
 namespace Nota.SmokeTest;
 
@@ -93,8 +95,76 @@ internal static class TrackTemplateMediaTests
         yield return (Audible(dest), "templates: reopening with the missing recording restored copies audible audio");
     }
 
+    private static IEnumerable<(bool, string)> MissingRackPlugin(string root)
+    {
+        const string id = "VST3-Gone-Synth-1a2b-3c4d";
+        using var engine = new Nota.Engine.Engine();
+        var track = engine.Tracks.AddMissingPluginInstrument(id);
+        track.Devices.AddAudioEffectIndex(1);
+        track.Devices.GroupDevices(0, 0, true, 0, 1);
+        if (track.Rack.GetChainInstrumentPluginId(0) != id) throw new InvalidOperationException("Rack fixture failed");
+        var store = new TrackTemplateStore(engine.Project(), Path.Combine(root, "rack-plugin"));
+        var saved = Value(store.SaveAsync(new([track.Id], Guid.Empty, "Missing rack instrument"), default));
+        ulong revision = engine.Tracks.GraphRevision;
+        var inserted = store.InsertAsync(saved.Key, new TemplatePlacement.Append(), default).GetAwaiter().GetResult();
+        yield return (inserted is TemplateResult<TemplateInsertion>.Failure { Error.Kind: TemplateFailure.MissingDependency } failure &&
+            failure.Error.Resource?.Contains(id) == true && engine.Tracks.GraphRevision == revision && engine.Tracks.Count == 1,
+            "templates: a missing rack instrument reports its ID and leaves the destination unchanged");
+    }
+
+    private static IEnumerable<(bool, string)> CustomSound(string root)
+    {
+        string library = Path.Combine(root, "custom-templates");
+        string trust = Path.Combine(root, "custom-trust");
+        string path = Path.Combine(root, "custom-tone.wav");
+        WavWriter.WriteSine(path, 0.25, 440, 48000);
+        const string script = """
+            const s = sample();
+            export default device({
+              kind: "instrument", voices: 8, params: {},
+              voice: { process() { return note.gate * s.play(1, 1); }, },
+            });
+            """;
+        TemplateRevision key;
+        string program, sample;
+        using (var engine = new Nota.Engine.Engine())
+        {
+            var custom = new CustomDeviceService(engine.CustomDevices, engine.Tracks, new TrustStore(trust));
+            var track = engine.Tracks.AddInstrument(InstrumentKind.Custom);
+            var other = engine.Tracks.AddInstrument(InstrumentKind.Custom);
+            if (!custom.Apply(other.Id, -1, CustomDeviceService.InstrumentStarterScript).Ok)
+                throw new InvalidOperationException("Custom device fixture failed");
+            custom.Apply(track.Id, -1, script);
+            if (custom.LoadSample(track.Id, 0, path) is { } error) throw new InvalidOperationException(error);
+            program = engine.CustomDevices.GetFingerprint(track.Id, -1);
+            sample = engine.CustomDevices.GetSampleFingerprint(track.Id, -1, 0);
+            var store = new TrackTemplateStore(engine.Project(), library, customDevices: () => custom);
+            key = Value(store.SaveAsync(new([track.Id], Guid.Empty, "Custom"), default)).Key;
+            var files = Directory.GetFiles(Value(store.LocateAsync(key)), "*.js", SearchOption.AllDirectories);
+            yield return (files.Length == 1 && Path.GetFileNameWithoutExtension(files[0]) == program,
+                "templates: only the selected Custom program is bundled");
+        }
+        File.Delete(path);
+        foreach (bool trusted in new[] { true, false })
+        {
+            using var engine = new Nota.Engine.Engine();
+            var custom = new CustomDeviceService(engine.CustomDevices, engine.Tracks,
+                new TrustStore(trusted ? trust : Path.Combine(root, "other-trust")));
+            var store = new TrackTemplateStore(engine.Project(), library, customDevices: () => custom);
+            var result = Value(store.InsertAsync(key, new TemplatePlacement.Append(), default));
+            var track = engine.Tracks.FindById(result.TrackIds.Single())!;
+            track.Clips.SetNotes(track.Clips.AddMidi(0, 4), [new MidiNote(60, 0, 2, 0.8f)]);
+            yield return (engine.CustomDevices.GetFingerprint(track.Id, -1, running: true) == program &&
+                engine.CustomDevices.GetSampleFingerprint(track.Id, -1, 0, loaded: true) == sample &&
+                custom.NeedsTrust(track.Id, -1) == !trusted && Audible(engine) == trusted,
+                $"templates: fresh Custom instrument restores its sample and respects trust (trusted={trusted})");
+        }
+    }
+
     internal static IEnumerable<(bool, string)> Run(string root)
     {
+        foreach (var check in MissingRackPlugin(root)) yield return check;
+        foreach (var check in CustomSound(root)) yield return check;
         foreach (var check in UnsavedTake(root)) yield return check;
         foreach (var check in MissingRecording(root)) yield return check;
         string path = Path.Combine(root, "nested-kit.wav");

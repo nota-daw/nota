@@ -31,7 +31,7 @@ internal static class TemplateCapture
     }
 
     internal static (ProjectDocument, TemplateDocument) Capture(ProjectTarget target, SaveTrackTemplate request,
-        string? projectDirectory, string libraryRoot)
+        string? projectDirectory, string libraryRoot, IProjectCustomDevices? custom)
     {
         var rows = Snapshot(target.Tracks);
         var selected = request.TrackIds.ToHashSet();
@@ -53,6 +53,15 @@ internal static class TemplateCapture
         var warnings = new List<string>();
         ProjectService.CaptureTracks(target, doc, warnings, included, indices, false, request.IncludeContent);
         if (warnings.Count > 0) throw new InvalidDataException(string.Join(Environment.NewLine, warnings));
+        if (custom is not null)
+        {
+            var resources = custom.CaptureTracks(selected);
+            ProjectStore.WriteCustomDevices(doc, resources.Scripts, resources.Samples);
+        }
+        else if (doc.Tracks.Any(row => row.Instrument?.Kind == CustomDeviceKinds.Instrument ||
+            row.Devices.Any(d => d.BuiltinKind == CustomDeviceKinds.Audio) ||
+            row.MidiEffects.Any(d => d.Kind == CustomDeviceKinds.Midi)))
+            throw new FileNotFoundException(Loc.T("track_templates.custom_unavailable"));
         foreach (var track in doc.Tracks)
         {
             if (track.GroupId >= included.Count) track.GroupId = -1;

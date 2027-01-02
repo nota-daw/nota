@@ -28,6 +28,8 @@ internal static class TemplateValidation
                 throw new InvalidDataException(key);
         }
 
+        foreach (var item in doc.Scripting?.Devices ?? []) Asset(item.File, true);
+        foreach (var item in doc.Scripting?.Samples ?? []) Asset(item.File, true);
         foreach (var (row, index) in doc.Tracks.Select((row, i) => (row, i)))
         {
             if (row.Type is not (0 or 1 or 3) || row.GroupId < -1 || row.GroupId >= count ||

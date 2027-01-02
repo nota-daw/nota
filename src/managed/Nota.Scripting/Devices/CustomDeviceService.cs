@@ -474,6 +474,28 @@ public sealed partial class CustomDeviceService : IProjectCustomDevices, ICustom
         _ => _tracks.FindById(trackId)?.Devices.GetAudioEffectId(deviceIndex) ?? 0,
     };
 
+    CustomDeviceSources IProjectCustomDevices.CaptureTracks(IReadOnlySet<int> trackIds)
+    {
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var samples = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (track, device, chain) in Devices())
+        {
+            if (!trackIds.Contains(track)) continue;
+            string program = _custom.GetFingerprint(track, device, chain: chain);
+            if (!IsZero(program))
+                sources[program] = SourceFor(program) ??
+                    throw new FileNotFoundException(Loc.T("track_templates.custom_missing"), program);
+            if (KindAt(device, chain) != 2) continue;
+            for (int slot = 0; slot < DspCompiler.MaxSamples; slot++)
+            {
+                string fp = _custom.GetSampleFingerprint(track, device, slot);
+                if (!IsZero(fp))
+                    samples[fp] = SampleFor(fp) ?? throw new FileNotFoundException(Loc.T("track_templates.custom_missing"), fp);
+            }
+        }
+        return new CustomDeviceSources(sources, samples);
+    }
+
     IReadOnlyDictionary<string, string> IProjectCustomDevices.Capture()
     {
         var used = new Dictionary<string, string>(StringComparer.Ordinal);

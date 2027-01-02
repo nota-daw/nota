@@ -11,6 +11,9 @@ public interface IProjectCustomDevices
     /// <summary>Program fingerprint → DSP script, for every custom device in the project now.</summary>
     IReadOnlyDictionary<string, string> Capture();
 
+    /// <summary>Bundle only the resources needed by the selected tracks, including rack devices.</summary>
+    CustomDeviceSources CaptureTracks(IReadOnlySet<int> trackIds);
+
     /// <summary>The project that opened carries these; its devices are given their programs
     /// (a source this Nota has not allowed stays off until trusted, FR-014).</summary>
     void Apply(IReadOnlyDictionary<string, string> sources);

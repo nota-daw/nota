@@ -500,6 +500,8 @@
     "track_templates.name": "Template name",
     "track_templates.include": "Include track content",
     "track_templates.missing_recording": "Cannot copy missing audio from {0}. Restore the file and reopen the project before saving the template.",
+    "track_templates.custom_missing": "A Custom device is missing its script or sample. Restore the missing file before saving the template.",
+    "track_templates.custom_unavailable": "The Custom device service is unavailable.",
     "track_templates.no_source": "No persistent source. Enable Copy media into template.",
     "track_templates.copy": "Copy media into template",
     "track_templates.replace": "Replace “{0}”?",

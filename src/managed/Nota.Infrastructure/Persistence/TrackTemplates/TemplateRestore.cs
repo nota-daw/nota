@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Nota DAW Team and contributors. See AUTHORS and LICENSES/.
 
 using Nota.Application;
+using Nota.Application.Localization;
 using Nota.Engine;
 
 namespace Nota.Infrastructure;
@@ -11,7 +12,8 @@ internal sealed class TemplateCapacityException(string? name) : Exception(name);
 internal static class TemplateRestore
 {
     public static TemplateInsertion Insert(ProjectTarget target, ProjectDocument doc, TemplateDocument metadata,
-        string directory, TemplatePlacement placement)
+        string directory, TemplatePlacement placement, IProjectCustomDevices? custom = null,
+        CustomDeviceSources? resources = null)
     {
         if (doc.Tracks.Count == 0 || doc.Tracks.Any(t => t.Type is not (0 or 1 or 3)))
             throw new InvalidDataException();
@@ -49,14 +51,26 @@ internal static class TemplateRestore
             if (dto.GroupId < 0 && group is not null) tracks.SetGroup(track, group);
             ids.Add(track.Id);
         }
-        if (metadata.RackContents is { } expected &&
-            !created.SelectMany((track, i) => TemplateRack.Describe(track!, i)).SequenceEqual(expected))
+        // A missing instrument stand-in still reports the saved ID. Check the
+        // staged racks even for older revisions without a separate inventory.
+        var racks = created.SelectMany((track, i) => TemplateRack.Describe(track!, i)).ToArray();
+        foreach (var item in racks)
+            if (item is { Host: >= -1, Slot: -1, Kind: < 0, Identity.Length: > 0 } &&
+                PluginHost.FindIndex(item.Identity) < 0)
+                throw new FileNotFoundException(item.Identity);
+        if (metadata.RackContents is { } expected && !racks.SequenceEqual(expected))
             throw new InvalidDataException(ProjectService.ManifestName);
         // TrackCollection.Move moves one row. Place every descendant as well as each
         // root at the same gap in reverse order to keep the saved order contiguous.
         if (index >= 0)
             for (int i = created.Count - 1; i >= 0; i--)
                 tracks.Move(created[i]!, index);
+        if (resources is not null)
+        {
+            if (custom is null) throw new FileNotFoundException(Loc.T("track_templates.custom_unavailable"));
+            custom.ApplySamples(resources.Samples);
+            custom.Apply(resources.Scripts);
+        }
         edit.Commit();
         target.Samples.MergeFrom(staged.Samples);
         return new(ids, warnings);
